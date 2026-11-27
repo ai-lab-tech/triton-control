@@ -19,6 +19,8 @@ For training workflows, follow the dedicated instructions:
   train and log Iris, automatically version Triton during a separate
   `register_model` call, then deploy it.
 
+- [Compare Iris FP32 and FP16 in Dev MLflow](onnx/mlflow-iris-conversion-comparison/README.md)
+
 For uploads to an existing polling instance, follow
 [Local Model Upload with S3 Polling](s3_upload/local-model-upload-s3-polling/README.md).
 
