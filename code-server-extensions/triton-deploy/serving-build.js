@@ -6,18 +6,30 @@ const { snapshot } = require("./build-snapshot");
 const { workspaceConnection, request, buildState, exactImage } = require("./build-client");
 const keyFor = value => crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
+async function scope() {
+  const connection = workspaceConnection();
+  let document;
+  try { document = JSON.parse(await fs.readFile("/inputs/verified/task.json", "utf8")); }
+  catch { throw new Error("Open an assigned task workspace from Triton Control first."); }
+  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(document.task_id || "")) throw new Error("Task manifest is unavailable. Reopen the task workspace.");
+  return { connection, taskId: document.task_id };
+}
+
+async function setValidationContext(vscode) {
+  let assigned = false;
+  try {
+    await scope();
+    assigned = true;
+  } catch {
+    // Standalone workspaces have no verified task manifest.
+  }
+  await vscode.commands.executeCommand("setContext", "tritonControl.taskWorkspace", assigned);
+}
+
 function registerServingBuild(context, vscode) {
   const output = vscode.window.createOutputChannel("Triton Control Builds");
   let disposed = false;
   const monitors = new Map();
-  async function scope() {
-    const connection = workspaceConnection();
-    let document;
-    try { document = JSON.parse(await fs.readFile("/inputs/verified/task.json", "utf8")); }
-    catch { throw new Error("Open an assigned task workspace from Triton Control first."); }
-    if (!/^[a-f0-9-]{36}$/.test(document.task_id || "")) throw new Error("Task manifest is unavailable. Reopen the task workspace.");
-    return { connection, taskId: document.task_id };
-  }
   function monitor(connection, id) {
     if (monitors.has(id) || disposed) return;
     let lastStatus, interrupted = false;
@@ -185,4 +197,4 @@ function registerServingBuild(context, vscode) {
     vscode.commands.registerCommand("tritonControl.inspectServingBuilds", guard(inspect)),
     { dispose() { disposed = true; for (const timer of monitors.values()) clearTimeout(timer); monitors.clear(); } });
 }
-module.exports = { registerServingBuild, keyFor };
+module.exports = { registerServingBuild, setValidationContext, keyFor };

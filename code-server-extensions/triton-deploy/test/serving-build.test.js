@@ -444,3 +444,26 @@ test("Validate Model submits the chosen task inputs and shows the attempt", asyn
   assert.deepEqual(calls, ["GET", "POST"]);
   assert.match(lines[0], /attempt-7: pending/);
 });
+
+
+test("validation visibility follows the verified task in both code-server menus", async t => {
+  workspaceEnvironment(t, "http://localhost/api/development/workspace-s3-profiles/dev/workspace");
+  const calls = [];
+  const vscode = { commands: { executeCommand: async (...args) => calls.push(args) } };
+  const { setValidationContext } = require("../serving-build");
+  const read = t.mock.method(fs, "readFile", async () => { throw new Error("ENOENT"); });
+  await setValidationContext(vscode);
+  read.mock.mockImplementation(async () => JSON.stringify({ task_id: "-".repeat(36) }));
+  await setValidationContext(vscode);
+  read.mock.mockImplementation(async file => {
+    assert.equal(file, "/inputs/verified/task.json");
+    return JSON.stringify({ task_id: crypto.randomUUID() });
+  });
+  await setValidationContext(vscode);
+  const key = "tritonControl.taskWorkspace";
+  assert.deepEqual(calls, [false, false, true].map(value => ["setContext", key, value]));
+  const menus = require("../package.json").contributes.menus;
+  const visibility = menu => menus[menu].find(item => item.command === "tritonControl.validateModel").when;
+  assert.equal(visibility("commandPalette"), key);
+  assert.equal(visibility("view/title"), "view == tritonControl.workspaceActions && " + key);
+});

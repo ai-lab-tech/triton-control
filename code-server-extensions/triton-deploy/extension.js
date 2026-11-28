@@ -2,6 +2,7 @@ const crypto = require("node:crypto");
 const fs = require("fs");
 const path = require("path");
 const vscode = require("vscode");
+const { registerServingBuild, setValidationContext } = require("./serving-build");
 const { endpointPayload } = require("./endpoint-config");
 const profileApi = require("./profile-api");
 const s3Client = require("./s3-client");
@@ -28,7 +29,7 @@ function activate(context) {
   outputChannel = vscode.window.createOutputChannel("Triton Control Deploy");
   context.subscriptions.push(outputChannel);
   registerHfBuilder(context, vscode, outputChannel, scheduleRepositoryRefresh);
-  require("./serving-build").registerServingBuild(context, vscode);
+  registerServingBuild(context, vscode);
   actionsProvider = new TritonControlActionsProvider();
   context.subscriptions.push(
     vscode.window.registerTreeDataProvider(
@@ -108,6 +109,7 @@ function activate(context) {
     refreshRepositoriesCommand,
     { dispose: () => repositoryRefreshTimer && clearTimeout(repositoryRefreshTimer) },
   );
+  return setValidationContext(vscode);
 }
 
 function scheduleRepositoryRefresh() {
