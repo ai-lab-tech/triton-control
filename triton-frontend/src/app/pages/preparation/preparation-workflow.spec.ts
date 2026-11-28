@@ -251,10 +251,59 @@ describe("Engineering preparation workflow", () => {
     http.expectOne("/api/preparation-tasks/task-1/overview").flush(value);
     await Promise.resolve();
     await Promise.resolve();
+    if (value.actions.request_information)
+      http.expectOne("/api/preparation-tasks/task-1/workspace-validation").flush({
+        choices: [],
+        missing: ["Save a model candidate to this task first."],
+        attempts: [],
+      });
     http.expectOne("/api/preparation-tasks/task-1/attempts?limit=50&offset=0").flush([]);
     http.expectOne("/api/preparation-tasks/task-1/events?limit=50&offset=0").flush([]);
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
   }
+  it("starts validation from the task and displays the retained attempt", async () => {
+    const fixture = TestBed.createComponent(PreparationDetailComponent);
+    await finishDetailLoad({ ...entry, actions: { ...entry.actions, request_information: true } });
+    const url = "/api/preparation-tasks/task-1/workspace-validation";
+    const choice = {
+      identity: "test-selection",
+      label: "CPU correctness",
+      candidateDigest: "sha256:candidate",
+      manifest: {
+        image: "runtime@digest",
+        dataset: { uri: "inputs" },
+        expectedOutputs: { uri: "expected" },
+        criteria: [],
+        startup: { models: [{ name: "iris", versions: ["7"] }] },
+      },
+    };
+    const state = { choices: [choice], attempts: [], missing: [] };
+    const refresh = fixture.componentInstance.checkValidation();
+    http.expectOne(url).flush(state);
+    await refresh;
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain("Triton versions 7");
+    const buttons: HTMLButtonElement[] = Array.from(
+      fixture.nativeElement.querySelectorAll("button"),
+    );
+    buttons.find((button) => button.textContent?.trim() === "Validate model")!.click();
+    const submission = http.expectOne(url);
+    expect(submission.request.body).toEqual({ identity: choice.identity });
+    expect(submission.request.headers.has("Idempotency-Key")).toBeTrue();
+    submission.flush({ id: "run-7", state: "pending" });
+    await Promise.resolve();
+    await Promise.resolve();
+    http
+      .expectOne(url)
+      .flush({
+        ...state,
+        attempts: [{ id: "run-7", state: "failed", result: {}, message: "Wrong prediction" }],
+      });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain("Wrong prediction");
+    fixture.destroy();
+  });
   it("shows why an assigned handoff cannot open its workspace with outstanding task inputs", async () => {
     // Arrange
     const fixture = TestBed.createComponent(PreparationDetailComponent);
@@ -279,6 +328,9 @@ describe("Engineering preparation workflow", () => {
     workspace?.click();
 
     // Assert
+    expect(fixture.nativeElement.textContent).toContain(
+      "Save a model candidate to this task first.",
+    );
     expect(workspace?.disabled).toBeTrue();
     expect(workspace?.getAttribute("aria-describedby")).toBe("workspace-blocked-reason");
     expect(assignment.querySelector("#workspace-blocked-reason")?.textContent).toContain(

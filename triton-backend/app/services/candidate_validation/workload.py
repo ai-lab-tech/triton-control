@@ -1,5 +1,6 @@
 """Render one bounded, pod-local candidate and evaluator from approved inputs."""
 
+import re
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
@@ -45,6 +46,11 @@ for argument in sys.argv[1:]:
         sys.exit("validation input digest mismatch")
 startup = json.loads(Path("/plan/manifest.json").read_bytes())["startup"]
 expected = {key: startup[key] for key in ("models", "resourcesPerReplica")}
+if not Path("/verified/startup").exists():
+    encoded = json.dumps(expected, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    if "sha256:" + hashlib.sha256(encoded).hexdigest() != startup["configuration"]["digest"]:
+        sys.exit("startup configuration digest mismatch")
+    Path("/verified/startup").write_bytes(encoded)
 if json.loads(Path("/verified/startup").read_bytes()) != expected:
     sys.exit("startup configuration mismatch")
 """
@@ -95,7 +101,8 @@ def render(
         "expected": manifest.expected_outputs,
         "evaluator.py": manifest.evaluator.code,
     }
-    artifacts["startup"] = manifest.startup.configuration
+    if not re.fullmatch(r"candidates/[0-9a-f]{64}/startup[.]json", manifest.startup.configuration.uri):
+        artifacts["startup"] = manifest.startup.configuration
     if manifest.source_code:
         artifacts["source"] = manifest.source_code
     mounts = [

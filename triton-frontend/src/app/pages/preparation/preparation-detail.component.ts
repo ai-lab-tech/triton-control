@@ -11,6 +11,7 @@ import {
   Attempt,
   TaskEvent,
   SnapshotReceipt,
+  WorkspaceValidation,
 } from "./preparation-api.service";
 import {
   HandoffsApiService,
@@ -52,6 +53,44 @@ export class PreparationDetailComponent {
   readonly buildsBusy = signal(false);
   readonly moreAttempts = signal(false);
   readonly moreEvents = signal(false);
+  readonly validation = signal<WorkspaceValidation | null>(null);
+  readonly validating = signal(false);
+  readonly validationError = signal("");
+  selectedValidation = "";
+  private submissionKey = "";
+  private validationTimer?: ReturnType<typeof setTimeout>;
+  async checkValidation(start = false) {
+    if (this.validating()) return;
+    clearTimeout(this.validationTimer);
+    const generation = this.generation;
+    const id = this.id;
+    this.validating.set(true);
+    this.validationError.set("");
+    try {
+      if (start) {
+        this.submissionKey ||= crypto.randomUUID();
+        await firstValueFrom(this.api.validate(id, this.selectedValidation, this.submissionKey));
+        if (generation !== this.generation) return;
+        this.submissionKey = "";
+      }
+      const result = await firstValueFrom(this.api.validation(id));
+      if (generation !== this.generation) return;
+      this.validation.set(result);
+      if (!result.choices.some((choice) => choice.identity === this.selectedValidation))
+        this.selectValidation(result.choices[0]?.identity ?? "");
+      if (result.attempts.some((run) => !["succeeded", "failed", "cancelled"].includes(run.state)))
+        this.validationTimer = setTimeout(() => void this.checkValidation(), 5000);
+    } catch (error) {
+      if (generation === this.generation)
+        this.validationError.set(mapApiErrorMessage(error, "Could not check model validation."));
+    } finally {
+      if (generation === this.generation) this.validating.set(false);
+    }
+  }
+  selectValidation(value: string) {
+    this.selectedValidation = value;
+    this.submissionKey = "";
+  }
   readonly sizing = signal<WorkspaceSizing | null>(null);
   reason = "";
   missing = "";
@@ -60,7 +99,10 @@ export class PreparationDetailComponent {
   readonly sourceError = signal("");
   readonly buildLabel = buildLabel;
   constructor() {
-    inject(DestroyRef).onDestroy(() => ++this.generation);
+    inject(DestroyRef).onDestroy(() => {
+      ++this.generation;
+      clearTimeout(this.validationTimer);
+    });
     inject(ActivatedRoute)
       .paramMap.pipe(takeUntilDestroyed())
       .subscribe((params) => {
@@ -84,8 +126,13 @@ export class PreparationDetailComponent {
   }
 
   async load() {
+    clearTimeout(this.validationTimer);
     const generation = ++this.generation;
     const id = this.id;
+    this.validation.set(null);
+    this.validating.set(false);
+    this.validationError.set("");
+    this.selectValidation("");
     this.entry.set(null);
     this.snapshot.set(null);
     this.sizing.set(null);
@@ -101,6 +148,7 @@ export class PreparationDetailComponent {
       const entry = await firstValueFrom(this.api.overview(id));
       if (generation !== this.generation) return;
       this.entry.set(entry);
+      if (entry.actions.request_information) void this.checkValidation();
       const [attempts, events] = await Promise.all([
         firstValueFrom(this.api.attempts(id)),
         firstValueFrom(this.api.events(id)),
