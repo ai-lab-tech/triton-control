@@ -293,12 +293,10 @@ describe("Engineering preparation workflow", () => {
     submission.flush({ id: "run-7", state: "pending" });
     await Promise.resolve();
     await Promise.resolve();
-    http
-      .expectOne(url)
-      .flush({
-        ...state,
-        attempts: [{ id: "run-7", state: "failed", result: {}, message: "Wrong prediction" }],
-      });
+    http.expectOne(url).flush({
+      ...state,
+      attempts: [{ id: "run-7", state: "failed", result: {}, message: "Wrong prediction" }],
+    });
     await fixture.whenStable();
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain("Wrong prediction");
