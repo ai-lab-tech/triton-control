@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from kubernetes import client, config
+from kubernetes import client, config  # type: ignore[import-untyped]
 
 from app.api.preparation_api import router
 from app.core.security import get_claims
