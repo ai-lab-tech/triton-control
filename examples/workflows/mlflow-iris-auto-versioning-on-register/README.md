@@ -82,3 +82,7 @@ must still be unique on every execution because this example creates deployments
 
 The two examples use different default model names and therefore demonstrate
 separate version histories. Run the same example twice to verify version advancement.
+
+## Hand the registered version to engineering
+
+Continue with [Compare Iris FP32 and FP16 in a task workspace](../mlflow-iris-conversion-comparison/README.md) to submit this version, claim the task and track both converted packages in Dev MLflow.
