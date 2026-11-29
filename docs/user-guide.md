@@ -139,6 +139,11 @@ If the configured URL has no path, the backend appends `/metrics`.
 
 ## Instance Details
 
+When a model is ready for inference, the header offers **Test inference** and shows
+the model name and version it will open. To test another version, open **Models**.
+
+![Instance header actions showing the inference target](assets/instance-inference-actions.png)
+
 The instance detail page is tab-based. Depending on instance type and
 permissions, you will see:
 
