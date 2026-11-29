@@ -88,7 +88,7 @@
             ]"
           >
             <mat-icon>bolt</mat-icon>
-            Test inference
+            Test inference · {{ readyModel.name }} (v{{ readyModel.version }})
           </a>
         } @else if (totalModelCount() > 0) {
           <button
@@ -200,36 +200,15 @@
           <span class="stat-sub">{{ instance.url }}</span>
         }
       </div>
-      <div class="stat-block">
-        <span class="label">Resource telemetry</span>
-        @if (hasLiveMetrics()) {
-          <div class="stat-metrics-inline">
-            <span
-              >CPU <strong>{{ instance.cpu }}%</strong></span
-            >
-            <span
-              >RAM <strong>{{ instance.ram }}%</strong></span
-            >
-            @if (instance.gpu > 0) {
-              <span
-                >GPU <strong>{{ instance.gpu }}%</strong></span
-              >
-            }
-          </div>
-          <span class="stat-sub">Live Prometheus scrape</span>
-        } @else {
-          <div class="stat-value-row">
-            <span class="value stat-value-muted">Not configured</span>
-          </div>
-          <span class="stat-sub">
-            {{
-              instance.metricsError
-                ? "Metrics endpoint unreachable"
-                : "No Prometheus metrics scraped"
-            }}
-          </span>
-        }
-      </div>
+      @for (metric of instance.resourceMetrics; track metric.label) {
+        <div class="stat-block" [title]="metric.description">
+          <span class="label">{{ metric.label }}</span>
+          <span class="value">{{ metric.value }}</span>
+          @if (metric.coverage) {
+            <small class="metric-coverage">{{ metric.coverage }}</small>
+          }
+        </div>
+      }
     </div>
     <mat-tab-group
       class="detail-tabs"
@@ -854,6 +833,13 @@
                     Delete S3 Connection
                   </button>
                 </div>
+              } @else if (canEditInstanceS3()) {
+                <div class="s3-actions">
+                  <button mat-stroked-button type="button" (click)="openS3Dialog()">
+                    <span class="material-icons">vpn_key</span>
+                    Rotate S3 credentials
+                  </button>
+                </div>
               }
             } @else {
               <div class="s3-empty-state">
@@ -879,7 +865,7 @@
           </div>
           <div class="panel-card">
             <div class="panel-title">Model data in S3</div>
-            @if (hasS3Connection(instance) && instance.s3.enabled) {
+            @if (hasS3Connection(instance) && instance.s3.enabled && !hasProfileTarget()) {
               <div class="s3-browser-action">
                 <a
                   mat-stroked-button
@@ -988,10 +974,12 @@
             </mat-select>
             <mat-hint>Profiles are configured by an administrator under S3 Profiles.</mat-hint>
           </mat-form-field>
-          <mat-form-field appearance="outline">
-            <mat-label>Repository prefix (optional)</mat-label>
-            <input matInput [(ngModel)]="s3Prefix" />
-          </mat-form-field>
+          @if (canWriteInstances()) {
+            <mat-form-field appearance="outline">
+              <mat-label>Repository prefix (optional)</mat-label>
+              <input matInput [(ngModel)]="s3Prefix" />
+            </mat-form-field>
+          }
           <p role="status">{{ s3ProfilesError() }}</p>
         </div>
         <div class="s3-dialog-actions">
@@ -1058,7 +1046,7 @@
               />
             </mat-form-field>
             <div class="panel-hint">
-              Optional Prometheus metrics endpoint for CPU, RAM, and GPU usage.
+              Optional Triton metrics endpoint for GPU utilization and GPU memory.
             </div>
           </div>
           <div class="toggle-row compact s3-ssl-row">

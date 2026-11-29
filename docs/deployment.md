@@ -210,7 +210,7 @@ app:
   secretEnv:
     SESSION_SECRET: "replace-me"
     JWT_SECRET: "replace-me"
-    REGISTRY_SECRET_ENCRYPTION_KEY: "replace-me"
+    # Helm generates and reuses the S3 encryption key. Back up the application Secret.
 
 postgresql:
   enabled: true
@@ -358,7 +358,7 @@ Feature-dependent paths:
 | `/v2/models/stats`                             | `GET`                       | Optional                  | Fallback inference timing metrics when Prometheus metrics are unavailable.               | Inference metrics may show no timing source.                         |
 | `/v2/repository/models/<model>/load`           | `POST`                      | Optional write action     | Explicit model load.                                                                     | Load action fails or should be hidden by policy.                     |
 | `/v2/repository/models/<model>/unload`         | `POST`                      | Optional write action     | Explicit model unload.                                                                   | Unload action fails or should be hidden by policy.                   |
-| `/metrics`                                     | `GET`                       | Optional metrics endpoint | CPU, RAM, GPU, and Prometheus inference metrics. This is often on Triton's metrics port. | Metrics show `N/A` or fall back to `/v2/models/stats` when possible. |
+| `/metrics`                                     | `GET`                       | Optional metrics endpoint | GPU utilization, GPU memory, and Prometheus inference metrics. | GPU readings become unavailable. Inference metrics fall back to `/v2/models/stats` when possible. |
 
 For a strict inference-only public Triton ingress, allow only:
 
@@ -465,19 +465,26 @@ S3 deployment profiles:
 
 ## Recommended Kubernetes Deployment Model
 
-For environments where teams require isolated Triton Control installations,
-deploy one dedicated Triton Control instance per Kubernetes namespace. A team is
-the organizational owner of that namespace, not a Kubernetes resource type.
+Triton Control uses the **Multi-Dev-Spoke → Central-Prod-Hub** deployment model.
+Each use case has a development namespace with its own Triton Control release,
+ingress and Triton servers. Teams use MLflow and Argo Workflows in their
+development spokes to track experiments and validate workloads. In production,
+the operations team runs a single Triton Control installation for all use cases
+in production mode, without MLflow or Argo Workflows.
 
-Each namespace gets its own:
+**We recommend GitOps with Argo CD.** The platform team owns the chart and image
+versions for Triton Control, MLflow and Argo Workflows. It can roll out a fix to
+all development spokes from one platform repository. Each use-case team owns
+its workflow manifests and parameters in a separate repository. Argo CD syncs
+those changes to that team's development namespace. To promote a validated
+model, the operations team reviews the pinned model or image revision in a
+production GitOps pull request. Merging that request deploys the approved
+revision to the production environment.
 
-- Kubernetes namespace
-- Triton Control deployment
-- Ingress endpoint
-- Configuration
-- Self-deployed Triton instances
-
-This keeps environments isolated and makes ownership clear between teams.
+All development namespaces connect to one shared PostgreSQL instance. Each
+use case has a control database and an MLflow tracking database, each with its
+own credentials. Provision these databases on the shared server and disable
+the PostgreSQL deployment in each Helm release with `postgresql.enabled=false`.
 
 ```mermaid
 flowchart TB
@@ -486,9 +493,16 @@ flowchart TB
     GitOps --> DeptA
     GitOps --> DeptB
     GitOps --> DeptC
+    GitOps -->|Approved production revision| Prod
+    subgraph Prod["Production hub"]
+        TC_P[Central Triton Control]
+        TR_P[Production Triton servers]
+        TC_P --> TR_P
+    end
 
     subgraph DeptA["Namespace: ai-dept-a"]
         TC_A[Triton Control<br/>own deployment]
+        ML_A[MLflow]
         ING_A[Ingress<br/>triton-a.company.com]
         TR_A1[Triton Server A1]
         TR_A2[Triton Server A2]
@@ -500,6 +514,7 @@ flowchart TB
 
     subgraph DeptB["Namespace: ai-dept-b"]
         TC_B[Triton Control<br/>own deployment]
+        ML_B[MLflow]
         ING_B[Ingress<br/>triton-b.company.com]
         TR_B1[Triton Server B1]
 
@@ -509,6 +524,7 @@ flowchart TB
 
     subgraph DeptC["Namespace: ai-dept-c"]
         TC_C[Triton Control<br/>own deployment]
+        ML_C[MLflow]
         ING_C[Ingress<br/>triton-c.company.com]
         TR_C1[Triton Server C1]
         TR_C2[Triton Server C2]
@@ -517,51 +533,22 @@ flowchart TB
         TC_C --> TR_C1
         TC_C --> TR_C2
     end
+
+    PG[(Shared development PostgreSQL instance)]
+    TC_A -->|control_a| PG
+    ML_A -->|mlflow_a| PG
+    TC_B -->|control_b| PG
+    ML_B -->|mlflow_b| PG
+    TC_C -->|control_c| PG
+    ML_C -->|mlflow_c| PG
 ```
 
-Use GitOps to manage all Triton Control installations and their configuration.
-The GitOps repository should contain the desired state for each namespace:
+In production, a central operations team can run one Triton Control installation
+for all use cases with a separate production PostgreSQL instance. This deployment
+omits MLflow and Argo Workflows.
 
-```text
-environments/
-  dept-a/
-    triton-control-values.yaml
-    ingress.yaml
-  dept-b/
-    triton-control-values.yaml
-    ingress.yaml
-  dept-c/
-    triton-control-values.yaml
-    ingress.yaml
-```
-
-Benefits:
-
-- Clear separation between namespaces
-- Independent lifecycle per team
-- Easier access control
-- Safer configuration changes
-- Reproducible deployments
-- Better auditability through Git history
-- Simple rollback using GitOps tooling
-
-Use this model when:
-
-- Teams require separate Kubernetes namespaces.
-- Access must be isolated between teams.
-- Each team manages its own Triton instances.
-- Configuration should be maintained declaratively.
-
-Ingress recommendation:
-
-- Use a dedicated hostname per namespace or team, for example
-  `triton-a.company.com`, `triton-b.company.com`, and
-  `triton-c.company.com`.
-- Keep Ingress resources in the same namespace as the related Triton Control
-  deployment.
-- Use TLS for every externally reachable Triton Control endpoint.
-- Manage Ingress hosts, TLS secrets, annotations, and controller-specific
-  settings through GitOps.
+For installation steps, repository layout and central version rollouts, see
+[Multi-use-case development with Argo CD](dev-multi-use-case.md).
 
 ## Managed MLflow storage
 
@@ -571,11 +558,34 @@ a server-only Kubernetes Secret. Profile endpoint, region, addressing style and
 custom CA settings are included. Clients use the authenticated MLflow proxy and
 do not receive the S3 credentials.
 
-Tracking and registry metadata use the application's PostgreSQL connection in the
-isolated `mlflow_tracking` schema. PostgreSQL must be reachable from the MLflow
-pod and the database user must be allowed to create this schema. No new MLflow
-PVC is created. The default server image installs the S3/PostgreSQL drivers at
-startup when missing; for restricted networks, preinstall boto3 and psycopg2.
+Managed MLflow is installed in the Triton Control pod's namespace. By default it
+uses the control database and creates the `mlflow_tracking` schema there.
+
+To share a PostgreSQL server across use cases, provision a control database and
+an MLflow database per development release, with a separate login for each.
+In each release namespace, put the control connection URL in the application
+Secret under `DATABASE_URL`. Put the MLflow PostgreSQL URL (including its
+database name and any TLS options) in a separate Secret. Example Helm values:
+
+```yaml
+postgresql:
+  enabled: false
+app:
+  existingSecret: control-app  # includes DATABASE_URL and the usual app secrets
+mlflow:
+  backendStoreSecret:
+    name: mlflow-postgres
+    key: database-url
+```
+
+The MLflow pod must be able to reach PostgreSQL. For clusters without package-index
+access, preinstall boto3 and psycopg2 in the MLflow image.
+The MLflow database login needs permission to create and update tables in the
+target schema. The installer copies the URL
+into MLflow's managed storage Secret at installation. Existing installations
+keep their stored URL during upgrades. To move an existing installation, stop
+writes and migrate its tracking metadata before switching the connection.
+Changing Helm values alone does not migrate data or rotate the stored credentials.
 
 The tracking upgrade endpoint requires and preserves existing S3 storage
 configuration. SQLite/PVC installations must be migrated before upgrading; old

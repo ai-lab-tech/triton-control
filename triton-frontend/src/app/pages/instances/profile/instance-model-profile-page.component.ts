@@ -12,6 +12,8 @@ import { MatIconModule } from "@angular/material/icon";
 import { MatInputModule } from "@angular/material/input";
 
 import {
+  BASE_PATH,
+  BenchmarkLoggingOption,
   InstanceS3ConfigDTO,
   InstancesService,
   PerfAnalyzersService,
@@ -22,6 +24,7 @@ import {
 import { mapApiErrorMessage } from "../../../shared/api-error-message";
 import { InstanceModelRepositoryConfigComponent } from "../shared/instance-model-repository-config.component";
 import { InstanceModelMonacoEditorComponent } from "../infer/instance-model-monaco-editor.component";
+import { InstanceS3BrowserPageComponent } from "../s3/instance-s3-browser-page.component";
 
 @Component({
   selector: "app-instance-model-profile-page",
@@ -37,6 +40,7 @@ import { InstanceModelMonacoEditorComponent } from "../infer/instance-model-mona
     MatInputModule,
     InstanceModelMonacoEditorComponent,
     InstanceModelRepositoryConfigComponent,
+    InstanceS3BrowserPageComponent,
   ],
   styleUrl: "./instance-model-profile-page.component.scss",
   templateUrl: "./instance-model-profile-page.component.html",
@@ -73,6 +77,9 @@ export class InstanceModelProfilePageComponent implements OnInit, OnDestroy {
   "data": []
 }`;
 
+  readonly apiBase = String(inject(BASE_PATH, { optional: true }) ?? "").replace(/\/$/, "");
+  logToMlflow = false;
+  readonly mlflow = signal<BenchmarkLoggingOption | null>(null);
   image = "";
   readonly loadingStatus = signal(true);
   readonly resolvingInstance = signal(false);
@@ -94,6 +101,9 @@ export class InstanceModelProfilePageComponent implements OnInit, OnDestroy {
   constructor() {
     this.route.paramMap.pipe(takeUntilDestroyed()).subscribe(() => {
       this.generation++;
+      this.instanceS3.set(null);
+      this.instanceName = "";
+      this.instanceUrl = "";
       clearTimeout(this.timer);
       this.activeRun.set(null);
       this.latestRun.set(null);
@@ -102,6 +112,8 @@ export class InstanceModelProfilePageComponent implements OnInit, OnDestroy {
       this.statusError.set("");
       this.actionError.set("");
       this.busy.set(false);
+      this.logToMlflow = false;
+      this.mlflow.set(null);
       this.image = "";
       this.batchSize = 1;
       this.concurrencyRange = "1";
@@ -157,6 +169,7 @@ export class InstanceModelProfilePageComponent implements OnInit, OnDestroy {
           {
             model_version: this.version(),
             image: this.image.trim(),
+            ...(this.logToMlflow && this.mlflow()?.available ? { log_to_mlflow: true } : {}),
 
             batch_size: Number(this.batchSize),
             concurrency_range: this.concurrencyRange.trim(),
@@ -168,6 +181,7 @@ export class InstanceModelProfilePageComponent implements OnInit, OnDestroy {
         ),
       );
       if (generation !== this.generation) return;
+      this.logToMlflow = false;
       this.applyRun(run);
     } catch (error) {
       if (generation !== this.generation) return;
@@ -231,6 +245,8 @@ export class InstanceModelProfilePageComponent implements OnInit, OnDestroy {
       );
       if (generation !== this.generation || requestId !== this.statusRequest || this.busy()) return;
       this.statusError.set("");
+      this.mlflow.set(status.mlflow ?? null);
+      if (!status.mlflow?.available) this.logToMlflow = false;
       if (!this.image) this.image = status.default_image;
       const active = (status.active_run ?? null) as ModelPerfRunResponse | null;
       const latest = (status.latest_run ?? null) as ModelPerfRunResponse | null;

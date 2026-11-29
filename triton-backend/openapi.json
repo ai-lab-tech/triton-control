@@ -8245,6 +8245,37 @@
         ],
         "title": "AttemptDTO"
       },
+      "BenchmarkLoggingOption": {
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "title": "Available",
+            "default": false
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "default": ""
+          },
+          "derived_model": {
+            "type": "string",
+            "title": "Derived Model",
+            "default": ""
+          },
+          "source_model": {
+            "type": "string",
+            "title": "Source Model",
+            "default": ""
+          },
+          "source_url": {
+            "type": "string",
+            "title": "Source Url",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "BenchmarkLoggingOption"
+      },
       "BindingPolicy": {
         "properties": {
           "schema_version": {
@@ -10031,6 +10062,18 @@
             ],
             "title": "Model Uri"
           },
+          "candidate_inventory_digest": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Inventory Digest"
+          },
           "lineage": {
             "anyOf": [
               {
@@ -10056,6 +10099,16 @@
               }
             ],
             "title": "S3 Ca Certificate"
+          },
+          "s3_address_style": {
+            "type": "string",
+            "enum": [
+              "path",
+              "virtual",
+              "auto"
+            ],
+            "title": "S3 Address Style",
+            "default": "path"
           },
           "image": {
             "type": "string",
@@ -12464,6 +12517,177 @@
         ],
         "title": "InstancePods"
       },
+      "InstanceResourceUsage": {
+        "properties": {
+          "gpu_allocated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpu Allocated"
+          },
+          "gpu_shared": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpu Shared"
+          },
+          "desired_replicas": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desired Replicas"
+          },
+          "running_triton_containers": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Running Triton Containers"
+          },
+          "cpu_samples": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Samples"
+          },
+          "memory_samples": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Samples"
+          },
+          "cpu_limit_millicores": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Limit Millicores"
+          },
+          "memory_limit_bytes": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Limit Bytes"
+          },
+          "cpu_millicores": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Millicores"
+          },
+          "memory_bytes": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Bytes"
+          },
+          "workload_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workload Error"
+          },
+          "gpu_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpu Percent"
+          },
+          "gpu_memory_used_bytes": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpu Memory Used Bytes"
+          },
+          "gpu_memory_total_bytes": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpu Memory Total Bytes"
+          },
+          "gpu_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpu Error"
+          }
+        },
+        "type": "object",
+        "title": "InstanceResourceUsage"
+      },
       "InstanceS3ConfigDTO": {
         "properties": {
           "enabled": {
@@ -13089,6 +13313,28 @@
       },
       "ModelPerfRunResponse": {
         "properties": {
+          "mlflow_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mlflow State"
+          },
+          "mlflow_run_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mlflow Run Url"
+          },
           "id": {
             "type": "string",
             "title": "Id"
@@ -13220,6 +13466,16 @@
       },
       "ModelPerfStatusResponse": {
         "properties": {
+          "mlflow": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BenchmarkLoggingOption"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "active_run": {
             "anyOf": [
               {
@@ -15967,6 +16223,11 @@
       },
       "StartModelPerfRequest": {
         "properties": {
+          "log_to_mlflow": {
+            "type": "boolean",
+            "title": "Log To Mlflow",
+            "default": false
+          },
           "model_version": {
             "type": "string",
             "title": "Model Version"
@@ -16850,6 +17111,16 @@
               }
             ],
             "title": "Metrics Url"
+          },
+          "resource_usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InstanceResourceUsage"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "metrics_cpu": {
             "type": "number",

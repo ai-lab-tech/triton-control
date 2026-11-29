@@ -15,6 +15,7 @@ import {
   PodsService,
   UsersService,
 } from "../../../api/generated/index";
+import type { Instance } from "../instances.data";
 import { InstanceDetailPageComponent } from "./instance-detail-page.component";
 import {
   selectDetailInstance,
@@ -28,7 +29,7 @@ import {
   s3ConfigDisableRequested,
 } from "../../../state/instances-detail/instances-detail.actions";
 
-const MOCK_INSTANCE = {
+const MOCK_INSTANCE: Instance = {
   id: "7",
   name: "node-7",
   url: "http://localhost:8000",
@@ -40,11 +41,24 @@ const MOCK_INSTANCE = {
   healthReady: true,
   healthLastCheckedAt: "",
   healthError: "",
+  tritonVerifySsl: true,
+  tritonCaCertificate: "",
+  metricsUrl: "",
+  metricsLastCheckedAt: "",
+  metricsError: "",
+  deploymentRuntime: "",
+  deploymentNamespace: "",
+  deploymentName: "",
+  deploymentServiceName: "",
+  deploymentSecretName: "",
+  deploymentImage: "",
+  deploymentRepository: "",
+  deploymentBackend: "",
+  deploymentLog: "",
+  isSelfDeployed: false,
+  podStatuses: [],
   serverMetadata: { version: "1.0.0", platform: "linux" },
   qps: 0,
-  cpu: 0,
-  ram: 0,
-  gpu: 0,
   assignedUsers: [],
   s3: {
     enabled: true,
@@ -54,6 +68,9 @@ const MOCK_INSTANCE = {
     prefix: "p",
     accessKey: "ak",
     secretConfigured: true,
+    useHttps: true,
+    verifySsl: true,
+    caCertificate: "",
   },
   modelFiles: [],
   repositoryModels: [],
@@ -174,7 +191,10 @@ describe("InstanceDetailPageComponent", () => {
     // Arrange
     mockStore.overrideSelector(selectDetailInstance, {
       ...MOCK_INSTANCE,
-      repositoryModels: [{ name: "iris", version: "1", state: "READY", reason: "" }],
+      repositoryModels: [
+        { name: "iris", version: "2", state: "READY", reason: "" },
+        { name: "other", version: "1", state: "READY", reason: "" },
+      ],
     } as any);
     const fixture = TestBed.createComponent(InstanceDetailPageComponent);
 
@@ -184,8 +204,10 @@ describe("InstanceDetailPageComponent", () => {
     // Assert
     const page = fixture.nativeElement as HTMLElement;
     expect(page.querySelector(".page-title")?.textContent).toContain("node-7");
-    expect(page.querySelector(".detail-stats")?.textContent).toContain("1 / 1");
-    expect(page.querySelector(".detail-stats")?.textContent).toContain("Not configured");
+    expect(page.querySelector(".detail-stats")?.textContent).toContain("2 / 2");
+    const inference = page.querySelector<HTMLAnchorElement>(".hero-actions a.hero-secondary-btn");
+    expect(inference?.textContent).toContain("Test inference · iris (v2)");
+    expect(inference?.getAttribute("href")).toBe("/instances/7/models/iris/versions/2/infer");
     const shortcut = Array.from(page.querySelectorAll("a")).find((link) =>
       link.textContent.includes("Prepare for production"),
     );
@@ -203,6 +225,32 @@ describe("InstanceDetailPageComponent", () => {
     component.stepReplicas(-1, DECLARED_STATE);
     expect(component.desiredReplicas).toBeNull();
   });
+
+  for (const { version, canProfile, expected } of [
+    { version: "", canProfile: true, expected: false },
+    { version: "1", canProfile: false, expected: false },
+    { version: "1", canProfile: true, expected: true },
+  ]) {
+    it(`determines the S3 entry point for version "${version}" and Perf access ${canProfile}`, () => {
+      // Arrange
+      TestBed.inject(InstallationService).snapshot.set({
+        mode: "development",
+        explanation: "Development",
+        capabilities: { development_jobs: canProfile },
+      });
+      mockStore.overrideSelector(selectDetailInstance, {
+        ...MOCK_INSTANCE,
+        repositoryModels: [{ name: "iris", version, state: "READY", reason: "" }],
+      });
+      const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+
+      // Act
+      const hasTarget = fixture.componentInstance.hasProfileTarget();
+
+      // Assert
+      expect(hasTarget).toBe(expected);
+    });
+  }
 
   it("summarizes repeated pod states without losing readiness information", () => {
     // Arrange

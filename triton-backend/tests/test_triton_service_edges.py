@@ -6,7 +6,7 @@ import json
 import unittest
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from google.protobuf import text_format
 
@@ -170,6 +170,7 @@ class TritonInstanceEdgeTests(unittest.IsolatedAsyncioTestCase):
             triton_verify_ssl=False,
             triton_ca_certificate="",
             metrics_url=None,
+            resource_usage=None,
             metrics_cpu=0.0,
             metrics_ram=0.0,
             metrics_gpu=0.0,
@@ -217,7 +218,7 @@ class TritonInstanceEdgeTests(unittest.IsolatedAsyncioTestCase):
             "app.services.triton.instances.entity_to_dto",
             return_value=instance,
         ):
-            result = await triton_instances.update_instance(request, SimpleNamespace(), {"role": "admin"}, 1)
+            result = await triton_instances.update_instance(request, Mock(), {"role": "admin"}, 1)
 
         # Assert
         self.assertIs(result, instance)
@@ -349,9 +350,16 @@ class TritonModelEdgeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("model broken", str(unload_error.exception))
 
     async def test_InferModel_EmptyPayload_RaisesBadRequest(self):
-        # Act / Assert
-        with self.assertRaises(BadRequestError):
-            await triton_models.infer_model(SimpleNamespace(), {}, 1, "m", "1", b"", "application/json")
+        instance = TritonInstanceEntity(name="triton", url="http://triton")
+        with (
+            patch.object(triton_models, "get_instance_or_404", return_value=instance) as resolve,
+            patch.object(triton_models, "TritonService") as service,
+            self.assertRaisesRegex(BadRequestError, "Request body is required"),
+        ):
+            await triton_models.infer_model(SimpleNamespace(), {"role": "admin"}, 1, "m", "1", b"", "application/json")
+
+        resolve.assert_called_once()
+        service.assert_not_called()
 
     def test_TritonInferenceTimeoutSeconds_DefaultAndEnvOverride(self):
         # Act / Assert

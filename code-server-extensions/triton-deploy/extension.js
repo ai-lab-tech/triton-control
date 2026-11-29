@@ -1,11 +1,10 @@
+const crypto = require("node:crypto");
 const fs = require("fs");
-const crypto = require("crypto");
-const http = require("http");
-const https = require("https");
 const path = require("path");
 const vscode = require("vscode");
 const { endpointPayload } = require("./endpoint-config");
 const profileApi = require("./profile-api");
+const s3Client = require("./s3-client");
 const {
   ENSEMBLE_PRESETS,
   TEMPLATES,
@@ -443,6 +442,16 @@ async function resolveSourceFolder(resource) {
   return selection?.[0]?.fsPath || "";
 }
 
+async function submitWorkspaceDeployment(payload) {
+  const token = process.env.TRITON_CONTROL_TOKEN;
+  if (!token) return { type: "createDeployment", payload };
+  // Only the extension host has access to the managed workspace credential.
+  const result = await profileApi.requestJson(process.env.TRITON_CONTROL_URL, "/api/deployments", {
+    token, body: payload, timeoutMs: 120000, failureHint: "Could not create the workspace deployment.",
+  });
+  return { type: "deploymentResult", instanceId: result.instance_id };
+}
+
 function openDeployPanel(context, initial) {
   const panel = vscode.window.createWebviewPanel(
     "tritonControlDeploy",
@@ -475,10 +484,7 @@ function openDeployPanel(context, initial) {
             });
           },
         );
-        panel.webview.postMessage({
-          type: "createDeployment",
-          payload: deploymentPayload(form),
-        });
+        panel.webview.postMessage(await submitWorkspaceDeployment(deploymentPayload(form)));
       } catch (error) {
         const messageText = error instanceof Error ? error.message : String(error);
         panel.webview.postMessage({ type: "error", text: messageText });
@@ -611,27 +617,22 @@ async function promptValue(prompt, value, required, password = false) {
 
 function showSimpleUploadResult(form) {
   const payload = deploymentPayload(form);
-  const displayPayload = {
-    ...payload,
-    s3_secret_key: payload.s3_secret_key ? "<redacted>" : "",
-  };
   outputChannel.clear();
   outputChannel.appendLine("Triton model repository upload complete.");
   outputChannel.appendLine("");
   outputChannel.appendLine("Use Add Deployment in Triton Control with these values:");
   outputChannel.appendLine(`Deployment name: ${form.deploymentName}`);
   outputChannel.appendLine(`Image: ${form.image}`);
-  outputChannel.appendLine(`Model repository: ${payload.s3_url}`);
+  outputChannel.appendLine(`Model repository: ${deploymentS3Url(form)}`);
   outputChannel.appendLine(`S3 endpoint: ${form.endpoint}`);
   outputChannel.appendLine(`S3 bucket: ${form.bucket}`);
-  outputChannel.appendLine(`Repository prefix: ${form.prefix}`);
+  outputChannel.appendLine(`Repository prefix: ${targetPrefix(form)}`);
   outputChannel.appendLine(`Model name: ${form.modelName}`);
   outputChannel.appendLine(`Model control: ${form.modelControlMode}`);
   outputChannel.appendLine(`Repository sync: ${form.repositorySyncMode}`);
-  outputChannel.appendLine("S3 credentials: use the same access key and secret entered in the wizard.");
   outputChannel.appendLine("");
-  outputChannel.appendLine("JSON payload reference with secret redacted:");
-  outputChannel.appendLine(JSON.stringify(displayPayload, null, 2));
+  outputChannel.appendLine("JSON payload reference:");
+  outputChannel.appendLine(JSON.stringify(payload, null, 2));
   outputChannel.show(true);
   vscode.window.showInformationMessage(
     "Repository uploaded. Finish the deployment from Triton Control Add Deployment using the shown S3 target.",
@@ -840,6 +841,7 @@ function normalizeForm(form) {
   return {
     sourceFolder: String(form.sourceFolder || ""),
     profileId: String(form.profileId || "").trim(),
+    profilePrefix: cleanPrefix(String(form.profilePrefix || "")),
     profileName: String(form.profileName || "").trim(),
     deploymentName: String(form.deploymentName || "").trim(),
     image: String(form.image || "").trim(),
@@ -930,14 +932,18 @@ async function uploadRepository(sourceFolder, form, report) {
   }
   const basePrefix = targetPrefix(form);
   const layout = repositoryLayout(sourceFolder, form.modelName);
+  const inventory = [];
   for (let index = 0; index < files.length; index += 1) {
     const file = files[index];
     const relative = toS3Path(path.relative(layout.relativeRoot, file));
     const key = [basePrefix, layout.modelFolderName, relative].filter(Boolean).join("/");
     const displayPath = [layout.modelFolderName, relative].filter(Boolean).join("/");
     report(`${index + 1}/${files.length} ${displayPath}`, 100 / files.length);
-    await putS3Object(form, key, file);
+    const entry = await putS3Object(form, key, file);
+    inventory.push({ digest: entry.digest, path: displayPath, size: entry.size });
   }
+  inventory.sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path)));
+  form.candidateInventoryDigest = "sha256:" + crypto.createHash("sha256").update(JSON.stringify({ files: inventory, schema_version: 1 })).digest("hex");
 }
 
 function repositoryLayout(sourceFolder, modelName) {
@@ -955,146 +961,20 @@ function repositoryLayout(sourceFolder, modelName) {
 }
 
 async function putS3Object(form, key, filePath) {
-  const endpoint = new URL(form.endpoint);
-  const fileSize = fs.statSync(filePath).size;
-  const payloadHash = await sha256FileHex(filePath);
-  const encodedKey = key.split("/").map(encodeURIComponent).join("/");
-  const pathName = form.forcePathStyle
-    ? `/${encodeURIComponent(form.bucket)}/${encodedKey}`
-    : `/${encodedKey}`;
-  const host = form.forcePathStyle ? endpoint.host : `${form.bucket}.${endpoint.host}`;
-  const now = new Date();
-  const amzDate = toAmzDate(now);
-  const dateStamp = amzDate.slice(0, 8);
-  const headers = {
-    host,
-    "x-amz-content-sha256": payloadHash,
-    "x-amz-date": amzDate,
-  };
-  const authorization = s3Authorization({
-    accessKeyId: form.accessKeyId,
-    secretAccessKey: form.secretAccessKey,
-    region: form.region,
-    dateStamp,
-    amzDate,
-    method: "PUT",
-    pathName,
-    headers,
-    payloadHash,
-  });
-  await sendHttpRequest(endpoint, {
-    method: "PUT",
-    host,
-    pathName,
-    headers: {
-      ...headers,
-      authorization,
-      "content-length": String(fileSize),
+  return s3Client.upload(
+    {
+      endpoint: form.endpoint,
+      bucket: form.bucket,
+      region: form.region || "us-east-1",
+      access_key: form.accessKeyId,
+      secret_key: form.secretAccessKey,
+      force_path_style: form.forcePathStyle !== false,
+      ca_certificate: form.s3CaCertificate || "",
     },
-    body: fs.createReadStream(filePath),
-    tlsRejectUnauthorized: false,
-  });
-}
-
-function s3Authorization({
-  accessKeyId,
-  secretAccessKey,
-  region,
-  dateStamp,
-  amzDate,
-  method,
-  pathName,
-  headers,
-  payloadHash,
-}) {
-  const signedHeaders = Object.keys(headers).sort().join(";");
-  const canonicalHeaders = Object.keys(headers)
-    .sort()
-    .map((name) => `${name}:${headers[name]}\n`)
-    .join("");
-  const canonicalRequest = [
-    method,
-    pathName,
-    "",
-    canonicalHeaders,
-    signedHeaders,
-    payloadHash,
-  ].join("\n");
-  const credentialScope = `${dateStamp}/${region}/s3/aws4_request`;
-  const stringToSign = [
-    "AWS4-HMAC-SHA256",
-    amzDate,
-    credentialScope,
-    sha256Hex(canonicalRequest),
-  ].join("\n");
-  const signingKey = hmac(
-    hmac(hmac(hmac(`AWS4${secretAccessKey}`, dateStamp), region), "s3"),
-    "aws4_request",
+    key,
+    filePath,
+    { overwrite: true, inventoryReceipt: true },
   );
-  const signature = hmacHex(signingKey, stringToSign);
-  return `AWS4-HMAC-SHA256 Credential=${accessKeyId}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
-}
-
-function sendHttpRequest(endpoint, request) {
-  const client = endpoint.protocol === "https:" ? https : http;
-  return new Promise((resolve, reject) => {
-    const req = client.request(
-      {
-        protocol: endpoint.protocol,
-        hostname: request.host.split(":")[0],
-        port: endpoint.port || (endpoint.protocol === "https:" ? 443 : 80),
-        method: request.method,
-        path: request.pathName,
-        headers: request.headers,
-        rejectUnauthorized: request.tlsRejectUnauthorized,
-      },
-      (res) => {
-        const chunks = [];
-        res.on("data", (chunk) => chunks.push(chunk));
-        res.on("end", () => {
-          const body = Buffer.concat(chunks).toString("utf8");
-          if (res.statusCode >= 200 && res.statusCode < 300) {
-            resolve();
-            return;
-          }
-          reject(new Error(`S3 upload failed with HTTP ${res.statusCode}: ${body}`));
-        });
-      },
-    );
-    req.on("error", reject);
-    if (request.body && typeof request.body.pipe === "function") {
-      request.body.on("error", (error) => req.destroy(error));
-      request.body.pipe(req);
-      return;
-    }
-    req.end(request.body);
-  });
-}
-
-function toAmzDate(date) {
-  return date.toISOString().replace(/[:-]|\.\d{3}/g, "");
-}
-
-function sha256Hex(value) {
-  return crypto.createHash("sha256").update(value).digest("hex");
-}
-
-function sha256FileHex(filePath) {
-  return new Promise((resolve, reject) => {
-    const hash = crypto.createHash("sha256");
-    const stream = fs.createReadStream(filePath);
-    stream.on("data", (chunk) => hash.update(chunk));
-    stream.on("error", reject);
-    stream.on("end", () => resolve(hash.digest("hex")));
-  });
-}
-
-function hmac(key, value) {
-  return crypto.createHmac("sha256", key).update(value).digest();
-}
-
-function hmacHex(key, value) {
-  return crypto.createHmac("sha256", key).update(value).digest("hex");
 }
 
 function listFiles(root) {
@@ -1130,7 +1010,9 @@ async function resolveDeploymentProfile(form) {
   const profiles = await deploymentProfiles();
   const profile = profiles.find((item) => String(item.id) === String(form.profileId));
   if (!profile) throw new Error("Select an admin-configured S3 profile.");
+  const profilePrefix = cleanPrefix(profile.prefix || "");
   return { ...form, endpoint: profile.endpoint, bucket: profile.bucket, region: profile.region,
+    profilePrefix,
     accessKeyId: profile.access_key, secretAccessKey: profile.secret_key,
     s3CaCertificate: profile.ca_certificate || "", forcePathStyle: profile.force_path_style !== false };
 }
@@ -1141,6 +1023,7 @@ function deploymentPayload(form) {
     image: form.image,
     s3_profile_id: Number(form.profileId),
     repository_prefix: targetPrefix(form),
+    ...(form.candidateInventoryDigest ? { candidate_inventory_digest: form.candidateInventoryDigest } : {}),
     model_control_mode: form.modelControlMode,
     repository_sync_mode: form.repositorySyncMode,
     repository_poll_secs: form.repositoryPollSecs > 0 ? form.repositoryPollSecs : 15,
@@ -1173,7 +1056,16 @@ function deploymentS3Url(form) {
 }
 
 function targetPrefix(form) {
-  return cleanPrefix([form.prefix, form.deploymentName].filter(Boolean).join("/"));
+  const scopeRoot = cleanPrefix(form.profilePrefix || "");
+  const requestedBase = cleanPrefix(form.prefix || "") || scopeRoot;
+  if (
+    scopeRoot &&
+    requestedBase !== scopeRoot &&
+    !requestedBase.startsWith(`${scopeRoot}/`)
+  ) {
+    throw new Error("Repository prefix is outside the selected S3 profile scope.");
+  }
+  return cleanPrefix([requestedBase, form.deploymentName].filter(Boolean).join("/"));
 }
 
 function cleanPrefix(value) {
@@ -1409,30 +1301,34 @@ function renderHtml(webview, nonce, initial) {
         statusEl.textContent = message.text;
         return;
       }
-      if (message.type === 'createDeployment') {
+      if (message.type === 'createDeployment' || message.type === 'deploymentResult') {
         statusEl.textContent = 'Creating Triton Control deployment...';
         try {
-          const response = await fetch('/api/deployments', {
-            method: 'POST',
-            credentials: 'include',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(message.payload),
-          });
-          const body = await response.json().catch(() => ({}));
-          if (!response.ok) {
-            const detail = Array.isArray(body.detail)
-              ? body.detail.map(item => item.msg || 'Invalid request').join('; ')
-              : body.detail;
-            throw new Error(detail || 'Failed to create deployment.');
+          let instanceId = message.instanceId;
+          if (message.type === 'createDeployment') {
+            const response = await fetch('/api/deployments', {
+              method: 'POST',
+              credentials: 'include',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(message.payload),
+            });
+            const body = await response.json().catch(() => ({}));
+            if (!response.ok) {
+              const detail = Array.isArray(body.detail)
+                ? body.detail.map(item => item.msg || 'Invalid request').join('; ')
+                : body.detail;
+              throw new Error(detail || 'Failed to create deployment.');
+            }
+            instanceId = body.instance_id;
           }
           statusEl.className = 'status success';
           form.elements.basicAuthPassword.value = '';
-          statusEl.textContent = 'Deployment created. Instance id: ' + body.instance_id;
-          await notifyDeploymentNavigation(body.instance_id);
+          statusEl.textContent = 'Deployment created. Instance id: ' + instanceId;
+          await notifyDeploymentNavigation(instanceId);
           const navigationMessage = {
             source: 'triton-control-deploy',
             type: 'deploymentCreated',
-            instanceId: body.instance_id,
+            instanceId: instanceId,
           };
           postToHostFrames(navigationMessage);
         } catch (error) {

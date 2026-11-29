@@ -111,6 +111,7 @@ def init_db() -> None:
         UserTeamEntity,
         WorkflowS3CredentialEntity,
     )
+    from app.db.s3_credentials import migrate_legacy_credentials
     from app.db.schema import create_tables
 
     create_tables(engine)
@@ -124,6 +125,7 @@ def init_db() -> None:
     _migrate_perf_analyzer_table()
     _migrate_s3_profiles_table()
     _migrate_s3_profile_name_uniqueness()
+    migrate_legacy_credentials(engine)
     _migrate_mlflow_table()
     _migrate_workflow_s3_profile_links()
     _migrate_deployment_policy_table()
@@ -199,6 +201,7 @@ def _migrate_triton_instances_table() -> None:
         conn.execute(text(
             "ALTER TABLE IF EXISTS triton_instances ADD COLUMN IF NOT EXISTS preparation_task_id VARCHAR"
         ))
+        conn.execute(text("ALTER TABLE IF EXISTS triton_instances ADD COLUMN IF NOT EXISTS perf_candidate JSON"))
         conn.execute(text("ALTER TABLE IF EXISTS triton_instances ADD COLUMN IF NOT EXISTS mlflow_model_uri VARCHAR"))
         conn.execute(text("ALTER TABLE IF EXISTS triton_instances ADD COLUMN IF NOT EXISTS mlflow_model_name VARCHAR"))
         conn.execute(
@@ -281,6 +284,7 @@ def _migrate_triton_instances_table() -> None:
                 """
             )
         )
+        conn.execute(text("ALTER TABLE IF EXISTS triton_instances ADD COLUMN IF NOT EXISTS resource_usage JSON"))
         conn.execute(
             text(
                 """
@@ -390,6 +394,11 @@ def _migrate_triton_instances_table() -> None:
 def _migrate_perf_analyzer_table() -> None:
     """Apply lightweight schema migration for perf_analyzer."""
     with engine.begin() as conn:
+        conn.execute(text("""ALTER TABLE IF EXISTS model_perf_jobs
+            ADD COLUMN IF NOT EXISTS mlflow_snapshot JSON,
+            ADD COLUMN IF NOT EXISTS mlflow_state VARCHAR,
+            ADD COLUMN IF NOT EXISTS mlflow_run_id VARCHAR,
+            ADD COLUMN IF NOT EXISTS mlflow_retry_at TIMESTAMP"""))
         conn.execute(
             text(
                 """
