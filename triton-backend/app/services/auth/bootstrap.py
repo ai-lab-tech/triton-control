@@ -58,6 +58,10 @@ def bootstrap_register(request: BootstrapRegisterRequest, session: Session) -> U
     if users.count(session) > 0:
         raise BadRequestError("Initial setup is already complete")
 
+    return create_first_admin(request, session)
+
+
+def create_first_admin(request: BootstrapRegisterRequest, session: Session) -> UserDTO:
     email = request.email
     name = (request.name or "").strip() or (email.split("@", 1)[0] or "Admin")
     entity = users.create(

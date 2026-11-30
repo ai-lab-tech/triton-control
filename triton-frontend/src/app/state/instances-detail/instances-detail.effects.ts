@@ -233,11 +233,10 @@ export class InstancesDetailEffects {
     if (!instanceName) {
       return of<InstanceAssignedUser[]>([]);
     }
-    return this.usersApi.listUsersApiAuthUsersGet().pipe(
+    return this.usersApi.listUsersApiAuthUsersGet(instanceName).pipe(
       map((rows) => {
         const users = rows as UserDTO[];
         return users
-          .filter((row) => (row.assigned_instances ?? []).includes(instanceName))
           .map((row) => ({
             name: row.name ?? row.email ?? "",
             role: normalizeRoleLabel(row.role),

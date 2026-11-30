@@ -53,6 +53,15 @@ def granted_instance_names(session: Session, user_id: int) -> list[str]:
     ).all())
 
 
+def granted_viewer_ids(session: Session, instance_name: str) -> set[int]:
+    return set(session.exec(
+        select(AccessGroupMemberEntity.user_id)
+        .join(AccessGroupInstanceEntity, col(AccessGroupInstanceEntity.group_id) == AccessGroupMemberEntity.group_id)
+        .join(TritonInstanceEntity)
+        .where(TritonInstanceEntity.name == instance_name)
+    ).all())
+
+
 def targets_exist(session: Session, user_ids: set[int], instance_ids: set[int]) -> bool:
     users = session.exec(select(UserEntity.id).where(col(UserEntity.id).in_(user_ids))).all()
     instances = session.exec(

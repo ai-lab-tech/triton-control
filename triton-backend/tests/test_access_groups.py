@@ -72,6 +72,20 @@ class AccessGroupsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()
 
+    async def test_instance_assignees_include_direct_and_inherited_viewers_once(self):
+        await self._create("First")
+        await self._create("Second")
+
+        async def assignees(name):
+            response = await self.client.get("/api/auth/users", params={"instance_name": name})
+            self.assertEqual(response.status_code, 200, response.text)
+            return [row["id"] for row in response.json()]
+
+        self.assertCountEqual(await assignees("direct"), [self.user_id, self.local_id])
+        self.assertEqual(await assignees("inherited"), [self.user_id])
+        self.mode.return_value = "development"
+        self.assertEqual(await assignees("inherited"), [])
+
     async def test_overlapping_grants_and_final_revocation(self):
         # Arrange
         first, second = await self._create("First"), await self._create("Second")

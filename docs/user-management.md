@@ -24,6 +24,17 @@ Changing a user's role from the Users page also activates a pending account.
 - **Prod:** A cluster operator must provision the first local admin before login.
   The sign-in page explains this and blocks sign-up until an admin exists.
 
+With OIDC disabled, wait for the application deployment to become ready. From a
+cluster operator account with pod exec access, substitute the team namespace,
+application deployment name, and admin email:
+
+```sh
+kubectl -n TEAM_NAMESPACE exec -it deployment/APP_DEPLOYMENT -c app -- python -m scripts.provision_first_admin --email admin@example.com
+```
+
+Enter the password twice at the hidden prompts, then sign in with those credentials.
+The command refuses to overwrite an account or create a second local administrator.
+
 After signing in, manage additional accounts in **User Management**.
 
 ## Add A Local Email/Password User

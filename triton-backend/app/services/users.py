@@ -17,10 +17,11 @@ from typing import Any
 
 from sqlmodel import Session
 
+from app.core import installation_policy
 from app.core.access_control import require_admin
 from app.exceptions import ConflictError, NotFoundError
 from app.mappers import user_entity_to_dto
-from app.repositories import account_lifecycle, users
+from app.repositories import access_groups, account_lifecycle, users
 from app.schemas import UpdateUserInstancesRequest, UpdateUserRoleRequest, UserDTO
 
 
@@ -31,8 +32,10 @@ def get_user_or_404(session: Session, user_id: int) -> Any:
     return row
 
 
-def list_users(session: Session, claims: dict[str, Any]) -> list[UserDTO]:
+def list_users(session: Session, claims: dict[str, Any], instance_name: str | None = None) -> list[UserDTO]:
     require_admin(claims)
+    inherited = (access_groups.granted_viewer_ids(session, instance_name)
+                 if instance_name is not None and installation_policy.mode() == "production" else set())
     pending_invitation_user_ids = account_lifecycle.list_user_ids_with_pending_invitations(session)
     return [
         user_entity_to_dto(
@@ -40,6 +43,8 @@ def list_users(session: Session, claims: dict[str, Any]) -> list[UserDTO]:
             invitation_pending=row.id in pending_invitation_user_ids,
         )
         for row in users.list_all(session)
+        if instance_name is None or instance_name in (row.assigned_instances or [])
+        or (row.role.strip().lower() == "viewer" and row.id in inherited)
     ]
 
 

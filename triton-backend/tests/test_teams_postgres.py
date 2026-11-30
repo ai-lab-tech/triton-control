@@ -47,6 +47,30 @@ class TeamPostgresTests(unittest.TestCase):
             ])
             session.commit()
 
+    def test_operator_can_provision_and_log_in_to_empty_production_database(self):
+        from app.schemas import LoginRequest
+        from app.services.auth.local_auth import login
+        from scripts import provision_first_admin as command
+
+        create_tables(self.engine)
+        email = "operator@example.test"
+        password = "OperatorPassword123!"
+        with (
+            patch("sys.argv", ["provision_first_admin", "--email", email]),
+            patch.object(command, "session_factory", side_effect=lambda: Session(self.engine)),
+            patch.object(command, "getpass", return_value=password),
+            patch.object(command.installation_policy, "mode", return_value="production"),
+            patch.dict(os.environ, {"OIDC_CONFIG_SOURCE": "db", "JWT_SECRET": "operator-test-key"}),
+        ):
+            command.main()
+            with Session(self.engine) as session:
+                result = login(LoginRequest(email=email, password=password), session)
+                self.assertEqual(result.user.role.lower(), "admin")
+                self.assertTrue(result.access_token)
+            with self.assertRaises(SystemExit) as refused:
+                command.main()
+            self.assertEqual(refused.exception.code, 1)
+
     def test_concurrent_full_startup_and_repeat_upgrade_preserve_existing_users(self):
         # Arrange: emulate a pre-team installation with existing user data.
         UserEntity.__table__.create(self.engine)

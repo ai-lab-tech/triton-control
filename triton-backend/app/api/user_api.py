@@ -33,8 +33,11 @@ protected_router = router
 
 @router.get("/users", response_model=List[UserDTO])
 @translate_app_errors
-def list_users(session: Session = Depends(get_session), claims: dict[str, Any] = Depends(get_claims)) -> List[UserDTO]:
-    return user_service.list_users(session, claims)
+def list_users(
+    session: Session = Depends(get_session), claims: dict[str, Any] = Depends(get_claims),
+    instance_name: str | None = None,
+) -> List[UserDTO]:
+    return user_service.list_users(session, claims, instance_name)
 
 
 @router.delete("/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
