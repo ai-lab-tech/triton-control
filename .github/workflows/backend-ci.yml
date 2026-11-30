@@ -76,10 +76,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - uses: helm/kind-action@v1.12.0
+      - uses: helm/kind-action@v1.15.2
         with:
           install_only: true
           version: v0.33.0
+          kubectl_version: v1.31.4
       - name: Install qualification tools
         run: pip install -e './triton-backend[dev]'
       - name: Qualify the actual pinned helper and read-only Kubernetes mount
@@ -133,10 +134,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - uses: helm/kind-action@v1.12.0
+      - uses: helm/kind-action@v1.15.2
         with:
           install_only: true
           version: v0.33.0
+          kubectl_version: v1.31.4
       - name: Create isolated Kubernetes test cluster
         run: kind create cluster --name pods-contract --image kindest/node:v1.37.0 --kubeconfig "$RUNNER_TEMP/pods-kubeconfig" --wait 60s
       - name: Install backend
@@ -173,7 +175,10 @@ jobs:
       - name: Install backend
         working-directory: triton-backend
         run: pip install -e ".[dev]"
-      - uses: helm/kind-action@v1.12.0
+      - uses: helm/kind-action@v1.15.2
+        with:
+          version: v0.26.0
+          kubectl_version: v1.31.4
       - name: Verify teams, operations and deployment recovery on PostgreSQL and Kubernetes
         working-directory: triton-backend
         env:
@@ -333,9 +338,11 @@ jobs:
         with:
           python-version: "3.12"
       - uses: azure/setup-helm@v4.3.0
-      - uses: helm/kind-action@v1.12.0
+      - uses: helm/kind-action@v1.15.2
         with:
           install_only: true
+          version: v0.26.0
+          kubectl_version: v1.31.4
       - name: Test code-server connections to MLflow and Argo
         run: bash triton-backend/scripts/ci_workspace_connections.sh
 
