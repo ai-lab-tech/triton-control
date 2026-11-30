@@ -189,11 +189,14 @@ def overview(session: Session, claims: dict[str, Any], task: UUID) -> dict[str, 
     options, missing = choices(session, claims, task)
     history = attempts.history(session, claims, task, 25, 0)
     # Recent history is paged. A selected candidate may have last run much earlier.
+    recent_ids = {attempt.id for attempt in history}
     latest = {}
     for row in operations.latest_validation_results(session, task):
         key = "sha256:" + row.payload_hash
         if key in options and passing_evidence(options[key], dto(row)):
             latest[key] = row.id
+            if row.id not in recent_ids:
+                history.append(dto(row))
     return {
         "missing": missing,
         "choices": [

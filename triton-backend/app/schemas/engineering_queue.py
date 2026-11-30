@@ -19,6 +19,8 @@ class TaskActions(BaseModel):
     claim: bool = False
     release: bool = False
     request_information: bool = False
+    read_validation: bool = False
+    submit_validation: bool = False
     open_workspace: bool = False
 
 class QueueEntry(BaseModel):

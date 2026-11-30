@@ -170,8 +170,9 @@ function registerServingBuild(context, vscode) {
         ...manifest.criteria.map(c => [c.metric, c.operator, c.threshold, c.unit].join(" "))].join(" · "),
     }));
     for (const run of state.attempts) {
+      const passing = state.choices.find(choice => choice.passingAttempt === run.id);
       const changed = run.result.manifestDigest && !state.choices.some(choice => choice.identity === run.result.manifestDigest);
-      options.push({label: run.state + " · " + run.id, description: changed ? "Previous inputs" : "", run});
+      options.push({label: run.state + " · " + run.id, description: passing ? "Passing report · " + passing.label : changed ? "Previous inputs" : "", run});
     }
     if (state.missing.length) await vscode.window.showInformationMessage(state.missing.join(" "));
     if (!options.length) return;

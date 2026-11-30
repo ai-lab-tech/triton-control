@@ -16615,6 +16615,16 @@
             "title": "Request Information",
             "default": false
           },
+          "read_validation": {
+            "type": "boolean",
+            "title": "Read Validation",
+            "default": false
+          },
+          "submit_validation": {
+            "type": "boolean",
+            "title": "Submit Validation",
+            "default": false
+          },
           "open_workspace": {
             "type": "boolean",
             "title": "Open Workspace",

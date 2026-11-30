@@ -23,7 +23,7 @@
   </header>
   <div class="task-grid">
     <div class="task-body card">
-      @if (item.actions.request_information) {
+      @if (item.actions.read_validation) {
         <section>
           <h2>Validate model</h2>
           @if (validationError()) {
@@ -54,7 +54,14 @@
                     <p>{{ model.name }} · Triton versions {{ model.versions.join(", ") }}</p>
                   }
                   @if (choice.passingAttempt) {
-                    <p>Validation passed for these exact model and evaluation inputs.</p>
+                    <details>
+                      <summary>Open passing report</summary>
+                      @for (run of state.attempts; track run.id) {
+                        @if (run.id === choice.passingAttempt) {
+                          <pre>{{ run.result["report"] | json }}</pre>
+                        }
+                      }
+                    </details>
                   }
                   <p>
                     Runtime image <code>{{ choice.manifest.image }}</code>
@@ -71,9 +78,11 @@
                   }
                 }
               }
-              <button mat-flat-button [disabled]="validating()" (click)="checkValidation(true)">
-                Validate model
-              </button>
+              @if (item.actions.submit_validation) {
+                <button mat-flat-button [disabled]="validating()" (click)="checkValidation(true)">
+                  Validate model
+                </button>
+              }
             }
             @for (run of state.attempts; track run.id) {
               <details>

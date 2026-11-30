@@ -18,7 +18,7 @@ from app.db.database import get_session
 from app.repositories.operations import VALIDATION_KIND
 from app.schemas.preparation import TaskCreate, TaskRevision
 from app.services import preparation
-from app.services.candidate_validation import execution
+from app.services.candidate_validation import execution, workspace
 from app.services.candidate_validation.workspace import Evaluation
 from app.services.candidates.artifacts import S3ArtifactStore
 from app.services.operations import service
@@ -28,6 +28,24 @@ from tests.test_candidate_validation import bound_manifest
 
 
 class WorkspaceValidationTests(CandidateFixture, unittest.TestCase):
+    def test_current_passing_report_outside_recent_history_is_included_once(self):
+        older = SimpleNamespace(id="older", payload_hash="a")
+        recent = [SimpleNamespace(id=str(i), payload_hash=str(i)) for i in range(25)]
+        rows = [older, recent[0]]
+        options = {"sha256:" + row.payload_hash: SimpleNamespace(
+            label="profile", candidate="candidate", manifest=bound_manifest()[0]
+        ) for row in rows}
+        with (
+            patch.object(workspace, "choices", return_value=(options, [])),
+            patch.object(workspace.attempts, "history", return_value=recent.copy()),
+            patch.object(workspace.operations, "latest_validation_results", return_value=rows),
+            patch.object(workspace, "passing_evidence", return_value=True),
+            patch.object(workspace, "dto", side_effect=lambda row: row),
+        ):
+            result = workspace.overview(self.session, self.engineer, uuid4())
+        self.assertEqual(result["attempts"], [*recent, older])
+        self.assertEqual({choice["passingAttempt"] for choice in result["choices"]}, {"older", "0"})
+
     def test_reopen_duplicate_stale_and_foreign_workspace(self):
         task = preparation.create_task(self.session, self.admin, TaskCreate(title="Validate iris"))
         task = preparation.claim(self.session, self.engineer, task.id, TaskRevision(expected_revision=1))

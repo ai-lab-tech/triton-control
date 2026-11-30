@@ -51,6 +51,9 @@ def _entries(session: Session, claims: dict[str, Any], rows: list[TaskDTO]) -> l
             actions=TaskActions(claim=mutable and member and task.assignee_user_id is None,
                                 release=mutable and task.assignee_user_id is not None and (assigned or admin),
                                 request_information=mutable and (assigned or admin),
+                                read_validation=admin or assigned,
+                                submit_validation=(admin and task.state not in {"cancelled", "awaiting_information"}
+                                                   or assigned and task.state == "claimed"),
                                 open_workspace=(mutable and assigned
                                                 and (snapshot is not None or not task.has_blocking_inputs))),
         ))

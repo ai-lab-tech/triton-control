@@ -37,7 +37,14 @@ const entry: Overview = {
   team_name: "Engineering",
   submitter_name: "Scientist",
   assignee_name: null,
-  actions: { claim: true, release: false, request_information: false, open_workspace: false },
+  actions: {
+    claim: true,
+    release: false,
+    request_information: false,
+    open_workspace: false,
+    read_validation: false,
+    submit_validation: false,
+  },
   candidates: [],
 };
 const instance = {
@@ -251,7 +258,7 @@ describe("Engineering preparation workflow", () => {
     http.expectOne("/api/preparation-tasks/task-1/overview").flush(value);
     await Promise.resolve();
     await Promise.resolve();
-    if (value.actions.request_information)
+    if (value.actions.read_validation)
       http.expectOne("/api/preparation-tasks/task-1/workspace-validation").flush({
         choices: [],
         missing: ["Save a model candidate to this task first."],
@@ -261,9 +268,51 @@ describe("Engineering preparation workflow", () => {
     http.expectOne("/api/preparation-tasks/task-1/events?limit=50&offset=0").flush([]);
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
   }
+  for (const state of ["cancelled", "awaiting_information"] as const) {
+    it(`keeps validation reports readable without offering submission when ${state}`, async () => {
+      const fixture = TestBed.createComponent(PreparationDetailComponent);
+      await finishDetailLoad({
+        ...entry,
+        task: { ...entry.task, state },
+        actions: {
+          ...entry.actions,
+          request_information: state === "awaiting_information",
+          read_validation: true,
+        },
+      });
+      const refresh = fixture.componentInstance.checkValidation();
+      http.expectOne("/api/preparation-tasks/task-1/workspace-validation").flush({
+        missing: [],
+        choices: [
+          {
+            identity: "selected",
+            label: "CPU",
+            candidateDigest: "sha256:candidate",
+            passingAttempt: "old-run",
+            manifest: { startup: { models: [] }, dataset: {}, expectedOutputs: {}, criteria: [] },
+          },
+        ],
+        attempts: [{ id: "old-run", state: "succeeded", result: { report: { status: "passed" } } }],
+      });
+      await refresh;
+      fixture.detectChanges();
+      const page = fixture.nativeElement as HTMLElement;
+      expect(page.textContent).toContain("Open passing report");
+      expect(page.textContent).toContain("passed");
+      expect(
+        Array.from(page.querySelectorAll("button")).some(
+          (button) => button.textContent?.trim() === "Validate model",
+        ),
+      ).toBeFalse();
+      fixture.destroy();
+    });
+  }
   it("starts validation from the task and displays the retained attempt", async () => {
     const fixture = TestBed.createComponent(PreparationDetailComponent);
-    await finishDetailLoad({ ...entry, actions: { ...entry.actions, request_information: true } });
+    await finishDetailLoad({
+      ...entry,
+      actions: { ...entry.actions, read_validation: true, submit_validation: true },
+    });
     const url = "/api/preparation-tasks/task-1/workspace-validation";
     const choice = {
       identity: "test-selection",
@@ -314,7 +363,14 @@ describe("Engineering preparation workflow", () => {
         missing_inputs: ["license_review"],
         blocked_reasons: ["missing_input:license_review"],
       },
-      actions: { ...entry.actions, claim: false, release: true, request_information: true },
+      actions: {
+        ...entry.actions,
+        claim: false,
+        release: true,
+        request_information: true,
+        read_validation: true,
+        submit_validation: true,
+      },
     });
 
     // Act
@@ -343,7 +399,14 @@ describe("Engineering preparation workflow", () => {
     const assigned = {
       ...entry,
       task: { ...entry.task, assignee_user_id: 2, state: "claimed", revision: 2 },
-      actions: { ...entry.actions, claim: false, release: true, request_information: true },
+      actions: {
+        ...entry.actions,
+        claim: false,
+        release: true,
+        request_information: true,
+        read_validation: true,
+        submit_validation: true,
+      },
     };
     await finishDetailLoad(assigned);
     const page = fixture.componentInstance;
