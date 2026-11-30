@@ -29,9 +29,9 @@ The recorded training run registered version 1 before its deployment hit a name 
 
 ## 3. Identify the training run and registered model
 
-In Dev MLflow open **Experiments → triton-iris-autodeploy** and select the run named for the workflow. Record the run ID and check the accuracy metric.
+In Dev MLflow open **Experiments → triton-iris-autodeploy** and select the run named for the workflow. Record the run ID from **Overview**, then open **Model metrics** to see the logged accuracy of 0.9333. The run overview reports **Failed** because the initial deployment hit the name conflict described above.
 
-![MLflow training run with its accuracy](screenshots/04-mlflow-training-run.png)
+![MLflow Model metrics tab showing the logged training accuracy](screenshots/04-mlflow-training-run.png)
 
 Open **Registered Models → automatic-triton-versions-register**. The clean demo produced version 1. A later training run can produce another registry version. Use the matching repository folder and numeric Triton version for that run.
 
