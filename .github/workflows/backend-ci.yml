@@ -117,7 +117,7 @@ jobs:
           python scripts/validate_serving_metadata.py ../contracts/serving/v1alpha1/fixtures/release-manual.yaml ../contracts/serving/v1alpha1/fixtures/target.json ../contracts/serving/v1alpha1/fixtures/source-git.yaml ../contracts/serving/v1alpha1/fixtures/source-s3.json
       - name: Verify installed schemas and CLI outside the checkout
         run: |
-          pip wheel --no-deps --no-build-isolation --wheel-dir "$RUNNER_TEMP/serving-wheel" ./triton-backend
+          pip wheel --no-deps --wheel-dir "$RUNNER_TEMP/serving-wheel" ./triton-backend
           pip install --no-deps --target "$RUNNER_TEMP/serving-installed" "$RUNNER_TEMP"/serving-wheel/*.whl
           cd "$RUNNER_TEMP"
           PYTHONPATH="$RUNNER_TEMP/serving-installed" python -m app.services.validation_cli "$GITHUB_WORKSPACE/contracts/validation/v1alpha1/fixtures/manifest.json"
