@@ -6,18 +6,30 @@ const { snapshot } = require("./build-snapshot");
 const { workspaceConnection, request, buildState, exactImage } = require("./build-client");
 const keyFor = value => crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
+async function scope() {
+  const connection = workspaceConnection();
+  let document;
+  try { document = JSON.parse(await fs.readFile("/inputs/verified/task.json", "utf8")); }
+  catch { throw new Error("Open an assigned task workspace from Triton Control first."); }
+  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(document.task_id || "")) throw new Error("Task manifest is unavailable. Reopen the task workspace.");
+  return { connection, taskId: document.task_id };
+}
+
+async function setValidationContext(vscode) {
+  let assigned = false;
+  try {
+    await scope();
+    assigned = true;
+  } catch {
+    // Standalone workspaces have no verified task manifest.
+  }
+  await vscode.commands.executeCommand("setContext", "tritonControl.taskWorkspace", assigned);
+}
+
 function registerServingBuild(context, vscode) {
   const output = vscode.window.createOutputChannel("Triton Control Builds");
   let disposed = false;
   const monitors = new Map();
-  async function scope() {
-    const connection = workspaceConnection();
-    let document;
-    try { document = JSON.parse(await fs.readFile("/inputs/verified/task.json", "utf8")); }
-    catch { throw new Error("Open an assigned task workspace from Triton Control first."); }
-    if (!/^[a-f0-9-]{36}$/.test(document.task_id || "")) throw new Error("Task manifest is unavailable. Reopen the task workspace.");
-    return { connection, taskId: document.task_id };
-  }
   function monitor(connection, id) {
     if (monitors.has(id) || disposed) return;
     let lastStatus, interrupted = false;
@@ -148,10 +160,42 @@ function registerServingBuild(context, vscode) {
       monitor(connection, build.id);
     }
   }
+  async function validateModel() {
+    const { connection, taskId } = await scope();
+    const route = `/api/preparation-tasks/${taskId}/workspace-validation`;
+    const state = await request(connection, route);
+    const options = state.choices.map(({ label, manifest, identity, passingAttempt }) => ({
+      label, identity, description: (passingAttempt ? "Passed · " : "") + manifest.startup.models.map(m => m.name + " v" + m.versions.join(", ")).join(" · "),
+      detail: [manifest.image, manifest.dataset.uri, manifest.expectedOutputs.uri,
+        ...manifest.criteria.map(c => [c.metric, c.operator, c.threshold, c.unit].join(" "))].join(" · "),
+    }));
+    for (const run of state.attempts) {
+      const passing = state.choices.find(choice => choice.passingAttempt === run.id);
+      const changed = run.result.manifestDigest && !state.choices.some(choice => choice.identity === run.result.manifestDigest);
+      options.push({label: run.state + " · " + run.id, description: passing ? "Passing report · " + passing.label : changed ? "Previous inputs" : "", run});
+    }
+    if (state.missing.length) await vscode.window.showInformationMessage(state.missing.join(" "));
+    if (!options.length) return;
+    const chosen = await vscode.window.showQuickPick(options, {title: "Validate a model or inspect an attempt"});
+    if (!chosen) return;
+    output.show(true);
+    if (chosen.run) {
+      output.appendLine(JSON.stringify({id: chosen.run.id, state: chosen.run.state,
+        message: chosen.run.message, report: chosen.run.result.report}, null, 2));
+      return;
+    }
+    const stateKey = "validation.request." + taskId + "." + chosen.identity;
+    const key = context.workspaceState.get(stateKey) || crypto.randomUUID();
+    await context.workspaceState.update(stateKey, key);
+    const run = await request(connection, route, {method: "POST", body: {identity: chosen.identity}, key});
+    await context.workspaceState.update(stateKey, undefined);
+    output.appendLine(`Validation ${run.id}: ${run.state}. Open Validate Model again to inspect the result.`);
+  }
   const guard = fn => async (...args) => { try { await fn(...args); } catch (error) { await vscode.window.showErrorMessage(error.message); } };
   context.subscriptions.push(output,
     vscode.commands.registerCommand("tritonControl.buildServingImage", guard(start)),
+    vscode.commands.registerCommand("tritonControl.validateModel", guard(validateModel)),
     vscode.commands.registerCommand("tritonControl.inspectServingBuilds", guard(inspect)),
     { dispose() { disposed = true; for (const timer of monitors.values()) clearTimeout(timer); monitors.clear(); } });
 }
-module.exports = { registerServingBuild, keyFor };
+module.exports = { registerServingBuild, setValidationContext, keyFor };

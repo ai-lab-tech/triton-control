@@ -407,3 +407,63 @@ test("Dockerfile menus match the workspace filename regardless of case", () => {
     assert.ok(!matches.test("requirements.txt"));
   }
 });
+
+test("Validate Model submits the chosen task inputs and shows the attempt", async t => {
+  const task = crypto.randomUUID();
+  const identity = "sha256:" + "a".repeat(64);
+  const calls = [];
+  const server = http.createServer(async (req, res) => {
+    assert.equal(req.url, `/api/preparation-tasks/${task}/workspace-validation`);
+    assert.equal(req.headers["x-triton-build-workspace"], "dev/task");
+    calls.push(req.method);
+    if (req.method === "GET") {
+      const manifest = { startup: { models: [{ name: "iris", versions: ["7"] }] },
+        image: "image@" + identity, dataset: {uri: "data"}, expectedOutputs: {uri: "expected"}, criteria: [] };
+      res.end(JSON.stringify({choices: [{label: "CPU inference", identity, manifest}], attempts: [], missing: []}));
+    } else {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      assert.deepEqual(JSON.parse(body), {identity});
+      assert.ok(req.headers["idempotency-key"]);
+      res.end(JSON.stringify({id: "attempt-7", state: "pending"}));
+    }
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  workspaceEnvironment(t, `http://127.0.0.1:${server.address().port}/api/development/workspace-s3-profiles/dev/task`);
+  t.mock.method(fs, "readFile", async () => JSON.stringify({task_id: task}));
+  const commands = new Map(), lines = [];
+  const context = {subscriptions: [], workspaceState: {get: () => undefined, update: async () => {}}};
+  const vscode = {commands: {registerCommand(name, fn) { commands.set(name, fn); return {dispose() {}}; }},
+    window: {createOutputChannel: () => ({show() {}, dispose() {}, appendLine: text => lines.push(text)}),
+      showQuickPick: async options => { assert.match(options[0].description, /iris v7/); return options[0]; },
+      showErrorMessage: message => assert.fail(message)}};
+  require("../serving-build").registerServingBuild(context, vscode);
+  t.after(() => context.subscriptions.forEach(item => item.dispose()));
+  await commands.get("tritonControl.validateModel")();
+  assert.deepEqual(calls, ["GET", "POST"]);
+  assert.match(lines[0], /attempt-7: pending/);
+});
+
+
+test("validation visibility follows the verified task in both code-server menus", async t => {
+  workspaceEnvironment(t, "http://localhost/api/development/workspace-s3-profiles/dev/workspace");
+  const calls = [];
+  const vscode = { commands: { executeCommand: async (...args) => calls.push(args) } };
+  const { setValidationContext } = require("../serving-build");
+  const read = t.mock.method(fs, "readFile", async () => { throw new Error("ENOENT"); });
+  await setValidationContext(vscode);
+  read.mock.mockImplementation(async () => JSON.stringify({ task_id: "-".repeat(36) }));
+  await setValidationContext(vscode);
+  read.mock.mockImplementation(async file => {
+    assert.equal(file, "/inputs/verified/task.json");
+    return JSON.stringify({ task_id: crypto.randomUUID() });
+  });
+  await setValidationContext(vscode);
+  const key = "tritonControl.taskWorkspace";
+  assert.deepEqual(calls, [false, false, true].map(value => ["setContext", key, value]));
+  const menus = require("../package.json").contributes.menus;
+  const visibility = menu => menus[menu].find(item => item.command === "tritonControl.validateModel").when;
+  assert.equal(visibility("commandPalette"), key);
+  assert.equal(visibility("view/title"), "view == tritonControl.workspaceActions && " + key);
+});

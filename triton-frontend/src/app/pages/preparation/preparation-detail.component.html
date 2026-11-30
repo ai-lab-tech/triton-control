@@ -23,6 +23,90 @@
   </header>
   <div class="task-grid">
     <div class="task-body card">
+      @if (item.actions.read_validation) {
+        <section>
+          <h2>Validate model</h2>
+          @if (validationError()) {
+            <p role="alert">{{ validationError() }}</p>
+          }
+          @if (validation(); as state) {
+            @for (message of state.missing; track message) {
+              <p>{{ message }}</p>
+            }
+            @if (state.choices.length) {
+              <label
+                >Model and evaluation
+                <select
+                  [ngModel]="selectedValidation"
+                  (ngModelChange)="selectValidation($event)"
+                  [disabled]="validating()"
+                >
+                  @for (choice of state.choices; track choice.identity) {
+                    <option [value]="choice.identity">
+                      {{ choice.label }} · {{ choice.candidateDigest.slice(7, 19) }}
+                    </option>
+                  }
+                </select>
+              </label>
+              @for (choice of state.choices; track choice.identity) {
+                @if (choice.identity === selectedValidation) {
+                  @for (model of choice.manifest.startup.models; track model.name) {
+                    <p>{{ model.name }} · Triton versions {{ model.versions.join(", ") }}</p>
+                  }
+                  @if (choice.passingAttempt) {
+                    <details>
+                      <summary>Open passing report</summary>
+                      @for (run of state.attempts; track run.id) {
+                        @if (run.id === choice.passingAttempt) {
+                          <pre>{{ run.result["report"] | json }}</pre>
+                        }
+                      }
+                    </details>
+                  }
+                  <p>
+                    Runtime image <code>{{ choice.manifest.image }}</code>
+                  </p>
+                  <p>
+                    Dataset {{ choice.manifest.dataset.uri }} · Expected outputs
+                    {{ choice.manifest.expectedOutputs.uri }}
+                  </p>
+                  @for (criterion of choice.manifest.criteria; track criterion.metric) {
+                    <p>
+                      {{ criterion.metric }} {{ criterion.operator }} {{ criterion.threshold }}
+                      {{ criterion.unit }}
+                    </p>
+                  }
+                }
+              }
+              @if (item.actions.submit_validation) {
+                <button mat-flat-button [disabled]="validating()" (click)="checkValidation(true)">
+                  Validate model
+                </button>
+              }
+            }
+            @for (run of state.attempts; track run.id) {
+              <details>
+                <summary>
+                  {{ run.state }} · {{ run.id }}
+                  @if (
+                    run.result["manifestDigest"] &&
+                    run.result["manifestDigest"] !== selectedValidation
+                  ) {
+                    · Different inputs
+                  }
+                </summary>
+                <p>{{ run.message }}</p>
+                @if (run.result["report"]; as report) {
+                  <pre>{{ report | json }}</pre>
+                }
+              </details>
+            }
+          }
+          <button mat-stroked-button [disabled]="validating()" (click)="checkValidation()">
+            Refresh validation
+          </button>
+        </section>
+      }
       <section class="review">
         <h2>Input readiness</h2>
         @if (item.task.blocked_reasons.length) {

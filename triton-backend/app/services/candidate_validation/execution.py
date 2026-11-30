@@ -48,6 +48,11 @@ def optional(read: Callable[..., Any], *args: str) -> Any:
         return None
 
 
+def approved_binding(core: Any, task: UUID, namespace: str) -> Any:
+    specific = optional(core.read_namespaced_config_map, "validation-inputs-" + task.hex, namespace)
+    return specific or optional(core.read_namespaced_config_map, "validation-defaults", namespace)
+
+
 def owned(metadata: Any, uid: str, kind: str) -> bool:
     return any(ref.controller and ref.uid == uid and ref.kind == kind for ref in metadata.owner_references or [])
 
@@ -189,10 +194,20 @@ def reconcile(operation: OperationEntity, context: ExecutionContext, core: Any, 
             result.update(finishedState="succeeded" if report.status == "passed" else "failed", outcome=report.status)
             return ReconcileResult(result=result, retry_after=1)
         return ReconcileResult(result=result)
-    approved = optional(core.read_namespaced_config_map, "validation-inputs-" + UUID(operation.target).hex, ns)
+    approved = approved_binding(core, UUID(operation.target), ns)
     if not approved or not approved.immutable:
         raise ValueError("Immutable validation input binding required")
-    inputs = Inputs.model_validate_json((approved.data or {}).get("inputs.json", ""))
+    if approved.metadata.name == "validation-defaults":
+        from app.services.candidate_validation.workspace import available
+
+        with context.sessions() as session:
+            options, _ = available(session, UUID(operation.target), approved)
+        option = options.get(document_digest(manifest))
+        if option is None:
+            raise ValueError("Validation selection no longer matches the retained task inputs")
+        inputs = option.inputs
+    else:
+        inputs = Inputs.model_validate_json((approved.data or {}).get("inputs.json", ""))
     config, definition = render(manifest, inputs, name, ns)
     spec_digest = digest(definition)
     definition["metadata"]["annotations"] = {

@@ -176,7 +176,7 @@ class ValidationTests(unittest.TestCase):
         )
         core, batch, ctx = Mock(), Mock(), Mock()
         core.read_namespaced_config_map.return_value = NS(
-            immutable=True, metadata=NS(uid="binding"), data={"inputs.json": inputs.model_dump_json()}
+            immutable=True, metadata=NS(uid="binding", name="validation-inputs-" + row.target.replace("-", "")), data={"inputs.json": inputs.model_dump_json()}
         )
         batch.read_namespaced_job.side_effect = ApiException(status=404)
         row.result = execution.reconcile(row, ctx, core, batch).result

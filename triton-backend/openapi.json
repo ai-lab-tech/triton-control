@@ -4231,6 +4231,123 @@
         }
       }
     },
+    "/api/preparation-tasks/{task_id}/workspace-validation": {
+      "get": {
+        "tags": [
+          "preparation"
+        ],
+        "summary": "Workspace Validation Options",
+        "operationId": "workspace_validation_options_api_preparation_tasks__task_id__workspace_validation_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Workspace Validation Options Api Preparation Tasks  Task Id  Workspace Validation Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "preparation"
+        ],
+        "summary": "Validate Workspace Model",
+        "operationId": "validate_workspace_model_api_preparation_tasks__task_id__workspace_validation_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Selection"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/preparation/handoff-submission-policy": {
       "get": {
         "tags": [
@@ -15684,6 +15801,21 @@
         ],
         "title": "ScaleModelState"
       },
+      "Selection": {
+        "properties": {
+          "identity": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Identity"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "identity"
+        ],
+        "title": "Selection"
+      },
       "SelfRegisterRequest": {
         "properties": {
           "email": {
@@ -16481,6 +16613,16 @@
           "request_information": {
             "type": "boolean",
             "title": "Request Information",
+            "default": false
+          },
+          "read_validation": {
+            "type": "boolean",
+            "title": "Read Validation",
+            "default": false
+          },
+          "submit_validation": {
+            "type": "boolean",
+            "title": "Submit Validation",
             "default": false
           },
           "open_workspace": {

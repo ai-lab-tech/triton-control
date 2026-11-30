@@ -24,6 +24,7 @@ from app.schemas.preparation import (
 from app.schemas.validation import ValidationManifest
 from app.services import engineering_queue, preparation
 from app.services.candidate_validation import attempts as validation
+from app.services.candidate_validation import workspace as workspace_validation
 
 router = APIRouter(prefix="/api/preparation-tasks", tags=["preparation"])
 
@@ -173,3 +174,21 @@ def validation_history(
     session: Session = Depends(get_session), claims: dict[str, Any] = Depends(get_claims),
 ) -> list[OperationResponse]:
     return validation.history(session, claims, task_id, limit, offset)
+
+
+@router.get("/{task_id}/workspace-validation")
+@translate_app_errors
+def workspace_validation_options(task_id: UUID, session: Session = Depends(get_session),
+                                 claims: dict[str, Any] = Depends(get_claims)) -> dict[str, Any]:
+    return workspace_validation.overview(session, claims, task_id)
+
+
+@router.post("/{task_id}/workspace-validation", status_code=202, response_model=OperationResponse)
+@translate_app_errors
+def validate_workspace_model(task_id: UUID, selection: workspace_validation.Selection, response: Response,
+                             idempotency_key: str = Header(min_length=1, max_length=128),
+                             session: Session = Depends(get_session), claims: dict[str, Any] = Depends(get_claims)
+                             ) -> OperationResponse:
+    operation = workspace_validation.start(session, claims, task_id, selection, idempotency_key)
+    response.headers["Location"] = operation.status_url
+    return operation

@@ -2,7 +2,7 @@
   "name": "triton-control-deploy",
   "displayName": "Triton Control Deploy",
   "description": "Browse S3 profiles and upload workspace files and folders with drag and drop; deploy Triton model repositories.",
-  "version": "0.4.15",
+  "version": "0.4.17",
   "publisher": "triton-control",
   "engines": {
     "vscode": "^1.92.0"
@@ -23,6 +23,7 @@
     "onStartupFinished",
     "onFileSystem:triton-s3",
     "onCommand:tritonControl.buildServingImage",
+    "onCommand:tritonControl.validateModel",
     "onCommand:tritonControl.inspectServingBuilds"
   ],
   "main": "./extension.js",
@@ -167,6 +168,11 @@
         "icon": "$(package)"
       },
       {
+        "command": "tritonControl.validateModel",
+        "title": "Triton Control: Validate Model",
+        "icon": "$(beaker)"
+      },
+      {
         "command": "tritonControl.inspectServingBuilds",
         "title": "Triton Control: Inspect serving builds",
         "icon": "$(package)"
@@ -190,6 +196,12 @@
       ]
     },
     "menus": {
+      "commandPalette": [
+        {
+          "command": "tritonControl.validateModel",
+          "when": "tritonControl.taskWorkspace"
+        }
+      ],
       "view/title": [
         {
           "command": "tritonControl.newModelRepository",
@@ -224,6 +236,11 @@
         {
           "command": "tritonControl.buildServingImage",
           "when": "view == tritonControl.workspaceActions",
+          "group": "navigation@92"
+        },
+        {
+          "command": "tritonControl.validateModel",
+          "when": "view == tritonControl.workspaceActions && tritonControl.taskWorkspace",
           "group": "navigation@92"
         },
         {

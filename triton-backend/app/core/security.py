@@ -31,8 +31,9 @@ async def _get_claims_with_access_policy(
 ) -> Dict[str, Any]:
     workload = request.headers.get("X-Triton-Build-Workspace")
     if workload is not None:
-        # This credential is accepted only at the reviewed build HTTP boundary.
+        # This credential is accepted only on task-scoped build and validation routes.
         allowed_path = (r"/api/(?:builds(?:/options|/[a-f0-9]{32}(?:/logs|/cancel|/retry)?)?"
+                        r"|preparation-tasks/[a-f0-9-]{36}/workspace-validation"
                         r"|build-contexts(?:/[a-f0-9]{32}(?:/archive)?)?)")
         if not re.fullmatch(allowed_path, request.url.path):
             raise HTTPException(status_code=403, detail="Workspace credential cannot access this API")

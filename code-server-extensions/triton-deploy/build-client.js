@@ -36,7 +36,8 @@ function buildErrorMessage(status, chunks) {
   return `Build request failed (HTTP ${status}). Refresh before retrying; the request may already exist.`;
 }
 function request(connection, route, { method = "GET", body, key } = {}) {
-  if (!/^\/api\/(builds|build-contexts)([/?]|$)/.test(route)) throw new Error("Invalid build API route.");
+  const validation = /^\/api\/preparation-tasks\/[a-f0-9-]{36}\/workspace-validation$/.test(route);
+  if (!validation && !/^\/api\/(builds|build-contexts)([/?]|$)/.test(route)) throw new Error("Invalid build API route.");
   const url = new URL(connection.endpoint + route);
   const binary = Buffer.isBuffer(body);
   const payload = body === undefined ? undefined : binary ? body : Buffer.from(JSON.stringify(body));
@@ -52,7 +53,7 @@ function request(connection, route, { method = "GET", body, key } = {}) {
       res.on("error", () => reject(Object.assign(new Error("Build response interrupted."), { retryable: true })));
       res.on("end", () => {
         if (res.statusCode < 200 || res.statusCode >= 300) {
-          const error = new Error(buildErrorMessage(res.statusCode, chunks));
+          const error = new Error(validation ? `Validation request failed (HTTP ${res.statusCode}). Refresh the task and check your assignment.` : buildErrorMessage(res.statusCode, chunks));
           error.status = res.statusCode; reject(error); return;
         }
         try { resolve(JSON.parse(Buffer.concat(chunks).toString("utf8"))); }

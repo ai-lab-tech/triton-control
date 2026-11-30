@@ -61,6 +61,12 @@ class ValidationJobTests(cluster.MaterializerKubernetesFixture):
         raw["startup"]["models"] = [{"name": "iris", "versions": ["1"]}]
         startup = {key: raw["startup"][key] for key in ("models", "resourcesPerReplica")}
         raw["startup"]["configuration"] = put("startup.json", canonical_bytes(startup))
+        if supported:
+            # Task validation derives startup bytes from the retained model versions.
+            # The evaluator PVC has no hand-written startup manifest.
+            candidate = hashlib.sha256(b"retained-candidate").hexdigest()
+            raw["startup"]["configuration"]["uri"] = f"candidates/{candidate}/startup.json"
+            del artifacts[raw["startup"]["configuration"]["digest"].split(":")[1]]
         cpu = next(
             line.split(":", 1)[1].strip()
             for line in Path("/proc/cpuinfo").read_text().splitlines()

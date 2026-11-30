@@ -134,3 +134,14 @@ def validation_attempts(session: Session, task_id: UUID, limit: int, offset: int
     )
     return list(session.exec(query.order_by(col(OperationEntity.created_at).desc(), col(OperationEntity.id).desc())
                              .limit(limit).offset(offset)).all())
+
+
+def latest_validation_results(session: Session, task_id: UUID) -> list[OperationEntity]:
+    """Return at most one successful row per manifest, only when its newest attempt passed."""
+    ranked = select(OperationEntity.id, func.row_number().over(
+        partition_by=OperationEntity.payload_hash,
+        order_by=(col(OperationEntity.created_at).desc(), col(OperationEntity.id).desc()),
+    ).label("rank")).where(OperationEntity.kind == VALIDATION_KIND, OperationEntity.target == str(task_id)).subquery()
+    query = select(OperationEntity).where(col(OperationEntity.id).in_(select(ranked.c.id).where(ranked.c.rank == 1)),
+                                          OperationEntity.state == "succeeded")
+    return list(session.exec(query).all())

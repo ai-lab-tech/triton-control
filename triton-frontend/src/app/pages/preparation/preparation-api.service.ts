@@ -33,6 +33,8 @@ export interface QueueEntry {
     claim: boolean;
     release: boolean;
     request_information: boolean;
+    read_validation: boolean;
+    submit_validation: boolean;
     open_workspace: boolean;
   };
 }
@@ -121,6 +123,24 @@ export interface SnapshotRequest {
   expected_behavior: string | null;
   acceptance_criteria: string | null;
 }
+export interface ValidationChoice {
+  identity: string;
+  label: string;
+  candidateDigest: string;
+  passingAttempt: string | null;
+  manifest: {
+    image: string;
+    startup: { models: { name: string; versions: string[] }[] };
+    dataset: { uri: string };
+    expectedOutputs: { uri: string };
+    criteria: { metric: string; operator: string; threshold: string; unit: string }[];
+  };
+}
+export interface WorkspaceValidation {
+  choices: ValidationChoice[];
+  missing: string[];
+  attempts: CaptureOperation[];
+}
 @Injectable({ providedIn: "root" })
 export class PreparationApiService {
   private readonly http = inject(HttpClient);
@@ -143,6 +163,18 @@ export class PreparationApiService {
     return this.http.post<Task>(
       `${this.base}/api/preparation-tasks/${encodeURIComponent(task.id)}/${action}`,
       { ...extra, expected_revision: task.revision },
+    );
+  }
+  validation(id: string) {
+    return this.http.get<WorkspaceValidation>(
+      `${this.base}/api/preparation-tasks/${encodeURIComponent(id)}/workspace-validation`,
+    );
+  }
+  validate(id: string, identity: string, key: string) {
+    return this.http.post<CaptureOperation>(
+      `${this.base}/api/preparation-tasks/${encodeURIComponent(id)}/workspace-validation`,
+      { identity },
+      { headers: { "Idempotency-Key": key } },
     );
   }
   attempts(id: string, offset = 0) {
