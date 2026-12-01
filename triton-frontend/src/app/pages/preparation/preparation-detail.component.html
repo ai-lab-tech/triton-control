@@ -19,20 +19,22 @@
       label(item.task.state)
     }}</span>
     <h1 class="page-title">{{ item.task.title }}</h1>
-    <button
-      type="button"
-      mat-stroked-button
-      (click)="publishOpen = true; publishDialog.showModal()"
-    >
-      Publish model
-    </button>
-    <dialog #publishDialog aria-label="Publish model" (close)="publishOpen = false">
-      <h2>Publish model</h2>
-      @if (publishOpen) {
-        <app-publish-destinations [task]="item.task.id" [team]="item.task.assigned_team_id" />
-      }
-      <button type="button" (click)="publishDialog.close()">Close</button>
-    </dialog>
+    @if (item.actions.select_destination) {
+      <button
+        type="button"
+        mat-stroked-button
+        (click)="publishOpen = true; publishDialog.showModal()"
+      >
+        Publish model
+      </button>
+      <dialog #publishDialog aria-label="Publish model" (close)="publishOpen = false">
+        <h2>Publish model</h2>
+        @if (publishOpen) {
+          <app-publish-destinations [task]="item.task.id" [team]="item.task.assigned_team_id" />
+        }
+        <button type="button" (click)="publishDialog.close()">Close</button>
+      </dialog>
+    }
     <p>Submitted by {{ item.submitter_name }} · {{ item.task.created_at | date: "mediumDate" }}</p>
   </header>
   <div class="task-grid">

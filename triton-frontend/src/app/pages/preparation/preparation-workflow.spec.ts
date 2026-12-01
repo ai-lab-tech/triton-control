@@ -42,6 +42,7 @@ const entry: Overview = {
     release: false,
     request_information: false,
     open_workspace: false,
+    select_destination: false,
     read_validation: false,
     submit_validation: false,
   },

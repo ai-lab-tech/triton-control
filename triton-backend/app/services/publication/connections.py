@@ -144,13 +144,46 @@ def branch_choices(connection: WriterConnection, keys: PublishCredentials) -> li
         for page in range(1, 11):
             rows = http.get(path, params={"per_page": 100, "page": page}).raise_for_status().json()
             for row in rows:
-                writable = not row["protected"] if github else row["can_push"]
+                writable = (
+                    not row["protected"] or github_branch_writable(http, project, row["name"], True)
+                    if github
+                    else row["can_push"]
+                )
                 if writable:
                     names.append(row["name"])
             if len(rows) < 100:
                 break
         default = info["default_branch"]
         return sorted(names, key=lambda name: (name != default, name))
+
+
+def github_branch_writable(http: httpx.Client, project: str, branch: str, protected: bool) -> bool:
+    """Check rules affecting a normal fast-forward update of an existing ref."""
+    encoded = quote(branch, safe="")
+    path = f"{project}/rules/branches/{encoded}"
+    page = 1
+    while True:
+        response = http.get(path, params={"per_page": 100, "page": page})
+        if response.status_code in {403, 404}:
+            # GitHub Free explicitly reports unavailable private-repository rulesets.
+            reason = str(response.json().get("message", "")).lower()
+            if response.status_code == 403 and not protected and "upgrade" in reason and "public" in reason:
+                return True
+            raise ProbeRejected("Could not verify branch rules. Check repository permissions or choose another branch.")
+        rules = response.raise_for_status().json()
+        if any(
+            rule["type"] not in {"non_fast_forward", "creation", "deletion", "required_linear_history"}
+            for rule in rules
+        ):
+            return False
+        if "next" not in response.links:
+            break
+        page += 1
+    if not protected:
+        return True
+    # Rulesets and classic protection can apply concurrently.
+    classic = http.get(f"{project}/branches/{encoded}/protection")
+    return classic.status_code == 404 and classic.json().get("message", "").lower() == "branch not protected"
 
 
 def check_git(connection: WriterConnection, keys: PublishCredentials, branch: str | None) -> str:
@@ -163,19 +196,22 @@ def check_git(connection: WriterConnection, keys: PublishCredentials, branch: st
         encoded = quote(selected, safe="")
         if github:
             current = http.get(project + "/branches/" + encoded).raise_for_status().json()
-            if not info.get("permissions", {}).get("push") or current["protected"] or info["archived"]:
+            if not info.get("permissions", {}).get("push") or info["archived"]:
                 raise ProbeRejected("The selected branch is archived, protected or denies direct writes.")
-            rules = http.get(project + "/rules/branches/" + encoded).raise_for_status().json()
-            if rules:
-                raise ProbeRejected("Branch rules restrict publication. Choose a permitted staging branch.")
+            if not github_branch_writable(http, project, selected, current["protected"]):
+                raise ProbeRejected("The branch is protected or restricts direct writes. Choose a permitted branch.")
             refs = project + "/git/refs"
             http.post(refs, json={"ref": "refs/heads/" + probe, "sha": current["commit"]["sha"]}).raise_for_status()
-            http.delete(refs + "/heads/" + probe).raise_for_status()
+            cleanup = refs + "/heads/" + probe
         else:
             branches = project + "/repository/branches"
             current = http.get(branches + "/" + encoded).raise_for_status().json()
             if not current["can_push"] or info["archived"]:
                 raise ProbeRejected("The selected branch is archived, protected or denies direct writes.")
             http.post(branches, json={"branch": probe, "ref": current["commit"]["id"]}).raise_for_status()
-            http.delete(branches + "/" + probe).raise_for_status()
+            cleanup = branches + "/" + probe
+        try:
+            http.delete(cleanup).raise_for_status()
+        except httpx.HTTPError:
+            raise ProbeRejected(f"Could not remove {probe}. Grant branch deletion and remove this test ref.") from None
     return str(selected)

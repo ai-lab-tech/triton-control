@@ -199,13 +199,14 @@ jobs:
           test -f mock-triton.log && tail -n 100 mock-triton.log || true
           exit 1
 
-      - name: Run smoke tests
+      - name: Run smoke tests with private publication providers
         working-directory: triton-frontend
         env:
+          DATABASE_URL: postgresql://triton:tritonpw@127.0.0.1:5433/triton_backend
           SMOKE_BACKEND_URL: http://127.0.0.1:8000
           SMOKE_FRONTEND_URL: http://127.0.0.1:4200
           SMOKE_TRITON_URL: http://127.0.0.1:9000
-        run: npm run test:smoke
+        run: bash e2e/fixtures/start-publication.sh npm run test:smoke
 
       - name: Upload smoke logs
         if: failure()

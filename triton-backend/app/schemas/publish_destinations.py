@@ -1,14 +1,13 @@
 """Development-side publication contracts. Writer secrets are input-only."""
 
-import re
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from cryptography import x509
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from typing_extensions import Self
 
+from app.schemas.certificates import validate_ca_certificate
 from app.schemas.serving_metadata import GitRef, Path, Uri
 
 
@@ -32,13 +31,7 @@ class WriterConnection(Contract):
     @field_validator("ca_pem")
     @classmethod
     def public_certificates_only(cls, value: str) -> str:
-        if not value:
-            return value
-        certificate = r"-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----"
-        if not re.fullmatch(rf"(?:{certificate}\s*)+", value):
-            raise ValueError("Provide only public PEM certificates")
-        x509.load_pem_x509_certificates(value.encode("ascii"))
-        return value
+        return validate_ca_certificate(value)
 
     @model_validator(mode="after")
     def check_endpoint(self) -> Self:
@@ -47,7 +40,10 @@ class WriterConnection(Contract):
             raise ValueError("A credential-free HTTPS endpoint is required")
         if self.kind == "s3" and parts.path.strip("/"):
             raise ValueError("Use the S3 service endpoint")
-        if self.kind != "s3" and (len(parts.path.strip("/").split("/")) < 2 or self.workload_identity):
+        segments = parts.path.strip("/").split("/")
+        if self.kind == "github" and len(segments) != 2:
+            raise ValueError("Use the GitHub repository URL with an owner and repository name")
+        if self.kind != "s3" and (len(segments) < 2 or not all(segments) or self.workload_identity):
             raise ValueError("Select an HTTPS repository and Git credential")
         return self
 

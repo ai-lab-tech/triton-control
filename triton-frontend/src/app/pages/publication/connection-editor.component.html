@@ -6,7 +6,12 @@
     <label>Connection name <input required name="connectionName" [(ngModel)]="name" /></label>
     <label
       >Provider
-      <select aria-label="Provider" name="provider" [(ngModel)]="kind">
+      <select
+        aria-label="Provider"
+        name="provider"
+        [ngModel]="kind"
+        (ngModelChange)="changeProvider($event)"
+      >
         <option value="s3">S3</option>
         <option value="github">GitHub</option>
         <option value="gitlab">GitLab</option>
@@ -14,7 +19,7 @@
     >
     <label
       >{{ kind === "s3" ? "S3 endpoint" : "HTTPS repository" }}
-      <input required type="url" name="endpoint" [(ngModel)]="endpoint"
+      <input required type="url" name="endpoint" [readonly]="identity" [(ngModel)]="endpoint"
     /></label>
     @if (kind === "s3" && identityEndpoint()) {
       <label

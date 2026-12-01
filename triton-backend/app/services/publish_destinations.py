@@ -26,7 +26,7 @@ from app.schemas.publish_destinations import (
 )
 from app.services.builds.access import task_scope
 from app.services.materialization.startup import VERIFIED_STARTUP_ARGS
-from app.services.preparation import authorize_task_access
+from app.services.preparation import authorize_task_access, can_select_destination
 from app.services.publication import connections
 from app.services.publication.storage import target_document_name
 
@@ -38,8 +38,9 @@ def actor(session: Session, claims: Claims, *, admin: bool = False) -> bool:
     if claims.get("token_use"):
         raise ForbiddenError("Use an interactive Control session")
     user = require_user_entity(session, claims)
-    is_admin = user.role == "admin" and not claims.get("build_task_id")
-    if not user.is_active or user.role not in {"member", "admin"} or (admin and not is_admin):
+    role = user.role.strip().lower()
+    is_admin = role == "admin" and not claims.get("build_task_id")
+    if not user.is_active or role not in {"member", "admin"} or (admin and not is_admin):
         raise ForbiddenError("Ask a Control administrator for publication access")
     return is_admin
 
@@ -101,16 +102,18 @@ def destination(row: PublishDestinationEntity) -> Destination:
     )
 
 
-def choices(session: Session, claims: Claims, task_id: UUID | None) -> Choices:
+def choices(session: Session, claims: Claims, task_id: UUID | None, *, lock: bool = False) -> Choices:
     task_scope(claims, task_id)
     admin = actor(session, claims, admin=task_id is None)
     team = None
     selected = None
     if task_id is not None:
-        user_id, _, eligible = authorize_task_access(session, claims, task_id)
+        user_id, _, eligible = authorize_task_access(session, claims, task_id, lock=lock)
         task = preparation.get(session, task_id)
-        if claims.get("build_task_id") and (task.assignee_user_id != user_id or task.state != "claimed"):
-            raise ForbiddenError("Reopen the currently assigned task workspace")
+        if (lock or claims.get("build_task_id")) and not can_select_destination(
+            task.state, admin=admin, assigned=eligible and task.assignee_user_id == user_id
+        ):
+            raise ForbiddenError("Select a destination on a claimed task as its assignee or an administrator")
         if not (admin or eligible) or not teams.get(session, task.assigned_team_id).is_active:
             raise ForbiddenError("Ask the assigned team administrator for destination access")
         team = task.assigned_team_id
@@ -171,9 +174,7 @@ def save(session: Session, claims: Claims, data: DestinationInput, key: UUID | N
 
 
 def select_destination(session: Session, claims: Claims, task_id: UUID, key: UUID) -> Preview:
-    actor(session, claims)
-    authorize_task_access(session, claims, task_id, lock=True)
-    allowed = choices(session, claims, task_id)
+    allowed = choices(session, claims, task_id, lock=True)
     selected = next((item for item in allowed.destinations if item.id == key), None)
     if not selected:
         raise ForbiddenError("Ask the assigned team administrator for this destination")

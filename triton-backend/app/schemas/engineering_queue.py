@@ -16,6 +16,7 @@ class TaskSource(BaseModel):
     instance_id: int | None = None
 
 class TaskActions(BaseModel):
+    select_destination: bool = False
     claim: bool = False
     release: bool = False
     request_information: bool = False

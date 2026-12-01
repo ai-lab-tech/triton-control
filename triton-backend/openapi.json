@@ -17882,6 +17882,11 @@
       },
       "TaskActions": {
         "properties": {
+          "select_destination": {
+            "type": "boolean",
+            "title": "Select Destination",
+            "default": false
+          },
           "claim": {
             "type": "boolean",
             "title": "Claim",

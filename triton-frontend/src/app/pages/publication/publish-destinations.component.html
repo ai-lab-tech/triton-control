@@ -45,23 +45,41 @@
   } @else {
     <h2>Publish destinations</h2>
     @for (item of entries(); track item.id) {
-      <p>{{ item.name }} <button (click)="edit(item)">Edit destination</button></p>
+      <p>
+        {{ item.name }}
+        <button [disabled]="connectionEditor || busy()" (click)="edit(item)">
+          Edit destination
+        </button>
+      </p>
     }
   }
   @if (canManage()) {
-    <button type="button" (click)="edit()">Add destination</button>
-    @if (!task()) {
-      <details>
-        <summary>Writer connections</summary>
-        @for (c of connections(); track c.id) {
-          <p>
-            {{ c.name }}
-            <button type="button" (click)="newConnection(c)">Rotate credentials</button>
-          </p>
+    <button type="button" [disabled]="connectionEditor || busy()" (click)="edit()">
+      Add destination
+    </button>
+    @if (task()) {
+      @for (item of entries(); track item.id) {
+        @if (item.id === selected) {
+          <button type="button" [disabled]="connectionEditor || busy()" (click)="edit(item)">
+            Edit destination
+          </button>
         }
-        <button type="button" (click)="newConnection()">Add writer connection</button>
-      </details>
+      }
     }
+    <details>
+      <summary>Writer connections</summary>
+      @for (c of connections(); track c.id) {
+        <p>
+          {{ c.name }} · {{ c.endpoint }}
+          <button type="button" [disabled]="connectionEditor" (click)="newConnection(c)">
+            Rotate credentials
+          </button>
+        </p>
+      }
+      <button type="button" [disabled]="connectionEditor" (click)="newConnection()">
+        Add writer connection
+      </button>
+    </details>
   } @else if (!busy() && !entries().length) {
     <p>
       Ask a Control administrator to add a destination for your assigned team in Settings → Publish
@@ -91,7 +109,7 @@
         <option value="">Choose S3 connection</option>
         @for (c of connections(); track c.id) {
           @if (c.kind === "s3") {
-            <option [value]="c.id">{{ c.name }}</option>
+            <option [value]="c.id">{{ c.name }} · {{ c.endpoint }}</option>
           }
         }
       </select></label
@@ -104,7 +122,7 @@
       <select [(ngModel)]="metadataId" (ngModelChange)="discoverBranches()">
         <option value="">Use model storage connection</option>
         @for (c of connections(); track c.id) {
-          <option [value]="c.id">{{ c.name }}</option>
+          <option [value]="c.id">{{ c.name }} · {{ c.endpoint }}</option>
         }
       </select></label
     >
@@ -127,14 +145,22 @@
         }
       </datalist>
     }
-    <button type="button" (click)="newConnection()">Add writer connection</button>
-    <button type="button" (click)="submit(true)" [disabled]="connectionEditor">
+    <button type="button" [disabled]="connectionEditor" (click)="newConnection()">
+      Add writer connection
+    </button>
+    <button type="button" (click)="submit(true)" [disabled]="connectionEditor || incomplete">
       Test connection
     </button>
-    <button type="button" (click)="submit(false)" [disabled]="connectionEditor">
+    <button type="button" (click)="submit(false)" [disabled]="connectionEditor || incomplete">
       Save destination
     </button>
-    <button type="button" (click)="editing = false; connectionEditor = false">Cancel</button>
+    <button
+      type="button"
+      [disabled]="connectionEditor || busy()"
+      (click)="editing = false; connectionEditor = false"
+    >
+      Cancel
+    </button>
   </fieldset>
 }
 @if (connectionEditor) {

@@ -33,6 +33,7 @@ export interface QueueEntry {
     claim: boolean;
     release: boolean;
     request_information: boolean;
+    select_destination: boolean;
     read_validation: boolean;
     submit_validation: boolean;
     open_workspace: boolean;

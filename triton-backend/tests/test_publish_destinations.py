@@ -41,7 +41,7 @@ class DestinationTests(TestCase):
         self.team = uuid4()
         self.task = uuid4()
         with Session(engine) as session:
-            admin = UserEntity(email=ADMIN["email"], name="Operator", role="admin")
+            admin = UserEntity(email=ADMIN["email"], name="Operator", role="Admin")
             member = UserEntity(email=MEMBER["email"], name="Engineer", role="member")
             session.add_all([admin, member, TeamEntity(id=self.team, name="serving")])
             session.flush()
@@ -167,6 +167,59 @@ class DestinationTests(TestCase):
         # Assert
         self.assertEqual([r.status_code for r in responses], [403] * 4)
 
+    def test_member_cannot_change_another_assignees_destination(self):
+        # Arrange
+        writer = self.register()
+        with patch.object(connections, "check_s3"):
+            destination = self.client.post(API, json=self.payload(writer)).json()["id"]
+        with Session(self.engine) as session:
+            task = session.exec(select(PreparationTaskEntity)).one()
+            task.assignee_user_id = task.submitter_user_id
+            session.add(task)
+            session.commit()
+        self.claims = MEMBER
+        # Act
+        response = self.client.put(f"{API}/tasks/{self.task}/selection", json={"destination_id": destination})
+        # Assert
+        self.assertEqual(response.status_code, 403)
+
+    def test_cancelled_task_cannot_be_changed_by_admin(self):
+        # Arrange
+        writer = self.register()
+        with patch.object(connections, "check_s3"):
+            destination = self.client.post(API, json=self.payload(writer)).json()["id"]
+        with Session(self.engine) as session:
+            task = session.exec(select(PreparationTaskEntity)).one()
+            task.state = "cancelled"
+            session.add(task)
+            session.commit()
+        # Act
+        response = self.client.put(f"{API}/tasks/{self.task}/selection", json={"destination_id": destination})
+        # Assert
+        self.assertEqual(response.status_code, 403)
+
+    def test_foreign_workspace_is_rejected_before_task_lookup(self):
+        # Arrange
+        self.claims = {**MEMBER, "build_task_id": str(uuid4())}
+        # Act
+        with patch("app.services.publish_destinations.authorize_task_access") as lookup:
+            response = self.client.put(f"{API}/tasks/{self.task}/selection", json={"destination_id": str(uuid4())})
+        # Assert
+        self.assertEqual(response.status_code, 403)
+        lookup.assert_not_called()
+
+    def test_assigned_workspace_selects_team_destination(self):
+        # Arrange
+        writer = self.register()
+        with patch.object(connections, "check_s3"):
+            destination = self.client.post(API, json=self.payload(writer)).json()["id"]
+        self.claims = {**MEMBER, "build_task_id": str(self.task)}
+        # Act
+        response = self.client.put(f"{API}/tasks/{self.task}/selection", json={"destination_id": destination})
+        # Assert
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIn("s3://models/serving/models", response.json()["model_location"])
+
     def test_rotation_retains_connection_identity_and_redacts_response(self):
         # Arrange
         writer = self.register()
@@ -250,6 +303,8 @@ class ProviderTests(TestCase):
 
         def respond(req):
             requests.append(req)
+            if "/rules/branches/" in req.url.path:
+                return httpx.Response(200, json=[{"type": "pull_request"}])
             if "/branches/" in req.url.path:
                 return httpx.Response(200, json={"protected": True})
             return httpx.Response(
@@ -263,7 +318,104 @@ class ProviderTests(TestCase):
             connections.check_git(config, self.keys, None)
         # Assert
         self.assertIn("protected", str(error.exception))
-        self.assertEqual([r.method for r in requests], ["GET", "GET"])
+        self.assertEqual([r.method for r in requests], ["GET", "GET", "GET"])
+
+    def test_github_allows_fast_forward_and_cleans_up_only_the_disposable_ref(self):
+        # Arrange
+        requests = []
+
+        def respond(req):
+            requests.append(req)
+            if req.method in {"POST", "DELETE"}:
+                return httpx.Response(201 if req.method == "POST" else 204)
+            if req.url.path.endswith("/protection"):
+                return httpx.Response(404, json={"message": "Branch not protected"})
+            if "/rules/branches/" in req.url.path:
+                return httpx.Response(200, json=[{"type": "non_fast_forward"}])
+            if "/branches/" in req.url.path:
+                return httpx.Response(200, json={"protected": True, "commit": {"sha": "abc"}})
+            return httpx.Response(
+                200, json={"default_branch": "main", "permissions": {"push": True}, "archived": False}
+            )
+
+        http = httpx.Client(transport=httpx.MockTransport(respond), base_url="https://api.github.com")
+        config = WriterConnection(name="release", kind="github", endpoint="https://github.com/team/releases")
+        # Act
+        with patch.object(connections.httpx, "Client", return_value=http):
+            branch = connections.check_git(config, self.keys, None)
+        # Assert
+        self.assertEqual(branch, "main")
+        self.assertEqual([r.method for r in requests[-2:]], ["POST", "DELETE"])
+        self.assertIn(requests[-1].url.path.split("/")[-1].encode(), requests[-2].content)
+
+    def test_unavailable_rules_require_positive_evidence(self):
+        for status, message, expected in [
+            (403, "Upgrade to GitHub Pro or make this repository public", True),
+            (403, "Resource not accessible", False),
+            (404, "Not Found", False),
+        ]:
+            with self.subTest(status=status, message=message):
+                # Arrange
+                http = httpx.Client(
+                    transport=httpx.MockTransport(lambda req: httpx.Response(status, json={"message": message})),
+                    base_url="https://api.github.com",
+                )
+                self.addCleanup(http.close)
+                # Act and assert
+                if expected:
+                    self.assertTrue(connections.github_branch_writable(http, "/repos/team/releases", "main", False))
+                else:
+                    with self.assertRaisesRegex(connections.ProbeRejected, "Could not verify"):
+                        connections.github_branch_writable(http, "/repos/team/releases", "main", False)
+
+    def test_gitlab_discovery_paginates_and_places_the_permitted_default_first(self):
+        # Arrange
+        pages = []
+
+        def respond(req):
+            if req.url.path.endswith("/branches"):
+                page = req.url.params["page"]
+                pages.append(page)
+                if page == "1":
+                    return httpx.Response(
+                        200, json=[{"name": "dev", "can_push": True}] + [{"name": "blocked", "can_push": False}] * 99
+                    )
+                return httpx.Response(200, json=[{"name": "trunk", "can_push": True}])
+            return httpx.Response(200, json={"archived": False, "default_branch": "trunk"})
+
+        http = httpx.Client(transport=httpx.MockTransport(respond), base_url="https://git.example/api/v4")
+        config = WriterConnection(name="release", kind="gitlab", endpoint="https://git.example/group/repo")
+        # Act
+        with patch.object(connections.httpx, "Client", return_value=http):
+            names = connections.branch_choices(config, self.keys)
+        # Assert
+        self.assertEqual(pages, ["1", "2"])
+        self.assertEqual(names, ["trunk", "dev"])
+
+    def test_workload_identity_exchanges_the_configured_token_for_temporary_credentials(self):
+        # Arrange
+        config = WriterConnection(name="models", kind="s3", endpoint="https://s3.example", workload_identity=True)
+        sts = MagicMock()
+        sts.assume_role_with_web_identity.return_value = {
+            "Credentials": {"AccessKeyId": "temporary", "SecretAccessKey": "secret", "SessionToken": "session"}
+        }
+        identity = {
+            "PUBLISH_ROLE_ARN": "publication-role",
+            "PUBLISH_WEB_IDENTITY_TOKEN_FILE": "/projected/token",
+            "PUBLISH_IDENTITY_S3_ENDPOINT": config.endpoint,
+        }
+        # Act
+        with (
+            patch.dict("os.environ", identity),
+            patch.object(connections.Path, "read_text", return_value="token"),
+            patch.object(connections.boto3, "client", return_value=sts),
+        ):
+            keys = connections.s3_credentials(config, PublishCredentials())
+        # Assert
+        sts.assume_role_with_web_identity.assert_called_once_with(
+            RoleArn="publication-role", RoleSessionName="triton-publication", WebIdentityToken="token"
+        )
+        self.assertEqual(keys["aws_session_token"], "session")
 
     def test_unversioned_s3_fails_before_writing(self):
         # Arrange

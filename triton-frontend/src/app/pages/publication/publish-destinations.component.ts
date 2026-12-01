@@ -59,8 +59,11 @@ export class PublishDestinationsComponent implements OnInit {
     void this.run(() => this.load());
   }
   private async load() {
+    const task = this.task();
     const choices = await firstValueFrom(
-      this.api.listDestinationsApiPublishDestinationsGet(this.task()),
+      task
+        ? this.api.workspaceChoicesApiPublishDestinationsTasksTaskIdChoicesGet(task)
+        : this.api.listDestinationsApiPublishDestinationsGet(),
     );
     this.entries.set(choices.destinations);
     this.canManage.set(choices.can_manage);
@@ -75,7 +78,7 @@ export class PublishDestinationsComponent implements OnInit {
       this.teams.set(teams.filter((team: TeamDTO) => team.is_active));
     }
   }
-  edit(item?: Destination) {
+  async edit(item?: Destination) {
     this.editingId = item?.id ?? "";
     this.form = item ? { ...item, models: { ...item.models } } : this.blank();
     this.form.team_id ||= this.teams()[0]?.id ?? "";
@@ -86,10 +89,11 @@ export class PublishDestinationsComponent implements OnInit {
     this.editing = true;
     this.message.set("");
     this.error.set("");
+    await this.discoverBranches(item?.branch);
   }
   readonly branches = signal<string[]>([]);
-  async discoverBranches() {
-    this.form.branch = null;
+  async discoverBranches(savedBranch?: string | null) {
+    this.form.branch = savedBranch ?? null;
     this.branches.set([]);
     const connection = this.metadataId;
     if (this.metadataKind() === "s3") return;
@@ -99,7 +103,7 @@ export class PublishDestinationsComponent implements OnInit {
       );
       if (this.metadataId !== connection) return;
       this.branches.set(names);
-      this.form.branch = names[0] ?? null;
+      this.form.branch = savedBranch ?? names[0] ?? null;
     });
   }
   metadataKind() {
@@ -109,18 +113,32 @@ export class PublishDestinationsComponent implements OnInit {
     this.rotating = current;
     this.connectionEditor = true;
   }
-  connected(value: ConnectionDetails) {
+  async connected(value: ConnectionDetails) {
     this.connections.update((rows) => [...rows.filter((row) => row.id !== value.id), value]);
     if (this.editing && !this.rotating) {
       if (value.kind === "s3" && !this.form.model_connection) this.form.model_connection = value.id;
       else {
         this.metadataId = value.id;
-        void this.discoverBranches();
+        await this.discoverBranches();
+        if (this.error()) {
+          this.error.set("Writer saved. " + this.error());
+          this.connectionEditor = false;
+          return;
+        }
       }
     }
     this.connectionEditor = false;
     this.message.set("Writer connection saved.");
   }
+  get incomplete() {
+    return (
+      !this.form.name.trim() ||
+      !this.form.team_id ||
+      !this.form.model_connection ||
+      !this.form.models.bucket.trim()
+    );
+  }
+
   private payload(): DestinationInput {
     const { name, team_id, model_connection, models } = this.form;
     const s3 = this.metadataKind() === "s3";
