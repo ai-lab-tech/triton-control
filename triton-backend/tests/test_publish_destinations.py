@@ -250,12 +250,11 @@ class ProviderTests(TestCase):
 
         def respond(req):
             requests.append(req)
-            data = (
-                {"protected": True}
-                if "/branches/" in req.url.path
-                else {"default_branch": "main", "permissions": {"push": True}, "archived": False}
+            if "/branches/" in req.url.path:
+                return httpx.Response(200, json={"protected": True})
+            return httpx.Response(
+                200, json={"default_branch": "main", "permissions": {"push": True}, "archived": False}
             )
-            return httpx.Response(200, json=data)
 
         http = httpx.Client(transport=httpx.MockTransport(respond), base_url="https://api.github.com")
         config = WriterConnection(name="release repo", kind="github", endpoint="https://github.com/team/releases")
