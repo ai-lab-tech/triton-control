@@ -161,12 +161,12 @@
     </div>
   </fieldset>
 }
-@if (busy()) {
+@if (busy() || access() === undefined) {
   <p role="status">{{ editing() ? "Saving endpoint…" : "Loading endpoint…" }}</p>
 }
-@if (error()) {
-  <p class="error" role="alert">{{ error() }}</p>
-  <button mat-button type="button" (click)="cancel(); load()" [disabled]="busy()">
+@if (error() || access() === null) {
+  <p class="error" role="alert">{{ error() || "Could not load access settings." }}</p>
+  <button mat-button type="button" (click)="cancel(); reload.emit()" [disabled]="busy()">
     Reload access
   </button>
 }

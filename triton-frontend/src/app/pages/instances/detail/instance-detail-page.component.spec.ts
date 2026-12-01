@@ -1,13 +1,15 @@
 import { InstallationService } from "../../../shared/installation/installation.service";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { HttpClient, HttpErrorResponse } from "@angular/common/http";
-import { fakeAsync, TestBed, tick } from "@angular/core/testing";
-import { ActivatedRoute } from "@angular/router";
-import { of, throwError, EMPTY } from "rxjs";
+import { provideHttpClientTesting } from "@angular/common/http/testing";
+import { fakeAsync, flushMicrotasks, TestBed, tick } from "@angular/core/testing";
+import { ActivatedRoute, convertToParamMap } from "@angular/router";
+import { of, throwError, EMPTY, Subject, BehaviorSubject } from "rxjs";
 import { MockStore, provideMockStore } from "@ngrx/store/testing";
 import { provideMockActions } from "@ngrx/effects/testing";
 import { AuthStore } from "../../../shared/auth/auth.store";
 import {
+  DeploymentAccessResponse,
   DeploymentsService,
   InstancesService,
   ModelState,
@@ -89,6 +91,7 @@ const DECLARED_STATE: ModelState = {
 };
 
 describe("InstanceDetailPageComponent", () => {
+  let routeParams: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
   let instancesApiMock: jasmine.SpyObj<InstancesService>;
   let podsApiMock: jasmine.SpyObj<PodsService>;
   let deploymentsApiMock: jasmine.SpyObj<DeploymentsService>;
@@ -98,6 +101,7 @@ describe("InstanceDetailPageComponent", () => {
   let authState: InstanceType<typeof AuthStore>;
 
   beforeEach(async () => {
+    routeParams = new BehaviorSubject(convertToParamMap({ id: "7" }));
     instancesApiMock = jasmine.createSpyObj<InstancesService>("InstancesService", [
       "getInstanceApiInstancesInstanceIdGet",
       "getInstanceS3ApiInstancesInstanceIdS3Get",
@@ -116,6 +120,7 @@ describe("InstanceDetailPageComponent", () => {
     );
     usersApiMock = jasmine.createSpyObj<UsersService>("UsersService", ["listUsersApiAuthUsersGet"]);
     deploymentsApiMock = jasmine.createSpyObj<DeploymentsService>("DeploymentsService", [
+      "getDeploymentAccessApiDeploymentsInstanceIdAccessGet",
       "getDeploymentLogsApiDeploymentsInstanceIdLogsGet",
       "deleteDeploymentApiDeploymentsInstanceIdDelete",
     ]);
@@ -135,10 +140,12 @@ describe("InstanceDetailPageComponent", () => {
       imports: [InstanceDetailPageComponent],
       providers: [
         provideMockStore(),
+        provideHttpClientTesting(),
         provideMockActions(() => EMPTY),
         {
           provide: ActivatedRoute,
           useValue: {
+            paramMap: routeParams,
             snapshot: { paramMap: { get: () => "7" }, queryParamMap: { get: () => null } },
           },
         },
@@ -191,7 +198,11 @@ describe("InstanceDetailPageComponent", () => {
     // Arrange
     mockStore.overrideSelector(selectDetailInstance, {
       ...MOCK_INSTANCE,
-      repositoryModels: [{ name: "iris", version: "1", state: "READY", reason: "" }],
+      repositoryModels: [
+        { name: "iris", version: "2", state: "READY", reason: "" },
+        { name: "iris", version: "1", state: "READY", reason: "" },
+        { name: "other", version: "1", state: "UNAVAILABLE", reason: "" },
+      ],
     } as any);
     const fixture = TestBed.createComponent(InstanceDetailPageComponent);
 
@@ -200,7 +211,11 @@ describe("InstanceDetailPageComponent", () => {
 
     // Assert
     const page = fixture.nativeElement as HTMLElement;
-    expect(page.querySelector(".summary-value")?.textContent).toContain("node-7");
+    expect(page.querySelector(".page-title")?.textContent).toContain("node-7");
+    expect(page.querySelector(".detail-stats")?.textContent).toContain("1 / 2");
+    const inference = page.querySelector<HTMLAnchorElement>(".hero-actions a.hero-secondary-btn");
+    expect(inference?.textContent).toContain("Test inference · iris (v2)");
+    expect(inference?.getAttribute("href")).toBe("/instances/7/models/iris/versions/2/infer");
     const shortcut = Array.from(page.querySelectorAll("a")).find((link) =>
       link.textContent.includes("Prepare for production"),
     );
@@ -208,6 +223,274 @@ describe("InstanceDetailPageComponent", () => {
     expect(page.querySelector("app-experiment-preparation")).toBeNull();
     expect(page.querySelector('[role="tablist"]')?.textContent).toContain("Overview");
   });
+
+  function renderStepper(replicas: number, pending: number | null, canScale = true) {
+    mockStore.overrideSelector(selectDetailInstance, {
+      ...MOCK_INSTANCE,
+      isSelfDeployed: true,
+      deploymentRuntime: "kubernetes",
+    });
+    podsApiMock.instanceModelStateApiInstancesInstanceIdModelStateGet.and.returnValue(
+      of({ ...DECLARED_STATE, replicas, can_scale_above_one: canScale }) as any,
+    );
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    fixture.detectChanges();
+    flushMicrotasks();
+    fixture.componentInstance.desiredReplicas = pending;
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  for (const [replicas, pending, canScale, direction] of [
+    [1, null, true, "Decrease"],
+    [1, 100, true, "Increase"],
+    [2, null, false, "Increase"],
+  ] as const) {
+    it(`disables ${direction} at ${pending ?? replicas} with scaling ${canScale}`, fakeAsync(() => {
+      // Arrange
+      const fixture = renderStepper(replicas, pending, canScale);
+      // Act
+      const button = fixture.nativeElement.querySelector(
+        `button[aria-label="${direction} desired replicas"]`,
+      );
+      // Assert
+      expect(button.disabled).toBeTrue();
+      fixture.destroy();
+    }));
+  }
+
+  for (const [replicas, pending, direction, expected, disabled] of [
+    [99, null, "Increase", 100, true],
+    [1, 2, "Decrease", null, true],
+    [1, 1.5, "Increase", 2, false],
+  ] as const) {
+    it(`${direction} from ${pending ?? replicas} yields ${expected}`, fakeAsync(() => {
+      // Arrange
+      const fixture = renderStepper(replicas, pending);
+      const button = fixture.nativeElement.querySelector(
+        `button[aria-label="${direction} desired replicas"]`,
+      );
+      // Act
+      button.click();
+      fixture.detectChanges();
+      // Assert
+      expect(fixture.componentInstance.desiredReplicas).toBe(expected);
+      expect(button.disabled).toBe(disabled);
+      fixture.destroy();
+    }));
+  }
+
+  it("clears the replica edit when polling confirms its value", fakeAsync(() => {
+    // Arrange
+    const fixture = renderStepper(1, 3);
+    podsApiMock.instanceModelStateApiInstancesInstanceIdModelStateGet.and.returnValue(
+      of({ ...DECLARED_STATE, replicas: 3 }) as any,
+    );
+    // Act
+    tick(10000);
+    // Assert
+    expect(fixture.componentInstance.desiredReplicas).toBeNull();
+    fixture.destroy();
+  }));
+
+  const ingress = {
+    access_mode: "ingress",
+    url: "https://iris.example",
+  } as DeploymentAccessResponse;
+  for (const [label, result, summary, endpoint] of [
+    ["pending", new Subject<DeploymentAccessResponse>(), "Loading…", "Loading endpoint settings"],
+    [
+      "failure",
+      throwError(() => new Error("Unavailable")),
+      "Unavailable",
+      "Endpoint settings unavailable",
+    ],
+    ["ingress", of(ingress), "External", ingress.url],
+  ] as const) {
+    it(`shows ${label} endpoint access on initial overview`, fakeAsync(() => {
+      // Arrange
+      mockStore.overrideSelector(selectDetailInstance, { ...MOCK_INSTANCE, isSelfDeployed: true });
+      deploymentsApiMock.getDeploymentAccessApiDeploymentsInstanceIdAccessGet.and.returnValue(
+        result as any,
+      );
+      const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+      // Act
+      fixture.detectChanges();
+      flushMicrotasks();
+      fixture.detectChanges();
+      // Assert
+      expect(fixture.nativeElement.querySelector(".detail-stats").textContent).toContain(summary);
+      expect(fixture.nativeElement.querySelector(".endpoint-summary").textContent).toContain(
+        endpoint,
+      );
+      fixture.destroy();
+    }));
+  }
+
+  it("recovers endpoint access on the overview after a failed request", fakeAsync(() => {
+    // Arrange
+    mockStore.overrideSelector(selectDetailInstance, { ...MOCK_INSTANCE, isSelfDeployed: true });
+    deploymentsApiMock.getDeploymentAccessApiDeploymentsInstanceIdAccessGet.and.returnValues(
+      throwError(() => new Error("Unavailable")),
+      of(ingress) as any,
+    );
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    fixture.detectChanges();
+    flushMicrotasks();
+    // Act
+    tick(10000);
+    fixture.detectChanges();
+    flushMicrotasks();
+    fixture.detectChanges();
+    // Assert
+    expect(fixture.nativeElement.querySelector(".endpoint-summary").textContent).toContain(
+      ingress.url,
+    );
+    expect(fixture.componentInstance.selectedDetailTabIndex()).toBe(0);
+    fixture.destroy();
+  }));
+
+  it("keeps a failed version visible in the readiness summary", () => {
+    // Arrange
+    mockStore.overrideSelector(selectDetailInstance, {
+      ...MOCK_INSTANCE,
+      repositoryModels: [
+        { name: "iris", version: "1", state: "READY", reason: "" },
+        { name: "iris", version: "2", state: "UNAVAILABLE", reason: "" },
+      ],
+    });
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    // Act
+    fixture.detectChanges();
+    // Assert
+    const summary = fixture.nativeElement.querySelector(".detail-stats").textContent;
+    expect(summary).toContain("1 / 1");
+    expect(summary).not.toContain("All ready");
+    expect(fixture.nativeElement.textContent).toContain("Model versions (2)");
+  });
+  it("loads the current route's access and discards the previous endpoint request", fakeAsync(() => {
+    // Arrange
+    const selector = mockStore.overrideSelector(selectDetailInstance, {
+      ...MOCK_INSTANCE,
+      isSelfDeployed: true,
+    });
+    const old = new Subject<DeploymentAccessResponse>();
+    deploymentsApiMock.getDeploymentAccessApiDeploymentsInstanceIdAccessGet.and.returnValues(
+      old as any,
+      of(ingress) as any,
+    );
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    fixture.detectChanges();
+    flushMicrotasks();
+    // Act
+    routeParams.next(convertToParamMap({ id: "8" }));
+    selector.setResult({ ...MOCK_INSTANCE, id: "8", isSelfDeployed: true });
+    mockStore.refreshState();
+    fixture.detectChanges();
+    flushMicrotasks();
+    old.next({ ...ingress, url: "https://old.example" });
+    fixture.detectChanges();
+    // Assert
+    expect(
+      deploymentsApiMock.getDeploymentAccessApiDeploymentsInstanceIdAccessGet.calls.allArgs(),
+    ).toEqual([["7"], ["8"]]);
+    expect(fixture.nativeElement.querySelector(".endpoint-summary").textContent).toContain(
+      ingress.url,
+    );
+    fixture.destroy();
+  }));
+
+  it("opens the model versions tab when repository rows exist without an inference target", () => {
+    // Arrange
+    mockStore.overrideSelector(selectDetailInstance, {
+      ...MOCK_INSTANCE,
+      repositoryModels: [{ name: "iris", version: "1", state: "UNAVAILABLE", reason: "" }],
+    });
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    fixture.detectChanges();
+    // Act
+    fixture.nativeElement.querySelector(".hero-actions button").click();
+    // Assert
+    expect(fixture.componentInstance.selectedDetailTabIndex()).toBe(
+      fixture.componentInstance.tabs.models,
+    );
+  });
+
+  it("omits the model shortcut when only a summary count is available", () => {
+    // Arrange
+    mockStore.overrideSelector(selectDetailInstance, {
+      ...MOCK_INSTANCE,
+      models: 2,
+      repositoryModels: [],
+    });
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    // Act
+    fixture.detectChanges();
+    // Assert
+    expect(fixture.nativeElement.querySelector(".hero-actions").textContent).not.toContain(
+      "View models",
+    );
+  });
+
+  it("shows image-copy confirmation only beside the image", fakeAsync(() => {
+    // Arrange
+    mockStore.overrideSelector(selectDetailInstance, {
+      ...MOCK_INSTANCE,
+      isSelfDeployed: true,
+      deploymentImage: "example:latest",
+    });
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    fixture.detectChanges();
+    // Act
+    fixture.nativeElement.querySelector('[aria-label="Copy deployment image"]').click();
+    flushMicrotasks();
+    fixture.detectChanges();
+    // Assert
+    expect(
+      fixture.nativeElement.querySelector(".deployment-card [role=status]").textContent,
+    ).toContain("Copied");
+    expect(fixture.nativeElement.querySelector(".endpoint-summary").textContent).not.toContain(
+      "Copied",
+    );
+    fixture.destroy();
+  }));
+
+  it("removes endpoint copy confirmation after two seconds", fakeAsync(() => {
+    // Arrange
+    mockStore.overrideSelector(selectDetailInstance, MOCK_INSTANCE);
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    fixture.detectChanges();
+    const card = fixture.nativeElement.querySelector(".endpoint-summary");
+    card.querySelector(".inline-copy-btn").click();
+    flushMicrotasks();
+    fixture.detectChanges();
+    expect(card.querySelector("[role=status]").textContent).toContain("Copied");
+    // Act
+    tick(2000);
+    fixture.detectChanges();
+    // Assert
+    expect(card.querySelector("[role=status]")).toBeNull();
+    fixture.destroy();
+  }));
+  it("reports a failed URL copy beside the overview button", fakeAsync(() => {
+    // Arrange
+    mockStore.overrideSelector(selectDetailInstance, MOCK_INSTANCE);
+    (navigator.clipboard.writeText as jasmine.Spy).and.rejectWith(new Error("Denied"));
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    fixture.detectChanges();
+    const card = fixture.nativeElement.querySelector(".endpoint-summary");
+
+    // Act
+    card.querySelector(".inline-copy-btn").click();
+    flushMicrotasks();
+    fixture.detectChanges();
+
+    // Assert
+    expect(card.querySelector('[role="status"]')?.textContent).toContain("Copy failed");
+    expect(fixture.componentInstance.copyBaseUrlMessage).toBe("");
+    tick(2000);
+    fixture.destroy();
+  }));
 
   for (const { version, canProfile, expected } of [
     { version: "", canProfile: true, expected: false },
@@ -432,10 +715,12 @@ describe("InstanceDetailPageComponent", () => {
       imports: [InstanceDetailPageComponent],
       providers: [
         provideMockStore(),
+        provideHttpClientTesting(),
         provideMockActions(() => EMPTY),
         {
           provide: ActivatedRoute,
           useValue: {
+            paramMap: of(convertToParamMap({ id: "abc" })),
             snapshot: { paramMap: { get: () => "abc" }, queryParamMap: { get: () => null } },
           },
         },
@@ -819,16 +1104,6 @@ describe("InstanceDetailPageComponent", () => {
     expect(showUnavailable).toBeFalse();
   });
 
-  it("NormalizeRoleLabel_EmptyRole_ReturnsViewOnlyDefault", () => {
-    // Arrange
-    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
-    const component = fixture.componentInstance;
-
-    // Act + Assert — canInferModel proxies role-related guards
-    expect(component.canInferModel("ACTIVE", "1")).toBeTrue();
-    expect(component.canInferModel("READY", "")).toBeFalse();
-  });
-
   it("ResolveRuntimeEnvironment_DifferentInputs_ReturnsExpectedRuntimeLabels", () => {
     // Arrange
     const fixture = TestBed.createComponent(InstanceDetailPageComponent);
@@ -920,32 +1195,6 @@ describe("InstanceDetailPageComponent", () => {
     ).not.toHaveBeenCalled();
   });
 
-  it("BuildModelActionErrorMessage_GenericFailure_ReturnsDetailWithoutSuffix", () => {
-    // Arrange
-    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
-    const component = fixture.componentInstance as any;
-    const error = new HttpErrorResponse({ status: 500, error: { detail: "generic failure" } });
-
-    // Act
-    const message = component.buildModelActionErrorMessage(error);
-
-    // Assert
-    expect(message).toBe("generic failure");
-  });
-
-  it("BuildModelActionErrorMessage_HttpDetailExtracted_ReturnsDetailString", () => {
-    // Arrange
-    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
-    const component = fixture.componentInstance as any;
-    const error = new HttpErrorResponse({ status: 500, error: { detail: "server error" } });
-
-    // Act
-    const message = component.buildModelActionErrorMessage(error);
-
-    // Assert
-    expect(message).toBe("server error");
-  });
-
   it("RunModelAction_NoInstanceIdConfigured_DoesNotCallApi", async () => {
     // Arrange
     TestBed.resetTestingModule();
@@ -953,10 +1202,12 @@ describe("InstanceDetailPageComponent", () => {
       imports: [InstanceDetailPageComponent],
       providers: [
         provideMockStore(),
+        provideHttpClientTesting(),
         provideMockActions(() => EMPTY),
         {
           provide: ActivatedRoute,
           useValue: {
+            paramMap: of(convertToParamMap({})),
             snapshot: { paramMap: { get: () => null }, queryParamMap: { get: () => null } },
           },
         },
@@ -994,19 +1245,22 @@ describe("InstanceDetailPageComponent", () => {
       instancesApiMock.loadInstanceModelApiInstancesInstanceIdModelsModelNameLoadPost,
     ).not.toHaveBeenCalled();
   });
-  it("distinguishes an initial backend outage from a missing instance", () => {
-    mockStore.overrideSelector(selectDetailInstance, null);
-    mockStore.overrideSelector(selectDetailLoading, false);
-    mockStore.overrideSelector(selectDetailError, "Connection to the backend is unavailable.");
-    const status = mockStore.overrideSelector(selectDetailErrorStatus, 502);
-    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
-    const component = fixture.componentInstance;
-    component.loadRequested.set(true);
-    expect(component.showNotFound()).toBeFalse();
-    expect(component.canWriteInstances()).toBeFalse();
-    status.setResult(404);
-    mockStore.refreshState();
-    expect(component.showNotFound()).toBeTrue();
-    fixture.destroy();
-  });
+  for (const [status, notFound] of [
+    [502, false],
+    [404, true],
+  ] as const) {
+    it(`sets not-found to ${notFound} for status ${status}`, () => {
+      // Arrange
+      mockStore.overrideSelector(selectDetailInstance, null);
+      mockStore.overrideSelector(selectDetailLoading, false);
+      mockStore.overrideSelector(selectDetailError, "Backend request failed.");
+      mockStore.overrideSelector(selectDetailErrorStatus, status);
+      const component = TestBed.createComponent(InstanceDetailPageComponent).componentInstance;
+      // Act
+      component.loadRequested.set(true);
+      // Assert
+      expect(component.showNotFound()).toBe(notFound);
+      expect(component.canWriteInstances()).toBeFalse();
+    });
+  }
 });

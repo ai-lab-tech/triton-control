@@ -6,8 +6,8 @@ import { HttpClient } from "@angular/common/http";
 import { MatSelectModule } from "@angular/material/select";
 import { BASE_PATH, ModelState, PodsService } from "../../../api/generated";
 import { Component, computed, DestroyRef, effect, inject, OnInit, signal } from "@angular/core";
-import { takeUntilDestroyed, toSignal } from "@angular/core/rxjs-interop";
-import { firstValueFrom, interval } from "rxjs";
+import { rxResource, takeUntilDestroyed, toSignal } from "@angular/core/rxjs-interop";
+import { distinctUntilChanged, firstValueFrom, interval, map } from "rxjs";
 
 import { DatePipe, NgTemplateOutlet } from "@angular/common";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
@@ -32,7 +32,6 @@ import { DeploymentAccessComponent } from "./deployment-access.component";
 import { type Instance } from "../instances.data";
 import {
   DeploymentsService,
-  DeploymentAccessResponse,
   InstancesService,
   UpdateInstanceS3Request,
   UpdateTritonInstanceRequest,
@@ -125,6 +124,7 @@ export class InstanceDetailPageComponent implements OnInit {
   tritonVerifySsl = false;
   tritonCaCertificate = "";
   copyBaseUrlMessage = "";
+  readonly overviewCopy = signal<{ field: "endpoint" | "image"; message: string } | null>(null);
   readonly showRawMetadata = signal(false);
   readonly showS3Dialog = signal(false);
   readonly showTritonDialog = signal(false);
@@ -135,7 +135,8 @@ export class InstanceDetailPageComponent implements OnInit {
   readonly modelActionLoading = signal<Record<string, boolean>>({});
   readonly modelActionMessage = signal<Record<string, string>>({});
   readonly modelActionError = signal<Record<string, string>>({});
-  readonly selectedDetailTabIndex = signal(0);
+  readonly tabs = { overview: 0, models: 1, endpoints: 2, logs: 4 } as const;
+  readonly selectedDetailTabIndex = signal<number>(this.tabs.overview);
   readonly selectedPodUid = signal("");
   readonly selectedLogContainer = signal("");
   readonly selectedPreviousRun = signal(false);
@@ -146,15 +147,12 @@ export class InstanceDetailPageComponent implements OnInit {
     this.selectedLogContainer.set(container);
     this.selectedPodUid.set(uid);
     this.podLogSelectionRevision.update((value) => value + 1);
-    this.selectedDetailTabIndex.set(4);
+    this.selectedDetailTabIndex.set(this.tabs.logs);
   }
-  readonly endpointAccess = signal<DeploymentAccessResponse | null>(null);
-  readonly deploymentDeleting = signal(false);
-  readonly deploymentDeleteError = signal("");
   private dialogPointerStartedOnBackdrop = false;
   private openLogsOnce = false;
 
-  readonly instanceId = computed(() => this.route.snapshot.paramMap.get("id"));
+  readonly instanceId = signal(this.route.snapshot.paramMap.get("id"));
   readonly legacyCapture = this.route.snapshot.queryParamMap.get("snapshotCapture");
   readonly canPrepare = computed(
     () =>
@@ -175,6 +173,38 @@ export class InstanceDetailPageComponent implements OnInit {
   }
 
   readonly instance = toSignal(this.store.select(selectDetailInstance), { initialValue: null });
+  readonly endpointResource = rxResource({
+    params: () => {
+      const instance = this.instance();
+      return instance?.isSelfDeployed && instance.id === this.instanceId()
+        ? instance.id
+        : undefined;
+    },
+    stream: ({ params }) =>
+      this.deploymentsApi.getDeploymentAccessApiDeploymentsInstanceIdAccessGet(params),
+  });
+  readonly endpointAccess = computed(() =>
+    this.endpointResource.error() ? null : this.endpointResource.value(),
+  );
+  readonly modelCounts = computed(() => {
+    const instance = this.instance();
+    const names = new Set<string>();
+    const ready = new Set<string>();
+    const versions = instance?.repositoryModels ?? [];
+    let allReady = versions.length > 0;
+    for (const model of versions) {
+      names.add(model.name);
+      if (this.isReadyModel(model.state)) ready.add(model.name);
+      else allReady = false;
+    }
+    return { allReady, ready: ready.size, total: names.size || instance?.models || 0 };
+  });
+  readonly firstInferableModel = computed(() =>
+    (this.instance()?.repositoryModels ?? []).find((model) =>
+      this.canInferModel(model.state, model.version),
+    ),
+  );
+
   readonly hasProfileTarget = computed(() =>
     this.instance()?.repositoryModels.some((model) =>
       this.canOpenProfile(model.name, model.state, model.version),
@@ -232,9 +262,14 @@ export class InstanceDetailPageComponent implements OnInit {
       (this.canRotateInstanceS3() && !!this.instance() && this.hasS3Connection(this.instance()!)),
   );
 
-  readonly managedModelState = computed(
-    () => this.instance()?.isSelfDeployed && this.instance()?.deploymentRuntime === "kubernetes",
-  );
+  readonly managedModelState = computed(() => {
+    const instance = this.instance();
+    return (
+      instance?.id === this.instanceId() &&
+      instance?.isSelfDeployed &&
+      instance.deploymentRuntime === "kubernetes"
+    );
+  });
   readonly deploymentModelState = signal<ModelState | null>(null);
   readonly modelStateError = signal("");
   readonly modelStateReadError = signal("");
@@ -246,21 +281,27 @@ export class InstanceDetailPageComponent implements OnInit {
         (!!this.deploymentModelState()?.interactive_allowed && !this.modelStateSaving())),
   );
   desiredReplicas: number | null = null;
-  private modelStateReadPending = false;
+  private pendingModelReadRevision: number | null = null;
   private modelStateRevision = 0;
 
   private async refreshModelState(): Promise<void> {
     const instanceId = this.instanceId();
-    if (!this.managedModelState() || !instanceId || this.modelStateReadPending) return;
+    if (
+      !this.managedModelState() ||
+      !instanceId ||
+      this.pendingModelReadRevision === this.modelStateRevision
+    )
+      return;
 
-    this.modelStateReadPending = true;
     const revision = this.modelStateRevision;
+    this.pendingModelReadRevision = revision;
     try {
       const state = await firstValueFrom(
         this.podsApi.instanceModelStateApiInstancesInstanceIdModelStateGet(instanceId),
       );
       if (revision === this.modelStateRevision) {
         this.deploymentModelState.set(state);
+        if (state.replicas === this.desiredReplicas) this.desiredReplicas = null;
         this.modelStateReadError.set("");
       }
     } catch (error) {
@@ -271,7 +312,7 @@ export class InstanceDetailPageComponent implements OnInit {
         );
       }
     } finally {
-      this.modelStateReadPending = false;
+      if (this.pendingModelReadRevision === revision) this.pendingModelReadRevision = null;
     }
   }
 
@@ -285,6 +326,33 @@ export class InstanceDetailPageComponent implements OnInit {
       replicas !== state.replicas &&
       (replicas === 1 || state.can_scale_above_one)
     );
+  }
+
+  effectiveReplicaInput(state: ModelState): number {
+    return this.desiredReplicas ?? state.replicas;
+  }
+
+  stepReplicas(delta: number, state: ModelState): void {
+    const max = state.can_scale_above_one ? 100 : 1;
+    const current = this.desiredReplicas ?? state.replicas;
+    const next = Math.min(
+      max,
+      Math.max(1, (Number.isFinite(current) ? Math.trunc(current) : state.replicas) + delta),
+    );
+    this.desiredReplicas = next === state.replicas ? null : next;
+  }
+
+  private copyTimer?: ReturnType<typeof setTimeout>;
+
+  async copyOverviewText(value: string, field: "endpoint" | "image"): Promise<void> {
+    if (!value) return;
+    const feedback = { field, message: await this.copyText(value) };
+    if (this.destroyRef.destroyed) return;
+    clearTimeout(this.copyTimer);
+    this.overviewCopy.set(feedback);
+    this.copyTimer = setTimeout(() => {
+      this.overviewCopy.set(null);
+    }, 2000);
   }
 
   async updateModelState(action: "interactive" | "replicas"): Promise<void> {
@@ -304,22 +372,26 @@ export class InstanceDetailPageComponent implements OnInit {
     if (!request) return;
 
     this.modelStateError.set("");
-    this.modelStateRevision += 1;
+    const revision = ++this.modelStateRevision;
     this.modelStateSaving.set(true);
     try {
       const state = await firstValueFrom(request);
+      if (revision !== this.modelStateRevision) return;
       this.deploymentModelState.set(state);
       this.modelStateReadError.set("");
       this.desiredReplicas = null;
       this.refreshAfterAccessChange();
     } catch (error) {
+      if (revision !== this.modelStateRevision) return;
       this.deploymentModelState.set(null);
       this.modelStateError.set(
         mapApiErrorMessage(error, "Unable to update deployment model state."),
       );
     } finally {
-      this.modelStateSaving.set(false);
-      void this.refreshModelState();
+      if (revision === this.modelStateRevision) {
+        this.modelStateSaving.set(false);
+        void this.refreshModelState();
+      }
     }
   }
 
@@ -378,6 +450,7 @@ export class InstanceDetailPageComponent implements OnInit {
   });
 
   constructor() {
+    this.destroyRef.onDestroy(() => clearTimeout(this.copyTimer));
     effect(() => {
       if (this.managedModelState()) void this.refreshModelState();
     });
@@ -405,18 +478,31 @@ export class InstanceDetailPageComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    const id = (this.instanceId() ?? "").trim();
-    if (!id || !/^[0-9]+$/.test(id)) {
-      return;
-    }
-
-    this.loadRequested.set(true);
-    this.store.dispatch(instanceDetailPageOpened({ instanceId: id }));
-    if (this.openLogsOnce) {
-      this.selectedDetailTabIndex.set(4);
-      this.openLogsOnce = false;
-    }
-    this.startRuntimePolling(id);
+    this.route.paramMap
+      .pipe(
+        map((params) => params.get("id")),
+        distinctUntilChanged(),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((id) => {
+        if (id !== this.instanceId()) {
+          this.instanceId.set(id);
+          this.desiredReplicas = null;
+          this.deploymentModelState.set(null);
+          this.modelStateRevision++;
+          this.modelStateSaving.set(false);
+          this.modelStateError.set("");
+          this.modelStateReadError.set("");
+        }
+        if (!id || !/^[0-9]+$/.test(id)) return;
+        this.loadRequested.set(true);
+        this.store.dispatch(instanceDetailPageOpened({ instanceId: id }));
+        if (this.openLogsOnce) {
+          this.selectedDetailTabIndex.set(this.tabs.logs);
+          this.openLogsOnce = false;
+        }
+      });
+    this.startRuntimePolling();
   }
 
   refreshAfterAccessChange(): void {
@@ -534,33 +620,6 @@ export class InstanceDetailPageComponent implements OnInit {
     this.selectedDetailTabIndex.set(event.index);
   }
 
-  async deleteDeployment(): Promise<void> {
-    const instance = this.instance();
-    if (!instance?.isSelfDeployed || this.deploymentDeleting()) {
-      return;
-    }
-
-    const confirmed = window.confirm(
-      `Delete Kubernetes deployment namespace "${instance.deploymentNamespace}" and remove this instance?`,
-    );
-    if (!confirmed) {
-      return;
-    }
-
-    this.deploymentDeleting.set(true);
-    this.deploymentDeleteError.set("");
-    try {
-      await firstValueFrom(
-        this.deploymentsApi.deleteDeploymentApiDeploymentsInstanceIdDelete(instance.id),
-      );
-      void this.router.navigateByUrl("/instances");
-    } catch (error) {
-      this.deploymentDeleteError.set(mapApiErrorMessage(error, "Failed to delete deployment."));
-    } finally {
-      this.deploymentDeleting.set(false);
-    }
-  }
-
   toggleMetadataView(): void {
     this.showRawMetadata.update((value) => !value);
   }
@@ -570,11 +629,15 @@ export class InstanceDetailPageComponent implements OnInit {
       return;
     }
 
+    this.copyBaseUrlMessage = await this.copyText(url);
+  }
+
+  private async copyText(value: string): Promise<string> {
     try {
-      await navigator.clipboard.writeText(url);
-      this.copyBaseUrlMessage = "Copied";
+      await navigator.clipboard.writeText(value);
+      return "Copied";
     } catch {
-      this.copyBaseUrlMessage = "Copy failed";
+      return "Copy failed";
     }
   }
 
@@ -708,11 +771,14 @@ export class InstanceDetailPageComponent implements OnInit {
     return `${this.getModelConfigKey(modelName, version)}|${action}`;
   }
 
-  private startRuntimePolling(instanceId: string): void {
+  private startRuntimePolling(): void {
     interval(this.pollingIntervalMs)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => {
+        const instanceId = this.instanceId();
+        if (!this.hasValidInstanceId() || !instanceId) return;
         this.store.dispatch(instanceDetailRefreshRequested({ instanceId }));
+        if (this.endpointResource.status() === "error") this.endpointResource.reload();
         if (!this.modelStateSaving()) void this.refreshModelState();
       });
   }
@@ -803,11 +869,11 @@ export class InstanceDetailPageComponent implements OnInit {
 
   canInferModel(state: string, version: string): boolean {
     if (!this.installation.allows("interactive_inference")) return false;
+    return !!version?.trim() && this.isReadyModel(state);
+  }
+
+  private isReadyModel(state: string): boolean {
     const normalizedState = (state ?? "").trim().toUpperCase();
-    const hasVersion = (version ?? "").trim().length > 0;
-    if (!hasVersion) {
-      return false;
-    }
     return normalizedState === "READY" || normalizedState === "ACTIVE";
   }
 

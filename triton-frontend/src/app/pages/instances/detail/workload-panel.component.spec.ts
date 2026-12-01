@@ -76,6 +76,50 @@ describe("WorkloadPanelComponent", () => {
     fixture.detectChanges();
   }
 
+  function healthySnapshot(count: number): InstancePods {
+    return {
+      ...snapshot,
+      pods: Array.from({ length: count }, (_, i) => ({
+        ...pod,
+        uid: String(i),
+        name: "pod-" + i,
+        ready: true,
+      })),
+      deployment: { ...snapshot.deployment!, stale: false, ready: count, desired: count },
+    };
+  }
+
+  for (const count of [0, 1, 3, 4]) {
+    it(`sets the embedded disclosure default for ${count} current pods`, async () => {
+      // Arrange
+      fixture.componentRef.setInput("embedded", true);
+      // Act
+      await refresh(healthySnapshot(count));
+      // Assert
+      expect(fixture.nativeElement.querySelector(".pod-section").open).toBe(
+        count > 0 && count <= 3,
+      );
+    });
+  }
+
+  for (const [initial, next, expected] of [
+    [4, 3, true],
+    [3, 4, false],
+  ] as const) {
+    it(`preserves a manually ${expected ? "opened" : "closed"} disclosure across refreshes`, async () => {
+      // Arrange
+      fixture.componentRef.setInput("embedded", true);
+      await refresh(healthySnapshot(initial));
+      const section = fixture.nativeElement.querySelector(".pod-section");
+      section.querySelector("summary").click();
+      // Act
+      await refresh(healthySnapshot(next));
+      await refresh(healthySnapshot(initial));
+      // Assert
+      expect(section.open).toBe(expected);
+    });
+  }
+
   it("opens the previous run for the exact restarted container", async () => {
     // Arrange
     const restarted = {

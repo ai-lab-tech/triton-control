@@ -12,6 +12,7 @@ import {
   SimpleChanges,
   computed,
   inject,
+  input,
   signal,
 } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
@@ -49,6 +50,7 @@ export class WorkloadPanelComponent implements OnChanges {
   @Input({ required: true }) instanceId = "";
   @Input() view: "pods" | "logs" = "pods";
   @Input() active = true;
+  readonly embedded = input(false);
   @Input() initialPodUid = "";
   @Input() selectionRevision = 0;
   @Input() initialContainer = "";
@@ -159,6 +161,7 @@ export class WorkloadPanelComponent implements OnChanges {
   readonly autoRefresh = signal(false);
   readonly now = signal(Date.now());
   readonly nextRead = signal(0);
+  readonly podSectionOverrides = new Map<string, boolean>();
   readonly collapsedStreams = new Set<string>();
   rememberStream(event: Event, key: string): void {
     if ((event.target as HTMLDetailsElement).open) this.collapsedStreams.delete(key);
@@ -243,6 +246,7 @@ export class WorkloadPanelComponent implements OnChanges {
   ngOnChanges(changes: SimpleChanges): void {
     if (this.identity !== this.instanceId) {
       this.identity = this.instanceId;
+      this.podSectionOverrides.clear();
       this.stateRequest++;
       this.logRequest++;
       this.state.set(null);

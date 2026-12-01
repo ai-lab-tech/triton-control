@@ -1,5 +1,14 @@
 import { isEndpointHostname, resolvedEndpointHostname } from "../../../shared/endpoint-hostname";
-import { Component, inject, input, OnInit, output, signal } from "@angular/core";
+import {
+  Component,
+  inject,
+  input,
+  OnChanges,
+  SimpleChanges,
+  OnInit,
+  output,
+  signal,
+} from "@angular/core";
 import { ClipboardModule } from "@angular/cdk/clipboard";
 import { FormsModule } from "@angular/forms";
 import { MatButtonModule } from "@angular/material/button";
@@ -26,15 +35,15 @@ import { mapApiErrorMessage } from "../../../shared/api-error-message";
   templateUrl: "./deployment-access.component.html",
   styleUrl: "./deployment-access.component.scss",
 })
-export class DeploymentAccessComponent implements OnInit {
+export class DeploymentAccessComponent implements OnInit, OnChanges {
   readonly instanceId = input.required<string>();
   readonly canWrite = input(false);
-  readonly saved = output<void>();
-  readonly accessChanged = output<DeploymentAccessResponse>();
+  readonly saved = output<DeploymentAccessResponse>();
+  readonly reload = output<void>();
   readonly changingCredentials = signal(false);
   readonly copyMessage = signal("");
   private readonly api = inject(DeploymentsService);
-  readonly access = signal<DeploymentAccessResponse | null>(null);
+  readonly access = input.required<DeploymentAccessResponse | null | undefined>();
   readonly busy = signal(false);
   readonly baseDomain = signal("");
   readonly allowHttp = signal(false);
@@ -62,27 +71,16 @@ export class DeploymentAccessComponent implements OnInit {
   username = "";
   password = "";
 
-  ngOnInit(): void {
-    void this.load();
-    void this.loadPolicy();
+  ngOnChanges(changes: SimpleChanges): void {
+    if (changes["instanceId"] && !changes["instanceId"].firstChange) {
+      this.cancel();
+      this.message.set("");
+      this.copyMessage.set("");
+    }
   }
 
-  async load(): Promise<void> {
-    this.busy.set(true);
-    this.error.set("");
-    try {
-      this.access.set(
-        await firstValueFrom(
-          this.api.getDeploymentAccessApiDeploymentsInstanceIdAccessGet(this.instanceId()),
-        ),
-      );
-      const current = this.access();
-      if (current) this.accessChanged.emit(current);
-    } catch (error) {
-      this.error.set(mapApiErrorMessage(error, "Could not load access settings."));
-    } finally {
-      this.busy.set(false);
-    }
+  ngOnInit(): void {
+    void this.loadPolicy();
   }
 
   edit(): void {
@@ -142,6 +140,7 @@ export class DeploymentAccessComponent implements OnInit {
     if (!this.canWrite() || this.busy() || !this.valid()) return;
     this.busy.set(true);
     this.error.set("");
+    const id = this.instanceId();
     const ingress = this.mode === "ingress";
     try {
       const response = await firstValueFrom(
@@ -156,17 +155,17 @@ export class DeploymentAccessComponent implements OnInit {
             basic_auth_password:
               ingress && this.authEnabled ? this.password || undefined : undefined,
           },
-          this.instanceId(),
+          id,
         ),
       );
-      this.access.set(response);
-      this.accessChanged.emit(response);
+      if (this.instanceId() !== id) return;
       this.cancel();
       this.message.set(
         "Endpoint saved. The ingress controller may take a moment to apply the changes.",
       );
-      this.saved.emit();
+      this.saved.emit(response);
     } catch (error) {
+      if (this.instanceId() !== id) return;
       this.error.set(
         mapApiErrorMessage(error, "Could not update access settings. Reload before retrying."),
       );
