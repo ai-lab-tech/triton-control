@@ -90,7 +90,7 @@
             <mat-icon>bolt</mat-icon>
             Test inference · {{ readyModel.name }} (v{{ readyModel.version }})
           </a>
-        } @else if (totalModelCount() > 0) {
+        } @else if (modelCounts().total > 0) {
           <button
             mat-stroked-button
             type="button"
@@ -143,18 +143,18 @@
       <div class="stat-block">
         <span class="label">Ready models</span>
         <div class="stat-value-row">
-          <span class="value">{{ readyModelCount() }} / {{ totalModelCount() }}</span>
-          @if (totalModelCount() > 0 && readyModelCount() === totalModelCount()) {
+          <span class="value">{{ modelCounts().ready }} / {{ modelCounts().total }}</span>
+          @if (modelCounts().total > 0 && modelCounts().ready === modelCounts().total) {
             <span class="stat-pill stat-pill-ok">All ready</span>
           }
         </div>
         <span class="stat-sub">
           {{
-            totalModelCount() === 0
+            modelCounts().total === 0
               ? "No repository models detected"
-              : readyModelCount() === 1
+              : modelCounts().ready === 1
                 ? "1 model loaded for serving"
-                : readyModelCount() + " models loaded for serving"
+                : modelCounts().ready + " models loaded for serving"
           }}
         </span>
       </div>
@@ -193,9 +193,11 @@
             }
           </div>
           <span class="stat-sub">{{ endpoint.url }}</span>
+        } @else if (instance.isSelfDeployed) {
+          <span class="value">{{ endpointAccess() === null ? "Unavailable" : "Loading…" }}</span>
         } @else {
           <div class="stat-value-row">
-            <span class="value">{{ instance.isSelfDeployed ? "Internal" : "Direct URL" }}</span>
+            <span class="value">Direct URL</span>
           </div>
           <span class="stat-sub">{{ instance.url }}</span>
         }
@@ -349,22 +351,37 @@
                   {{ canWriteInstances() ? "Manage endpoint" : "View endpoint" }}
                 </button>
               </div>
-              @if (endpointAccess(); as endpoint) {
+              @let endpoint = endpointAccess();
+              @let url = instance.isSelfDeployed ? endpoint?.url : instance.url;
+              @if (url) {
                 <div class="endpoint-url-box">
-                  <code class="network-url" [title]="endpoint.url">{{ endpoint.url }}</code>
+                  <code class="network-url" [title]="url">{{ url }}</code>
                   <button
                     mat-icon-button
                     type="button"
                     class="inline-copy-btn"
-                    [attr.aria-label]="'Copy endpoint URL ' + endpoint.url"
-                    [matTooltip]="copiedOverviewField() === 'endpoint' ? 'Copied!' : 'Copy URL'"
-                    (click)="copyOverviewText(endpoint.url, 'endpoint')"
+                    [attr.aria-label]="'Copy endpoint URL ' + url"
+                    matTooltip="Copy URL"
+                    (click)="copyOverviewText(url, 'endpoint')"
                   >
-                    <mat-icon>{{
-                      copiedOverviewField() === "endpoint" ? "check" : "content_copy"
-                    }}</mat-icon>
+                    <mat-icon>content_copy</mat-icon>
                   </button>
                 </div>
+                @if (overviewCopy(); as feedback) {
+                  @if (feedback.field === "endpoint") {
+                    <span role="status">{{ feedback.message }}</span>
+                  }
+                }
+              } @else if (instance.isSelfDeployed) {
+                <p class="panel-hint" role="status">
+                  {{
+                    endpoint === null
+                      ? "Endpoint settings unavailable."
+                      : "Loading endpoint settings…"
+                  }}
+                </p>
+              }
+              @if (endpoint) {
                 <div class="chip-row">
                   <span class="chip endpoint-badge">
                     <mat-icon aria-hidden="true">{{
@@ -379,27 +396,6 @@
                     </span>
                   }
                 </div>
-              } @else {
-                <div class="endpoint-url-box">
-                  <code class="network-url" [title]="instance.url">{{ instance.url }}</code>
-                  <button
-                    mat-icon-button
-                    type="button"
-                    class="inline-copy-btn"
-                    [attr.aria-label]="'Copy endpoint URL ' + instance.url"
-                    [matTooltip]="copiedOverviewField() === 'endpoint' ? 'Copied!' : 'Copy URL'"
-                    (click)="copyOverviewText(instance.url, 'endpoint')"
-                  >
-                    <mat-icon>{{
-                      copiedOverviewField() === "endpoint" ? "check" : "content_copy"
-                    }}</mat-icon>
-                  </button>
-                </div>
-                @if (instance.isSelfDeployed) {
-                  <p class="panel-hint">
-                    Open Endpoints to configure external ingress or HTTP Basic authentication.
-                  </p>
-                }
               }
             </div>
             @if (instance.isSelfDeployed) {
@@ -429,15 +425,16 @@
                             type="button"
                             class="inline-copy-btn"
                             aria-label="Copy deployment image"
-                            [matTooltip]="
-                              copiedOverviewField() === 'image' ? 'Copied!' : 'Copy image'
-                            "
+                            matTooltip="Copy image"
                             (click)="copyOverviewText(instance.deploymentImage, 'image')"
                           >
-                            <mat-icon>{{
-                              copiedOverviewField() === "image" ? "check" : "content_copy"
-                            }}</mat-icon>
+                            <mat-icon>content_copy</mat-icon>
                           </button>
+                          @if (overviewCopy(); as feedback) {
+                            @if (feedback.field === "image") {
+                              <span role="status">{{ feedback.message }}</span>
+                            }
+                          }
                         </span>
                       } @else {
                         <span>Unavailable</span>

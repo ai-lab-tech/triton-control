@@ -30,7 +30,7 @@ export class DeploymentAccessComponent implements OnInit {
   readonly instanceId = input.required<string>();
   readonly canWrite = input(false);
   readonly saved = output<void>();
-  readonly accessChanged = output<DeploymentAccessResponse>();
+  readonly accessChanged = output<DeploymentAccessResponse | null>();
   readonly changingCredentials = signal(false);
   readonly copyMessage = signal("");
   private readonly api = inject(DeploymentsService);
@@ -79,6 +79,7 @@ export class DeploymentAccessComponent implements OnInit {
       const current = this.access();
       if (current) this.accessChanged.emit(current);
     } catch (error) {
+      this.accessChanged.emit(null);
       this.error.set(mapApiErrorMessage(error, "Could not load access settings."));
     } finally {
       this.busy.set(false);

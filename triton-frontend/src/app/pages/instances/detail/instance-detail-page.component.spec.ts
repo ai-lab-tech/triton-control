@@ -1,13 +1,15 @@
 import { InstallationService } from "../../../shared/installation/installation.service";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { HttpClient, HttpErrorResponse } from "@angular/common/http";
-import { fakeAsync, TestBed, tick } from "@angular/core/testing";
+import { provideHttpClientTesting } from "@angular/common/http/testing";
+import { fakeAsync, flushMicrotasks, TestBed, tick } from "@angular/core/testing";
 import { ActivatedRoute } from "@angular/router";
-import { of, throwError, EMPTY } from "rxjs";
+import { of, throwError, EMPTY, Subject } from "rxjs";
 import { MockStore, provideMockStore } from "@ngrx/store/testing";
 import { provideMockActions } from "@ngrx/effects/testing";
 import { AuthStore } from "../../../shared/auth/auth.store";
 import {
+  DeploymentAccessResponse,
   DeploymentsService,
   InstancesService,
   ModelState,
@@ -116,6 +118,7 @@ describe("InstanceDetailPageComponent", () => {
     );
     usersApiMock = jasmine.createSpyObj<UsersService>("UsersService", ["listUsersApiAuthUsersGet"]);
     deploymentsApiMock = jasmine.createSpyObj<DeploymentsService>("DeploymentsService", [
+      "getDeploymentAccessApiDeploymentsInstanceIdAccessGet",
       "getDeploymentLogsApiDeploymentsInstanceIdLogsGet",
       "deleteDeploymentApiDeploymentsInstanceIdDelete",
     ]);
@@ -135,6 +138,7 @@ describe("InstanceDetailPageComponent", () => {
       imports: [InstanceDetailPageComponent],
       providers: [
         provideMockStore(),
+        provideHttpClientTesting(),
         provideMockActions(() => EMPTY),
         {
           provide: ActivatedRoute,
@@ -193,7 +197,8 @@ describe("InstanceDetailPageComponent", () => {
       ...MOCK_INSTANCE,
       repositoryModels: [
         { name: "iris", version: "2", state: "READY", reason: "" },
-        { name: "other", version: "1", state: "READY", reason: "" },
+        { name: "iris", version: "1", state: "READY", reason: "" },
+        { name: "other", version: "1", state: "UNAVAILABLE", reason: "" },
       ],
     } as any);
     const fixture = TestBed.createComponent(InstanceDetailPageComponent);
@@ -204,7 +209,7 @@ describe("InstanceDetailPageComponent", () => {
     // Assert
     const page = fixture.nativeElement as HTMLElement;
     expect(page.querySelector(".page-title")?.textContent).toContain("node-7");
-    expect(page.querySelector(".detail-stats")?.textContent).toContain("2 / 2");
+    expect(page.querySelector(".detail-stats")?.textContent).toContain("1 / 2");
     const inference = page.querySelector<HTMLAnchorElement>(".hero-actions a.hero-secondary-btn");
     expect(inference?.textContent).toContain("Test inference · iris (v2)");
     expect(inference?.getAttribute("href")).toBe("/instances/7/models/iris/versions/2/infer");
@@ -216,15 +221,134 @@ describe("InstanceDetailPageComponent", () => {
     expect(page.querySelector('[role="tablist"]')?.textContent).toContain("Overview");
   });
 
-  it("steps desired replicas within allowed bounds and resets when matching current count", () => {
-    const component = TestBed.createComponent(InstanceDetailPageComponent).componentInstance;
-    component.stepReplicas(1, DECLARED_STATE);
-    expect(component.desiredReplicas).toBe(2);
-    component.stepReplicas(-1, DECLARED_STATE);
-    expect(component.desiredReplicas).toBeNull();
-    component.stepReplicas(-1, DECLARED_STATE);
-    expect(component.desiredReplicas).toBeNull();
-  });
+  for (const { replicas, pending, canScale, direction, disabled, expected } of [
+    {
+      replicas: 1,
+      pending: null,
+      canScale: true,
+      direction: "Decrease",
+      disabled: true,
+      expected: null,
+    },
+    {
+      replicas: 99,
+      pending: null,
+      canScale: true,
+      direction: "Increase",
+      disabled: false,
+      expected: 100,
+    },
+    {
+      replicas: 1,
+      pending: 100,
+      canScale: true,
+      direction: "Increase",
+      disabled: true,
+      expected: 100,
+    },
+    {
+      replicas: 1,
+      pending: 2,
+      canScale: true,
+      direction: "Decrease",
+      disabled: false,
+      expected: null,
+    },
+    {
+      replicas: 2,
+      pending: null,
+      canScale: false,
+      direction: "Increase",
+      disabled: true,
+      expected: null,
+    },
+  ]) {
+    it(`${direction} replicas from ${pending ?? replicas} with scale permission ${canScale}`, fakeAsync(() => {
+      // Arrange
+      mockStore.overrideSelector(selectDetailInstance, {
+        ...MOCK_INSTANCE,
+        isSelfDeployed: true,
+        deploymentRuntime: "kubernetes",
+      });
+      podsApiMock.instanceModelStateApiInstancesInstanceIdModelStateGet.and.returnValue(
+        of({ ...DECLARED_STATE, replicas, can_scale_above_one: canScale }) as any,
+      );
+      const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+      fixture.detectChanges();
+      flushMicrotasks();
+      fixture.componentInstance.desiredReplicas = pending;
+      fixture.detectChanges();
+      const button: HTMLButtonElement = fixture.nativeElement.querySelector(
+        `button[aria-label="${direction} desired replicas"]`,
+      );
+
+      // Act
+      button.click();
+
+      // Assert
+      expect(button.disabled).toBe(disabled);
+      expect(fixture.componentInstance.desiredReplicas).toBe(expected);
+      fixture.destroy();
+    }));
+  }
+
+  for (const outcome of ["pending", "failure", "ingress"] as const) {
+    it(`shows ${outcome} endpoint access on the initial overview`, fakeAsync(() => {
+      // Arrange
+      mockStore.overrideSelector(selectDetailInstance, { ...MOCK_INSTANCE, isSelfDeployed: true });
+      const response = new Subject<DeploymentAccessResponse>();
+      deploymentsApiMock.getDeploymentAccessApiDeploymentsInstanceIdAccessGet.and.returnValue(
+        response as any,
+      );
+      const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+      fixture.detectChanges();
+
+      // Act
+      if (outcome === "failure") response.error(new Error("Unavailable"));
+      if (outcome === "ingress")
+        response.next({
+          access_mode: "ingress",
+          url: "https://iris.example",
+        } as DeploymentAccessResponse);
+      flushMicrotasks();
+      fixture.detectChanges();
+
+      // Assert
+      const summary = fixture.nativeElement.querySelector(".detail-stats").textContent;
+      const endpoint = fixture.nativeElement.querySelector(".endpoint-summary").textContent;
+      expect(summary).toContain(
+        { pending: "Loading…", failure: "Unavailable", ingress: "External" }[outcome],
+      );
+      expect(endpoint).toContain(
+        {
+          pending: "Loading endpoint settings",
+          failure: "Endpoint settings unavailable",
+          ingress: "https://iris.example",
+        }[outcome],
+      );
+      fixture.destroy();
+    }));
+  }
+
+  it("reports a failed URL copy beside the overview button", fakeAsync(() => {
+    // Arrange
+    mockStore.overrideSelector(selectDetailInstance, MOCK_INSTANCE);
+    (navigator.clipboard.writeText as jasmine.Spy).and.rejectWith(new Error("Denied"));
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    fixture.detectChanges();
+    const card = fixture.nativeElement.querySelector(".endpoint-summary");
+
+    // Act
+    card.querySelector(".inline-copy-btn").click();
+    flushMicrotasks();
+    fixture.detectChanges();
+
+    // Assert
+    expect(card.querySelector('[role="status"]')?.textContent).toContain("Copy failed");
+    expect(fixture.componentInstance.copyBaseUrlMessage).toBe("");
+    tick(2000);
+    fixture.destroy();
+  }));
 
   for (const { version, canProfile, expected } of [
     { version: "", canProfile: true, expected: false },
@@ -449,6 +573,7 @@ describe("InstanceDetailPageComponent", () => {
       imports: [InstanceDetailPageComponent],
       providers: [
         provideMockStore(),
+        provideHttpClientTesting(),
         provideMockActions(() => EMPTY),
         {
           provide: ActivatedRoute,
@@ -970,6 +1095,7 @@ describe("InstanceDetailPageComponent", () => {
       imports: [InstanceDetailPageComponent],
       providers: [
         provideMockStore(),
+        provideHttpClientTesting(),
         provideMockActions(() => EMPTY),
         {
           provide: ActivatedRoute,

@@ -125,7 +125,7 @@ export class InstanceDetailPageComponent implements OnInit {
   tritonVerifySsl = false;
   tritonCaCertificate = "";
   copyBaseUrlMessage = "";
-  readonly copiedOverviewField = signal<"" | "endpoint" | "image">("");
+  readonly overviewCopy = signal<{ field: "endpoint" | "image"; message: string } | null>(null);
   readonly showRawMetadata = signal(false);
   readonly showS3Dialog = signal(false);
   readonly showTritonDialog = signal(false);
@@ -149,7 +149,7 @@ export class InstanceDetailPageComponent implements OnInit {
     this.podLogSelectionRevision.update((value) => value + 1);
     this.selectedDetailTabIndex.set(4);
   }
-  readonly endpointAccess = signal<DeploymentAccessResponse | null>(null);
+  readonly endpointAccess = signal<DeploymentAccessResponse | null | undefined>(undefined);
   readonly deploymentDeleting = signal(false);
   readonly deploymentDeleteError = signal("");
   private dialogPointerStartedOnBackdrop = false;
@@ -176,17 +176,15 @@ export class InstanceDetailPageComponent implements OnInit {
   }
 
   readonly instance = toSignal(this.store.select(selectDetailInstance), { initialValue: null });
-  readonly readyModelCount = computed(
-    () =>
-      (this.instance()?.repositoryModels ?? []).filter((model) => {
-        const state = (model.state ?? "").trim().toUpperCase();
-        return state === "READY" || state === "ACTIVE";
-      }).length,
-  );
-  readonly totalModelCount = computed(() => {
-    const current = this.instance();
-    if (!current) return 0;
-    return current.repositoryModels.length || current.models || 0;
+  readonly modelCounts = computed(() => {
+    const instance = this.instance();
+    const names = new Set<string>();
+    const ready = new Set<string>();
+    for (const model of instance?.repositoryModels ?? []) {
+      names.add(model.name);
+      if (this.isReadyModel(model.state)) ready.add(model.name);
+    }
+    return { ready: ready.size, total: names.size || instance?.models || 0 };
   });
   readonly firstInferableModel = computed(() =>
     (this.instance()?.repositoryModels ?? []).find((model) =>
@@ -319,15 +317,11 @@ export class InstanceDetailPageComponent implements OnInit {
 
   async copyOverviewText(value: string, field: "endpoint" | "image"): Promise<void> {
     if (!value) return;
-    await this.copyBaseUrl(value);
-    if (this.copyBaseUrlMessage === "Copied") {
-      this.copiedOverviewField.set(field);
-      setTimeout(() => {
-        if (this.copiedOverviewField() === field) {
-          this.copiedOverviewField.set("");
-        }
-      }, 2000);
-    }
+    const feedback = { field, message: await this.copyText(value) };
+    this.overviewCopy.set(feedback);
+    setTimeout(() => {
+      if (this.overviewCopy() === feedback) this.overviewCopy.set(null);
+    }, 2000);
   }
 
   async updateModelState(action: "interactive" | "replicas"): Promise<void> {
@@ -613,11 +607,15 @@ export class InstanceDetailPageComponent implements OnInit {
       return;
     }
 
+    this.copyBaseUrlMessage = await this.copyText(url);
+  }
+
+  private async copyText(value: string): Promise<string> {
     try {
-      await navigator.clipboard.writeText(url);
-      this.copyBaseUrlMessage = "Copied";
+      await navigator.clipboard.writeText(value);
+      return "Copied";
     } catch {
-      this.copyBaseUrlMessage = "Copy failed";
+      return "Copy failed";
     }
   }
 
@@ -846,11 +844,11 @@ export class InstanceDetailPageComponent implements OnInit {
 
   canInferModel(state: string, version: string): boolean {
     if (!this.installation.allows("interactive_inference")) return false;
+    return !!version?.trim() && this.isReadyModel(state);
+  }
+
+  private isReadyModel(state: string): boolean {
     const normalizedState = (state ?? "").trim().toUpperCase();
-    const hasVersion = (version ?? "").trim().length > 0;
-    if (!hasVersion) {
-      return false;
-    }
     return normalizedState === "READY" || normalizedState === "ACTIVE";
   }
 
