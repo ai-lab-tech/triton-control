@@ -175,19 +175,6 @@
   color: #16a34a;
 }
 
-.pod-state-empty {
-  color: #64748b;
-  font-size: 0.84rem;
-}
-
-.detail-actions {
-  display: flex;
-  gap: 0.8rem;
-  flex-wrap: wrap;
-  align-self: flex-start;
-  justify-content: flex-end;
-}
-
 .summary-action-btn {
   min-height: 34px;
   padding-inline: 0.75rem;
@@ -197,15 +184,6 @@
 
 .summary-action-btn .material-icons {
   font-size: 0.95rem;
-}
-
-.deployment-actions {
-  padding-top: 0.25rem;
-}
-
-.danger-action-btn {
-  color: #b91c1c;
-  border-color: rgba(185, 28, 28, 0.24);
 }
 
 .deployment-progress-panel {
@@ -312,12 +290,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.stat-block .stat-value-muted {
-  color: #64748b;
-  font-weight: 600;
-  font-size: 0.95rem;
-}
-
 .stat-pill {
   display: inline-flex;
   align-items: center;
@@ -335,20 +307,6 @@
   background: #ecfdf5;
   color: #047857;
   border-color: #a7f3d0;
-}
-
-.stat-metrics-inline {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem 0.85rem;
-  font-size: 0.88rem;
-  color: #475569;
-  font-variant-numeric: tabular-nums;
-}
-
-.stat-metrics-inline strong {
-  color: #0f172a;
-  font-weight: 700;
 }
 
 .stat-sub {
@@ -428,11 +386,6 @@
   flex-wrap: wrap;
   gap: 0.4rem;
   align-items: center;
-}
-
-.access-card {
-  align-content: start;
-  gap: 0.65rem;
 }
 
 .deployment-card {
@@ -1060,19 +1013,6 @@
 
   .detail-summary-head {
     flex-direction: column;
-  }
-
-  .detail-header {
-    flex-direction: column;
-  }
-
-  .detail-actions {
-    width: 100%;
-    justify-content: flex-start;
-  }
-
-  .summary-row {
-    grid-template-columns: 110px minmax(0, 1fr);
   }
 
   .repository-model-row {

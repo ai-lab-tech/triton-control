@@ -86,16 +86,17 @@
               readyModel.version,
               'infer',
             ]"
+            [state]="{ instanceName: instance.name, instanceUrl: instance.url }"
           >
             <mat-icon>bolt</mat-icon>
             Test inference · {{ readyModel.name }} (v{{ readyModel.version }})
           </a>
-        } @else if (modelCounts().total > 0) {
+        } @else if (instance.repositoryModels.length > 0) {
           <button
             mat-stroked-button
             type="button"
             class="hero-secondary-btn"
-            (click)="selectedDetailTabIndex.set(1)"
+            (click)="selectedDetailTabIndex.set(tabs.models)"
           >
             <mat-icon>view_in_ar</mat-icon>
             View models
@@ -124,9 +125,6 @@
     @if (legacyCapture) {
       <app-experiment-preparation [instance]="instance" [unavailable]="!!loadError()" />
     }
-    @if (deploymentDeleteError()) {
-      <div class="panel-hint health-error">{{ deploymentDeleteError() }}</div>
-    }
     @if (deploymentInProgress()) {
       <div class="deployment-progress-panel" role="status" aria-live="polite">
         <span class="deployment-spinner" aria-hidden="true"></span>
@@ -144,7 +142,7 @@
         <span class="label">Ready models</span>
         <div class="stat-value-row">
           <span class="value">{{ modelCounts().ready }} / {{ modelCounts().total }}</span>
-          @if (modelCounts().total > 0 && modelCounts().ready === modelCounts().total) {
+          @if (modelCounts().allReady) {
             <span class="stat-pill stat-pill-ok">All ready</span>
           }
         </div>
@@ -292,6 +290,7 @@
                                 class="model-state-input"
                                 aria-label="Desired replicas"
                                 type="number"
+                                step="1"
                                 min="1"
                                 [max]="state.can_scale_above_one ? 100 : 1"
                                 [placeholder]="state.replicas.toString()"
@@ -332,7 +331,7 @@
               <app-workload-panel
                 [instanceId]="instance.id"
                 [embedded]="true"
-                [active]="selectedDetailTabIndex() === 0"
+                [active]="selectedDetailTabIndex() === tabs.overview"
                 (viewLogs)="openPodLogs($event)"
                 (viewContainerLogs)="openPodLogs($event.uid, $event.container, $event.previous)"
               />
@@ -346,7 +345,7 @@
                   mat-stroked-button
                   type="button"
                   class="compact-card-btn"
-                  (click)="selectedDetailTabIndex.set(2)"
+                  (click)="selectedDetailTabIndex.set(tabs.endpoints)"
                 >
                   {{ canWriteInstances() ? "Manage endpoint" : "View endpoint" }}
                 </button>
@@ -406,9 +405,7 @@
                     <span class="kv-label">{{
                       instance.deploymentBackend.includes(",") ? "Backends" : "Backend"
                     }}</span>
-                    <span class="kv-value">{{
-                      instance.deploymentBackend || "Auto-detected"
-                    }}</span>
+                    <span class="kv-value">{{ instance.deploymentBackend }}</span>
                   </div>
                   <div class="kv">
                     <span class="kv-label">Image</span>
@@ -542,7 +539,7 @@
           </div>
         </div>
       </mat-tab>
-      <mat-tab [label]="'Models (' + instance.repositoryModels.length + ')'">
+      <mat-tab [label]="'Model versions (' + instance.repositoryModels.length + ')'">
         <div class="tab-panel">
           <div class="panel-card">
             <div class="panel-title">Deployed models</div>
@@ -761,8 +758,9 @@
               <app-deployment-access
                 [instanceId]="instance.id"
                 [canWrite]="canWriteInstances()"
-                (accessChanged)="endpointAccess.set($event)"
-                (saved)="refreshAfterAccessChange()"
+                [access]="endpointAccess()"
+                (reload)="endpointResource.reload()"
+                (saved)="endpointResource.set($event); refreshAfterAccessChange()"
               />
             </section>
           }
@@ -901,7 +899,7 @@
             <app-workload-panel
               [instanceId]="instance.id"
               view="logs"
-              [active]="selectedDetailTabIndex() === 4"
+              [active]="selectedDetailTabIndex() === tabs.logs"
               [initialPodUid]="selectedPodUid()"
               [initialContainer]="selectedLogContainer()"
               [initialPrevious]="selectedPreviousRun()"

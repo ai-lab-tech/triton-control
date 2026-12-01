@@ -1,7 +1,7 @@
 <section
   aria-label="Kubernetes workload"
   [class.pods-panel]="view === 'pods'"
-  [class.is-embedded]="embedded"
+  [class.is-embedded]="embedded()"
 >
   @if (error()) {
     <p role="alert">{{ error() }}</p>
@@ -87,15 +87,20 @@
         @if (!section.history || section.count) {
           <details
             class="pod-section"
+            #details
             [open]="
-              !section.history &&
-              ((embedded && section.count > 0 && section.count <= 3) ||
-                (snapshot.deployment &&
-                  (snapshot.deployment.stale ||
-                    snapshot.deployment.ready < snapshot.deployment.desired)))
+              podSectionOverrides.get(section.title) ??
+              (!section.history &&
+                ((embedded() && section.count > 0 && section.count <= 3) ||
+                  (snapshot.deployment &&
+                    (snapshot.deployment.stale ||
+                      snapshot.deployment.ready < snapshot.deployment.desired))))
             "
           >
-            <summary class="app-disclosure">
+            <summary
+              class="app-disclosure"
+              (click)="podSectionOverrides.set(section.title, !details.open)"
+            >
               <span>{{ section.title }} · {{ section.count }}</span>
               <mat-icon class="disclosure-chevron" aria-hidden="true">expand_more</mat-icon>
             </summary>

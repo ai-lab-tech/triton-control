@@ -19,14 +19,8 @@ describe("DeploymentAccessComponent", () => {
   beforeEach(() => {
     api = jasmine.createSpyObj<DeploymentsService>("DeploymentsService", [
       "getDeploymentPolicyApiDeploymentsPolicyGet",
-      "getDeploymentAccessApiDeploymentsInstanceIdAccessGet",
       "updateDeploymentAccessApiDeploymentsInstanceIdAccessPut",
     ]);
-    api.getDeploymentAccessApiDeploymentsInstanceIdAccessGet.and.returnValue(
-      of(ingress) as unknown as ReturnType<
-        DeploymentsService["getDeploymentAccessApiDeploymentsInstanceIdAccessGet"]
-      >,
-    );
     api.updateDeploymentAccessApiDeploymentsInstanceIdAccessPut.and.returnValue(
       of(ingress) as unknown as ReturnType<
         DeploymentsService["updateDeploymentAccessApiDeploymentsInstanceIdAccessPut"]
@@ -49,10 +43,24 @@ describe("DeploymentAccessComponent", () => {
   function create(canWrite = true) {
     const fixture = TestBed.createComponent(DeploymentAccessComponent);
     fixture.componentRef.setInput("instanceId", "7");
+    fixture.componentRef.setInput("access", ingress);
     fixture.componentRef.setInput("canWrite", canWrite);
     fixture.componentInstance.ingressEnabled.set(true);
     return fixture;
   }
+
+  it("requests a reload from the page when access is unavailable", () => {
+    // Arrange
+    const fixture = create();
+    fixture.componentRef.setInput("access", null);
+    const reload = spyOn(fixture.componentInstance.reload, "emit");
+    fixture.detectChanges();
+    // Act
+    const button: HTMLButtonElement = fixture.nativeElement.querySelector("button");
+    button.click();
+    // Assert
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
 
   it("loads the exposed endpoint without showing credentials", async () => {
     const fixture = create();
@@ -64,8 +72,8 @@ describe("DeploymentAccessComponent", () => {
   });
 
   it("switches to internal access without sending stale credentials or host", async () => {
-    const component = create().componentInstance;
-    await component.load();
+    const fixture = create();
+    const component = fixture.componentInstance;
     component.edit();
     component.username = "alice";
     component.password = "secret";
@@ -86,8 +94,8 @@ describe("DeploymentAccessComponent", () => {
   });
 
   it("keeps existing credentials when both fields are blank", async () => {
-    const component = create().componentInstance;
-    await component.load();
+    const fixture = create();
+    const component = fixture.componentInstance;
     component.edit();
     expect(component.valid()).toBeTrue();
     await component.save();
@@ -127,8 +135,9 @@ describe("DeploymentAccessComponent", () => {
   });
 
   it("requires both credentials for new auth and rejects HTTP auth", async () => {
-    const component = create().componentInstance;
-    component.access.set({ ...ingress, basic_auth_enabled: false });
+    const fixture = create();
+    const component = fixture.componentInstance;
+    fixture.componentRef.setInput("access", { ...ingress, basic_auth_enabled: false });
     component.edit();
     component.authEnabled = true;
     expect(component.valid()).toBeFalse();
@@ -143,8 +152,8 @@ describe("DeploymentAccessComponent", () => {
   });
 
   it("clears passwords and reports failed saves without claiming success", async () => {
-    const component = create().componentInstance;
-    await component.load();
+    const fixture = create();
+    const component = fixture.componentInstance;
     component.edit();
     component.username = "alice";
     component.password = "secret";
@@ -159,8 +168,9 @@ describe("DeploymentAccessComponent", () => {
   });
 
   it("blocks new HTTP hosts but preserves an existing HTTP endpoint", () => {
-    const component = create().componentInstance;
-    component.access.set({
+    const fixture = create();
+    const component = fixture.componentInstance;
+    fixture.componentRef.setInput("access", {
       ...ingress,
       basic_auth_enabled: false,
       ingress_scheme: "http",
@@ -175,8 +185,8 @@ describe("DeploymentAccessComponent", () => {
   });
 
   it("disables ingress edits but permits cluster-only access when policy is disabled", async () => {
-    const component = create().componentInstance;
-    await component.load();
+    const fixture = create();
+    const component = fixture.componentInstance;
     component.ingressEnabled.set(false);
     component.edit();
     expect(component.valid()).toBeFalse();
@@ -185,9 +195,10 @@ describe("DeploymentAccessComponent", () => {
   });
 
   it("edits the short hostname and previews the configured domain", () => {
-    const component = create().componentInstance;
+    const fixture = create();
+    const component = fixture.componentInstance;
     component.baseDomain.set("models.example.com");
-    component.access.set({
+    fixture.componentRef.setInput("access", {
       ...ingress,
       hostname: "smollm",
       ingress_host: "smollm.models.example.com",
@@ -202,8 +213,9 @@ describe("DeploymentAccessComponent", () => {
 
   it("rejects a full domain even without a configured base domain", () => {
     // Arrange
-    const component = create().componentInstance;
-    component.access.set(ingress);
+    const fixture = create();
+    const component = fixture.componentInstance;
+    fixture.componentRef.setInput("access", ingress);
     component.edit();
     component.host = "model.example.com";
     // Act
@@ -214,7 +226,6 @@ describe("DeploymentAccessComponent", () => {
 
   it("does not allow viewers to edit or save", async () => {
     const component = create(false).componentInstance;
-    await component.load();
     component.edit();
     expect(component.editing()).toBeFalse();
     await component.save();
@@ -222,8 +233,9 @@ describe("DeploymentAccessComponent", () => {
   });
   it("keeps the existing domain in the preview after an admin domain change", () => {
     // Arrange
-    const component = create().componentInstance;
-    component.access.set(ingress as DeploymentAccessResponse);
+    const fixture = create();
+    const component = fixture.componentInstance;
+    fixture.componentRef.setInput("access", ingress as DeploymentAccessResponse);
     component.baseDomain.set("new.example");
     // Act
     component.edit();
@@ -233,8 +245,9 @@ describe("DeploymentAccessComponent", () => {
 
   it("allows existing HTTP after a domain change while new HTTP is disabled", () => {
     // Arrange
-    const component = create().componentInstance;
-    component.access.set({
+    const fixture = create();
+    const component = fixture.componentInstance;
+    fixture.componentRef.setInput("access", {
       ...ingress,
       ingress_scheme: "http",
       basic_auth_enabled: false,
@@ -250,8 +263,9 @@ describe("DeploymentAccessComponent", () => {
 
   it("uses the configured domain when the user changes the short hostname", () => {
     // Arrange
-    const component = create().componentInstance;
-    component.access.set(ingress as DeploymentAccessResponse);
+    const fixture = create();
+    const component = fixture.componentInstance;
+    fixture.componentRef.setInput("access", ingress as DeploymentAccessResponse);
     component.baseDomain.set("new.example");
     component.edit();
     // Act
