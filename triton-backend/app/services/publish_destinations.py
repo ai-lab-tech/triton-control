@@ -1,0 +1,195 @@
+"""Authorize development destinations and compose the runner inputs from scoped grants."""
+
+import json
+from typing import Any
+from uuid import UUID
+
+from sqlmodel import Session
+
+from app.core import installation_policy
+from app.core.crypto import decrypt_secret, encrypt_secret
+from app.core.identity import require_user_entity
+from app.db.entities import PublishConnectionEntity, PublishDestinationEntity
+from app.exceptions import BadRequestError, ForbiddenError
+from app.repositories import preparation, teams
+from app.repositories import publish_destinations as registry
+from app.schemas.publish_destinations import (
+    Choices,
+    ConnectionDetails,
+    Destination,
+    DestinationInput,
+    NewConnection,
+    Preview,
+    PublishCredentials,
+    WriterConnection,
+    WriterOptions,
+)
+from app.services.builds.access import task_scope
+from app.services.materialization.startup import VERIFIED_STARTUP_ARGS
+from app.services.preparation import authorize_task_access
+from app.services.publication import connections
+from app.services.publication.storage import target_document_name
+
+Claims = dict[str, Any]
+
+
+def actor(session: Session, claims: Claims, *, admin: bool = False) -> bool:
+    installation_policy.require("development_jobs")
+    if claims.get("token_use"):
+        raise ForbiddenError("Use an interactive Control session")
+    user = require_user_entity(session, claims)
+    is_admin = user.role == "admin" and not claims.get("build_task_id")
+    if not user.is_active or user.role not in {"member", "admin"} or (admin and not is_admin):
+        raise ForbiddenError("Ask a Control administrator for publication access")
+    return is_admin
+
+
+def details(row: PublishConnectionEntity) -> ConnectionDetails:
+    return ConnectionDetails.model_validate(
+        {"id": row.id, "name": row.name, "kind": row.kind, "endpoint": row.endpoint, **row.options}
+    )
+
+
+def connections_for_admin(session: Session, claims: Claims) -> WriterOptions:
+    actor(session, claims, admin=True)
+    return WriterOptions(connections=[details(c) for c in registry.connections(session)],
+                         identity_endpoint=connections.identity_endpoint())
+
+
+def seal(config: WriterConnection, keys: PublishCredentials) -> str:
+    if config.workload_identity:
+        if connections.identity_endpoint() != config.endpoint or keys.secret or keys.access_key:
+            raise BadRequestError("Configure the publication workload identity for this S3 endpoint")
+    elif not keys.secret or (config.kind == "s3" and not keys.access_key):
+        raise BadRequestError("Supply the required writer credentials")
+    return encrypt_secret(
+        json.dumps({"access_key": keys.access_key.get_secret_value(), "secret": keys.secret.get_secret_value()})
+    )
+
+
+def add_connection(session: Session, claims: Claims, data: NewConnection) -> ConnectionDetails:
+    actor(session, claims, admin=True)
+    row = PublishConnectionEntity(
+        name=data.name,
+        kind=data.kind,
+        endpoint=data.endpoint,
+        options=data.model_dump(exclude={"credentials", "name", "kind", "endpoint"}),
+        credential_enc=seal(data, data.credentials),
+    )
+    session.add(row)
+    session.commit()
+    return details(row)
+
+
+def rotate(session: Session, claims: Claims, key: UUID, keys: PublishCredentials) -> ConnectionDetails:
+    actor(session, claims, admin=True)
+    row = registry.connection(session, key)
+    row.credential_enc = seal(details(row), keys)
+    session.add(row)
+    session.commit()
+    return details(row)
+
+
+def destination(row: PublishDestinationEntity) -> Destination:
+    return Destination(
+        id=row.id,
+        team_id=row.team_id,
+        name=row.name,
+        model_connection=row.model_connection,
+        metadata_connection=row.metadata_connection,
+        **row.location,
+    )
+
+
+def choices(session: Session, claims: Claims, task_id: UUID | None) -> Choices:
+    task_scope(claims, task_id)
+    admin = actor(session, claims, admin=task_id is None)
+    team = None
+    selected = None
+    if task_id is not None:
+        user_id, _, eligible = authorize_task_access(session, claims, task_id)
+        task = preparation.get(session, task_id)
+        if claims.get("build_task_id") and (task.assignee_user_id != user_id or task.state != "claimed"):
+            raise ForbiddenError("Reopen the currently assigned task workspace")
+        if not (admin or eligible) or not teams.get(session, task.assigned_team_id).is_active:
+            raise ForbiddenError("Ask the assigned team administrator for destination access")
+        team = task.assigned_team_id
+        selected = registry.selected(session, task_id)
+    rows = [destination(row) for row in registry.destinations(session, team)]
+    return Choices(
+        destinations=rows, selected=selected if any(d.id == selected for d in rows) else None, can_manage=admin
+    )
+
+
+def branches(session: Session, claims: Claims, key: UUID) -> list[str]:
+    actor(session, claims, admin=True)
+    row = registry.connection(session, key)
+    if row.kind == "s3":
+        raise BadRequestError("Select a Git connection")
+    try:
+        return connections.branch_choices(
+            details(row), PublishCredentials.model_validate_json(decrypt_secret(row.credential_enc))
+        )
+    except Exception:
+        raise BadRequestError(
+            f"Cannot discover branches for {row.name}. Check the repository or rotate its token in Settings."
+        ) from None
+
+
+def probe(session: Session, claims: Claims, data: DestinationInput) -> DestinationInput:
+    actor(session, claims, admin=True)
+    if not teams.get(session, data.team_id).is_active:
+        raise BadRequestError("Select an active team")
+    model = registry.connection(session, data.model_connection)
+    metadata = registry.connection(session, data.metadata_connection)
+    if model.kind != "s3" or (metadata.kind == "s3") != bool(data.metadata) or (data.metadata and data.branch):
+        raise BadRequestError("Select S3 model storage and a matching metadata location")
+    current = model
+    try:
+        keys = PublishCredentials.model_validate_json(decrypt_secret(model.credential_enc))
+        connections.check_s3(details(model), keys, data.models, "models")
+        current = metadata
+        keys = PublishCredentials.model_validate_json(decrypt_secret(metadata.credential_enc))
+        if data.metadata:
+            connections.check_s3(details(metadata), keys, data.metadata, "")
+            return data
+        branch = connections.check_git(details(metadata), keys, data.branch)
+        return DestinationInput.model_validate({**data.model_dump(), "branch": branch})
+    except connections.ProbeRejected as error:
+        raise BadRequestError(f"Connection {current.name}: {error} Edit the destination and retest.") from None
+    except Exception:
+        raise BadRequestError(
+            f"Connection {current.name} failed. Edit its credentials, folder or branch, then retest."
+        ) from None
+
+
+def save(session: Session, claims: Claims, data: DestinationInput, key: UUID | None = None) -> Destination:
+    checked = probe(session, claims, data)
+    fields = checked.model_dump(include={"team_id", "name", "model_connection", "metadata_connection"})
+    fields["location"] = checked.model_dump(mode="json", include={"models", "metadata", "branch"})
+    return destination(registry.save_destination(session, key, fields))
+
+
+def select_destination(session: Session, claims: Claims, task_id: UUID, key: UUID) -> Preview:
+    actor(session, claims)
+    authorize_task_access(session, claims, task_id, lock=True)
+    allowed = choices(session, claims, task_id)
+    selected = next((item for item in allowed.destinations if item.id == key), None)
+    if not selected:
+        raise ForbiddenError("Ask the assigned team administrator for this destination")
+    registry.select_destination(session, task_id, key)
+    target = "task-" + task_id.hex
+    filename = target_document_name(target)
+    metadata = selected.metadata
+    metadata_uri = (
+        "/".join(filter(None, ("s3://" + metadata.bucket, metadata.prefix, filename)))
+        if metadata
+        else registry.connection(session, selected.metadata_connection).endpoint + " · " + filename
+    )
+    return Preview(
+        target=target,
+        model_location="/".join(filter(None, ("s3://" + selected.models.bucket, selected.models.prefix, "models"))),
+        metadata_location=metadata_uri,
+        ref="refs/heads/" + selected.branch if selected.branch else None,
+        startup_args=list(VERIFIED_STARTUP_ARGS),
+    )

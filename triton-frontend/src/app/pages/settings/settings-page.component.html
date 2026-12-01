@@ -776,7 +776,14 @@
         </mat-card-content>
       </mat-card>
     </mat-tab>
-    @if (installation.allows("credential_admin")) {
+    @if (installation.allows("credential_admin") && installation.allows("development_jobs")) {
+      <mat-tab label="Publish destinations">
+        <ng-template matTabContent
+          ><div class="tab-content">
+            <mat-card class="card"><app-publish-destinations /></mat-card></div
+        ></ng-template>
+      </mat-tab>
+    } @else if (installation.allows("credential_admin")) {
       <mat-tab label="Release sources">
         <ng-template matTabContent>
           <div class="tab-content">
@@ -801,6 +808,14 @@
             <mat-card class="card"><app-registry-settings /></mat-card>
             @if (installation.allows("development_jobs")) {
               <mat-card class="card"><app-build-settings /></mat-card>
+              @if (installation.allows("credential_admin")) {
+                <details #readSources (toggle)="showReadSources = readSources.open">
+                  <summary>Manage read-side release registrations</summary>
+                  @if (showReadSources) {
+                    <app-release-source-settings />
+                  }
+                </details>
+              }
             }
           </div>
         </ng-template>

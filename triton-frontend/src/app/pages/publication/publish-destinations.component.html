@@ -1,0 +1,147 @@
+@if (error()) {
+  <p role="alert">{{ error() }}</p>
+}
+@if (message()) {
+  <p role="status">{{ message() }}</p>
+}
+@if (!editing) {
+  @if (task()) {
+    <label
+      >Publish destination
+      <select
+        aria-label="Publish destination"
+        [(ngModel)]="selected"
+        (ngModelChange)="preview.set(null)"
+        [disabled]="busy()"
+      >
+        <option value="">Choose destination</option>
+        @for (item of entries(); track item.id) {
+          <option [value]="item.id">{{ item.name }}</option>
+        }
+      </select>
+    </label>
+    <button type="button" [disabled]="!selected || busy()" (click)="choose()">
+      Use destination and preview
+    </button>
+    @if (preview(); as plan) {
+      <section aria-label="Publish preview">
+        <h3>Publish preview</h3>
+        <p>
+          Model files <code>{{ plan.model_location }}</code>
+        </p>
+        <p>
+          Release metadata <code>{{ plan.metadata_location }}</code>
+        </p>
+        @if (plan.ref) {
+          <p>
+            Git reference <code>{{ plan.ref }}</code>
+          </p>
+        }
+        <p>Verified startup arguments</p>
+        <code>{{ plan.startup_args.join(" ") }}</code>
+        <p>The frozen model configuration and version policy are preserved.</p>
+      </section>
+    }
+  } @else {
+    <h2>Publish destinations</h2>
+    @for (item of entries(); track item.id) {
+      <p>{{ item.name }} <button (click)="edit(item)">Edit destination</button></p>
+    }
+  }
+  @if (canManage()) {
+    <button type="button" (click)="edit()">Add destination</button>
+    @if (!task()) {
+      <details>
+        <summary>Writer connections</summary>
+        @for (c of connections(); track c.id) {
+          <p>
+            {{ c.name }}
+            <button type="button" (click)="newConnection(c)">Rotate credentials</button>
+          </p>
+        }
+        <button type="button" (click)="newConnection()">Add writer connection</button>
+      </details>
+    }
+  } @else if (!busy() && !entries().length) {
+    <p>
+      Ask a Control administrator to add a destination for your assigned team in Settings → Publish
+      destinations.
+    </p>
+  }
+} @else {
+  <fieldset [disabled]="busy()">
+    <legend>{{ editingId ? "Edit destination" : "Add destination" }}</legend>
+    <label>Destination name <input [(ngModel)]="form.name" required /></label>
+    <label
+      >Authorized team
+      <select
+        aria-label="Authorized team"
+        [(ngModel)]="form.team_id"
+        [disabled]="!!team() || !!editingId"
+      >
+        @for (entry of teams(); track entry.id) {
+          <option [value]="entry.id">{{ entry.name }}</option>
+        }
+      </select></label
+    >
+    <h3>Model files</h3>
+    <label
+      >Model storage connection
+      <select aria-label="Model storage connection" [(ngModel)]="form.model_connection">
+        <option value="">Choose S3 connection</option>
+        @for (c of connections(); track c.id) {
+          @if (c.kind === "s3") {
+            <option [value]="c.id">{{ c.name }}</option>
+          }
+        }
+      </select></label
+    >
+    <label>Model bucket <input [(ngModel)]="form.models.bucket" /></label>
+    <label>Model folder <input [(ngModel)]="form.models.prefix" /></label>
+    <h3>Deployment settings</h3>
+    <label
+      >Metadata connection
+      <select [(ngModel)]="metadataId" (ngModelChange)="discoverBranches()">
+        <option value="">Use model storage connection</option>
+        @for (c of connections(); track c.id) {
+          <option [value]="c.id">{{ c.name }}</option>
+        }
+      </select></label
+    >
+    @if (metadataKind() === "s3") {
+      <label
+        >Metadata bucket <input [(ngModel)]="metadataBucket" [placeholder]="form.models.bucket"
+      /></label>
+      <label>Metadata folder <input [(ngModel)]="metadataFolder" /></label>
+    } @else {
+      <label
+        >Publication branch
+        <input
+          [(ngModel)]="form.branch"
+          placeholder="Repository default"
+          list="publication-branches"
+      /></label>
+      <datalist id="publication-branches">
+        @for (branch of branches(); track branch) {
+          <option [value]="branch"></option>
+        }
+      </datalist>
+    }
+    <button type="button" (click)="newConnection()">Add writer connection</button>
+    <button type="button" (click)="submit(true)" [disabled]="connectionEditor">
+      Test connection
+    </button>
+    <button type="button" (click)="submit(false)" [disabled]="connectionEditor">
+      Save destination
+    </button>
+    <button type="button" (click)="editing = false; connectionEditor = false">Cancel</button>
+  </fieldset>
+}
+@if (connectionEditor) {
+  <app-publication-connection-editor
+    [existing]="rotating"
+    [identityEndpoint]="identityEndpoint()"
+    (saved)="connected($event)"
+    (cancelled)="connectionEditor = false"
+  />
+}

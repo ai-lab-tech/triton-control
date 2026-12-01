@@ -1,3 +1,4 @@
+import { PublishDestinationsComponent } from "../publication/publish-destinations.component";
 import { BuildSettingsComponent } from "./build-settings.component";
 import { PreparationSettingsComponent } from "./preparation-settings.component";
 import { InstallationService } from "../../shared/installation/installation.service";
@@ -60,6 +61,7 @@ type EmailValidationField = (typeof EMAIL_VALIDATION_FIELDS)[number];
   selector: "app-settings-page",
   standalone: true,
   imports: [
+    PublishDestinationsComponent,
     BuildSettingsComponent,
     RegistrySettingsComponent,
     PreparationSettingsComponent,
@@ -78,6 +80,7 @@ type EmailValidationField = (typeof EMAIL_VALIDATION_FIELDS)[number];
   templateUrl: "./settings-page.component.html",
 })
 export class SettingsPageComponent {
+  showReadSources = false;
   readonly installation = inject(InstallationService);
   private readonly store = inject(Store);
   private readonly usersApi = inject(UsersService);

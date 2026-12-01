@@ -66,7 +66,7 @@ def promote_models(
         raise ValueError("A versioned S3 model repository is required")
     check_plan(plan, limits)
     require_versioning(client, bucket)
-    destination = prefix + "/models/" + inventory_digest(plan.source_inventory)[7:]
+    destination = "/".join(filter(None, (prefix, "models", inventory_digest(plan.source_inventory)[7:])))
     versions = []
     with TemporaryDirectory() as staging:
         root = Path(staging) / "source"

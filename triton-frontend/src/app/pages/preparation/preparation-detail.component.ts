@@ -1,3 +1,4 @@
+import { PublishDestinationsComponent } from "../publication/publish-destinations.component";
 import { Component, DestroyRef, inject, signal } from "@angular/core";
 import { DatePipe, JsonPipe } from "@angular/common";
 import { FormsModule } from "@angular/forms";
@@ -26,6 +27,7 @@ import { TaskWorkspaceOptionsComponent } from "../handoffs/task-workspace-option
   selector: "app-preparation-detail",
   standalone: true,
   imports: [
+    PublishDestinationsComponent,
     DatePipe,
     JsonPipe,
     FormsModule,
@@ -37,6 +39,7 @@ import { TaskWorkspaceOptionsComponent } from "../handoffs/task-workspace-option
   styleUrls: ["./preparation.scss", "./preparation-detail.component.scss"],
 })
 export class PreparationDetailComponent {
+  publishOpen = false;
   private readonly api = inject(PreparationApiService);
   private readonly workspaces = inject(HandoffsApiService);
   private readonly buildsApi = inject(BuildsApiService);

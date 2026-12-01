@@ -1,0 +1,30 @@
+:host {
+  display: block;
+  max-width: 48rem;
+}
+fieldset,
+section {
+  display: grid;
+  gap: 0.75rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.5rem;
+  padding: 1rem;
+}
+label {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0.5rem 0;
+}
+input,
+select,
+button {
+  font: inherit;
+  padding: 0.45rem 0.65rem;
+}
+button {
+  margin: 0.25rem;
+  cursor: pointer;
+}
+code {
+  overflow-wrap: anywhere;
+}

@@ -467,3 +467,38 @@ test("validation visibility follows the verified task in both code-server menus"
   assert.equal(visibility("commandPalette"), key);
   assert.equal(visibility("view/title"), "view == tritonControl.workspaceActions && " + key);
 });
+
+test("task workspace selects an authorized destination without requesting writer connections", async t => {
+  // Arrange
+  const task = crypto.randomUUID(), destination = crypto.randomUUID();
+  const calls = [], output = [], errors = [];
+  const server = http.createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    calls.push({ method: req.method, route: req.url, body });
+    res.end(JSON.stringify(req.method === "GET"
+      ? { destinations: [{ id: destination, name: "Production" }] }
+      : { model_location: "s3://models/verified", metadata_location: "s3://plans/task.json", startup_args: ["--model-control-mode=none"] }));
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  workspaceEnvironment(t, `http://127.0.0.1:${server.address().port}/api/development/workspace-s3-profiles/dev/task`);
+  t.mock.method(fs, "readFile", async () => JSON.stringify({ task_id: task }));
+  const commands = new Map(), context = { subscriptions: [] };
+  const vscode = {
+    commands: { registerCommand(name, fn) { commands.set(name, fn); return { dispose() {} }; } },
+    window: { createOutputChannel: () => ({ show() {}, dispose() {}, appendLine(line) { output.push(line); } }),
+      showQuickPick: async choices => choices[0], showErrorMessage: async message => errors.push(message) },
+  };
+  require("../serving-build").registerServingBuild(context, vscode);
+  t.after(() => context.subscriptions.forEach(item => item.dispose()));
+  // Act
+  await commands.get("tritonControl.choosePublishDestination")();
+  // Assert
+  assert.deepEqual(errors, []);
+  assert.deepEqual(calls, [
+    {method:"GET", route:`/api/publish-destinations/tasks/${task}/choices`, body:""},
+    {method:"PUT", route:`/api/publish-destinations/tasks/${task}/selection`, body:JSON.stringify({destination_id:destination})},
+  ]);
+  assert.match(output[0], /model-control-mode=none/);
+});

@@ -856,3 +856,32 @@ class BuildDestinationEntity(SQLModel, table=True):
     push_secret: str | None = None
     push_config_enc: str | None = None
     reuse_pull_credentials: bool = False
+
+
+class PublishConnectionEntity(SQLModel, table=True):
+    """Writer credentials are never registered as workspace storage profiles."""
+
+    __tablename__ = "publish_connections"
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    name: str
+    kind: str
+    endpoint: str
+    options: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))
+    credential_enc: str = Field(sa_column=Column(Text, nullable=False))
+
+
+class PublishDestinationEntity(SQLModel, table=True):
+    __tablename__ = "publish_destinations"
+    __table_args__ = (UniqueConstraint("team_id", "name"),)
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    team_id: UUID = Field(foreign_key="teams.id", index=True)
+    name: str
+    model_connection: UUID = Field(foreign_key="publish_connections.id")
+    metadata_connection: UUID = Field(foreign_key="publish_connections.id")
+    location: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))
+
+
+class TaskPublishDestinationEntity(SQLModel, table=True):
+    __tablename__ = "task_publish_destinations"
+    task_id: UUID = Field(foreign_key="preparation_tasks.id", primary_key=True)
+    destination_id: UUID = Field(foreign_key="publish_destinations.id")

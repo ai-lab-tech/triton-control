@@ -1,5 +1,19 @@
 # Publish a frozen release
 
+## Choose a destination in Development
+
+In **Settings → Publish destinations**, an administrator chooses **Add destination**, names the destination and grants it to an active engineering team. Select an existing S3 writer or add one with the HTTPS service endpoint, access key ID and secret. Set the model bucket and folder. For deployment settings, reuse that writer, choose another S3 writer, or add a private GitHub or GitLab HTTPS repository and access token. Control discovers branches and checks the chosen branch before saving.
+
+**Test connection** verifies bucket versioning, prefix access and a version-specific read of a disposable write. Allow deletion of the probe version under the configured prefix (`.connection-test-*` in the metadata folder and `models/.connection-test-*` in the model folder). Retention can remain enabled for release files. The Git probe checks branch policy and creates and removes a uniquely named temporary ref. On GitHub choose a writable staging branch without active protection rules. GitLab reports direct push permission for the selected branch. Neither probe updates a serving target.
+
+Use **Writer connections → Rotate credentials** to replace a key or token. To change the service endpoint, create a separate writer and edit the destination. Region, addressing style and private CA certificates are under **Advanced connection settings**. Writer credentials use the Control installation's existing `S3_SECRET_ENCRYPTION_KEY` and are stored independently of workspace profiles. Back up that key with the database.
+
+With Helm, enable `publishWorkloadIdentity.enabled` and set `endpoint` and `roleArn` in that block. Trust the Development Control service account for the STS audience. The chart mounts the projected token in the Control container. For other installations, configure the Control runtime with `PUBLISH_ROLE_ARN`, `PUBLISH_WEB_IDENTITY_TOKEN_FILE` and `PUBLISH_IDENTITY_S3_ENDPOINT`. Mount a publication-specific projected token and scope the role to the destination buckets and prefixes. Select **Use configured publication workload identity** for that endpoint.
+
+In the development task, **Publish model → Use destination and preview** saves the choice and shows the generated metadata path, Git ref where applicable, and verified startup settings. An assigned code-server workspace can choose the same destination through **Choose publish destination**. Provisioning and rotation use the administrator's interactive Control session. Production read-side registrations and credentials remain independent.
+
+## Publish the frozen bundle
+
 Run `triton-publish-release` from the installed backend in the publisher's environment. The command copies version-pinned S3 model files into production storage and publishes metadata either to Git or S3. Production must be able to pull the release's existing digest-pinned runtime and materializer images. Registry replication, when required, must preserve those digests.
 
 Supply an operator-owned directory containing the following exports.
