@@ -22,10 +22,14 @@ cleanup() {
 }
 trap cleanup EXIT
 storage_scripts=../triton-backend/scripts
+# The image drops privileges to its own UID. Mount only the TLS pair, keeping
+# its readable container copy inside the runner's private mktemp directory.
+install -d -m 0755 "$PUBLISH_FIXTURE_CERTS/seaweed-tls"
+install -m 0444 "$PUBLISH_FIXTURE_CERTS"/{public.crt,private.key} "$PUBLISH_FIXTURE_CERTS/seaweed-tls/"
 AWS_ACCESS_KEY_ID="$PUBLISH_TEST_S3_KEY" AWS_SECRET_ACCESS_KEY="$PUBLISH_TEST_S3_SECRET" \
   docker run --rm -d -p 127.0.0.1:19892:9443 --tmpfs /data \
     -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY \
-    -v "$PUBLISH_FIXTURE_CERTS:/certs:ro" \
+    -v "$PUBLISH_FIXTURE_CERTS/seaweed-tls:/certs:ro" \
     "$(cat "$storage_scripts/seaweedfs-image.txt")" mini -dir=/data \
     -ip=127.0.0.1 -ip.bind=0.0.0.0 -admin.ui=false -webdav=false -s3.autoCreateBucket=false \
     -s3.port.https=9443 -s3.cert.file=/certs/public.crt -s3.key.file=/certs/private.key \
