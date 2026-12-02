@@ -6,6 +6,8 @@ on:
     paths:
       - "triton-frontend/**"
       - "triton-backend/openapi.json"
+      - "triton-backend/scripts/seaweedfs-image.txt"
+      - "triton-backend/scripts/wait_s3.py"
       - "Dockerfile"
       - "compose.yaml"
       - "podman-compose.yaml"
@@ -16,6 +18,8 @@ on:
     paths:
       - "triton-frontend/**"
       - "triton-backend/openapi.json"
+      - "triton-backend/scripts/seaweedfs-image.txt"
+      - "triton-backend/scripts/wait_s3.py"
       - "Dockerfile"
       - "compose.yaml"
       - "podman-compose.yaml"

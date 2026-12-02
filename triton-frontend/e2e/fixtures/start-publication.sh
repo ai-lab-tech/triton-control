@@ -21,17 +21,22 @@ cleanup() {
   rm -rf "$PUBLISH_FIXTURE_CERTS"
 }
 trap cleanup EXIT
-docker run --rm -d -p 127.0.0.1:19892:9000 --tmpfs /data \
-  -e MINIO_ROOT_USER="$PUBLISH_TEST_S3_KEY" -e MINIO_ROOT_PASSWORD="$PUBLISH_TEST_S3_SECRET" \
-  -v "$PUBLISH_FIXTURE_CERTS:/certs:ro" \
-  minio/minio@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e \
-  server --certs-dir /certs /data > "$PUBLISH_FIXTURE_CERTS/container"
+storage_scripts=../triton-backend/scripts
+AWS_ACCESS_KEY_ID="$PUBLISH_TEST_S3_KEY" AWS_SECRET_ACCESS_KEY="$PUBLISH_TEST_S3_SECRET" \
+  docker run --rm -d -p 127.0.0.1:19892:9443 --tmpfs /data \
+    -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY \
+    -v "$PUBLISH_FIXTURE_CERTS:/certs:ro" \
+    "$(cat "$storage_scripts/seaweedfs-image.txt")" mini -dir=/data \
+    -ip=127.0.0.1 -ip.bind=0.0.0.0 -admin.ui=false -webdav=false -s3.autoCreateBucket=false \
+    -s3.port.https=9443 -s3.cert.file=/certs/public.crt -s3.key.file=/certs/private.key \
+    > "$PUBLISH_FIXTURE_CERTS/container"
 nohup python e2e/fixtures/publication.py serve > "$PUBLISH_FIXTURE_CERTS/git.log" 2>&1 &
 echo $! > "$PUBLISH_FIXTURE_CERTS/git.pid"
 curl --fail --retry 20 --retry-connrefused --retry-delay 1 --cacert "$PUBLISH_FIXTURE_CERTS/public.crt" \
   -H "Authorization: Bearer $PUBLISH_TEST_GIT_TOKEN" https://127.0.0.1:19891/api/v4/projects/group%2Frepo
-curl --fail --retry 20 --retry-connrefused --retry-delay 1 --cacert "$PUBLISH_FIXTURE_CERTS/public.crt" \
-  "$PUBLISH_TEST_S3_ENDPOINT/minio/health/ready"
+AWS_ACCESS_KEY_ID="$PUBLISH_TEST_S3_KEY" AWS_SECRET_ACCESS_KEY="$PUBLISH_TEST_S3_SECRET" \
+  AWS_CA_BUNDLE="$PUBLISH_FIXTURE_CERTS/public.crt" \
+  python "$storage_scripts/wait_s3.py" --endpoint "$PUBLISH_TEST_S3_ENDPOINT"
 PYTHONPATH="../triton-backend${PYTHONPATH:+:$PYTHONPATH}" python e2e/fixtures/publication.py seed
 export PUBLISH_TEST_CA_PEM
 PUBLISH_TEST_CA_PEM=$(cat "$PUBLISH_FIXTURE_CERTS/public.crt")
