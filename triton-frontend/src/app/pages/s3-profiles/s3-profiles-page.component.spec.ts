@@ -51,7 +51,7 @@ describe("S3ProfilesPageComponent", () => {
   function createComponent(profiles: unknown[] = []) {
     const fixture = TestBed.createComponent(S3ProfilesPageComponent);
     TestBed.inject(HttpTestingController)
-      .expectOne("http://localhost:8000/api/s3-profiles")
+      .expectOne((req) => req.url === "http://localhost:8000/api/s3-profiles")
       .flush(profiles);
     return fixture;
   }
@@ -181,9 +181,12 @@ describe("S3ProfilesPageComponent", () => {
 
     const savePromise = component.saveProfile();
     const http = TestBed.inject(HttpTestingController);
-    const saveRequest = http.expectOne("http://localhost:8000/api/s3-profiles");
+    const saveRequest = http.expectOne(
+      (req) => req.url === "http://localhost:8000/api/s3-profiles",
+    );
     expect(saveRequest.request.method).toBe("POST");
     expect(saveRequest.request.body).toEqual({
+      publication_only: false,
       name: "local",
       endpoint: "http://minio:9000",
       bucket: "models",
@@ -197,7 +200,7 @@ describe("S3ProfilesPageComponent", () => {
     saveRequest.flush({ ...component.draft, id: 9, name: "local" });
     await Promise.resolve();
     http
-      .expectOne("http://localhost:8000/api/s3-profiles")
+      .expectOne((req) => req.url === "http://localhost:8000/api/s3-profiles")
       .flush([{ ...component.draft, id: 9, name: "local" }]);
     await savePromise;
 
@@ -213,7 +216,7 @@ describe("S3ProfilesPageComponent", () => {
     component.draft = {
       id: 0,
       name: "dev",
-      endpoint: "https://minio:9000",
+      endpoint: "minio:9000",
       bucket: "models",
       region: "us-east-1",
       access_key: "ak",
@@ -222,20 +225,23 @@ describe("S3ProfilesPageComponent", () => {
       force_path_style: true,
       ca_certificate: "----BEGIN CERTIFICATE-----",
     };
+    expect(component.usesHttpsS3()).toBeTrue();
     const saving = component.saveProfile();
-    TestBed.inject(HttpTestingController)
-      .expectOne("http://localhost:8000/api/s3-profiles")
-      .flush(
-        {
-          detail: [
-            {
-              loc: ["body", "ca_certificate"],
-              msg: "Invalid PEM CA certificate: use five dashes.",
-            },
-          ],
-        },
-        { status: 422, statusText: "Unprocessable Entity" },
-      );
+    const request = TestBed.inject(HttpTestingController).expectOne(
+      (req) => req.url === "http://localhost:8000/api/s3-profiles",
+    );
+    expect(request.request.body.ca_certificate).toBe(component.draft.ca_certificate);
+    request.flush(
+      {
+        detail: [
+          {
+            loc: ["body", "ca_certificate"],
+            msg: "Invalid PEM CA certificate: use five dashes.",
+          },
+        ],
+      },
+      { status: 422, statusText: "Unprocessable Entity" },
+    );
     await saving;
     expect(component.message()).toContain("use five dashes");
     expect(component.messageTone()).toBe("error");
@@ -266,7 +272,7 @@ describe("S3ProfilesPageComponent", () => {
     expect(deleteRequest.request.method).toBe("DELETE");
     deleteRequest.flush({});
     await Promise.resolve();
-    http.expectOne("http://localhost:8000/api/s3-profiles").flush([]);
+    http.expectOne((req) => req.url === "http://localhost:8000/api/s3-profiles").flush([]);
     await deletePromise;
 
     expect(component.selectedId).toBe("");
@@ -310,7 +316,7 @@ describe("S3ProfilesPageComponent", () => {
     expect(request.request.body).toEqual({ access_key: "rotated", secret_key: "new-secret" });
     request.flush(profile);
     await Promise.resolve();
-    http.expectOne("http://localhost:8000/api/s3-profiles").flush([profile]);
+    http.expectOne((req) => req.url === "http://localhost:8000/api/s3-profiles").flush([profile]);
     await saving;
   });
 });

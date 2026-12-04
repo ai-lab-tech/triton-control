@@ -81,6 +81,10 @@ def _task_dto(task: PreparationTaskEntity, eligible: set[int], handoff: HandoffE
     return task_to_dto(task, blocked).model_copy(update={"missing_inputs": missing})
 
 
+def can_select_destination(state: str, *, admin: bool, assigned: bool) -> bool:
+    return state == "claimed" and (admin or assigned)
+
+
 def authorize_task_access(
     session: Session, claims: dict[str, Any], task_id: UUID, *, lock: bool = False,
 ) -> tuple[int, bool, bool]:

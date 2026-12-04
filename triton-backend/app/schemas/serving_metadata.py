@@ -235,18 +235,26 @@ class ServingTarget(Contract):
     spec: TargetSpec
 
 
+def safe_git_ref(value: str) -> str:
+    if ".." in value or "//" in value or value.endswith(("/", ".", ".lock")):
+        raise ValueError("Invalid Git ref")
+    return value
+
+
+GitRef = Annotated[str, Field(min_length=1, max_length=256, pattern=r"^[A-Za-z0-9][A-Za-z0-9/_.-]*$"),
+                   AfterValidator(safe_git_ref)]
+
+
 class GitLocation(Contract):
     type: Literal["git"]
     repository: Uri
-    ref: Annotated[str, Field(min_length=1, max_length=256, pattern=r"^[A-Za-z0-9][A-Za-z0-9/_.-]*$")]
+    ref: GitRef
     path: Path
 
     @model_validator(mode="after")
     def git_location(self) -> Self:
         if not self.repository.startswith("https://"):
             raise ValueError("Git repositories require HTTPS")
-        if ".." in self.ref or "//" in self.ref or self.ref.endswith(("/", ".", ".lock")):
-            raise ValueError("Invalid Git ref")
         return self
 
 

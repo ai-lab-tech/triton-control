@@ -265,6 +265,639 @@
         }
       }
     },
+    "/api/publish-destinations": {
+      "get": {
+        "tags": [
+          "publish-destinations"
+        ],
+        "summary": "List Destinations",
+        "operationId": "list_destinations_api_publish_destinations_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Choices"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "publish-destinations"
+        ],
+        "summary": "Create Destination",
+        "operationId": "create_destination_api_publish_destinations_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DestinationInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Destination"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/publish-destinations/connections": {
+      "get": {
+        "tags": [
+          "publish-destinations"
+        ],
+        "summary": "List Connections",
+        "operationId": "list_connections_api_publish_destinations_connections_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriterOptions"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "publish-destinations"
+        ],
+        "summary": "Create Connection",
+        "operationId": "create_connection_api_publish_destinations_connections_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewConnection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/publish-destinations/connections/{key}/credentials": {
+      "put": {
+        "tags": [
+          "publish-destinations"
+        ],
+        "summary": "Rotate Credentials",
+        "operationId": "rotate_credentials_api_publish_destinations_connections__key__credentials_put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishCredentials"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/publish-destinations/connections/{key}": {
+      "put": {
+        "tags": [
+          "publish-destinations"
+        ],
+        "summary": "Update Git Profile",
+        "operationId": "update_git_profile_api_publish_destinations_connections__key__put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GitProfileUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "publish-destinations"
+        ],
+        "summary": "Delete Git Profile",
+        "operationId": "delete_git_profile_api_publish_destinations_connections__key__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Key"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/publish-destinations/{key}": {
+      "delete": {
+        "tags": [
+          "publish-destinations"
+        ],
+        "summary": "Delete Destination",
+        "operationId": "delete_destination_api_publish_destinations__key__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Key"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "publish-destinations"
+        ],
+        "summary": "Update Destination",
+        "operationId": "update_destination_api_publish_destinations__key__put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DestinationInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Destination"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/publish-destinations/connections/{key}/branches": {
+      "get": {
+        "tags": [
+          "publish-destinations"
+        ],
+        "summary": "List Branches",
+        "operationId": "list_branches_api_publish_destinations_connections__key__branches_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Response List Branches Api Publish Destinations Connections  Key  Branches Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/publish-destinations/test": {
+      "post": {
+        "tags": [
+          "publish-destinations"
+        ],
+        "summary": "Test Destination",
+        "operationId": "test_destination_api_publish_destinations_test_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DestinationInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DestinationInput"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProbeResult"
+                    }
+                  ],
+                  "title": "Response Test Destination Api Publish Destinations Test Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/publish-destinations/tasks/{task_id}/choices": {
+      "get": {
+        "tags": [
+          "publish-destinations"
+        ],
+        "summary": "Workspace Choices",
+        "operationId": "workspace_choices_api_publish_destinations_tasks__task_id__choices_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Choices"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/publish-destinations/tasks/{task_id}/selection": {
+      "put": {
+        "tags": [
+          "publish-destinations"
+        ],
+        "summary": "Select Destination",
+        "operationId": "select_destination_api_publish_destinations_tasks__task_id__selection_put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishSelection"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/login": {
       "get": {
         "tags": [
@@ -7819,27 +8452,49 @@
         ],
         "summary": "List S3 Profiles",
         "operationId": "list_s3_profiles_api_s3_profiles_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "include_publication",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Publication"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/S3ProfileDTO"
                   },
-                  "type": "array",
                   "title": "Response List S3 Profiles Api S3 Profiles Get"
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       },
       "post": {
         "tags": [
@@ -7847,15 +8502,20 @@
         ],
         "summary": "Create S3 Profile",
         "operationId": "create_s3_profile_api_s3_profiles_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/CreateS3ProfileRequest"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
@@ -7878,12 +8538,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       }
     },
     "/api/s3-profiles/{profile_id}": {
@@ -9816,6 +10471,40 @@
         ],
         "title": "Capacity"
       },
+      "Choices": {
+        "properties": {
+          "destinations": {
+            "items": {
+              "$ref": "#/components/schemas/Destination"
+            },
+            "type": "array",
+            "title": "Destinations"
+          },
+          "selected": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected"
+          },
+          "can_manage": {
+            "type": "boolean",
+            "title": "Can Manage"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "destinations",
+          "can_manage"
+        ],
+        "title": "Choices"
+      },
       "CodeServerDTO": {
         "properties": {
           "id": {
@@ -9975,6 +10664,80 @@
           "password"
         ],
         "title": "CompleteLifecycleRequest"
+      },
+      "ConnectionDetails": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "s3",
+              "github",
+              "gitlab"
+            ],
+            "title": "Kind"
+          },
+          "endpoint": {
+            "type": "string",
+            "maxLength": 2048,
+            "minLength": 1,
+            "pattern": "^(s3|https)://[A-Za-z0-9][A-Za-z0-9./:_-]*$",
+            "title": "Endpoint"
+          },
+          "region": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]{1,63}$",
+            "title": "Region",
+            "default": "us-east-1"
+          },
+          "addressing": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "path",
+              "virtual"
+            ],
+            "title": "Addressing",
+            "default": "auto"
+          },
+          "ca_pem": {
+            "type": "string",
+            "maxLength": 65536,
+            "title": "Ca Pem",
+            "default": ""
+          },
+          "workload_identity": {
+            "type": "boolean",
+            "title": "Workload Identity",
+            "default": false
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "publish_destinations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Publish Destinations"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "endpoint",
+          "id"
+        ],
+        "title": "ConnectionDetails"
       },
       "ContainerState": {
         "properties": {
@@ -10777,6 +11540,11 @@
       },
       "CreateS3ProfileRequest": {
         "properties": {
+          "publication_only": {
+            "type": "boolean",
+            "title": "Publication Only",
+            "default": false
+          },
           "name": {
             "type": "string",
             "title": "Name"
@@ -11636,6 +12404,195 @@
         ],
         "title": "DeploymentState"
       },
+      "Destination": {
+        "properties": {
+          "target_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 63,
+                "minLength": 1,
+                "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Name"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "team_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Team Id"
+          },
+          "model_connection": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Model Connection"
+          },
+          "metadata_connection": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Metadata Connection"
+          },
+          "models": {
+            "$ref": "#/components/schemas/StorageFolder"
+          },
+          "metadata": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StorageFolder"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "branch": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9/_.-]*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "team_id",
+          "model_connection",
+          "metadata_connection",
+          "models",
+          "id"
+        ],
+        "title": "Destination"
+      },
+      "DestinationInput": {
+        "properties": {
+          "target_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 63,
+                "minLength": 1,
+                "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Name"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "team_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Team Id"
+          },
+          "model_connection": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Model Connection"
+          },
+          "metadata_connection": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "$ref": "#/components/schemas/GitRepository"
+              }
+            ],
+            "title": "Metadata Connection"
+          },
+          "models": {
+            "$ref": "#/components/schemas/StorageFolder"
+          },
+          "metadata": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StorageFolder"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "branch": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9/_.-]*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "team_id",
+          "model_connection",
+          "metadata_connection",
+          "models"
+        ],
+        "title": "DestinationInput"
+      },
       "EmailOperationResponse": {
         "properties": {
           "accepted": {
@@ -12367,6 +13324,91 @@
           "path"
         ],
         "title": "GitLocation"
+      },
+      "GitProfileUpdate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "ca_pem": {
+            "type": "string",
+            "maxLength": 65536,
+            "title": "Ca Pem",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "GitProfileUpdate"
+      },
+      "GitRepository": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "github",
+              "gitlab"
+            ],
+            "title": "Kind"
+          },
+          "endpoint": {
+            "type": "string",
+            "maxLength": 2048,
+            "minLength": 1,
+            "pattern": "^(s3|https)://[A-Za-z0-9][A-Za-z0-9./:_-]*$",
+            "title": "Endpoint"
+          },
+          "region": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]{1,63}$",
+            "title": "Region",
+            "default": "us-east-1"
+          },
+          "addressing": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "path",
+              "virtual"
+            ],
+            "title": "Addressing",
+            "default": "auto"
+          },
+          "ca_pem": {
+            "type": "string",
+            "maxLength": 65536,
+            "title": "Ca Pem",
+            "default": ""
+          },
+          "workload_identity": {
+            "type": "boolean",
+            "title": "Workload Identity",
+            "default": false
+          },
+          "credentials": {
+            "$ref": "#/components/schemas/PublishCredentials"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "endpoint"
+        ],
+        "title": "GitRepository"
       },
       "HFSource": {
         "properties": {
@@ -14126,6 +15168,70 @@
         "type": "object",
         "title": "NeutralRecoveryResponse"
       },
+      "NewConnection": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "s3",
+              "github",
+              "gitlab"
+            ],
+            "title": "Kind"
+          },
+          "endpoint": {
+            "type": "string",
+            "maxLength": 2048,
+            "minLength": 1,
+            "pattern": "^(s3|https)://[A-Za-z0-9][A-Za-z0-9./:_-]*$",
+            "title": "Endpoint"
+          },
+          "region": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]{1,63}$",
+            "title": "Region",
+            "default": "us-east-1"
+          },
+          "addressing": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "path",
+              "virtual"
+            ],
+            "title": "Addressing",
+            "default": "auto"
+          },
+          "ca_pem": {
+            "type": "string",
+            "maxLength": 65536,
+            "title": "Ca Pem",
+            "default": ""
+          },
+          "workload_identity": {
+            "type": "boolean",
+            "title": "Workload Identity",
+            "default": false
+          },
+          "credentials": {
+            "$ref": "#/components/schemas/PublishCredentials"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "endpoint"
+        ],
+        "title": "NewConnection"
+      },
       "NotificationDTO": {
         "properties": {
           "id": {
@@ -15032,6 +16138,118 @@
           "source"
         ],
         "title": "PreparationSettings"
+      },
+      "Preview": {
+        "properties": {
+          "target": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 63,
+                "minLength": 1,
+                "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "model_location": {
+            "type": "string",
+            "title": "Model Location"
+          },
+          "metadata_location": {
+            "type": "string",
+            "title": "Metadata Location"
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ref"
+          },
+          "startup_args": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Startup Args"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "model_location",
+          "metadata_location",
+          "ref",
+          "startup_args"
+        ],
+        "title": "Preview"
+      },
+      "ProbeResult": {
+        "properties": {
+          "branch": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9/_.-]*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ProbeResult"
+      },
+      "PublishCredentials": {
+        "properties": {
+          "access_key": {
+            "type": "string",
+            "maxLength": 1024,
+            "format": "password",
+            "title": "Access Key",
+            "default": "",
+            "writeOnly": true
+          },
+          "secret": {
+            "type": "string",
+            "maxLength": 16384,
+            "format": "password",
+            "title": "Secret",
+            "default": "",
+            "writeOnly": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "PublishCredentials"
+      },
+      "PublishSelection": {
+        "properties": {
+          "destination_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Destination Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "destination_id"
+        ],
+        "title": "PublishSelection"
       },
       "Quantities": {
         "properties": {
@@ -16069,6 +17287,11 @@
       },
       "S3ProfileDTO": {
         "properties": {
+          "publication_only": {
+            "type": "boolean",
+            "title": "Publication Only",
+            "default": false
+          },
           "id": {
             "type": "integer",
             "title": "Id"
@@ -16081,6 +17304,18 @@
             "type": "boolean",
             "title": "Used By Mlflow",
             "default": false
+          },
+          "used_by_publish_destination": {
+            "type": "boolean",
+            "title": "Used By Publish Destination",
+            "default": false
+          },
+          "publish_destinations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Publish Destinations"
           },
           "endpoint": {
             "type": "string",
@@ -16861,6 +18096,39 @@
         ],
         "title": "StartupModel"
       },
+      "StorageFolder": {
+        "properties": {
+          "bucket": {
+            "type": "string",
+            "maxLength": 63,
+            "minLength": 3,
+            "pattern": "^[a-z0-9][a-z0-9.-]*[a-z0-9]$",
+            "title": "Bucket"
+          },
+          "prefix": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1024,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$"
+              },
+              {
+                "type": "string",
+                "const": ""
+              }
+            ],
+            "title": "Prefix",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "bucket"
+        ],
+        "title": "StorageFolder"
+      },
       "TargetGrant": {
         "properties": {
           "source_ids": {
@@ -16983,6 +18251,11 @@
       },
       "TaskActions": {
         "properties": {
+          "select_destination": {
+            "type": "boolean",
+            "title": "Select Destination",
+            "default": false
+          },
           "claim": {
             "type": "boolean",
             "title": "Claim",
@@ -17191,6 +18464,17 @@
           },
           "actions": {
             "$ref": "#/components/schemas/TaskActions"
+          },
+          "publish_destination": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publish Destination"
           },
           "conversions": {
             "items": {
@@ -18705,6 +19989,11 @@
             "title": "Used By Mlflow",
             "default": false
           },
+          "used_by_publish_destination": {
+            "type": "boolean",
+            "title": "Used By Publish Destination",
+            "default": false
+          },
           "endpoint": {
             "type": "string",
             "title": "Endpoint"
@@ -18857,6 +20146,35 @@
           "default_image"
         ],
         "title": "WorkspaceSizing"
+      },
+      "WriterOptions": {
+        "properties": {
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectionDetails"
+            },
+            "type": "array",
+            "title": "Connections"
+          },
+          "identity_endpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identity Endpoint"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "connections",
+          "identity_endpoint"
+        ],
+        "title": "WriterOptions"
       }
     },
     "securitySchemes": {

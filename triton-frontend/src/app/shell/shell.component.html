@@ -140,6 +140,15 @@
                 <span>S3 Profiles</span>
               </button>
             }
+            @if (isLoggedIn() && isAdmin() && installation.allows("development_jobs")) {
+              <button
+                type="button"
+                class="account-item app-menu-item"
+                (click)="go('/git-profiles')"
+              >
+                <span class="material-icons">source</span><span>Git Profiles</span>
+              </button>
+            }
             @if (isLoggedIn() && isAdmin()) {
               <button type="button" class="account-item app-menu-item" (click)="go('/settings')">
                 <span class="material-icons">tune</span>

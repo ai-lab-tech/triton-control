@@ -5,7 +5,7 @@ from uuid import UUID
 from sqlmodel import Session
 
 from app.core import installation_policy
-from app.repositories import conversion_exports, handoffs
+from app.repositories import conversion_exports, handoffs, publish_destinations
 from app.repositories import engineering_queue as repository
 from app.repositories import preparation as tasks
 from app.schemas.engineering_queue import (
@@ -43,14 +43,17 @@ def _entries(session: Session, claims: dict[str, Any], rows: list[TaskDTO]) -> l
         member = actor in eligible.get(task.assigned_team_id, set()) and role in {"admin", "member"}
         assigned = member and task.assignee_user_id == actor
         mutable = task.state != "cancelled" and role in {"admin", "member"}
+        team = teams.get(task.assigned_team_id)
         result.append(QueueEntry(
-            task=task, source=source, team_name=teams.get(task.assigned_team_id, str(task.assigned_team_id)),
+            task=task, source=source, team_name=team.name if team else str(task.assigned_team_id),
             submitter_name=users.get(task.submitter_user_id, str(task.submitter_user_id)),
             assignee_name=(users.get(task.assignee_user_id, str(task.assignee_user_id))
                            if task.assignee_user_id else None),
             actions=TaskActions(claim=mutable and member and task.assignee_user_id is None,
                                 release=mutable and task.assignee_user_id is not None and (assigned or admin),
                                 request_information=mutable and (assigned or admin),
+                                select_destination=bool(team and team.is_active) and preparation.can_select_destination(
+                                    task.state, admin=admin, assigned=assigned),
                                 read_validation=admin or assigned,
                                 submit_validation=(admin and task.state not in {"cancelled", "awaiting_information"}
                                                    or assigned and task.state == "claimed"),
@@ -74,4 +77,6 @@ def overview(session: Session, claims: dict[str, Any], task_id: UUID) -> TaskOve
                                    candidate_digest=row.candidate_digest, created_at=row.created_at)
                   for row in repository.candidates(session, task_id)]
     conversions = [ConversionSummary.model_validate(row) for row in conversion_exports.statuses(session, task_id)]
-    return TaskOverview(**entry.model_dump(), candidates=candidates, conversions=conversions)
+    destination = publish_destinations.selected_name(session, task_id) if entry.actions.select_destination else None
+    return TaskOverview(**entry.model_dump(), candidates=candidates, conversions=conversions,
+                        publish_destination=destination)

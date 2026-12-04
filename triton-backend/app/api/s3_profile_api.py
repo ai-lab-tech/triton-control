@@ -27,10 +27,11 @@ def resolve_s3_profile(
 @router.get("", response_model=list[S3ProfileDTO])
 @translate_app_errors
 def list_s3_profiles(
+    include_publication: bool = False,
     session: Session = Depends(get_session),
     claims: dict[str, Any] = Depends(get_claims),
 ) -> list[S3ProfileDTO]:
-    return s3_profile_service.list_profiles(session, claims)
+    return s3_profile_service.list_profiles(session, claims, include_publication)
 
 
 @router.post("", response_model=S3ProfileDTO)

@@ -224,7 +224,7 @@ describe("SettingsPageComponent", () => {
       "OIDC",
       "Email",
       "Endpoints",
-      "Release sources",
+      "Publish destinations",
       "Model preparation",
       "Registries",
     ]);

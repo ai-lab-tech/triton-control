@@ -50,7 +50,7 @@ body:
     id: description
     attributes:
       label: Problem description
-      description: Describe what happened and what you expected instead.
+      description: Describe what happened and what you expected instead. For a UI problem, include the screen, your role, the task you were trying to finish, and the step where you got stuck.
     validations:
       required: true
 

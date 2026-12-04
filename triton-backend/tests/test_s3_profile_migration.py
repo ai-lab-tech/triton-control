@@ -6,8 +6,8 @@ from unittest.mock import MagicMock, patch
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.exc import IntegrityError
 
-from app.db.s3_credentials import decrypt_secret, migrate_legacy_credentials
 from app.db.database import _migrate_s3_profile_name_uniqueness
+from app.db.s3_credentials import decrypt_secret, migrate_legacy_credentials
 
 
 class S3ProfileMigrationTests(unittest.TestCase):
@@ -35,6 +35,20 @@ class S3ProfileMigrationTests(unittest.TestCase):
         with self.engine.connect() as conn:
             return conn.execute(text("SELECT * FROM s3_profiles ORDER BY id")).all()
 
+    def test_upgrade_isolates_previously_linked_profiles_and_preserves_workspace_profiles(self):
+        # Arrange
+        from app.db.schema import create_tables
+        with self.engine.begin() as conn:
+            conn.execute(text("CREATE TABLE publish_connections (id VARCHAR PRIMARY KEY, s3_profile_id INTEGER)"))
+            conn.execute(text("INSERT INTO publish_connections VALUES ('writer', 2)"))
+        # Act
+        create_tables(self.engine)
+        create_tables(self.engine)
+        # Assert
+        with self.engine.connect() as conn:
+            rows = conn.execute(text("SELECT id, publication_only FROM s3_profiles ORDER BY id")).all()
+            self.assertEqual(rows, [(1, False), (2, True)])
+
     def test_credentials_are_migrated_once_and_missing_key_can_be_retried(self):
         with self.engine.begin() as conn:
             conn.execute(text("CREATE TABLE triton_instances (id INTEGER PRIMARY KEY, s3_secret_key_enc VARCHAR)"))
@@ -50,7 +64,8 @@ class S3ProfileMigrationTests(unittest.TestCase):
             self.assertNotEqual(first[0].secret_key_enc, "encrypted-one")
             self.assertEqual(decrypt_secret(first[0].secret_key_enc), "encrypted-one")
             with self.engine.connect() as conn:
-                values = conn.execute(text("SELECT s3_secret_key_enc FROM triton_instances ORDER BY id")).scalars().all()
+                query = text("SELECT s3_secret_key_enc FROM triton_instances ORDER BY id")
+                values = conn.execute(query).scalars().all()
             self.assertEqual(decrypt_secret(values[0]), "old-instance-secret")
             self.assertIsNone(values[1])
 

@@ -1,0 +1,287 @@
+@if (error()) {
+  <p role="alert">{{ error() }}</p>
+}
+@if (message()) {
+  <p role="status">{{ message() }}</p>
+}
+@if (!editing) {
+  @if (task()) {
+    <label
+      >Publish destination
+      <select
+        aria-label="Publish destination"
+        [(ngModel)]="selected"
+        (ngModelChange)="preview.set(null)"
+        [disabled]="busy()"
+      >
+        <option value="">Choose destination</option>
+        @for (item of entries(); track item.id) {
+          <option [value]="item.id">{{ item.name }}</option>
+        }
+      </select>
+    </label>
+    <button mat-flat-button type="button" [disabled]="!selected || busy()" (click)="choose()">
+      Use destination and preview
+    </button>
+    @if (preview(); as plan) {
+      <section aria-label="Publish preview">
+        <h3>Publish preview</h3>
+        <p>
+          Model files <code>{{ plan.model_location }}</code>
+        </p>
+        <p>
+          Release metadata <code>{{ plan.metadata_location }}</code>
+        </p>
+        @if (plan.ref) {
+          <p>
+            Git reference <code>{{ plan.ref }}</code>
+          </p>
+        }
+        <p>Verified startup arguments</p>
+        <code>{{ plan.startup_args.join(" ") }}</code>
+        <p>The frozen model configuration and version policy are preserved.</p>
+      </section>
+    }
+  } @else {
+    <header class="overview-header">
+      <h2>Publish destinations</h2>
+      @if (canManage()) {
+        <button mat-flat-button [disabled]="connectionEditor || busy()" (click)="edit()">
+          <mat-icon fontIcon="add" />Add destination
+        </button>
+      }
+    </header>
+    @if (entries().length) {
+      <ul class="destination-list">
+        @for (item of entries(); track item.id) {
+          <li>
+            <div class="row-heading">
+              <h3>{{ item.name }}</h3>
+              @if (teamName(item.team_id); as name) {
+                <span class="team"
+                  ><mat-icon fontIcon="group" /><span class="cdk-visually-hidden">Team </span
+                  >{{ name }}</span
+                >
+              }
+            </div>
+            <dl class="locations">
+              <div>
+                <dt>Model files</dt>
+                <dd>
+                  s3://{{ item.models.bucket
+                  }}{{ item.models.prefix ? "/" + item.models.prefix : "" }}/models
+                </dd>
+              </div>
+              <div>
+                <dt>Release metadata</dt>
+                <dd>{{ metadataLocation(item) }}</dd>
+              </div>
+            </dl>
+            @if (canManage()) {
+              <div class="row-actions">
+                <button
+                  mat-stroked-button
+                  aria-label="Edit destination"
+                  [disabled]="connectionEditor || busy()"
+                  (click)="edit(item)"
+                >
+                  Edit
+                </button>
+                <button
+                  mat-icon-button
+                  [attr.aria-label]="'More actions for ' + item.name"
+                  [disabled]="busy()"
+                  [matMenuTriggerFor]="actions"
+                >
+                  <mat-icon fontIcon="more_vert" />
+                </button>
+                <mat-menu #actions="matMenu"
+                  ><button mat-menu-item (click)="removeDestination(item)">
+                    Delete destination
+                  </button></mat-menu
+                >
+              </div>
+            }
+          </li>
+        }
+      </ul>
+    } @else if (canManage() && !busy()) {
+      <p class="overview-empty">No publish destinations yet.</p>
+    }
+  }
+  @if (canManage()) {
+    @if (task()) {
+      <button
+        mat-stroked-button
+        type="button"
+        [disabled]="connectionEditor || busy()"
+        (click)="edit()"
+      >
+        Add destination
+      </button>
+      @for (item of entries(); track item.id) {
+        @if (item.id === selected) {
+          <button type="button" [disabled]="connectionEditor || busy()" (click)="edit(item)">
+            Edit destination
+          </button>
+        }
+      }
+    }
+    @if (legacyWriters().length) {
+      <details>
+        <summary>Legacy S3 credentials</summary>
+        @for (c of legacyWriters(); track c.id) {
+          <p>
+            {{ c.name }} · {{ c.endpoint }}
+            <button
+              type="button"
+              [disabled]="connectionEditor"
+              (click)="rotating = c; connectionEditor = true"
+            >
+              Update credentials
+            </button>
+          </p>
+        }
+        @if (connectionEditor && rotating) {
+          <app-publication-connection-editor
+            [existing]="rotating"
+            (saved)="connectionEditor = false"
+            (cancelled)="connectionEditor = false"
+          />
+        }
+      </details>
+    }
+  } @else if (!busy() && !entries().length) {
+    <p>
+      Ask a Control administrator to add a destination for your assigned team in Settings → Publish
+      destinations.
+    </p>
+  }
+} @else {
+  <fieldset class="destination-form" [disabled]="busy()">
+    <legend>{{ editingId ? "Edit destination" : "Add destination" }}</legend>
+    <div class="destination-identity">
+      <label>Destination name <input [(ngModel)]="form.name" required /></label>
+      @if (team() || editingId || teams().length <= 1) {
+        <dl class="fixed-team">
+          <dt>Team</dt>
+          <dd>{{ selectedTeamName() }}</dd>
+        </dl>
+      } @else {
+        <label
+          >Team
+          <select aria-label="Team" [(ngModel)]="form.team_id">
+            @for (entry of teams(); track entry.id) {
+              <option [value]="entry.id">{{ entry.name }}</option>
+            }
+          </select>
+        </label>
+      }
+    </div>
+    <label
+      >S3 profile
+      <select
+        aria-label="S3 profile"
+        aria-describedby="publication-s3-profile-hint"
+        [ngModel]="form.model_connection"
+        (ngModelChange)="selectStorage($event)"
+      >
+        <option value="">Choose S3 profile</option>
+        @for (profile of profiles(); track profile.id) {
+          <option [ngValue]="profile.id">{{ profile.name }} · {{ profile.bucket }}</option>
+        }
+        @for (c of connections(); track c.id) {
+          @if (c.id === legacyModel) {
+            <option [value]="c.id">{{ c.name }} · {{ c.endpoint }}</option>
+          }
+        }
+      </select>
+    </label>
+    <p class="empty" id="publication-s3-profile-hint">
+      @if (profiles().length) {
+        Only S3 profiles marked “Publication only” are listed.
+      } @else {
+        No publication profiles. Choose “Publication only” when creating an S3 profile.
+      }
+      <a routerLink="/s3-profiles">Manage S3 profiles</a>
+    </p>
+    <label
+      >Release metadata
+      <select
+        aria-label="Release metadata"
+        [ngModel]="metadataId"
+        (ngModelChange)="selectMetadata($event)"
+      >
+        <option value="">Use model S3 profile</option>
+        @if (profiles().length) {
+          <optgroup label="S3 Profiles">
+            @for (p of profiles(); track p.id) {
+              <option [ngValue]="p.id">{{ p.name }} · {{ p.bucket }}</option>
+            }
+          </optgroup>
+        }
+        @if (repositories().length) {
+          <optgroup label="Git Profiles">
+            @for (p of repositories(); track p.id) {
+              <option [value]="p.id">
+                {{ p.name }} · {{ p.kind === "github" ? "GitHub" : "GitLab" }}
+              </option>
+            }
+          </optgroup>
+        }
+        @for (c of legacyWriters(); track c.id) {
+          @if (c.id === legacyMetadata) {
+            <option [value]="c.id">{{ c.name }}</option>
+          }
+        }
+      </select>
+    </label>
+    <a routerLink="/git-profiles">Manage Git Profiles</a>
+    @if (metadataKind() !== "s3") {
+      <label
+        >Publication branch
+        <input
+          [(ngModel)]="form.branch"
+          placeholder="Repository default"
+          list="publication-branches"
+        />
+      </label>
+      <datalist id="publication-branches">
+        @for (branch of branches(); track branch) {
+          <option [value]="branch"></option>
+        }
+      </datalist>
+    }
+    <details [open]="storageOptionsOpen">
+      <summary>Storage folders</summary>
+      <label
+        >Release target name (optional)
+        <input [(ngModel)]="form.target_name" placeholder="iris-classifier" />
+      </label>
+      <label>Model bucket <input [(ngModel)]="form.models.bucket" /></label>
+      <label>Model folder <input [(ngModel)]="form.models.prefix" /></label>
+      @if (metadataKind() === "s3") {
+        <label
+          >Metadata bucket <input [(ngModel)]="metadataBucket" [placeholder]="form.models.bucket"
+        /></label>
+        <label>Metadata folder <input [(ngModel)]="metadataFolder" /></label>
+      }
+    </details>
+    <div class="actions">
+      <button type="button" (click)="submit(true)" [disabled]="connectionEditor || incomplete">
+        Test connection
+      </button>
+      <button
+        class="primary"
+        type="button"
+        (click)="submit(false)"
+        [disabled]="connectionEditor || incomplete"
+      >
+        Save destination
+      </button>
+      <button type="button" [disabled]="connectionEditor || busy()" (click)="closeEditor()">
+        Cancel
+      </button>
+    </div>
+  </fieldset>
+}

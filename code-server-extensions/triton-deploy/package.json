@@ -24,7 +24,8 @@
     "onFileSystem:triton-s3",
     "onCommand:tritonControl.buildServingImage",
     "onCommand:tritonControl.validateModel",
-    "onCommand:tritonControl.inspectServingBuilds"
+    "onCommand:tritonControl.inspectServingBuilds",
+    "onCommand:tritonControl.choosePublishDestination"
   ],
   "main": "./extension.js",
   "contributes": {
@@ -176,6 +177,11 @@
         "command": "tritonControl.inspectServingBuilds",
         "title": "Triton Control: Inspect serving builds",
         "icon": "$(package)"
+      },
+      {
+        "command": "tritonControl.choosePublishDestination",
+        "title": "Triton Control: Choose publish destination",
+        "icon": "$(cloud-upload)"
       }
     ],
     "viewsContainers": {
@@ -199,6 +205,10 @@
       "commandPalette": [
         {
           "command": "tritonControl.validateModel",
+          "when": "tritonControl.taskWorkspace"
+        },
+        {
+          "command": "tritonControl.choosePublishDestination",
           "when": "tritonControl.taskWorkspace"
         }
       ],
@@ -240,6 +250,11 @@
         },
         {
           "command": "tritonControl.validateModel",
+          "when": "view == tritonControl.workspaceActions && tritonControl.taskWorkspace",
+          "group": "navigation@92"
+        },
+        {
+          "command": "tritonControl.choosePublishDestination",
           "when": "view == tritonControl.workspaceActions && tritonControl.taskWorkspace",
           "group": "navigation@92"
         },

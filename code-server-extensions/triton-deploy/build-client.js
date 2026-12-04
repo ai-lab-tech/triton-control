@@ -37,7 +37,8 @@ function buildErrorMessage(status, chunks) {
 }
 function request(connection, route, { method = "GET", body, key } = {}) {
   const validation = /^\/api\/preparation-tasks\/[a-f0-9-]{36}\/workspace-validation$/.test(route);
-  if (!validation && !/^\/api\/(builds|build-contexts)([/?]|$)/.test(route)) throw new Error("Invalid build API route.");
+  const destination = /^\/api\/publish-destinations\/tasks\/[a-f0-9-]{36}\/(choices|selection)$/.test(route);
+  if (!destination && !validation && !/^\/api\/(builds|build-contexts)([/?]|$)/.test(route)) throw new Error("Invalid build API route.");
   const url = new URL(connection.endpoint + route);
   const binary = Buffer.isBuffer(body);
   const payload = body === undefined ? undefined : binary ? body : Buffer.from(JSON.stringify(body));
