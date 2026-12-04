@@ -209,3 +209,16 @@ summary {
   --mat-button-filled-container-color: #006d68;
   --mat-button-filled-label-text-color: white;
 }
+
+[role="alert"] {
+  padding: 0.8rem 1rem;
+  border-inline-start: 4px solid #b42318;
+  border-radius: 0.4rem;
+  background: #fff1ef;
+  color: #78251e;
+  overflow-wrap: anywhere;
+}
+:host > button {
+  margin-block: 0.25rem;
+  margin-inline-end: 0.5rem;
+}

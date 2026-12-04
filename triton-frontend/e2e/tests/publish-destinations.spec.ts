@@ -150,3 +150,31 @@ test("configures a private S3 destination inline and previews the versioned meta
   await expect(dialog).toContainText("/connection-tests/rotated/target-");
   await expect(dialog).not.toContainText("refs/heads/");
 });
+
+test("keeps a workspace source error visible when choosing a publish destination", async ({
+  page,
+}) => {
+  // Arrange
+  await page.route("**/api/preparation-tasks/*/overview", async (route) => {
+    const response = await route.fetch();
+    const overview = await response.json();
+    overview.actions.open_workspace = true;
+    await route.fulfill({ response, json: overview });
+  });
+  await page.route("**/workspace-sizing", (route) =>
+    route.fulfill({ status: 403, json: { detail: "Source profile is unavailable" } }),
+  );
+  await page.goto(frontend + "/preparation/tasks/" + task);
+
+  // Act
+  await page.getByRole("button", { name: "Open task workspace" }).click();
+  const assignment = page.locator("section.assignment");
+  await expect(assignment.getByRole("alert")).toContainText("S3 profile");
+  await page.getByRole("button", { name: "Choose publish destination" }).click();
+
+  // Assert
+  const dialog = page.getByRole("dialog", { name: "Choose publish destination" });
+  await expect(dialog.getByRole("alert")).toContainText("Couldn’t open the task workspace");
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(assignment.getByRole("alert")).toBeVisible();
+});

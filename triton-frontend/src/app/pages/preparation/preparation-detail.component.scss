@@ -128,3 +128,44 @@ dt {
   background: #fffbeb;
   padding: 12px 12px 12px 32px;
 }
+
+.task-alert {
+  display: grid;
+  gap: 0.3rem;
+  padding: 0.8rem 1rem;
+  border-inline-start: 4px solid #b42318;
+  border-radius: 0.4rem;
+  background: #fff1ef;
+  color: #78251e;
+  overflow-wrap: anywhere;
+}
+.destination-dialog {
+  box-sizing: border-box;
+  width: min(32rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  border: 1px solid var(--mist-200);
+  border-radius: 1rem;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  box-shadow: 0 16px 48px #10182833;
+  color: inherit;
+}
+.destination-dialog::backdrop {
+  background: rgb(15 23 42 / 40%);
+}
+.dialog-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+.dialog-heading h2,
+.dialog-heading button {
+  margin: 0;
+}
+.dialog-heading h2 {
+  font-size: 1.25rem;
+}
+.destination-dialog .task-alert {
+  margin-bottom: 1rem;
+}

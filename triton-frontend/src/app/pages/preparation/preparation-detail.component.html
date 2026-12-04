@@ -1,3 +1,11 @@
+<ng-template #workspaceAlert>
+  @if (workspaceError(); as reason) {
+    <div class="task-alert" role="alert">
+      <strong>Couldn’t open the task workspace</strong>
+      <span>{{ reason }}</span>
+    </div>
+  }
+</ng-template>
 <nav class="detail-nav" aria-label="Task navigation">
   <a routerLink="/preparation"
     ><span class="material-icons action-glyph" aria-hidden="true">chevron_left</span> Engineering
@@ -8,7 +16,7 @@
   </button>
 </nav>
 @if (error()) {
-  <p role="alert">{{ error() }}</p>
+  <p class="task-alert" role="alert">{{ error() }}</p>
 }
 @if (busy()) {
   <p role="status">Loading…</p>
@@ -30,16 +38,24 @@
       >
         Choose publish destination
       </button>
-      <dialog #publishDialog aria-label="Choose publish destination" (close)="publishOpen = false">
-        <h2>Choose publish destination</h2>
+      <dialog
+        class="destination-dialog"
+        #publishDialog
+        aria-label="Choose publish destination"
+        (close)="publishOpen = false"
+      >
+        <div class="dialog-heading">
+          <h2>Choose publish destination</h2>
+          <button type="button" mat-stroked-button (click)="publishDialog.close()">Close</button>
+        </div>
         @if (publishOpen) {
+          <ng-container [ngTemplateOutlet]="workspaceAlert" />
           <app-publish-destinations
             [task]="item.task.id"
             [team]="item.task.assigned_team_id"
             (destinationChosen)="updatePublishDestination(item, $event)"
           />
         }
-        <button type="button" (click)="publishDialog.close()">Close</button>
       </dialog>
     }
     <p>Submitted by {{ item.submitter_name }} · {{ item.task.created_at | date: "mediumDate" }}</p>
@@ -380,6 +396,9 @@
             [busy]="busy()"
             (confirmOptions)="openWorkspace($event)"
           />
+        }
+        @if (!publishOpen) {
+          <ng-container [ngTemplateOutlet]="workspaceAlert" />
         }
       </div>
     </section>
