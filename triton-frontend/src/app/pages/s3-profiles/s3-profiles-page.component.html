@@ -81,7 +81,11 @@
             <div class="form-row profile-access">
               <label class="field-label" for="s3-profile-access">Profile access</label>
               <mat-form-field appearance="outline">
-                <select id="s3-profile-access" matNativeControl [(ngModel)]="draft.publication_only">
+                <select
+                  id="s3-profile-access"
+                  matNativeControl
+                  [(ngModel)]="draft.publication_only"
+                >
                   <option [ngValue]="false">Workspaces and workflows</option>
                   <option [ngValue]="true">Publication only</option>
                 </select>

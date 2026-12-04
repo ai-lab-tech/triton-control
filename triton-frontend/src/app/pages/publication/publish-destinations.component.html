@@ -177,6 +177,7 @@
       >S3 profile
       <select
         aria-label="S3 profile"
+        aria-describedby="publication-s3-profile-hint"
         [ngModel]="form.model_connection"
         (ngModelChange)="selectStorage($event)"
       >
@@ -189,10 +190,15 @@
             <option [value]="c.id">{{ c.name }} · {{ c.endpoint }}</option>
           }
         }
-      </select></label
-    >
+      </select>
+      @if (profiles().length) {
+        <small id="publication-s3-profile-hint"
+          >Only S3 profiles marked “Publication only” are listed.</small
+        >
+      }
+    </label>
     @if (!profiles().length) {
-      <p class="empty">
+      <p class="empty" id="publication-s3-profile-hint">
         No publication profiles. Choose “Publication only” when creating an S3 profile.
         <a routerLink="/s3-profiles">Manage S3 profiles</a>
       </p>
