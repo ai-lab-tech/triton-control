@@ -43,21 +43,77 @@
       </section>
     }
   } @else {
-    <h2>Publish destinations</h2>
-    @for (item of entries(); track item.id) {
-      <p>
-        {{ item.name }}
-        <button [disabled]="connectionEditor || busy()" (click)="edit(item)">
-          Edit destination
+    <header class="overview-header">
+      <h2>Publish destinations</h2>
+      @if (canManage()) {
+        <button mat-flat-button [disabled]="connectionEditor || busy()" (click)="edit()">
+          <mat-icon fontIcon="add" />Add destination
         </button>
-      </p>
+      }
+    </header>
+    @if (entries().length) {
+      <ul class="destination-list">
+        @for (item of entries(); track item.id) {
+          <li>
+            <div class="row-heading">
+              <h3>{{ item.name }}</h3>
+              @if (teamName(item.team_id); as name) {
+                <span class="team"
+                  ><mat-icon fontIcon="group" /><span class="cdk-visually-hidden">Team </span
+                  >{{ name }}</span
+                >
+              }
+            </div>
+            <dl class="locations">
+              <div>
+                <dt>Model files</dt>
+                <dd>
+                  s3://{{ item.models.bucket
+                  }}{{ item.models.prefix ? "/" + item.models.prefix : "" }}/models
+                </dd>
+              </div>
+              <div>
+                <dt>Release metadata</dt>
+                <dd>{{ metadataLocation(item) }}</dd>
+              </div>
+            </dl>
+            @if (canManage()) {
+              <div class="row-actions">
+                <button
+                  mat-stroked-button
+                  aria-label="Edit destination"
+                  [disabled]="connectionEditor || busy()"
+                  (click)="edit(item)"
+                >
+                  Edit
+                </button>
+                <button
+                  mat-icon-button
+                  [attr.aria-label]="'More actions for ' + item.name"
+                  [disabled]="busy()"
+                  [matMenuTriggerFor]="actions"
+                >
+                  <mat-icon fontIcon="more_vert" />
+                </button>
+                <mat-menu #actions="matMenu"
+                  ><button mat-menu-item (click)="removeDestination(item)">
+                    Delete destination
+                  </button></mat-menu
+                >
+              </div>
+            }
+          </li>
+        }
+      </ul>
+    } @else if (canManage() && !busy()) {
+      <p class="overview-empty">No publish destinations yet.</p>
     }
   }
   @if (canManage()) {
-    <button type="button" [disabled]="connectionEditor || busy()" (click)="edit()">
-      Add destination
-    </button>
     @if (task()) {
+      <button type="button" [disabled]="connectionEditor || busy()" (click)="edit()">
+        Add destination
+      </button>
       @for (item of entries(); track item.id) {
         @if (item.id === selected) {
           <button type="button" [disabled]="connectionEditor || busy()" (click)="edit(item)">
@@ -136,7 +192,10 @@
       </select></label
     >
     @if (!profiles().length) {
-      <p class="empty">No saved S3 profiles. <a routerLink="/s3-profiles">Manage S3 profiles</a></p>
+      <p class="empty">
+        No publication profiles. Choose “Publication only” when creating an S3 profile.
+        <a routerLink="/s3-profiles">Manage S3 profiles</a>
+      </p>
     }
     <label
       >Release metadata

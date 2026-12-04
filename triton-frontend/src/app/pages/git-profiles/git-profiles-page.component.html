@@ -29,9 +29,11 @@
         <p>{{ busy() ? "Loading profiles…" : "No saved Git profiles." }}</p>
       }
     </aside>
-    @if (creating) {
+    @if (creating || editing) {
       <form class="card editor" #form="ngForm" (ngSubmit)="save()">
-        <div class="pane-heading"><h2>New Git profile</h2></div>
+        <div class="pane-heading">
+          <h2>{{ editing ? "Edit Git profile" : "New Git profile" }}</h2>
+        </div>
         <div class="form-grid">
           <mat-form-field appearance="outline"
             ><mat-label>Profile name</mat-label
@@ -39,7 +41,7 @@
           /></mat-form-field>
           <mat-form-field appearance="outline"
             ><mat-label>Provider</mat-label
-            ><mat-select name="provider" [(ngModel)]="draft.kind"
+            ><mat-select [disabled]="editing" name="provider" [(ngModel)]="draft.kind"
               ><mat-option value="github">GitHub</mat-option
               ><mat-option value="gitlab">GitLab</mat-option></mat-select
             ></mat-form-field
@@ -50,6 +52,7 @@
               matInput
               required
               type="url"
+              [readonly]="editing"
               name="url"
               [(ngModel)]="draft.endpoint"
               [placeholder]="
@@ -58,16 +61,18 @@
                   : 'https://gitlab.com/group/project'
               "
           /></mat-form-field>
-          <mat-form-field class="wide" appearance="outline"
-            ><mat-label>Repository access token</mat-label
-            ><input
-              matInput
-              required
-              type="password"
-              autocomplete="new-password"
-              name="token"
-              [(ngModel)]="draft.secret"
-          /></mat-form-field>
+          @if (!editing) {
+            <mat-form-field class="wide" appearance="outline"
+              ><mat-label>Repository access token</mat-label
+              ><input
+                matInput
+                required
+                type="password"
+                autocomplete="new-password"
+                name="token"
+                [(ngModel)]="draft.secret"
+            /></mat-form-field>
+          }
           <details class="wide">
             <summary>Private CA certificate</summary>
             <mat-form-field appearance="outline"
@@ -84,7 +89,7 @@
             mat-button
             type="button"
             [disabled]="busy()"
-            (click)="open(profiles()[0]); creating = false"
+            (click)="open(selected ?? profiles()[0]); creating = false"
           >
             Cancel
           </button>
@@ -114,7 +119,11 @@
             (cancelled)="rotating = false"
           />
         } @else {
-          <button mat-stroked-button (click)="rotating = true">Update token</button>
+          <button mat-stroked-button [disabled]="busy()" (click)="edit(p)">Edit profile</button>
+          <button mat-stroked-button [disabled]="busy()" (click)="remove(p)">Delete profile</button>
+          <button mat-stroked-button [disabled]="busy()" (click)="rotating = true">
+            Update token
+          </button>
         }
       </section>
     }

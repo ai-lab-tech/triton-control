@@ -41,6 +41,19 @@ class WorkspaceProfileTests(unittest.TestCase):
         self.addCleanup(self.engine.dispose)
         self.addCleanup(self.session.close)
 
+    def test_workspace_never_receives_publication_profile(self):
+        # Arrange
+        self.session.add(S3ProfileEntity(
+            owner_user_id=1, name="publisher", publication_only=True, endpoint="https://s3.example",
+            bucket="production", access_key="publisher", secret_key_enc=encrypt_secret("writer-only"),
+        ))
+        self.session.commit()
+        # Act
+        result = workspace_profiles(self.session, "dev", "code-1", "token-code-1-secret")
+        # Assert
+        self.assertEqual({profile.name for profile in result}, {"profile-1", "profile-2"})
+        self.assertNotIn("writer-only", [profile.secret_key for profile in result])
+
     def test_GlobalProfilesReflectEditsAndDeletion(self) -> None:
         profiles = workspace_profiles(self.session, "dev", "code-1", "token-code-1-secret")
         self.assertEqual([p.id for p in profiles], [1, 2])

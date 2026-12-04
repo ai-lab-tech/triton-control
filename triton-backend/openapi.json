@@ -492,6 +492,200 @@
         }
       }
     },
+    "/api/publish-destinations/connections/{key}": {
+      "put": {
+        "tags": [
+          "publish-destinations"
+        ],
+        "summary": "Update Git Profile",
+        "operationId": "update_git_profile_api_publish_destinations_connections__key__put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GitProfileUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "publish-destinations"
+        ],
+        "summary": "Delete Git Profile",
+        "operationId": "delete_git_profile_api_publish_destinations_connections__key__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Key"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/publish-destinations/{key}": {
+      "delete": {
+        "tags": [
+          "publish-destinations"
+        ],
+        "summary": "Delete Destination",
+        "operationId": "delete_destination_api_publish_destinations__key__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Key"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "publish-destinations"
+        ],
+        "summary": "Update Destination",
+        "operationId": "update_destination_api_publish_destinations__key__put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DestinationInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Destination"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/publish-destinations/connections/{key}/branches": {
       "get": {
         "tags": [
@@ -567,7 +761,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DestinationInput"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DestinationInput"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProbeResult"
+                    }
+                  ],
+                  "title": "Response Test Destination Api Publish Destinations Test Post"
                 }
               }
             }
@@ -588,64 +790,6 @@
             "HTTPBearer": []
           }
         ]
-      }
-    },
-    "/api/publish-destinations/{key}": {
-      "put": {
-        "tags": [
-          "publish-destinations"
-        ],
-        "summary": "Update Destination",
-        "operationId": "update_destination_api_publish_destinations__key__put",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "key",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Key"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DestinationInput"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Destination"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
       }
     },
     "/api/publish-destinations/tasks/{task_id}/choices": {
@@ -8308,27 +8452,49 @@
         ],
         "summary": "List S3 Profiles",
         "operationId": "list_s3_profiles_api_s3_profiles_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "include_publication",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Publication"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/S3ProfileDTO"
                   },
-                  "type": "array",
                   "title": "Response List S3 Profiles Api S3 Profiles Get"
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       },
       "post": {
         "tags": [
@@ -8336,15 +8502,20 @@
         ],
         "summary": "Create S3 Profile",
         "operationId": "create_s3_profile_api_s3_profiles_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/CreateS3ProfileRequest"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
@@ -8367,12 +8538,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       }
     },
     "/api/s3-profiles/{profile_id}": {
@@ -11374,6 +11540,11 @@
       },
       "CreateS3ProfileRequest": {
         "properties": {
+          "publication_only": {
+            "type": "boolean",
+            "title": "Publication Only",
+            "default": false
+          },
           "name": {
             "type": "string",
             "title": "Name"
@@ -13125,6 +13296,28 @@
           "path"
         ],
         "title": "GitLocation"
+      },
+      "GitProfileUpdate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "ca_pem": {
+            "type": "string",
+            "maxLength": 65536,
+            "title": "Ca Pem",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "GitProfileUpdate"
       },
       "GitRepository": {
         "properties": {
@@ -15962,6 +16155,27 @@
         ],
         "title": "Preview"
       },
+      "ProbeResult": {
+        "properties": {
+          "branch": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9/_.-]*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ProbeResult"
+      },
       "PublishCredentials": {
         "properties": {
           "access_key": {
@@ -17036,6 +17250,11 @@
       },
       "S3ProfileDTO": {
         "properties": {
+          "publication_only": {
+            "type": "boolean",
+            "title": "Publication Only",
+            "default": false
+          },
           "id": {
             "type": "integer",
             "title": "Id"

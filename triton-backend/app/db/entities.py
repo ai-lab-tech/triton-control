@@ -482,6 +482,7 @@ class S3ProfileEntity(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     owner_user_id: int = Field(foreign_key="users.id", index=True)
     name: str = Field(index=True)
+    publication_only: bool = Field(default=False)
     endpoint: str
     bucket: str
     region: str = Field(default="us-east-1")

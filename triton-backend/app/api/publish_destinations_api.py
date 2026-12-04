@@ -3,7 +3,7 @@
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from sqlmodel import Session
 
 from app.api.errors import translate_app_errors
@@ -14,8 +14,11 @@ from app.schemas.publish_destinations import (
     ConnectionDetails,
     Destination,
     DestinationInput,
+    GitProfileUpdate,
+    GitRepository,
     NewConnection,
     Preview,
+    ProbeResult,
     PublishCredentials,
     PublishSelection,
     WriterOptions,
@@ -51,6 +54,26 @@ def rotate_credentials(key: UUID, request: PublishCredentials, session: Database
     return service.rotate(session, claims, key, request)
 
 
+@router.put("/connections/{key}")
+@translate_app_errors
+def update_git_profile(key: UUID, request: GitProfileUpdate, session: Database, claims: Claims) -> ConnectionDetails:
+    return service.update_git_profile(session, claims, key, request)
+
+
+@router.delete("/connections/{key}", status_code=204)
+@translate_app_errors
+def delete_git_profile(key: UUID, session: Database, claims: Claims) -> Response:
+    service.delete_profile(session, claims, key)
+    return Response(status_code=204)
+
+
+@router.delete("/{key}", status_code=204)
+@translate_app_errors
+def delete_destination(key: UUID, session: Database, claims: Claims) -> Response:
+    service.delete_destination(session, claims, key)
+    return Response(status_code=204)
+
+
 @router.get("/connections/{key}/branches")
 @translate_app_errors
 def list_branches(key: UUID, session: Database, claims: Claims) -> list[str]:
@@ -59,8 +82,11 @@ def list_branches(key: UUID, session: Database, claims: Claims) -> list[str]:
 
 @router.post("/test")
 @translate_app_errors
-def test_destination(request: DestinationInput, session: Database, claims: Claims) -> DestinationInput:
-    return service.probe(session, claims, request)
+def test_destination(request: DestinationInput, session: Database, claims: Claims) -> DestinationInput | ProbeResult:
+    checked = service.probe(session, claims, request)
+    if isinstance(checked.metadata_connection, GitRepository):
+        return ProbeResult(branch=checked.branch)
+    return checked
 
 
 @router.post("", status_code=201)

@@ -51,6 +51,7 @@ class S3DeleteResponse(SQLModel):
 
 
 class S3ProfileDTO(SQLModel):
+    publication_only: bool = False
     id: int
     name: str
     used_by_mlflow: bool = False
@@ -67,6 +68,7 @@ class S3ProfileDTO(SQLModel):
 
 
 class CreateS3ProfileRequest(SQLModel):
+    publication_only: bool = False
     name: str
     endpoint: str
     bucket: str

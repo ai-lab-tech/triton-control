@@ -12,7 +12,6 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
 })
 export class ConnectionEditorComponent {
   private readonly api = inject(PublishDestinationsService);
-  readonly identityEndpoint = input<string | null>(null);
   readonly existing = input.required<ConnectionDetails>();
   readonly saved = output<ConnectionDetails>();
   readonly cancelled = output<void>();

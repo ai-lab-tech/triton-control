@@ -92,6 +92,20 @@ class Destination(DestinationInput):
     metadata_connection: UUID | int
 
 
+class GitProfileUpdate(Contract):
+    name: Label
+    ca_pem: str = Field(default="", max_length=65536)
+
+    @field_validator("ca_pem")
+    @classmethod
+    def validate_ca(cls, value: str) -> str:
+        return validate_ca_certificate(value)
+
+
+class ProbeResult(Contract):
+    branch: GitRef | None = None
+
+
 class PublishSelection(Contract):
     destination_id: UUID
 

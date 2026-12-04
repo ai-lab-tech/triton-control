@@ -31,7 +31,7 @@ def destination_usage(session: Session) -> dict[UUID | int, list[str]]:
     """Group current grants by saved Git connection or reusable S3 profile."""
     connection, dest = PublishConnectionEntity, PublishDestinationEntity
     rows = session.exec(select(connection.id, connection.s3_profile_id, dest.name).join(
-        dest, (dest.model_connection == connection.id) | (dest.metadata_connection == connection.id)
+        dest, (col(dest.model_connection) == connection.id) | (col(dest.metadata_connection) == connection.id)
     ).distinct().order_by(dest.name))
     usage: dict[UUID | int, list[str]] = {}
     for key, profile_id, name in rows:
@@ -70,6 +70,36 @@ def save_destination(session: Session, key: UUID | None, fields: dict[str, Any])
         session.rollback()
         raise ConflictError("A destination with this name exists for the team") from None
     return row
+
+
+def profile_ids(session: Session, rows: list[PublishDestinationEntity]) -> dict[UUID, int]:
+    ids = {key for row in rows for key in (row.model_connection, row.metadata_connection)}
+    if not ids:
+        return {}
+    query = select(PublishConnectionEntity.id, PublishConnectionEntity.s3_profile_id).where(
+        col(PublishConnectionEntity.id).in_(ids)
+    )
+    return {key: profile for key, profile in session.exec(query) if profile is not None}
+
+
+def delete_unused(session: Session, row: PublishConnectionEntity | PublishDestinationEntity) -> None:
+    if isinstance(row, PublishConnectionEntity):
+        used = session.exec(select(PublishDestinationEntity.id).where(
+            (PublishDestinationEntity.model_connection == row.id)
+            | (PublishDestinationEntity.metadata_connection == row.id)
+        )).first()
+    else:
+        used = session.exec(select(TaskPublishDestinationEntity.task_id).where(
+            TaskPublishDestinationEntity.destination_id == row.id
+        )).first()
+    if used:
+        raise ConflictError("Choose another profile or destination wherever this one is used before deleting it")
+    try:
+        session.delete(row)
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        raise ConflictError("This item is still in use") from None
 
 
 def selected(session: Session, task_id: UUID) -> UUID | None:

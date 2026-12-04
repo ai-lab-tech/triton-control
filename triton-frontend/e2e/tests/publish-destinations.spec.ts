@@ -25,6 +25,7 @@ test.beforeEach(async ({ page, request }) => {
     headers: { Authorization: "Bearer " + access_token },
     data: {
       name: "Publication " + test.info().testId + "-" + test.info().retry,
+      publication_only: true,
       endpoint: s3,
       bucket: process.env.PUBLISH_TEST_S3_BUCKET ?? "models",
       prefix: "connection-tests",

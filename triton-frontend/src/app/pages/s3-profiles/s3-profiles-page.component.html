@@ -77,6 +77,20 @@
               <dd>MLflow artifact store</dd>
             </dl>
           }
+          @if (creating) {
+            <label class="form-row"
+              >Profile access
+              <select [(ngModel)]="draft.publication_only">
+                <option [ngValue]="false">Workspaces and workflows</option>
+                <option [ngValue]="true">Publication only</option>
+              </select>
+            </label>
+            @if (draft.publication_only) {
+              <p>Use a dedicated publisher key for this HTTPS endpoint.</p>
+            }
+          } @else if (draft.publication_only) {
+            <p>Publication only</p>
+          }
           <div class="form-grid">
             <div class="form-row">
               <label class="field-label" for="s3-profile-name">Profile name</label>

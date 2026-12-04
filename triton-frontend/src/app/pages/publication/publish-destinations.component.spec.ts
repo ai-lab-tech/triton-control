@@ -39,7 +39,9 @@ describe("PublishDestinationsComponent", () => {
     });
     Object.assign(TestBed.inject(S3ProfilesService), {
       listS3ProfilesApiS3ProfilesGet: () =>
-        of([{ id: 7, name: "Models", bucket: "models", prefix: "production" }]),
+        of([
+          { id: 7, publication_only: true, name: "Models", bucket: "models", prefix: "production" },
+        ]),
     });
     const fixture = TestBed.createComponent(PublishDestinationsComponent);
     fixture.detectChanges();

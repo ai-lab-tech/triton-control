@@ -2,9 +2,11 @@
 
 ## Choose a destination in Development
 
-1. Open **Settings → Publish destinations → Add destination**. Enter a name, confirm the team and choose an **S3 profile** for the model files.
+1. In **S3 Profiles**, create a **Publication only** profile with a dedicated HTTPS publisher key. Open **Settings → Publish destinations → Add destination**. Enter a name, confirm the team and choose an **S3 profile** for the model files.
 2. Under **Release metadata**, keep S3 or choose a saved Git profile and branch. Create GitHub or GitLab profiles under **Git Profiles** with the repository URL, token and optional private CA.
 3. Choose **Save destination** to verify write access. In the task, select **Publish model → Use destination and preview**. In code-server, use **Choose publish destination**.
+
+On upgrade, S3 profiles previously linked to publication become publication-only. Revoke their old keys at the storage provider, replace them with dedicated publisher keys and remove old workflow secrets. Previously issued credentials remain usable until revoked.
 
 Profiles in use show **Publish destination**. Rotate credentials under **S3 Profiles** or **Git Profiles → Update token**. Back up `S3_SECRET_ENCRYPTION_KEY` with the database.
 

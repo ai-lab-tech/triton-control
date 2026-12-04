@@ -1,4 +1,7 @@
 import { Component, inject, input, OnInit, signal } from "@angular/core";
+import { MatButtonModule } from "@angular/material/button";
+import { MatIconModule } from "@angular/material/icon";
+import { MatMenuModule } from "@angular/material/menu";
 import { RouterLink } from "@angular/router";
 import { FormsModule } from "@angular/forms";
 import { firstValueFrom } from "rxjs";
@@ -19,7 +22,14 @@ import { ConnectionEditorComponent } from "./connection-editor.component";
 @Component({
   selector: "app-publish-destinations",
   standalone: true,
-  imports: [FormsModule, ConnectionEditorComponent, RouterLink],
+  imports: [
+    MatButtonModule,
+    MatIconModule,
+    MatMenuModule,
+    FormsModule,
+    ConnectionEditorComponent,
+    RouterLink,
+  ],
   templateUrl: "./publish-destinations.component.html",
   styleUrl: "./publish-destinations.component.scss",
 })
@@ -79,9 +89,9 @@ export class PublishDestinationsComponent implements OnInit {
       const [connections, teams, profiles] = await Promise.all([
         firstValueFrom(this.api.listConnectionsApiPublishDestinationsConnectionsGet()),
         firstValueFrom(this.teamsApi.listTeamsApiTeamsGet()),
-        firstValueFrom(this.profilesApi.listS3ProfilesApiS3ProfilesGet()),
+        firstValueFrom(this.profilesApi.listS3ProfilesApiS3ProfilesGet(true)),
       ]);
-      this.profiles.set(profiles);
+      this.profiles.set(profiles.filter((p: S3ProfileDTO) => p.publication_only));
       this.connections.set(connections.connections);
       this.teams.set(teams.filter((team: TeamDTO) => team.is_active));
     }
@@ -102,6 +112,19 @@ export class PublishDestinationsComponent implements OnInit {
     this.message.set("");
     this.error.set("");
     await this.discoverBranches(item?.branch);
+  }
+  teamName(id: string) {
+    return this.teams().find((team) => team.id === id)?.name;
+  }
+  metadataLocation(item: Destination) {
+    if (item.metadata) {
+      const { bucket, prefix } = item.metadata;
+      return `s3://${bucket}${prefix ? "/" + prefix : ""}`;
+    }
+    const repository = this.connections().find(
+      (connection) => connection.id === item.metadata_connection,
+    );
+    return [repository?.name || "Git", item.branch].filter(Boolean).join(" · ");
   }
   selectedTeamName() {
     return (
@@ -200,6 +223,15 @@ export class PublishDestinationsComponent implements OnInit {
       this.selected = result.id;
       this.preview.set(null);
       this.message.set("Destination saved.");
+    });
+  }
+  async removeDestination(item: Destination) {
+    if (!window.confirm(`Delete destination "${item.name}"?`)) return;
+    await this.run(async () => {
+      await firstValueFrom(this.api.deleteDestinationApiPublishDestinationsKeyDelete(item.id));
+      if (this.selected === item.id) this.selected = "";
+      await this.load();
+      this.message.set("Destination deleted.");
     });
   }
   async choose() {

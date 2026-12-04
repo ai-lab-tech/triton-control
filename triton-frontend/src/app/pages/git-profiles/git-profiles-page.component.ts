@@ -31,6 +31,7 @@ export class GitProfilesPageComponent implements OnInit {
   readonly busy = signal(false);
   readonly error = signal("");
   selected?: ConnectionDetails;
+  editing = false;
   creating = false;
   rotating = false;
   draft = this.blank();
@@ -54,10 +55,39 @@ export class GitProfilesPageComponent implements OnInit {
   }
   open(profile?: ConnectionDetails) {
     this.selected = profile;
+    this.editing = false;
     this.creating = !profile;
     this.rotating = false;
     this.error.set("");
     this.draft = this.blank();
+  }
+  edit(profile: ConnectionDetails) {
+    this.open(profile);
+    this.editing = true;
+    this.draft = {
+      name: profile.name,
+      kind: profile.kind,
+      endpoint: profile.endpoint,
+      ca_pem: profile.ca_pem ?? "",
+      secret: "",
+    };
+  }
+  async remove(profile: ConnectionDetails) {
+    if (!window.confirm(`Delete Git profile "${profile.name}"?`)) return;
+    this.busy.set(true);
+    this.error.set("");
+    try {
+      await firstValueFrom(
+        this.api.deleteGitProfileApiPublishDestinationsConnectionsKeyDelete(profile.id),
+      );
+      this.profiles.update((rows) => rows.filter((row) => row.id !== profile.id));
+      this.open(this.profiles()[0]);
+      this.creating = false;
+    } catch (e) {
+      this.error.set(mapApiErrorMessage(e, "Could not delete Git profile."));
+    } finally {
+      this.busy.set(false);
+    }
   }
   async save() {
     if (this.busy()) return;
@@ -65,13 +95,21 @@ export class GitProfilesPageComponent implements OnInit {
     this.error.set("");
     const { secret, ...config } = this.draft;
     try {
+      const current = this.editing ? this.selected : undefined;
       const saved = await firstValueFrom(
-        this.api.createConnectionApiPublishDestinationsConnectionsPost({
-          ...config,
-          credentials: { secret },
-        }),
+        current
+          ? this.api.updateGitProfileApiPublishDestinationsConnectionsKeyPut(
+              { name: config.name, ca_pem: config.ca_pem },
+              current.id,
+            )
+          : this.api.createConnectionApiPublishDestinationsConnectionsPost({
+              ...config,
+              credentials: { secret },
+            }),
       );
-      this.profiles.update((rows) => [...rows, saved]);
+      this.profiles.update((rows) =>
+        current ? rows.map((row) => (row.id === current.id ? saved : row)) : [...rows, saved],
+      );
       this.open(saved);
     } catch (e) {
       this.error.set(mapApiErrorMessage(e, "Could not save Git profile."));

@@ -144,17 +144,22 @@ def branch_choices(connection: WriterConnection, keys: PublishCredentials) -> li
         for page in range(1, 11):
             rows = http.get(path, params={"per_page": 100, "page": page}).raise_for_status().json()
             for row in rows:
-                writable = (
-                    not row["protected"] or github_branch_writable(http, project, row["name"], True)
-                    if github
-                    else row["can_push"]
-                )
+                # Detailed rules for a manually entered protected GitHub branch are checked on save.
+                writable = not row["protected"] if github else row["can_push"]
                 if writable:
                     names.append(row["name"])
             if len(rows) < 100:
                 break
         default = info["default_branch"]
         return sorted(names, key=lambda name: (name != default, name))
+
+
+def github_message(response: httpx.Response) -> str:
+    try:
+        data = response.json()
+    except ValueError:
+        return ""
+    return str(data.get("message", "")).lower() if isinstance(data, dict) else ""
 
 
 def github_branch_writable(http: httpx.Client, project: str, branch: str, protected: bool) -> bool:
@@ -166,7 +171,7 @@ def github_branch_writable(http: httpx.Client, project: str, branch: str, protec
         response = http.get(path, params={"per_page": 100, "page": page})
         if response.status_code in {403, 404}:
             # GitHub Free explicitly reports unavailable private-repository rulesets.
-            reason = str(response.json().get("message", "")).lower()
+            reason = github_message(response)
             if response.status_code == 403 and not protected and "upgrade" in reason and "public" in reason:
                 return True
             raise ProbeRejected("Could not verify branch rules. Check repository permissions or choose another branch.")
@@ -183,7 +188,7 @@ def github_branch_writable(http: httpx.Client, project: str, branch: str, protec
         return True
     # Rulesets and classic protection can apply concurrently.
     classic = http.get(f"{project}/branches/{encoded}/protection")
-    return classic.status_code == 404 and classic.json().get("message", "").lower() == "branch not protected"
+    return classic.status_code == 404 and github_message(classic) == "branch not protected"
 
 
 def check_git(connection: WriterConnection, keys: PublishCredentials, branch: str | None) -> str:
