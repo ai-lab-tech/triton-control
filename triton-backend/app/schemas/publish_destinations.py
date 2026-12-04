@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, m
 from typing_extensions import Self
 
 from app.schemas.certificates import validate_ca_certificate
-from app.schemas.serving_metadata import GitRef, Path, Uri
+from app.schemas.serving_metadata import GitRef, Name, Path, Uri
 
 
 class Contract(BaseModel):
@@ -77,6 +77,7 @@ class StorageFolder(Contract):
 
 
 class DestinationInput(Contract):
+    target_name: Name | None = None
     name: Label
     team_id: UUID
     model_connection: UUID | int
@@ -117,7 +118,7 @@ class Choices(Contract):
 
 
 class Preview(Contract):
-    target: str
+    target: Name | None = None
     model_location: str
     metadata_location: str
     ref: str | None

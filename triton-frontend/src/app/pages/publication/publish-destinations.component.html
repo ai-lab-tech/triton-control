@@ -191,18 +191,15 @@
           }
         }
       </select>
-      @if (profiles().length) {
-        <small id="publication-s3-profile-hint"
-          >Only S3 profiles marked “Publication only” are listed.</small
-        >
-      }
     </label>
-    @if (!profiles().length) {
-      <p class="empty" id="publication-s3-profile-hint">
+    <p class="empty" id="publication-s3-profile-hint">
+      @if (profiles().length) {
+        Only S3 profiles marked “Publication only” are listed.
+      } @else {
         No publication profiles. Choose “Publication only” when creating an S3 profile.
-        <a routerLink="/s3-profiles">Manage S3 profiles</a>
-      </p>
-    }
+      }
+      <a routerLink="/s3-profiles">Manage S3 profiles</a>
+    </p>
     <label
       >Release metadata
       <select
@@ -234,9 +231,7 @@
         }
       </select>
     </label>
-    @if (!repositories().length) {
-      <a routerLink="/git-profiles">Manage Git Profiles</a>
-    }
+    <a routerLink="/git-profiles">Manage Git Profiles</a>
     @if (metadataKind() !== "s3") {
       <label
         >Publication branch
@@ -254,6 +249,10 @@
     }
     <details [open]="storageOptionsOpen">
       <summary>Storage folders</summary>
+      <label
+        >Release target name (optional)
+        <input [(ngModel)]="form.target_name" placeholder="iris-classifier" />
+      </label>
       <label>Model bucket <input [(ngModel)]="form.models.bucket" /></label>
       <label>Model folder <input [(ngModel)]="form.models.prefix" /></label>
       @if (metadataKind() === "s3") {

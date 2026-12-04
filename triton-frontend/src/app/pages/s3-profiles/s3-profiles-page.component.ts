@@ -76,7 +76,12 @@ export class S3ProfilesPageComponent {
   }
 
   usesHttpsS3(): boolean {
-    return this.isHttpsEndpoint(this.draft.endpoint);
+    const endpoint = this.draft.endpoint.trim().toLowerCase();
+    return (
+      !!this.draft.publication_only ||
+      endpoint.startsWith("https://") ||
+      (!!endpoint && !endpoint.includes("://"))
+    );
   }
 
   async loadProfiles(): Promise<void> {
@@ -235,9 +240,5 @@ export class S3ProfilesPageComponent {
 
   private apiUrl(path: string): string {
     return `${this.basePath}${path}`;
-  }
-
-  private isHttpsEndpoint(value: string): boolean {
-    return value.trim().toLowerCase().startsWith("https://");
   }
 }

@@ -7,7 +7,7 @@
     <aside class="card profile-list" aria-label="Saved Git profiles">
       <div class="pane-heading">
         <h2>Profiles</h2>
-        <button mat-stroked-button [disabled]="busy() || creating" (click)="open()">
+        <button mat-stroked-button [disabled]="busy() || creating || editing || rotating" (click)="open()">
           New profile
         </button>
       </div>
@@ -115,7 +115,7 @@
         @if (rotating) {
           <app-publication-connection-editor
             [existing]="p"
-            (saved)="rotating = false"
+            (saved)="profileSaved($event)"
             (cancelled)="rotating = false"
           />
         } @else {

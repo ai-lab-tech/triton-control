@@ -5,7 +5,7 @@ from uuid import UUID
 from sqlmodel import Session
 
 from app.core import installation_policy
-from app.repositories import conversion_exports, handoffs
+from app.repositories import conversion_exports, handoffs, publish_destinations
 from app.repositories import engineering_queue as repository
 from app.repositories import preparation as tasks
 from app.schemas.engineering_queue import (
@@ -77,4 +77,6 @@ def overview(session: Session, claims: dict[str, Any], task_id: UUID) -> TaskOve
                                    candidate_digest=row.candidate_digest, created_at=row.created_at)
                   for row in repository.candidates(session, task_id)]
     conversions = [ConversionSummary.model_validate(row) for row in conversion_exports.statuses(session, task_id)]
-    return TaskOverview(**entry.model_dump(), candidates=candidates, conversions=conversions)
+    destination = publish_destinations.selected_name(session, task_id) if entry.actions.select_destination else None
+    return TaskOverview(**entry.model_dump(), candidates=candidates, conversions=conversions,
+                        publish_destination=destination)

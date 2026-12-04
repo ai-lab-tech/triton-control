@@ -6,8 +6,8 @@ from unittest.mock import MagicMock, patch
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.exc import IntegrityError
 
-from app.db.s3_credentials import decrypt_secret, migrate_legacy_credentials
 from app.db.database import _migrate_s3_profile_name_uniqueness
+from app.db.s3_credentials import decrypt_secret, migrate_legacy_credentials
 
 
 class S3ProfileMigrationTests(unittest.TestCase):
@@ -64,7 +64,8 @@ class S3ProfileMigrationTests(unittest.TestCase):
             self.assertNotEqual(first[0].secret_key_enc, "encrypted-one")
             self.assertEqual(decrypt_secret(first[0].secret_key_enc), "encrypted-one")
             with self.engine.connect() as conn:
-                values = conn.execute(text("SELECT s3_secret_key_enc FROM triton_instances ORDER BY id")).scalars().all()
+                query = text("SELECT s3_secret_key_enc FROM triton_instances ORDER BY id")
+                values = conn.execute(query).scalars().all()
             self.assertEqual(decrypt_secret(values[0]), "old-instance-secret")
             self.assertIsNone(values[1])
 

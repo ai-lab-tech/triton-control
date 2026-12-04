@@ -3,10 +3,16 @@
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy import delete
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, select
 
-from app.db.entities import PublishConnectionEntity, PublishDestinationEntity, TaskPublishDestinationEntity
+from app.db.entities import (
+    PreparationTaskEntity,
+    PublishConnectionEntity,
+    PublishDestinationEntity,
+    TaskPublishDestinationEntity,
+)
 from app.exceptions import ConflictError, NotFoundError
 
 
@@ -89,17 +95,30 @@ def delete_unused(session: Session, row: PublishConnectionEntity | PublishDestin
             | (PublishDestinationEntity.metadata_connection == row.id)
         )).first()
     else:
-        used = session.exec(select(TaskPublishDestinationEntity.task_id).where(
-            TaskPublishDestinationEntity.destination_id == row.id
-        )).first()
+        selections = select(TaskPublishDestinationEntity.task_id).join(PreparationTaskEntity).where(
+            TaskPublishDestinationEntity.destination_id == row.id, PreparationTaskEntity.state != "cancelled"
+        )
+        used = session.exec(selections).first()
     if used:
         raise ConflictError("Choose another profile or destination wherever this one is used before deleting it")
     try:
+        if isinstance(row, PublishDestinationEntity):
+            cancelled = select(PreparationTaskEntity.id).where(PreparationTaskEntity.state == "cancelled")
+            session.execute(delete(TaskPublishDestinationEntity).where(
+                TaskPublishDestinationEntity.destination_id == row.id,
+                col(TaskPublishDestinationEntity.task_id).in_(cancelled)
+            ))
         session.delete(row)
         session.commit()
     except IntegrityError:
         session.rollback()
         raise ConflictError("This item is still in use") from None
+
+
+def selected_name(session: Session, task_id: UUID) -> str | None:
+    return session.exec(select(PublishDestinationEntity.name).join(TaskPublishDestinationEntity).where(
+        TaskPublishDestinationEntity.task_id == task_id
+    )).first()
 
 
 def selected(session: Session, task_id: UUID) -> UUID | None:

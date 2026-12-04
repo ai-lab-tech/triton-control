@@ -4,7 +4,9 @@
 
 1. In **S3 Profiles**, create a **Publication only** profile with a dedicated HTTPS publisher key. Open **Settings → Publish destinations → Add destination**. Enter a name, confirm the team and choose an **S3 profile** for the model files.
 2. Under **Release metadata**, keep S3 or choose a saved Git profile and branch. Create GitHub or GitLab profiles under **Git Profiles** with the repository URL, token and optional private CA.
-3. Choose **Save destination** to verify write access. In the task, select **Publish model → Use destination and preview**. In code-server, use **Choose publish destination**.
+3. Choose **Save destination** to verify write access. In the task, select **Choose publish destination → Use destination and preview**. In code-server, use **Choose publish destination**.
+
+Choosing a destination saves the task selection and previews the paths. Run the publisher separately to transfer the release. Under **Storage folders**, set the optional **Release target name** to the name in the frozen target document (for example, `iris-classifier`). Reuse that name for subsequent versions. Without a configured name the preview shows `<target-name>`; the publisher uses the frozen document’s name.
 
 On upgrade, S3 profiles previously linked to publication become publication-only. Revoke their old keys at the storage provider, replace them with dedicated publisher keys and remove old workflow secrets. Previously issued credentials remain usable until revoked.
 
@@ -13,7 +15,7 @@ Profiles in use show **Publish destination**. Rotate credentials under **S3 Prof
 ## Publisher requirements
 
 - Enable versioning on destination buckets. Grant version-specific source reads and destination prefix writes. Allow deletion of disposable `.connection-test-*` versions in the metadata folder and model files' `models/` folder. Retain release versions for their deployment lifetime.
-- For Git, configure the publisher identity and allow temporary probe refs. The publication branch must permit direct updates and prevent deletion and force pushes.
+- For Git, configure the publisher identity and allow temporary probe refs. The publication branch must permit direct updates and prevent deletion and force pushes. On GitHub, use repository rulesets for these restrictions. Classic branch protection is unsupported. If a ruleset-protected branch is missing from the suggestions, enter its name in **Publication branch**.
 - Give Production read-only storage access and access to the digest-pinned runtime and materializer images.
 - For workload identity, configure Helm's `publishWorkloadIdentity.enabled`, `endpoint` and `roleArn`. Otherwise set `PUBLISH_ROLE_ARN`, `PUBLISH_WEB_IDENTITY_TOKEN_FILE` and `PUBLISH_IDENTITY_S3_ENDPOINT`. Use a projected STS token and a prefix-scoped role. Set `workload_identity: true` on the API connection.
 

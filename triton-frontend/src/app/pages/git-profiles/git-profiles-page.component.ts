@@ -89,6 +89,14 @@ export class GitProfilesPageComponent implements OnInit {
       this.busy.set(false);
     }
   }
+  profileSaved(saved: ConnectionDetails) {
+    this.profiles.update((rows) =>
+      rows.some((row) => row.id === saved.id)
+        ? rows.map((row) => (row.id === saved.id ? saved : row))
+        : [...rows, saved],
+    );
+    this.open(saved);
+  }
   async save() {
     if (this.busy()) return;
     this.busy.set(true);
@@ -107,10 +115,7 @@ export class GitProfilesPageComponent implements OnInit {
               credentials: { secret },
             }),
       );
-      this.profiles.update((rows) =>
-        current ? rows.map((row) => (row.id === current.id ? saved : row)) : [...rows, saved],
-      );
-      this.open(saved);
+      this.profileSaved(saved);
     } catch (e) {
       this.error.set(mapApiErrorMessage(e, "Could not save Git profile."));
     } finally {

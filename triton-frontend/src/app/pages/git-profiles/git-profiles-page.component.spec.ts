@@ -12,6 +12,7 @@ describe("Git Profiles", () => {
   };
   function setup() {
     const api = jasmine.createSpyObj("Git profiles", [
+      "createConnectionApiPublishDestinationsConnectionsPost",
       "listConnectionsApiPublishDestinationsConnectionsGet",
       "updateGitProfileApiPublishDestinationsConnectionsKeyPut",
       "deleteGitProfileApiPublishDestinationsConnectionsKeyDelete",
@@ -21,6 +22,29 @@ describe("Git Profiles", () => {
     });
     return { api, page: TestBed.createComponent(GitProfilesPageComponent).componentInstance };
   }
+  it("creates and selects a Git profile", async () => {
+    // Arrange
+    const { api, page } = setup();
+    page.open();
+    const config = {
+      name: profile.name,
+      kind: profile.kind,
+      endpoint: profile.endpoint,
+      ca_pem: "",
+    };
+    page.draft = { ...config, secret: "test-token" };
+    api.createConnectionApiPublishDestinationsConnectionsPost.and.returnValue(of(profile));
+    // Act
+    await page.save();
+    // Assert
+    expect(api.createConnectionApiPublishDestinationsConnectionsPost).toHaveBeenCalledOnceWith({
+      ...config,
+      credentials: { secret: "test-token" },
+    });
+    expect(page.selected).toEqual(profile);
+    expect(page.profiles()).toEqual([profile]);
+    expect(page.creating).toBeFalse();
+  });
   it("lists only saved Git repositories", async () => {
     const { api, page } = setup();
     api.listConnectionsApiPublishDestinationsConnectionsGet.and.returnValue(

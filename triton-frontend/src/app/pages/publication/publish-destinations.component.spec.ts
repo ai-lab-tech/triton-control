@@ -1,4 +1,5 @@
 import { TestBed } from "@angular/core/testing";
+import { provideRouter } from "@angular/router";
 import { of } from "rxjs";
 import { PublishDestinationsService, S3ProfilesService, TeamsService } from "../../api/generated";
 import { PublishDestinationsComponent } from "./publish-destinations.component";
@@ -15,6 +16,7 @@ describe("PublishDestinationsComponent", () => {
   beforeEach(() => {
     TestBed.configureTestingModule({
       providers: [
+        provideRouter([]),
         {
           provide: PublishDestinationsService,
           useValue: { listBranchesApiPublishDestinationsConnectionsKeyBranchesGet: discover },

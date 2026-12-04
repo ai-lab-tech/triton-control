@@ -12406,6 +12406,20 @@
       },
       "Destination": {
         "properties": {
+          "target_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 63,
+                "minLength": 1,
+                "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Name"
+          },
           "name": {
             "type": "string",
             "maxLength": 100,
@@ -12488,6 +12502,20 @@
       },
       "DestinationInput": {
         "properties": {
+          "target_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 63,
+                "minLength": 1,
+                "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Name"
+          },
           "name": {
             "type": "string",
             "maxLength": 100,
@@ -16114,7 +16142,17 @@
       "Preview": {
         "properties": {
           "target": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 63,
+                "minLength": 1,
+                "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Target"
           },
           "model_location": {
@@ -16147,7 +16185,6 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "target",
           "model_location",
           "metadata_location",
           "ref",
@@ -18427,6 +18464,17 @@
           },
           "actions": {
             "$ref": "#/components/schemas/TaskActions"
+          },
+          "publish_destination": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publish Destination"
           },
           "conversions": {
             "items": {

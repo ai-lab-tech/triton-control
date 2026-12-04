@@ -47,5 +47,6 @@ class ConversionSummary(BaseModel):
 
 
 class TaskOverview(QueueEntry):
+    publish_destination: str | None = None
     conversions: list[ConversionSummary] = Field(default_factory=list)
     candidates: list[CandidateSummary] = Field(default_factory=list)

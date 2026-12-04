@@ -128,6 +128,11 @@ export class PreparationDetailComponent {
     return this.label(kind);
   }
 
+  updatePublishDestination(item: Overview, name: string) {
+    if (this.entry()?.task.id === item.task.id)
+      this.entry.set({ ...item, publish_destination: name });
+  }
+
   async load() {
     clearTimeout(this.validationTimer);
     const generation = ++this.generation;

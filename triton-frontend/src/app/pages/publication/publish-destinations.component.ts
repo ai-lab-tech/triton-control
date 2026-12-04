@@ -1,4 +1,4 @@
-import { Component, inject, input, OnInit, signal } from "@angular/core";
+import { Component, inject, input, OnInit, output, signal } from "@angular/core";
 import { MatButtonModule } from "@angular/material/button";
 import { MatIconModule } from "@angular/material/icon";
 import { MatMenuModule } from "@angular/material/menu";
@@ -35,6 +35,7 @@ import { ConnectionEditorComponent } from "./connection-editor.component";
 })
 export class PublishDestinationsComponent implements OnInit {
   readonly task = input<string>();
+  readonly destinationChosen = output<string>();
   readonly team = input<string>();
   private readonly api = inject(PublishDestinationsService);
   private readonly profilesApi = inject(S3ProfilesService);
@@ -195,6 +196,7 @@ export class PublishDestinationsComponent implements OnInit {
       team_id,
       model_connection,
       models,
+      target_name: this.form.target_name?.trim() || null,
       metadata_connection: this.metadataId || model_connection,
       metadata: s3
         ? { bucket: this.metadataBucket || models.bucket, prefix: this.metadataFolder }
@@ -237,7 +239,7 @@ export class PublishDestinationsComponent implements OnInit {
   async choose() {
     const task = this.task();
     if (!task || !this.selected) return;
-    await this.run(async () =>
+    await this.run(async () => {
       this.preview.set(
         await firstValueFrom(
           this.api.selectDestinationApiPublishDestinationsTasksTaskIdSelectionPut(
@@ -245,8 +247,10 @@ export class PublishDestinationsComponent implements OnInit {
             task,
           ),
         ),
-      ),
-    );
+      );
+      const choice = this.entries().find((item) => item.id === this.selected);
+      if (choice) this.destinationChosen.emit(choice.name);
+    });
   }
   private async run(action: () => Promise<void>) {
     if (this.busy()) return;

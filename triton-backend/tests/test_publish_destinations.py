@@ -156,6 +156,7 @@ class DestinationTests(TestCase):
         self.assertEqual(check.call_args.args[1].secret.get_secret_value(), "rotated-key")
 
     def test_inline_git_save_checks_branch_before_persisting_repository_and_token(self):
+        # Arrange
         model = self.register()
         for kind in ("github", "gitlab"):
             with self.subTest(kind=kind):
@@ -165,9 +166,12 @@ class DestinationTests(TestCase):
                 })
                 data["name"] = kind
                 before = self.client.get(API + "/connections").json()
+                # Act
                 with (patch.object(connections, "check_s3"),
                       patch.object(connections, "check_git", side_effect=RuntimeError)):
-                    self.assertEqual(self.client.post(API, json=data).status_code, 400)
+                    rejected = self.client.post(API, json=data)
+                # Assert
+                self.assertEqual(rejected.status_code, 400)
                 self.assertEqual(self.client.get(API + "/connections").json(), before)
                 with patch.object(connections, "check_s3"), patch.object(connections, "check_git", return_value="main"):
                     tested = self.client.post(API + "/test", json=data)
@@ -181,14 +185,17 @@ class DestinationTests(TestCase):
                 self.assertNotIn(PASSWORD, saved.text)
 
     def test_usage_labels_follow_reassigned_destination(self):
+        # Arrange
         profile = self.client.post("/api/s3-profiles", json={
             "name": "Model storage", "publication_only": True, "endpoint": "https://s3.example", "bucket": "models",
             "access_key": "publisher", "secret_key": PASSWORD,
         }).json()["id"]
         git = self.register("github")
         replacement = self.register()
+        # Act
         with patch.object(connections, "check_s3"), patch.object(connections, "check_git", return_value="main"):
             saved = self.client.post(API, json=self.payload(profile, git))
+            # Assert
             self.assertEqual(saved.status_code, 201, saved.text)
             used = self.client.get("/api/s3-profiles?include_publication=true").json()[0]
             self.assertTrue(used["used_by_publish_destination"])
@@ -203,7 +210,8 @@ class DestinationTests(TestCase):
             self.claims = ADMIN
             updated = self.client.put(API + "/" + saved.json()["id"], json=self.payload(replacement))
             self.assertEqual(updated.status_code, 200, updated.text)
-            self.assertFalse(self.client.get("/api/s3-profiles?include_publication=true").json()[0]["used_by_publish_destination"])
+            updated_profile = self.client.get("/api/s3-profiles?include_publication=true").json()[0]
+            self.assertFalse(updated_profile["used_by_publish_destination"])
             self.assertEqual(git_usage(), [])
 
     def test_member_cannot_link_publisher_into_workflow(self):
@@ -240,6 +248,34 @@ class DestinationTests(TestCase):
         self.assertEqual(result.json()["id"], key)
         self.assertEqual(result.json()["name"], "Renamed")
         self.assertNotIn(PASSWORD, result.text)
+
+    def test_release_target_survives_task_changes_and_cancelled_tasks_release_the_destination(self):
+        # Arrange
+        data = {**self.payload(self.register()), "target_name": "iris-prod"}
+        with patch.object(connections, "check_s3"):
+            saved = self.client.post(API, json=data)
+        self.assertEqual(saved.status_code, 201, saved.text)
+        destination = saved.json()["id"]
+        second = uuid4()
+        with Session(self.engine) as session:
+            first = session.get(PreparationTaskEntity, self.task)
+            session.add(PreparationTaskEntity(**{**first.model_dump(), "id": second}))
+            session.commit()
+        # Act
+        for task in (self.task, second):
+            response = self.client.put(f"{API}/tasks/{task}/selection", json={"destination_id": destination})
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertTrue(response.json()["metadata_location"].endswith("/target-iris-prod.json"))
+            overview = self.client.get(f"/api/preparation-tasks/{task}/overview")
+            self.assertEqual(overview.json()["publish_destination"], saved.json()["name"])
+        for task in (self.task, second):
+            self.assertEqual(self.client.delete(f"{API}/{destination}").status_code, 409)
+            cancelled = self.client.post(f"/api/preparation-tasks/{task}/cancel",
+                                         json={"expected_revision": 1, "reason": "Superseded"})
+            self.assertEqual(cancelled.status_code, 200, cancelled.text)
+        removed = self.client.delete(f"{API}/{destination}")
+        # Assert
+        self.assertEqual(removed.status_code, 204, removed.text)
 
     def test_used_git_profile_cannot_be_deleted(self):
         # Arrange

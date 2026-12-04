@@ -107,8 +107,8 @@ for (const provider of ["GitHub", "GitLab"]) {
     await s3Profile.click();
     await expect(page.locator(".profile-usage")).toContainText(name);
     await page.goto(frontend + "/preparation/tasks/" + task);
-    await page.getByRole("button", { name: "Publish model", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "Publish model" });
+    await page.getByRole("button", { name: "Choose publish destination", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Choose publish destination" });
     await dialog.getByLabel("Publish destination", { exact: true }).selectOption({ label: name });
     await dialog.getByRole("button", { name: "Use destination and preview" }).click();
 
@@ -118,6 +118,10 @@ for (const provider of ["GitHub", "GitLab"]) {
     await expect(dialog).toContainText("--exit-on-error=true");
     await expect(dialog).toContainText("refs/heads/");
     await expect(dialog.getByText("Read binding", { exact: true })).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(page.getByText("Publish destination: " + name, { exact: true })).toBeVisible();
+    await page.reload();
+    await expect(page.getByText("Publish destination: " + name, { exact: true })).toBeVisible();
   });
 }
 
@@ -127,8 +131,8 @@ test("configures a private S3 destination inline and previews the versioned meta
   // Arrange
   const name = "S3 publication " + randomUUID();
   await page.goto(frontend + "/preparation/tasks/" + task);
-  await page.getByRole("button", { name: "Publish model", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Publish model" });
+  await page.getByRole("button", { name: "Choose publish destination", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Choose publish destination" });
   // Act
   await dialog.getByRole("button", { name: "Add destination" }).click();
   await dialog.getByLabel("Destination name").fill(name);

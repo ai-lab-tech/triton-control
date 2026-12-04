@@ -260,7 +260,7 @@ def probe(session: Session, claims: Claims, data: DestinationInput, *, saving: b
 def save(session: Session, claims: Claims, data: DestinationInput, key: UUID | None = None) -> Destination:
     checked = probe(session, claims, data, saving=True)
     fields = checked.model_dump(include={"team_id", "name", "model_connection", "metadata_connection"})
-    fields["location"] = checked.model_dump(mode="json", include={"models", "metadata", "branch"})
+    fields["location"] = checked.model_dump(mode="json", include={"models", "metadata", "branch", "target_name"})
     saved = registry.save_destination(session, key, fields)
     return destination(saved, registry.profile_ids(session, [saved]))
 
@@ -270,8 +270,8 @@ def select_destination(session: Session, claims: Claims, task_id: UUID, key: UUI
     selected = next((item for item in allowed.destinations if item.id == key), None)
     if not selected:
         raise ForbiddenError("Ask the assigned team administrator for this destination")
-    target = "task-" + task_id.hex
-    filename = target_document_name(target)
+    target = selected.target_name
+    filename = target_document_name(target or "<target-name>")
     metadata = selected.metadata
     if metadata:
         metadata_uri = "/".join(filter(None, ("s3://" + metadata.bucket, metadata.prefix, filename)))

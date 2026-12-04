@@ -40,6 +40,7 @@ export interface QueueEntry {
   };
 }
 export interface Overview extends QueueEntry {
+  publish_destination?: string | null;
   conversions?: {
     export_id: string;
     directory: string;
