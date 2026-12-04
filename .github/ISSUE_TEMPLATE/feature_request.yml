@@ -22,7 +22,7 @@ body:
     id: proposal
     attributes:
       label: Proposed solution
-      description: Describe the behavior or workflow you would like to see.
+      description: Describe the behavior or workflow you would like to see. For UI changes, name the user, their starting screen, what they already have configured, which choices they need to make, and what success looks like.
     validations:
       required: true
 

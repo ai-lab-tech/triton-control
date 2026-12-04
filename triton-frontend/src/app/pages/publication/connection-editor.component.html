@@ -1,61 +1,13 @@
 <form (ngSubmit)="save()" #form="ngForm">
-  @if (existing(); as connection) {
-    <h3>Rotate credentials for {{ connection.name }}</h3>
-  } @else {
-    <h3>Add writer connection</h3>
-    <label>Connection name <input required name="connectionName" [(ngModel)]="name" /></label>
-    <label
-      >Provider
-      <select
-        aria-label="Provider"
-        name="provider"
-        [ngModel]="kind"
-        (ngModelChange)="changeProvider($event)"
-      >
-        <option value="s3">S3</option>
-        <option value="github">GitHub</option>
-        <option value="gitlab">GitLab</option>
-      </select></label
-    >
-    <label
-      >{{ kind === "s3" ? "S3 endpoint" : "HTTPS repository" }}
-      <input required type="url" name="endpoint" [readonly]="identity" [(ngModel)]="endpoint"
-    /></label>
-    @if (kind === "s3" && identityEndpoint()) {
-      <label
-        ><input
-          type="checkbox"
-          name="identity"
-          (ngModelChange)="endpoint = $event ? identityEndpoint()! : endpoint"
-          [(ngModel)]="identity"
-        />
-        Use configured publication workload identity</label
-      >
-    }
-    <details>
-      <summary>Advanced connection settings</summary>
-      @if (kind === "s3") {
-        <label>Region <input name="region" [(ngModel)]="region" /></label>
-        <label
-          >Addressing
-          <select name="addressing" [(ngModel)]="addressing">
-            <option>auto</option>
-            <option>path</option>
-            <option>virtual</option>
-          </select></label
-        >
-      }
-      <label>Private CA certificate (PEM) <textarea name="ca" [(ngModel)]="ca"></textarea></label>
-    </details>
-  }
-  @if (!(existing()?.workload_identity ?? (kind === "s3" && identity))) {
-    @if ((existing()?.kind ?? kind) === "s3") {
+  <h3>Update credentials for {{ existing().name }}</h3>
+  @if (!existing().workload_identity) {
+    @if (existing().kind === "s3") {
       <label
         >Access key ID <input required name="accessKey" [(ngModel)]="accessKey" autocomplete="off"
       /></label>
     }
     <label
-      >{{ (existing()?.kind ?? kind) === "s3" ? "Secret access key" : "Repository access token" }}
+      >{{ existing().kind === "s3" ? "Secret access key" : "Repository access token" }}
       <input
         required
         name="secret"
@@ -67,6 +19,6 @@
   @if (error()) {
     <p role="alert">{{ error() }}</p>
   }
-  <button type="submit" [disabled]="form.invalid || busy()">Save connection</button>
-  <button type="button" (click)="cancelled.emit()">Cancel connection</button>
+  <button type="submit" [disabled]="form.invalid || busy()">Save credentials</button>
+  <button type="button" (click)="cancelled.emit()">Cancel</button>
 </form>

@@ -17,6 +17,8 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
 
 type S3Profile = {
   used_by_mlflow?: boolean;
+  used_by_publish_destination?: boolean;
+  publish_destinations?: string[];
   id: number;
   name: string;
   endpoint: string;

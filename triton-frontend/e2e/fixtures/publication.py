@@ -1,4 +1,4 @@
-"""Private GitLab test double and seed data for the disposable publication smoke environment."""
+"""Private GitHub and GitLab test doubles and seed data for the disposable publication smoke environment."""
 
 import os
 import sys
@@ -54,6 +54,30 @@ async def repository(project: str, request: Request):
         branches + "/triton-connection-test-"
     ):
         if refs.pop(project.removeprefix(branches + "/"), None):
+            return Response(status_code=204)
+    raise HTTPException(404)
+
+
+@provider.api_route("/api/v3/repos/group/repo{path:path}", methods=["GET", "POST", "DELETE"])
+async def github_repository(path: str, request: Request):
+    if request.method == "GET":
+        if path == "":
+            return {"archived": False, "default_branch": "trunk", "permissions": {"push": True}}
+        if path == "/branches":
+            return [{"name": "trunk", "protected": False}]
+        if path == "/branches/trunk":
+            return {"protected": False, "commit": {"sha": refs["trunk"]}}
+        if path == "/rules/branches/trunk":
+            return []
+    if request.method == "POST" and path == "/git/refs":
+        body = await request.json()
+        ref = body["ref"]
+        if not ref.startswith("refs/heads/triton-connection-test-") or body["sha"] != refs["trunk"] or ref in refs:
+            raise HTTPException(400)
+        refs[ref] = body["sha"]
+        return Response(status_code=201)
+    if request.method == "DELETE" and path.startswith("/git/refs/heads/triton-connection-test-"):
+        if refs.pop(path.removeprefix("/git/"), None):
             return Response(status_code=204)
     raise HTTPException(404)
 

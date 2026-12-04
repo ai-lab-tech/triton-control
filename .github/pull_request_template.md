@@ -12,7 +12,7 @@ List the checks you ran and their results. If a check was not run, explain why.
 
 ## Screenshots
 
-Include screenshots or recordings for user-interface changes, or write "Not applicable."
+For UI changes, show the normal user workflow with test data. Identify the build and environment, what you verified in the browser, and any simulated services. Apply the [user interface acceptance criteria](../CONTRIBUTING.md#user-interface-acceptance).
 
 ## Checklist
 

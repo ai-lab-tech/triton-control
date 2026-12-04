@@ -28,3 +28,94 @@ button {
 code {
   overflow-wrap: anywhere;
 }
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.actions {
+  flex-wrap: wrap;
+}
+input,
+select,
+textarea {
+  min-width: 0;
+  border: 1px solid #94a3b8;
+  border-radius: 0.375rem;
+  background: var(--surface, white);
+  color: inherit;
+}
+button {
+  border: 1px solid #94a3b8;
+  border-radius: 0.375rem;
+}
+button.primary {
+  background: #006d68;
+  color: white;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+summary {
+  cursor: pointer;
+}
+.empty {
+  margin: 0;
+}
+
+.destination-form {
+  min-width: 0;
+  margin: 0;
+  padding: 1.25rem;
+  gap: 1rem;
+}
+.destination-form > legend {
+  padding: 0 0.4rem;
+  font-size: 1.125rem;
+  font-weight: 650;
+}
+.destination-identity {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 1rem;
+}
+.destination-form label {
+  margin: 0;
+  gap: 0.375rem;
+}
+.destination-form input,
+.destination-form select {
+  min-height: 2.5rem;
+  box-sizing: border-box;
+}
+.destination-form .actions {
+  padding-top: 0.875rem;
+  border-top: 1px solid #cbd5e1;
+}
+.actions button {
+  margin: 0;
+  min-height: 2.5rem;
+}
+.actions .primary {
+  order: -1;
+}
+
+.destination-form {
+  grid-template-columns: minmax(0, 1fr);
+}
+.destination-form label,
+.destination-identity,
+.actions {
+  min-width: 0;
+}
+.fixed-team {
+  margin: 0;
+  align-self: start;
+}
+.fixed-team dd {
+  margin: 0.375rem 0 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}

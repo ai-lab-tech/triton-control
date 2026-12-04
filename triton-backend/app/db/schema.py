@@ -18,6 +18,9 @@ def create_tables(engine: Engine) -> None:
         if connection.dialect.name == "postgresql":
             connection.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": SCHEMA_LOCK_ID})
         SQLModel.metadata.create_all(connection)
+        if "s3_profile_id" not in {c["name"] for c in inspect(connection).get_columns("publish_connections")}:
+            connection.execute(text("ALTER TABLE publish_connections ADD COLUMN s3_profile_id INTEGER "
+                                    "REFERENCES s3_profiles(id) ON DELETE CASCADE"))
         instance_columns = inspect(connection).get_columns("triton_instances")
         if not any(column["name"] == "model_state" for column in instance_columns):
             connection.execute(text("ALTER TABLE triton_instances ADD COLUMN model_state JSON"))

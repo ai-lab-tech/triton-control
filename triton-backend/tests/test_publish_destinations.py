@@ -109,6 +109,83 @@ class DestinationTests(TestCase):
         self.assertEqual(response.status_code, 422)
         self.assertNotIn(PASSWORD, response.text)
 
+    def test_use_saved_s3_profile_for_both_destination_locations(self):
+        profile = self.client.post("/api/s3-profiles", json={
+            "name": "Shared storage", "endpoint": "https://s3.example", "bucket": "models",
+            "access_key": "publisher", "secret_key": PASSWORD, "prefix": "releases",
+        })
+        self.assertEqual(profile.status_code, 200, profile.text)
+        data = self.payload(profile.json()["id"])
+        with patch.object(connections, "check_s3") as check:
+            tested = self.client.post(API + "/test", json=data)
+            self.assertEqual(tested.status_code, 200, tested.text)
+            self.assertEqual(self.client.get(API + "/connections").json()["connections"], [])
+            created = self.client.post(API, json=data)
+            self.assertEqual(created.status_code, 201, created.text)
+            config, keys, _, _ = check.call_args.args
+            self.assertEqual(config.addressing, "path")
+            self.assertEqual(keys.secret.get_secret_value(), PASSWORD)
+        saved = created.json()
+        self.assertEqual(saved["model_connection"], saved["metadata_connection"])
+        self.assertEqual(self.client.get(API + "/connections").json()["connections"], [])
+        self.assertEqual(saved["model_connection"], profile.json()["id"])
+        with Session(self.engine) as session:
+            self.assertEqual(session.exec(select(PublishConnectionEntity)).one().credential_enc, "")
+        profile_url = "/api/s3-profiles/" + str(saved["model_connection"])
+        self.assertEqual(self.client.delete(profile_url).status_code, 409)
+        self.assertEqual(self.client.put(profile_url, json={"secret_key": "rotated-key"}).status_code, 200)
+        with patch.object(connections, "check_s3") as check:
+            self.assertEqual(self.client.post(API + "/test", json=data).status_code, 200)
+            self.assertEqual(check.call_args.args[1].secret.get_secret_value(), "rotated-key")
+        self.assertNotIn(PASSWORD, created.text)
+
+    def test_inline_git_save_checks_branch_before_persisting_repository_and_token(self):
+        model = self.register()
+        for kind in ("github", "gitlab"):
+            with self.subTest(kind=kind):
+                data = self.payload(model, {
+                    "kind": kind, "name": "team/repo", "endpoint": "https://git.example/team/repo",
+                    "credentials": {"secret": PASSWORD},
+                })
+                data["name"] = kind
+                before = self.client.get(API + "/connections").json()
+                with patch.object(connections, "check_s3"), patch.object(connections, "check_git", side_effect=RuntimeError):
+                    self.assertEqual(self.client.post(API, json=data).status_code, 400)
+                self.assertEqual(self.client.get(API + "/connections").json(), before)
+                with patch.object(connections, "check_s3"), patch.object(connections, "check_git", return_value="main"):
+                    tested = self.client.post(API + "/test", json=data)
+                    self.assertEqual(tested.status_code, 200, tested.text)
+                    self.assertNotIn(PASSWORD, tested.text)
+                    self.assertEqual(self.client.get(API + "/connections").json(), before)
+                    saved = self.client.post(API, json=data)
+                self.assertEqual(saved.status_code, 201, saved.text)
+                self.assertEqual(saved.json()["branch"], "main")
+                self.assertNotIn(PASSWORD, saved.text)
+
+    def test_usage_labels_follow_reassigned_destination(self):
+        profile = self.client.post("/api/s3-profiles", json={
+            "name": "Model storage", "endpoint": "https://s3.example", "bucket": "models",
+            "access_key": "publisher", "secret_key": PASSWORD,
+        }).json()["id"]
+        git = self.register("github")
+        replacement = self.register()
+        with patch.object(connections, "check_s3"), patch.object(connections, "check_git", return_value="main"):
+            saved = self.client.post(API, json=self.payload(profile, git))
+            self.assertEqual(saved.status_code, 201, saved.text)
+            used = self.client.get("/api/s3-profiles").json()[0]
+            self.assertTrue(used["used_by_publish_destination"])
+            self.assertEqual(used["publish_destinations"], ["Production"])
+            git_usage = lambda: next(c["publish_destinations"] for c in
+                self.client.get(API + "/connections").json()["connections"] if c["id"] == git)
+            self.assertEqual(git_usage(), ["Production"])
+            self.claims = MEMBER
+            self.assertEqual(self.client.get("/api/s3-profiles").json()[0]["publish_destinations"], [])
+            self.claims = ADMIN
+            updated = self.client.put(API + "/" + saved.json()["id"], json=self.payload(replacement))
+            self.assertEqual(updated.status_code, 200, updated.text)
+            self.assertFalse(self.client.get("/api/s3-profiles").json()[0]["used_by_publish_destination"])
+            self.assertEqual(git_usage(), [])
+
     def test_writer_is_encrypted_and_absent_from_workspace_profiles(self):
         # Arrange
         self.register()

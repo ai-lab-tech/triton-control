@@ -65,6 +65,12 @@
               >
             }
           </div>
+          @if (draft.publish_destinations?.length) {
+            <dl class="profile-usage">
+              <dt>Used by</dt>
+              <dd>{{ draft.publish_destinations?.join(", ") }}</dd>
+            </dl>
+          }
           @if (draft.used_by_mlflow) {
             <dl class="profile-usage">
               <dt>Usage</dt>

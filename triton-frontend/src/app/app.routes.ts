@@ -19,6 +19,7 @@ import { UsersPageComponent } from "./pages/users/users-page.component";
 import { SettingsPageComponent } from "./pages/settings/settings-page.component";
 import { ErrorLogsPageComponent } from "./pages/error-logs/error-logs-page.component";
 import { LoginPageComponent } from "./pages/login/login-page.component";
+import { GitProfilesPageComponent } from "./pages/git-profiles/git-profiles-page.component";
 import { S3ProfilesPageComponent } from "./pages/s3-profiles/s3-profiles-page.component";
 import { WorkflowsPageComponent } from "./pages/workflows/workflows-page.component";
 import { MlflowPageComponent } from "./pages/mlflow/mlflow-page.component";
@@ -101,6 +102,12 @@ export const APP_ROUTES: Routes = [
         component: InstanceModelProfilePageComponent,
       },
       { path: "instances/:id/s3", component: InstanceS3BrowserPageComponent },
+      {
+        path: "git-profiles",
+        component: GitProfilesPageComponent,
+        canActivate: [adminGuard],
+        data: { capability: "development_jobs" },
+      },
       {
         path: "s3-profiles",
         component: S3ProfilesPageComponent,

@@ -21,6 +21,34 @@ def connections(session: Session) -> list[PublishConnectionEntity]:
     return list(session.exec(select(PublishConnectionEntity).order_by(col(PublishConnectionEntity.name))))
 
 
+def profile_link(session: Session, profile_id: int) -> PublishConnectionEntity | None:
+    return session.exec(select(PublishConnectionEntity).where(
+        PublishConnectionEntity.s3_profile_id == profile_id
+    )).first()
+
+
+def destination_usage(session: Session) -> dict[UUID | int, list[str]]:
+    """Group current grants by saved Git connection or reusable S3 profile."""
+    connection, dest = PublishConnectionEntity, PublishDestinationEntity
+    rows = session.exec(select(connection.id, connection.s3_profile_id, dest.name).join(
+        dest, (dest.model_connection == connection.id) | (dest.metadata_connection == connection.id)
+    ).distinct().order_by(dest.name))
+    usage: dict[UUID | int, list[str]] = {}
+    for key, profile_id, name in rows:
+        names = usage.setdefault(profile_id or key, [])
+        if name not in names:
+            names.append(name)
+    return usage
+
+
+def uses_profile(session: Session, profile_id: int) -> bool:
+    links = select(PublishConnectionEntity.id).where(PublishConnectionEntity.s3_profile_id == profile_id)
+    return session.exec(select(PublishDestinationEntity.id).where(
+        col(PublishDestinationEntity.model_connection).in_(links)
+        | col(PublishDestinationEntity.metadata_connection).in_(links)
+    )).first() is not None
+
+
 def destinations(session: Session, team: UUID | None) -> list[PublishDestinationEntity]:
     query = select(PublishDestinationEntity).order_by(col(PublishDestinationEntity.name))
     if team is not None:

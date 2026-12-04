@@ -66,20 +66,30 @@
         }
       }
     }
-    <details>
-      <summary>Writer connections</summary>
-      @for (c of connections(); track c.id) {
-        <p>
-          {{ c.name }} · {{ c.endpoint }}
-          <button type="button" [disabled]="connectionEditor" (click)="newConnection(c)">
-            Rotate credentials
-          </button>
-        </p>
-      }
-      <button type="button" [disabled]="connectionEditor" (click)="newConnection()">
-        Add writer connection
-      </button>
-    </details>
+    @if (legacyWriters().length) {
+      <details>
+        <summary>Legacy S3 credentials</summary>
+        @for (c of legacyWriters(); track c.id) {
+          <p>
+            {{ c.name }} · {{ c.endpoint }}
+            <button
+              type="button"
+              [disabled]="connectionEditor"
+              (click)="rotating = c; connectionEditor = true"
+            >
+              Update credentials
+            </button>
+          </p>
+        }
+        @if (connectionEditor && rotating) {
+          <app-publication-connection-editor
+            [existing]="rotating"
+            (saved)="connectionEditor = false"
+            (cancelled)="connectionEditor = false"
+          />
+        }
+      </details>
+    }
   } @else if (!busy() && !entries().length) {
     <p>
       Ask a Control administrator to add a destination for your assigned team in Settings → Publish
@@ -87,87 +97,122 @@
     </p>
   }
 } @else {
-  <fieldset [disabled]="busy()">
+  <fieldset class="destination-form" [disabled]="busy()">
     <legend>{{ editingId ? "Edit destination" : "Add destination" }}</legend>
-    <label>Destination name <input [(ngModel)]="form.name" required /></label>
+    <div class="destination-identity">
+      <label>Destination name <input [(ngModel)]="form.name" required /></label>
+      @if (team() || editingId || teams().length <= 1) {
+        <dl class="fixed-team">
+          <dt>Team</dt>
+          <dd>{{ selectedTeamName() }}</dd>
+        </dl>
+      } @else {
+        <label
+          >Team
+          <select aria-label="Team" [(ngModel)]="form.team_id">
+            @for (entry of teams(); track entry.id) {
+              <option [value]="entry.id">{{ entry.name }}</option>
+            }
+          </select>
+        </label>
+      }
+    </div>
     <label
-      >Authorized team
+      >S3 profile
       <select
-        aria-label="Authorized team"
-        [(ngModel)]="form.team_id"
-        [disabled]="!!team() || !!editingId"
+        aria-label="S3 profile"
+        [ngModel]="form.model_connection"
+        (ngModelChange)="selectStorage($event)"
       >
-        @for (entry of teams(); track entry.id) {
-          <option [value]="entry.id">{{ entry.name }}</option>
+        <option value="">Choose S3 profile</option>
+        @for (profile of profiles(); track profile.id) {
+          <option [ngValue]="profile.id">{{ profile.name }} · {{ profile.bucket }}</option>
         }
-      </select></label
-    >
-    <h3>Model files</h3>
-    <label
-      >Model storage connection
-      <select aria-label="Model storage connection" [(ngModel)]="form.model_connection">
-        <option value="">Choose S3 connection</option>
         @for (c of connections(); track c.id) {
-          @if (c.kind === "s3") {
+          @if (c.id === legacyModel) {
             <option [value]="c.id">{{ c.name }} · {{ c.endpoint }}</option>
           }
         }
       </select></label
     >
-    <label>Model bucket <input [(ngModel)]="form.models.bucket" /></label>
-    <label>Model folder <input [(ngModel)]="form.models.prefix" /></label>
-    <h3>Deployment settings</h3>
+    @if (!profiles().length) {
+      <p class="empty">No saved S3 profiles. <a routerLink="/s3-profiles">Manage S3 profiles</a></p>
+    }
     <label
-      >Metadata connection
-      <select [(ngModel)]="metadataId" (ngModelChange)="discoverBranches()">
-        <option value="">Use model storage connection</option>
-        @for (c of connections(); track c.id) {
-          <option [value]="c.id">{{ c.name }} · {{ c.endpoint }}</option>
+      >Release metadata
+      <select
+        aria-label="Release metadata"
+        [ngModel]="metadataId"
+        (ngModelChange)="selectMetadata($event)"
+      >
+        <option value="">Use model S3 profile</option>
+        @if (profiles().length) {
+          <optgroup label="S3 Profiles">
+            @for (p of profiles(); track p.id) {
+              <option [ngValue]="p.id">{{ p.name }} · {{ p.bucket }}</option>
+            }
+          </optgroup>
         }
-      </select></label
-    >
-    @if (metadataKind() === "s3") {
-      <label
-        >Metadata bucket <input [(ngModel)]="metadataBucket" [placeholder]="form.models.bucket"
-      /></label>
-      <label>Metadata folder <input [(ngModel)]="metadataFolder" /></label>
-    } @else {
+        @if (repositories().length) {
+          <optgroup label="Git Profiles">
+            @for (p of repositories(); track p.id) {
+              <option [value]="p.id">
+                {{ p.name }} · {{ p.kind === "github" ? "GitHub" : "GitLab" }}
+              </option>
+            }
+          </optgroup>
+        }
+        @for (c of legacyWriters(); track c.id) {
+          @if (c.id === legacyMetadata) {
+            <option [value]="c.id">{{ c.name }}</option>
+          }
+        }
+      </select>
+    </label>
+    @if (!repositories().length) {
+      <a routerLink="/git-profiles">Manage Git Profiles</a>
+    }
+    @if (metadataKind() !== "s3") {
       <label
         >Publication branch
         <input
           [(ngModel)]="form.branch"
           placeholder="Repository default"
           list="publication-branches"
-      /></label>
+        />
+      </label>
       <datalist id="publication-branches">
         @for (branch of branches(); track branch) {
           <option [value]="branch"></option>
         }
       </datalist>
     }
-    <button type="button" [disabled]="connectionEditor" (click)="newConnection()">
-      Add writer connection
-    </button>
-    <button type="button" (click)="submit(true)" [disabled]="connectionEditor || incomplete">
-      Test connection
-    </button>
-    <button type="button" (click)="submit(false)" [disabled]="connectionEditor || incomplete">
-      Save destination
-    </button>
-    <button
-      type="button"
-      [disabled]="connectionEditor || busy()"
-      (click)="editing = false; connectionEditor = false"
-    >
-      Cancel
-    </button>
+    <details [open]="storageOptionsOpen">
+      <summary>Storage folders</summary>
+      <label>Model bucket <input [(ngModel)]="form.models.bucket" /></label>
+      <label>Model folder <input [(ngModel)]="form.models.prefix" /></label>
+      @if (metadataKind() === "s3") {
+        <label
+          >Metadata bucket <input [(ngModel)]="metadataBucket" [placeholder]="form.models.bucket"
+        /></label>
+        <label>Metadata folder <input [(ngModel)]="metadataFolder" /></label>
+      }
+    </details>
+    <div class="actions">
+      <button type="button" (click)="submit(true)" [disabled]="connectionEditor || incomplete">
+        Test connection
+      </button>
+      <button
+        class="primary"
+        type="button"
+        (click)="submit(false)"
+        [disabled]="connectionEditor || incomplete"
+      >
+        Save destination
+      </button>
+      <button type="button" [disabled]="connectionEditor || busy()" (click)="closeEditor()">
+        Cancel
+      </button>
+    </div>
   </fieldset>
-}
-@if (connectionEditor) {
-  <app-publication-connection-editor
-    [existing]="rotating"
-    [identityEndpoint]="identityEndpoint()"
-    (saved)="connected($event)"
-    (cancelled)="connectionEditor = false"
-  />
 }

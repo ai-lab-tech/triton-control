@@ -4,20 +4,22 @@ import json
 from typing import Any
 from uuid import UUID
 
+from pydantic import ValidationError
 from sqlmodel import Session
 
 from app.core import installation_policy
 from app.core.crypto import decrypt_secret, encrypt_secret
 from app.core.identity import require_user_entity
 from app.db.entities import PublishConnectionEntity, PublishDestinationEntity
-from app.exceptions import BadRequestError, ForbiddenError
-from app.repositories import preparation, teams
+from app.exceptions import BadRequestError, ForbiddenError, NotFoundError
+from app.repositories import preparation, s3_profiles, teams
 from app.repositories import publish_destinations as registry
 from app.schemas.publish_destinations import (
     Choices,
     ConnectionDetails,
     Destination,
     DestinationInput,
+    GitRepository,
     NewConnection,
     Preview,
     PublishCredentials,
@@ -53,8 +55,12 @@ def details(row: PublishConnectionEntity) -> ConnectionDetails:
 
 def connections_for_admin(session: Session, claims: Claims) -> WriterOptions:
     actor(session, claims, admin=True)
-    return WriterOptions(connections=[details(c) for c in registry.connections(session)],
-                         identity_endpoint=connections.identity_endpoint())
+    usage = registry.destination_usage(session)
+    return WriterOptions(
+        connections=[details(c).model_copy(update={"publish_destinations": usage.get(c.id, [])})
+                     for c in registry.connections(session) if c.s3_profile_id is None],
+        identity_endpoint=connections.identity_endpoint(),
+    )
 
 
 def seal(config: WriterConnection, keys: PublishCredentials) -> str:
@@ -70,34 +76,40 @@ def seal(config: WriterConnection, keys: PublishCredentials) -> str:
 
 def add_connection(session: Session, claims: Claims, data: NewConnection) -> ConnectionDetails:
     actor(session, claims, admin=True)
-    row = PublishConnectionEntity(
-        name=data.name,
-        kind=data.kind,
-        endpoint=data.endpoint,
-        options=data.model_dump(exclude={"credentials", "name", "kind", "endpoint"}),
-        credential_enc=seal(data, data.credentials),
-    )
+    row = connection_row(data, data.credentials)
     session.add(row)
     session.commit()
     return details(row)
 
 
+def connection_row(config: WriterConnection, keys: PublishCredentials) -> PublishConnectionEntity:
+    return PublishConnectionEntity(
+        name=config.name,
+        kind=config.kind,
+        endpoint=config.endpoint,
+        options=config.model_dump(include={"region", "addressing", "ca_pem", "workload_identity"}),
+        credential_enc=seal(config, keys),
+    )
+
+
 def rotate(session: Session, claims: Claims, key: UUID, keys: PublishCredentials) -> ConnectionDetails:
     actor(session, claims, admin=True)
     row = registry.connection(session, key)
+    if row.s3_profile_id is not None:
+        raise BadRequestError("Update the credentials in S3 profiles")
     row.credential_enc = seal(details(row), keys)
     session.add(row)
     session.commit()
     return details(row)
 
 
-def destination(row: PublishDestinationEntity) -> Destination:
+def destination(session: Session, row: PublishDestinationEntity) -> Destination:
     return Destination(
         id=row.id,
         team_id=row.team_id,
         name=row.name,
-        model_connection=row.model_connection,
-        metadata_connection=row.metadata_connection,
+        model_connection=registry.connection(session, row.model_connection).s3_profile_id or row.model_connection,
+        metadata_connection=registry.connection(session, row.metadata_connection).s3_profile_id or row.metadata_connection,
         **row.location,
     )
 
@@ -118,7 +130,7 @@ def choices(session: Session, claims: Claims, task_id: UUID | None, *, lock: boo
             raise ForbiddenError("Ask the assigned team administrator for destination access")
         team = task.assigned_team_id
         selected = registry.selected(session, task_id)
-    rows = [destination(row) for row in registry.destinations(session, team)]
+    rows = [destination(session, row) for row in registry.destinations(session, team)]
     return Choices(
         destinations=rows, selected=selected if any(d.id == selected for d in rows) else None, can_manage=admin
     )
@@ -139,12 +151,41 @@ def branches(session: Session, claims: Claims, key: UUID) -> list[str]:
         ) from None
 
 
-def probe(session: Session, claims: Claims, data: DestinationInput) -> DestinationInput:
+def resolve_storage(session: Session, key: UUID | int) -> PublishConnectionEntity:
+    if isinstance(key, UUID):
+        row = registry.connection(session, key)
+        if row.s3_profile_id is None:
+            return row
+        key = row.s3_profile_id
+    profile = s3_profiles.get(session, key)
+    if profile is None:
+        raise NotFoundError("S3 profile no longer exists")
+    try:
+        config = WriterConnection(
+            name=profile.name, kind="s3", endpoint=profile.endpoint,
+            region=profile.region or "us-east-1", addressing="path" if profile.force_path_style else "auto",
+            ca_pem=profile.ca_certificate or "",
+        )
+    except ValidationError:
+        raise BadRequestError("Check the S3 profile's HTTPS endpoint, region and CA certificate.") from None
+    keys = PublishCredentials(access_key=profile.access_key, secret=decrypt_secret(profile.secret_key_enc or ""))
+    row = connection_row(config, keys)
+    row.s3_profile_id = key
+    return row
+
+
+def probe(session: Session, claims: Claims, data: DestinationInput, *, saving: bool = False) -> DestinationInput:
     actor(session, claims, admin=True)
     if not teams.get(session, data.team_id).is_active:
         raise BadRequestError("Select an active team")
-    model = registry.connection(session, data.model_connection)
-    metadata = registry.connection(session, data.metadata_connection)
+    model = resolve_storage(session, data.model_connection)
+    reference = data.metadata_connection
+    if isinstance(reference, GitRepository):
+        metadata = connection_row(reference, reference.credentials)
+    elif reference == data.model_connection:
+        metadata = model
+    else:
+        metadata = resolve_storage(session, reference)
     if model.kind != "s3" or (metadata.kind == "s3") != bool(data.metadata) or (data.metadata and data.branch):
         raise BadRequestError("Select S3 model storage and a matching metadata location")
     current = model
@@ -155,9 +196,8 @@ def probe(session: Session, claims: Claims, data: DestinationInput) -> Destinati
         keys = PublishCredentials.model_validate_json(decrypt_secret(metadata.credential_enc))
         if data.metadata:
             connections.check_s3(details(metadata), keys, data.metadata, "")
-            return data
-        branch = connections.check_git(details(metadata), keys, data.branch)
-        return DestinationInput.model_validate({**data.model_dump(), "branch": branch})
+        else:
+            data = data.model_copy(update={"branch": connections.check_git(details(metadata), keys, data.branch)})
     except connections.ProbeRejected as error:
         raise BadRequestError(f"Connection {current.name}: {error} Edit the destination and retest.") from None
     except Exception:
@@ -165,12 +205,30 @@ def probe(session: Session, claims: Claims, data: DestinationInput) -> Destinati
             f"Connection {current.name} failed. Edit its credentials, folder or branch, then retest."
         ) from None
 
+    if saving:
+        def persist(row: PublishConnectionEntity) -> UUID:
+            if row.s3_profile_id is not None:
+                existing = registry.profile_link(session, row.s3_profile_id)
+                if existing:
+                    return existing.id
+                row.credential_enc = ""
+            session.add(row)
+            session.flush()
+            return row.id
+
+        model_id = persist(model)
+        metadata_id = model_id if metadata is model else persist(metadata)
+        return data.model_copy(update={"model_connection": model_id, "metadata_connection": metadata_id})
+    if isinstance(reference, GitRepository):
+        return data.model_copy(update={"metadata_connection": metadata.id})
+    return data
+
 
 def save(session: Session, claims: Claims, data: DestinationInput, key: UUID | None = None) -> Destination:
-    checked = probe(session, claims, data)
+    checked = probe(session, claims, data, saving=True)
     fields = checked.model_dump(include={"team_id", "name", "model_connection", "metadata_connection"})
     fields["location"] = checked.model_dump(mode="json", include={"models", "metadata", "branch"})
-    return destination(registry.save_destination(session, key, fields))
+    return destination(session, registry.save_destination(session, key, fields))
 
 
 def select_destination(session: Session, claims: Claims, task_id: UUID, key: UUID) -> Preview:

@@ -21,68 +21,104 @@ test.beforeEach(async ({ page, request }) => {
   });
   expect(login.ok()).toBeTruthy();
   const { access_token } = await login.json();
+  const profile = await request.post("/api/s3-profiles", {
+    headers: { Authorization: "Bearer " + access_token },
+    data: {
+      name: "Publication " + test.info().testId + "-" + test.info().retry,
+      endpoint: s3,
+      bucket: process.env.PUBLISH_TEST_S3_BUCKET ?? "models",
+      prefix: "connection-tests",
+      ca_certificate: ca ?? "",
+      access_key: process.env.PUBLISH_TEST_S3_KEY,
+      secret_key: process.env.PUBLISH_TEST_S3_SECRET,
+    },
+  });
+  expect(profile.ok()).toBeTruthy();
   await page.addInitScript(
     (token) => localStorage.setItem("triton_access_token", token),
     access_token,
   );
 });
 
-async function addWriter(page: Page, name: string, kind: "s3" | "git") {
-  await page.getByRole("button", { name: "Add writer connection", exact: true }).click();
-  await page.getByLabel("Connection name").fill(name + " " + kind);
+async function selectProfile(page: Page) {
+  const name = "Publication " + test.info().testId + "-" + test.info().retry;
   await page
-    .getByLabel("Provider", { exact: true })
-    .selectOption(kind === "s3" ? "s3" : (process.env.PUBLISH_TEST_GIT_PROVIDER ?? "gitlab"));
-  if (kind === "s3") {
-    await page.getByLabel("S3 endpoint").fill(s3!);
-    await page.getByLabel("Access key ID").fill(process.env.PUBLISH_TEST_S3_KEY!);
-    await page.getByLabel("Secret access key").fill(process.env.PUBLISH_TEST_S3_SECRET!);
-  } else {
-    await page.getByLabel("HTTPS repository").fill(git!);
-    await page.getByLabel("Repository access token").fill(process.env.PUBLISH_TEST_GIT_TOKEN!);
-  }
-  if (ca) {
-    await page.getByText("Advanced connection settings", { exact: true }).click();
-    await page.getByLabel("Private CA certificate").fill(ca);
-  }
-  await page.getByRole("button", { name: "Save connection", exact: true }).click();
-  await expect(page.getByLabel("Connection name")).toHaveCount(0);
+    .getByLabel("S3 profile", { exact: true })
+    .selectOption({ label: name + " · " + (process.env.PUBLISH_TEST_S3_BUCKET ?? "models") });
+  await expect(page.getByText("Add S3 connection…")).toHaveCount(0);
 }
-test("configures private writers in Settings and reuses the Git destination from a task", async ({
-  page,
-}) => {
-  // Arrange
-  const name = "Git publication " + randomUUID();
-  await page.goto(frontend + "/settings");
-  await page.getByRole("tab", { name: "Publish destinations" }).click();
-  await expect(page.getByRole("tab", { name: "Release sources" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Add destination", exact: true }).click();
-  await page.getByLabel("Destination name").fill(name);
-  if (process.env.PUBLISH_TEST_TEAM)
-    await page.getByLabel("Authorized team").selectOption({ label: process.env.PUBLISH_TEST_TEAM });
+for (const provider of ["GitHub", "GitLab"]) {
+  test(`saves a ${provider} repository with its destination and previews it from a task`, async ({
+    page,
+  }) => {
+    // Arrange
+    const name = "Git publication " + randomUUID();
+    const profileName = provider + " " + randomUUID();
+    await page.goto(frontend + "/git-profiles");
+    await page.getByRole("button", { name: "New profile" }).click();
+    await page.getByLabel("Profile name").fill(profileName);
+    await page.getByRole("combobox", { name: "Provider" }).click();
+    await page.getByRole("option", { name: provider }).click();
+    await page.getByLabel("Repository URL").fill(git!);
+    await page.getByLabel("Repository access token").fill(process.env.PUBLISH_TEST_GIT_TOKEN!);
+    if (ca) {
+      await page.getByText("Private CA certificate", { exact: true }).click();
+      await page.getByLabel("Certificate (PEM)").fill(ca);
+    }
+    await page.getByRole("button", { name: "Save profile" }).click();
+    await expect(page.getByRole("heading", { name: profileName })).toBeVisible();
+    await page.goto(frontend + "/settings");
+    await page.getByRole("tab", { name: "Publish destinations" }).click();
+    await expect(page.getByRole("tab", { name: "Release sources" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Add destination", exact: true }).click();
+    await page.getByLabel("Destination name").fill(name);
+    const teams = page.getByRole("combobox", { name: "Team", exact: true });
+    if (process.env.PUBLISH_TEST_TEAM && (await teams.count())) {
+      await teams.selectOption({ label: process.env.PUBLISH_TEST_TEAM });
+    } else if (process.env.PUBLISH_TEST_TEAM) {
+      await expect(page.locator(".fixed-team dd")).toHaveText(process.env.PUBLISH_TEST_TEAM);
+    }
 
-  // Act
-  await addWriter(page, name, "s3");
-  await addWriter(page, name, "git");
-  await page.getByLabel("Model bucket").fill(process.env.PUBLISH_TEST_S3_BUCKET ?? "models");
-  await page.getByLabel("Model folder").fill("connection-tests");
-  await page.getByRole("button", { name: "Test connection", exact: true }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Write access verified" })).toBeVisible();
-  await page.getByRole("button", { name: "Save destination", exact: true }).click();
-  await expect(page.getByText("Destination saved.", { exact: true })).toBeVisible();
-  await page.goto(frontend + "/preparation/tasks/" + task);
-  await page.getByRole("button", { name: "Publish model", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Publish model" });
-  await dialog.getByLabel("Publish destination", { exact: true }).selectOption({ label: name });
-  await dialog.getByRole("button", { name: "Use destination and preview" }).click();
+    // Act
+    await selectProfile(page);
+    await page
+      .getByLabel("Release metadata")
+      .selectOption({ label: profileName + " · " + provider });
+    await expect(page.getByLabel("Publication branch")).toHaveValue("trunk");
+    await expect(page.getByLabel("Repository access token")).toHaveCount(0);
+    await page.getByRole("button", { name: "Test connection", exact: true }).click();
+    await expect(
+      page.getByRole("status").filter({ hasText: "Write access verified" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Save destination", exact: true }).click();
+    await expect(page.getByText("Destination saved.", { exact: true })).toBeVisible();
+    await page.goto(frontend + "/git-profiles");
+    await page.getByRole("button", { name: new RegExp(profileName) }).click();
+    await expect(page.getByRole("button", { name: new RegExp(profileName) })).toContainText(
+      "Publish destination",
+    );
+    await expect(page.getByRole("region", { name: "Git profile details" })).toContainText(name);
+    await page.goto(frontend + "/s3-profiles");
+    const s3Profile = page.getByRole("button", {
+      name: new RegExp("Publication " + test.info().testId),
+    });
+    await expect(s3Profile).toContainText("Publish destination");
+    await s3Profile.click();
+    await expect(page.locator(".profile-usage")).toContainText(name);
+    await page.goto(frontend + "/preparation/tasks/" + task);
+    await page.getByRole("button", { name: "Publish model", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Publish model" });
+    await dialog.getByLabel("Publish destination", { exact: true }).selectOption({ label: name });
+    await dialog.getByRole("button", { name: "Use destination and preview" }).click();
 
-  // Assert
-  await expect(dialog.getByText("Publish preview", { exact: true })).toBeVisible();
-  await expect(dialog).toContainText("--model-control-mode=none");
-  await expect(dialog).toContainText("--exit-on-error=true");
-  await expect(dialog).toContainText("refs/heads/");
-  await expect(dialog.getByText("Read binding", { exact: true })).toHaveCount(0);
-});
+    // Assert
+    await expect(dialog.getByText("Publish preview", { exact: true })).toBeVisible();
+    await expect(dialog).toContainText("--model-control-mode=none");
+    await expect(dialog).toContainText("--exit-on-error=true");
+    await expect(dialog).toContainText("refs/heads/");
+    await expect(dialog.getByText("Read binding", { exact: true })).toHaveCount(0);
+  });
+}
 
 test("configures a private S3 destination inline and previews the versioned metadata path", async ({
   page,
@@ -95,21 +131,13 @@ test("configures a private S3 destination inline and previews the versioned meta
   // Act
   await dialog.getByRole("button", { name: "Add destination" }).click();
   await dialog.getByLabel("Destination name").fill(name);
-  await addWriter(page, name, "s3");
-  await dialog.getByLabel("Model bucket").fill(process.env.PUBLISH_TEST_S3_BUCKET ?? "models");
+  await selectProfile(page);
+  await dialog.getByText("Storage folders", { exact: true }).click();
   await dialog.getByLabel("Metadata folder").fill("connection-tests/metadata");
   await dialog.getByRole("button", { name: "Save destination" }).click();
   await dialog.getByRole("button", { name: "Use destination and preview" }).click();
-  await dialog.getByText("Writer connections", { exact: true }).click();
-  await dialog
-    .locator("details p")
-    .filter({ hasText: name + " s3 · " + s3 })
-    .getByRole("button", { name: "Rotate credentials" })
-    .click();
-  await dialog.getByLabel("Access key ID").fill(process.env.PUBLISH_TEST_S3_KEY!);
-  await dialog.getByLabel("Secret access key").fill(process.env.PUBLISH_TEST_S3_SECRET!);
-  await dialog.getByRole("button", { name: "Save connection", exact: true }).click();
   await dialog.getByRole("button", { name: "Edit destination" }).click();
+  await dialog.getByText("Storage folders", { exact: true }).click();
   await dialog.getByLabel("Metadata folder").fill("connection-tests/rotated");
   await dialog.getByRole("button", { name: "Save destination", exact: true }).click();
   await dialog.getByRole("button", { name: "Use destination and preview" }).click();

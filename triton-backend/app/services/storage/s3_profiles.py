@@ -14,7 +14,7 @@ from app.core.crypto import decrypt_secret, encrypt_secret, hash_secret, is_secr
 from app.core.identity import require_user_entity
 from app.db.entities import S3ProfileEntity
 from app.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
-from app.repositories import mlflow, s3_profiles, workflow_s3_credentials
+from app.repositories import mlflow, publish_destinations, s3_profiles, workflow_s3_credentials
 from app.schemas import CreateS3ProfileRequest, S3ProfileDTO, UpdateS3ProfileRequest
 from app.services.storage.s3_client import normalize_s3_path
 from app.services.workflows.credentials import sync_profile_credentials
@@ -22,16 +22,20 @@ from app.services.workflows.credentials import sync_profile_credentials
 
 def list_profiles(session: Session, claims: dict[str, Any]) -> list[S3ProfileDTO]:
     require_member_or_admin(claims)
-    require_user_entity(session, claims)
-    return profile_dtos(session)
+    user = require_user_entity(session, claims)
+    return profile_dtos(session, include_destination_names=user.role.lower() == "admin" and not claims.get("token_use"))
 
 
-def profile_dtos(session: Session, *, include_secret: bool = False) -> list[S3ProfileDTO]:
+def profile_dtos(session: Session, *, include_secret: bool = False, include_destination_names: bool = False) -> list[S3ProfileDTO]:
     """Mark the current MLflow artifact profile without changing its stored name."""
     installation = mlflow.get(session)
     profile_id = installation.s3_profile_id if installation else None
+    usage = publish_destinations.destination_usage(session)
     return [
-        _to_dto(profile, include_secret=include_secret, used_by_mlflow=profile.id == profile_id)
+        _to_dto(profile, include_secret=include_secret, used_by_mlflow=profile.id == profile_id).model_copy(update={
+            "used_by_publish_destination": profile.id in usage,
+            "publish_destinations": usage.get(profile.id, []) if include_destination_names else [],
+        })
         for profile in s3_profiles.list_all(session)
     ]
 
@@ -142,6 +146,8 @@ def delete_profile(session: Session, claims: dict[str, Any], profile_id: int) ->
     installation = mlflow.get(session)
     if installation is not None and installation.s3_profile_id == profile_id:
         raise ConflictError("This S3 profile is used by MLflow; uninstall MLflow before changing or deleting it")
+    if publish_destinations.uses_profile(session, profile_id):
+        raise ConflictError("Choose a different S3 profile for the publish destination before deleting this profile")
     if workflow_s3_credentials.list_for_profile(session, profile_id):
         raise ConflictError("Delete linked workflow S3 credentials before deleting this profile")
     s3_profiles.delete(session, profile)

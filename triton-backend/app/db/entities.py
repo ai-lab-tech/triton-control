@@ -867,6 +867,7 @@ class PublishConnectionEntity(SQLModel, table=True):
     kind: str
     endpoint: str
     options: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))
+    s3_profile_id: int | None = Field(default=None, foreign_key="s3_profiles.id", ondelete="CASCADE")
     credential_enc: str = Field(sa_column=Column(Text, nullable=False))
 
 

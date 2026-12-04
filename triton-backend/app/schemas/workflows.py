@@ -61,6 +61,7 @@ class WorkflowS3ProfileChoice(SQLModel):
     id: int
     name: str
     used_by_mlflow: bool = False
+    used_by_publish_destination: bool = False
     endpoint: str
     bucket: str
     region: str

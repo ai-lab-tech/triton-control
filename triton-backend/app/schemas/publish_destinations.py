@@ -50,6 +50,7 @@ class WriterConnection(Contract):
 
 class ConnectionDetails(WriterConnection):
     id: UUID
+    publish_destinations: list[str] = Field(default_factory=list)
 
 
 class WriterOptions(Contract):
@@ -66,6 +67,10 @@ class NewConnection(WriterConnection):
     credentials: PublishCredentials = Field(default_factory=PublishCredentials)
 
 
+class GitRepository(NewConnection):
+    kind: Literal["github", "gitlab"]
+
+
 class StorageFolder(Contract):
     bucket: Bucket
     prefix: Path | Literal[""] = ""
@@ -74,8 +79,8 @@ class StorageFolder(Contract):
 class DestinationInput(Contract):
     name: Label
     team_id: UUID
-    model_connection: UUID
-    metadata_connection: UUID
+    model_connection: UUID | int
+    metadata_connection: UUID | int | GitRepository
     models: StorageFolder
     metadata: StorageFolder | None = None
     branch: GitRef | None = None
@@ -83,6 +88,8 @@ class DestinationInput(Contract):
 
 class Destination(DestinationInput):
     id: UUID
+    model_connection: UUID | int
+    metadata_connection: UUID | int
 
 
 class PublishSelection(Contract):

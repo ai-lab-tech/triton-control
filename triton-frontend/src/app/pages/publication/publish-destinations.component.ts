@@ -1,4 +1,5 @@
 import { Component, inject, input, OnInit, signal } from "@angular/core";
+import { RouterLink } from "@angular/router";
 import { FormsModule } from "@angular/forms";
 import { firstValueFrom } from "rxjs";
 import {
@@ -7,6 +8,8 @@ import {
   DestinationInput,
   Preview,
   PublishDestinationsService,
+  S3ProfileDTO,
+  S3ProfilesService,
   TeamDTO,
   TeamsService,
 } from "../../api/generated";
@@ -16,7 +19,7 @@ import { ConnectionEditorComponent } from "./connection-editor.component";
 @Component({
   selector: "app-publish-destinations",
   standalone: true,
-  imports: [FormsModule, ConnectionEditorComponent],
+  imports: [FormsModule, ConnectionEditorComponent, RouterLink],
   templateUrl: "./publish-destinations.component.html",
   styleUrl: "./publish-destinations.component.scss",
 })
@@ -24,9 +27,10 @@ export class PublishDestinationsComponent implements OnInit {
   readonly task = input<string>();
   readonly team = input<string>();
   private readonly api = inject(PublishDestinationsService);
+  private readonly profilesApi = inject(S3ProfilesService);
+  readonly profiles = signal<S3ProfileDTO[]>([]);
   private readonly teamsApi = inject(TeamsService);
   readonly entries = signal<Destination[]>([]);
-  readonly identityEndpoint = signal<string | null>(null);
   readonly connections = signal<ConnectionDetails[]>([]);
   readonly teams = signal<TeamDTO[]>([]);
   readonly canManage = signal(false);
@@ -40,7 +44,10 @@ export class PublishDestinationsComponent implements OnInit {
   connectionEditor = false;
   rotating?: ConnectionDetails;
   form = this.blank();
-  metadataId = "";
+  metadataId: string | number = "";
+  legacyModel = "";
+  legacyMetadata = "";
+  storageOptionsOpen = false;
   metadataBucket = "";
   metadataFolder = "";
 
@@ -69,12 +76,13 @@ export class PublishDestinationsComponent implements OnInit {
     this.canManage.set(choices.can_manage);
     this.selected = choices.selected ?? this.selected;
     if (choices.can_manage) {
-      const [connections, teams] = await Promise.all([
+      const [connections, teams, profiles] = await Promise.all([
         firstValueFrom(this.api.listConnectionsApiPublishDestinationsConnectionsGet()),
         firstValueFrom(this.teamsApi.listTeamsApiTeamsGet()),
+        firstValueFrom(this.profilesApi.listS3ProfilesApiS3ProfilesGet()),
       ]);
+      this.profiles.set(profiles);
       this.connections.set(connections.connections);
-      this.identityEndpoint.set(connections.identity_endpoint);
       this.teams.set(teams.filter((team: TeamDTO) => team.is_active));
     }
   }
@@ -86,17 +94,46 @@ export class PublishDestinationsComponent implements OnInit {
       item && item.metadata_connection !== item.model_connection ? item.metadata_connection : "";
     this.metadataBucket = item?.metadata?.bucket ?? "";
     this.metadataFolder = item?.metadata?.prefix ?? "";
+    this.legacyModel = typeof item?.model_connection === "string" ? item.model_connection : "";
+    this.legacyMetadata = typeof this.metadataId === "string" ? this.metadataId : "";
+    this.storageOptionsOpen = false;
+    if (!item && this.profiles().length === 1) this.selectStorage(this.profiles()[0].id);
     this.editing = true;
     this.message.set("");
     this.error.set("");
     await this.discoverBranches(item?.branch);
+  }
+  selectedTeamName() {
+    return (
+      this.teams().find((entry) => entry.id === this.form.team_id)?.name ??
+      "No active team available"
+    );
+  }
+  selectStorage(id: number | string) {
+    this.form.model_connection = id;
+    const profile = this.profiles().find((item) => item.id === id);
+    this.storageOptionsOpen = !!id && !profile;
+    if (profile) {
+      this.form.models = { bucket: profile.bucket, prefix: profile.prefix || "" };
+      if (!this.metadataId) {
+        this.metadataBucket = "";
+        this.metadataFolder = profile.prefix || "";
+      }
+    }
+  }
+  async selectMetadata(id: string | number) {
+    this.metadataId = id;
+    const profile = this.profiles().find((item) => item.id === id);
+    this.metadataBucket = profile?.bucket ?? "";
+    this.metadataFolder = profile?.prefix ?? (id ? "" : this.form.models.prefix || "");
+    await this.discoverBranches();
   }
   readonly branches = signal<string[]>([]);
   async discoverBranches(savedBranch?: string | null) {
     this.form.branch = savedBranch ?? null;
     this.branches.set([]);
     const connection = this.metadataId;
-    if (this.metadataKind() === "s3") return;
+    if (!connection || this.metadataKind() === "s3" || typeof connection !== "string") return;
     await this.run(async () => {
       const names: string[] = await firstValueFrom(
         this.api.listBranchesApiPublishDestinationsConnectionsKeyBranchesGet(connection),
@@ -106,29 +143,17 @@ export class PublishDestinationsComponent implements OnInit {
       this.form.branch = savedBranch ?? names[0] ?? null;
     });
   }
+  repositories() {
+    return this.connections().filter((c) => c.kind !== "s3");
+  }
+  legacyWriters() {
+    return this.connections().filter((c) => c.kind === "s3");
+  }
   metadataKind() {
     return this.connections().find((c) => c.id === this.metadataId)?.kind ?? "s3";
   }
-  newConnection(current?: ConnectionDetails) {
-    this.rotating = current;
-    this.connectionEditor = true;
-  }
-  async connected(value: ConnectionDetails) {
-    this.connections.update((rows) => [...rows.filter((row) => row.id !== value.id), value]);
-    if (this.editing && !this.rotating) {
-      if (value.kind === "s3" && !this.form.model_connection) this.form.model_connection = value.id;
-      else {
-        this.metadataId = value.id;
-        await this.discoverBranches();
-        if (this.error()) {
-          this.error.set("Writer saved. " + this.error());
-          this.connectionEditor = false;
-          return;
-        }
-      }
-    }
-    this.connectionEditor = false;
-    this.message.set("Writer connection saved.");
+  closeEditor() {
+    this.editing = false;
   }
   get incomplete() {
     return (
@@ -170,10 +195,10 @@ export class PublishDestinationsComponent implements OnInit {
           ? this.api.updateDestinationApiPublishDestinationsKeyPut(body, this.editingId)
           : this.api.createDestinationApiPublishDestinationsPost(body),
       );
+      this.closeEditor();
       await this.load();
       this.selected = result.id;
       this.preview.set(null);
-      this.editing = false;
       this.message.set("Destination saved.");
     });
   }

@@ -1,6 +1,6 @@
 import { TestBed } from "@angular/core/testing";
-import { of, throwError } from "rxjs";
-import { PublishDestinationsService, TeamsService } from "../../api/generated";
+import { of } from "rxjs";
+import { PublishDestinationsService, S3ProfilesService, TeamsService } from "../../api/generated";
 import { PublishDestinationsComponent } from "./publish-destinations.component";
 
 describe("PublishDestinationsComponent", () => {
@@ -19,12 +19,100 @@ describe("PublishDestinationsComponent", () => {
           provide: PublishDestinationsService,
           useValue: { listBranchesApiPublishDestinationsConnectionsKeyBranchesGet: discover },
         },
+        { provide: S3ProfilesService, useValue: {} },
         { provide: TeamsService, useValue: {} },
       ],
     });
     picker = TestBed.createComponent(PublishDestinationsComponent).componentInstance;
     picker.connections.set([repository]);
   });
+  it("saves GitHub and an existing S3 profile from the rendered destination form", async () => {
+    const api = TestBed.inject(PublishDestinationsService);
+    const save = jasmine.createSpy().and.returnValue(of({ id: "destination" }));
+    Object.assign(api, {
+      listDestinationsApiPublishDestinationsGet: () => of({ can_manage: true, destinations: [] }),
+      listConnectionsApiPublishDestinationsConnectionsGet: () => of({ connections: [repository] }),
+      createDestinationApiPublishDestinationsPost: save,
+    });
+    Object.assign(TestBed.inject(TeamsService), {
+      listTeamsApiTeamsGet: () => of([{ id: "team", name: "Team", is_active: true }]),
+    });
+    Object.assign(TestBed.inject(S3ProfilesService), {
+      listS3ProfilesApiS3ProfilesGet: () =>
+        of([{ id: 7, name: "Models", bucket: "models", prefix: "production" }]),
+    });
+    const fixture = TestBed.createComponent(PublishDestinationsComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const root = fixture.nativeElement as HTMLElement;
+    const button = (text: string) =>
+      Array.from(root.querySelectorAll("button")).find((el) => el.textContent.trim() === text)!;
+    button("Add destination").click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const profile = root.querySelector<HTMLSelectElement>('select[aria-label="S3 profile"]')!;
+    expect(root.querySelector('select[aria-label="Team"]')).toBeNull();
+    expect(root.querySelector(".fixed-team dd")?.textContent?.trim()).toBe("Team");
+    expect(profile.selectedOptions[0].textContent).toContain("Models");
+    expect(root.textContent).not.toContain("Add connection");
+    discover.and.returnValue(of(["main"]));
+    const metadata = root.querySelector<HTMLSelectElement>(
+      'select[aria-label="Release metadata"]',
+    )!;
+    metadata.value = repository.id;
+    metadata.dispatchEvent(new Event("change"));
+    const name = root.querySelector<HTMLInputElement>("input[required]")!;
+    name.value = "Production";
+    name.dispatchEvent(new Event("input"));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    button("Save destination").click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(save).toHaveBeenCalledOnceWith(
+      jasmine.objectContaining({
+        team_id: "team",
+        model_connection: 7,
+        metadata_connection: repository.id,
+      }),
+    );
+    expect(root.textContent).toContain("Destination saved.");
+  });
+  it("uses the selected profile bucket and prefix for both locations", () => {
+    picker.profiles.set([
+      {
+        id: 7,
+        name: "Team models",
+        endpoint: "https://s3.example",
+        bucket: "models",
+        prefix: "production",
+        access_key: "",
+        secret_key: "",
+      },
+    ]);
+    picker.selectStorage(7);
+    expect(picker.form.model_connection).toBe(7);
+    expect(picker.form.models).toEqual({ bucket: "models", prefix: "production" });
+    expect(picker.metadataFolder).toBe("production");
+  });
+  for (const kind of ["github", "gitlab"] as const) {
+    it(`adds a ${kind} repository, selects its branch and preserves model storage`, async () => {
+      picker.editing = true;
+      picker.form.model_connection = 42;
+      discover.and.returnValue(of(["release", "main"]));
+      picker.connections.set([{ ...repository, kind }]);
+      await picker.selectMetadata(repository.id);
+      expect(picker.form.branch).toBe("release");
+      expect(picker.form.model_connection).toBe(42);
+      await picker.selectMetadata("");
+      expect(picker.form.branch).toBeNull();
+    });
+  }
   it("loads branches for the edited repository and retains the saved branch", async () => {
     // Arrange
     discover.and.returnValue(of(["main", "release"]));
@@ -42,16 +130,5 @@ describe("PublishDestinationsComponent", () => {
     // Assert
     expect(picker.branches()).toEqual(["main", "release"]);
     expect(picker.form.branch).toBe("release");
-  });
-  it("reports partial success when branch discovery fails after a writer is saved", async () => {
-    // Arrange
-    discover.and.returnValue(throwError(() => new Error("discovery unavailable")));
-    picker.editing = true;
-    // Act
-    await picker.connected(repository);
-    // Assert
-    expect(picker.error()).toContain("Writer saved.");
-    expect(picker.message()).toBe("");
-    expect(picker.branches()).toEqual([]);
   });
 });
