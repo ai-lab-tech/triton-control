@@ -808,14 +808,6 @@
             <mat-card class="card"><app-registry-settings /></mat-card>
             @if (installation.allows("development_jobs")) {
               <mat-card class="card"><app-build-settings /></mat-card>
-              @if (installation.allows("credential_admin")) {
-                <details #readSources (toggle)="showReadSources = readSources.open">
-                  <summary>Manage read-side release registrations</summary>
-                  @if (showReadSources) {
-                    <app-release-source-settings />
-                  }
-                </details>
-              }
             }
           </div>
         </ng-template>

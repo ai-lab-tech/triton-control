@@ -80,7 +80,6 @@ type EmailValidationField = (typeof EMAIL_VALIDATION_FIELDS)[number];
   templateUrl: "./settings-page.component.html",
 })
 export class SettingsPageComponent {
-  showReadSources = false;
   readonly installation = inject(InstallationService);
   private readonly store = inject(Store);
   private readonly usersApi = inject(UsersService);

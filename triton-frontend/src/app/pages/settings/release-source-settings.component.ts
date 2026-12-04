@@ -102,6 +102,7 @@ class SourceDraft {
     MatInputModule,
     MatSelectModule,
   ],
+  styles: [":host { max-width: 52rem; } .advanced-fields { margin-top: 1rem; }"],
   styleUrl: "./settings-form.scss",
   templateUrl: "./release-source-settings.component.html",
 })

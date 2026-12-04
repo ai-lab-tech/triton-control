@@ -78,13 +78,15 @@
             </dl>
           }
           @if (creating) {
-            <label class="form-row"
-              >Profile access
-              <select [(ngModel)]="draft.publication_only">
-                <option [ngValue]="false">Workspaces and workflows</option>
-                <option [ngValue]="true">Publication only</option>
-              </select>
-            </label>
+            <div class="form-row profile-access">
+              <label class="field-label" for="s3-profile-access">Profile access</label>
+              <mat-form-field appearance="outline">
+                <select id="s3-profile-access" matNativeControl [(ngModel)]="draft.publication_only">
+                  <option [ngValue]="false">Workspaces and workflows</option>
+                  <option [ngValue]="true">Publication only</option>
+                </select>
+              </mat-form-field>
+            </div>
             @if (draft.publication_only) {
               <p>Use a dedicated publisher key for this HTTPS endpoint.</p>
             }
