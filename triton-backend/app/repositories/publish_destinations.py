@@ -105,7 +105,7 @@ def delete_unused(session: Session, row: PublishConnectionEntity | PublishDestin
         if isinstance(row, PublishDestinationEntity):
             cancelled = select(PreparationTaskEntity.id).where(PreparationTaskEntity.state == "cancelled")
             session.execute(delete(TaskPublishDestinationEntity).where(
-                TaskPublishDestinationEntity.destination_id == row.id,
+                col(TaskPublishDestinationEntity.destination_id) == row.id,
                 col(TaskPublishDestinationEntity.task_id).in_(cancelled)
             ))
         session.delete(row)
