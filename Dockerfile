@@ -28,7 +28,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     BACKEND_PORT=8000
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends nginx ca-certificates \
+    && apt-get install -y --no-install-recommends nginx ca-certificates git util-linux \
     && rm -rf /var/lib/apt/lists/* \
     && rm -f /etc/nginx/sites-enabled/default
 

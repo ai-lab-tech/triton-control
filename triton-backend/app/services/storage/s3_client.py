@@ -143,6 +143,11 @@ def build_s3_client(entity_or_config: TritonInstanceEntity | S3Config, *, client
         cfg = _entity_to_s3_config(entity_or_config)
 
     secret = decrypt_secret(cfg.get("s3_secret_key_enc") or "")
+    return build_authorized_s3_client(cfg, secret, client_config=client_config)
+
+
+def build_authorized_s3_client(cfg: S3Config, secret: str, *, client_config: Config | None = None) -> Any:
+    """Build the same TLS/addressing configuration for an already resolved binding."""
     endpoint = _normalize_endpoint_for_client(cfg.get("s3_endpoint"))
     use_https = bool(cfg.get("s3_use_https", False)) or urlparse((endpoint or "").strip()).scheme == "https"
     configured_verify_ssl = cfg.get("s3_verify_ssl")
