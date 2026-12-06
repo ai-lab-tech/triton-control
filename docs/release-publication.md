@@ -6,7 +6,7 @@
 2. Under **Release metadata**, keep S3 or choose a saved Git profile and branch. Create GitHub or GitLab profiles under **Git Profiles** with the repository URL, token and optional private CA.
 3. Choose **Save destination** to verify write access. In the task, select **Choose publish destination → Use destination and preview**. In code-server, use **Choose publish destination**.
 
-Choosing a destination saves the task selection and previews the paths. Run the publisher separately to transfer the release. Under **Storage folders**, set the optional **Release target name** to the name in the frozen target document (for example, `iris-classifier`). Reuse that name for subsequent versions. Without a configured name the preview shows `<target-name>`; the publisher uses the frozen document’s name.
+Choosing a destination saves the task selection and previews the paths. Use the publisher's `task` command to resolve the current selection and check task access before transferring the release. Under **Storage folders**, set the optional **Release target name** to the name in the frozen target document (for example, `iris-classifier`). Reuse that name for subsequent versions. Without a configured name the preview shows `<target-name>`, and the publisher uses the frozen document’s name.
 
 On upgrade, S3 profiles previously linked to publication become publication-only. Revoke their old keys at the storage provider, replace them with dedicated publisher keys and remove old workflow secrets. Previously issued credentials remain usable until revoked.
 
@@ -15,6 +15,7 @@ Profiles in use show **Publish destination**. Rotate credentials under **S3 Prof
 ## Publisher requirements
 
 - Enable versioning on destination buckets. Grant version-specific source reads and destination prefix writes. Allow deletion of disposable `.connection-test-*` versions in the metadata folder and model files' `models/` folder. Retain release versions for their deployment lifetime.
+- The metadata probe checks reading and conditionally updating a temporary S3 object. Grant access to the release files and `target-<target-name>.json` separately when using object-specific policies.
 - For Git, configure the publisher identity and allow temporary probe refs. The publication branch must permit direct updates and prevent deletion and force pushes. On GitHub, use repository rulesets for these restrictions. Classic branch protection is unsupported. If a ruleset-protected branch is missing from the suggestions, enter its name in **Publication branch**.
 - Give Production read-only storage access and access to the digest-pinned runtime and materializer images.
 - For workload identity, configure Helm's `publishWorkloadIdentity.enabled`, `endpoint` and `roleArn`. Otherwise set `PUBLISH_ROLE_ARN`, `PUBLISH_WEB_IDENTITY_TOKEN_FILE` and `PUBLISH_IDENTITY_S3_ENDPOINT`. Use a projected STS token and a prefix-scoped role. Set `workload_identity: true` on the API connection.
@@ -22,6 +23,15 @@ Profiles in use show **Publish destination**. Rotate credentials under **S3 Prof
 ## Publish the frozen bundle
 
 Place `release.json`, `target.json`, `plan.json`, `candidate.json`, `lineage.json` and `validation-archive.json` in `./frozen`. Include referenced inventories and any required `security.json`. Set `max_bytes`, `max_file_bytes` and `deadline_seconds` in `budgets.json`. Allow temporary space for source and prepared files.
+
+For a selected task destination, set `TRITON_CONTROL_URL` to the HTTPS Control URL and `TRITON_CONTROL_TOKEN` to the authorized operator's API credential. Run from a publisher environment with access to the artifact storage and with Git credentials configured if the destination uses Git. The plan response contains connection settings. Configure writer credentials in the publisher environment. For different S3 credentials, supply an AWS profile for each client.
+
+```sh
+triton-publish-release ./frozen --limits budgets.json \
+  task "$TASK_ID" --model-profile models-writer --metadata-profile metadata-writer
+```
+
+For standalone operator publication, specify the storage locations directly.
 
 **Git metadata**
 

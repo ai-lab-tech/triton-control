@@ -898,6 +898,54 @@
         }
       }
     },
+    "/api/publish-destinations/tasks/{task_id}/publication-plan": {
+      "get": {
+        "tags": [
+          "publish-destinations"
+        ],
+        "summary": "Publication Plan",
+        "operationId": "publication_plan_api_publish_destinations_tasks__task_id__publication_plan_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationPlan"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/login": {
       "get": {
         "tags": [
@@ -16213,6 +16261,27 @@
         "type": "object",
         "title": "ProbeResult"
       },
+      "PublicationPlan": {
+        "properties": {
+          "destination": {
+            "$ref": "#/components/schemas/Destination"
+          },
+          "model_writer": {
+            "$ref": "#/components/schemas/WriterConnection"
+          },
+          "metadata_writer": {
+            "$ref": "#/components/schemas/WriterConnection"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "destination",
+          "model_writer",
+          "metadata_writer"
+        ],
+        "title": "PublicationPlan"
+      },
       "PublishCredentials": {
         "properties": {
           "access_key": {
@@ -20146,6 +20215,67 @@
           "default_image"
         ],
         "title": "WorkspaceSizing"
+      },
+      "WriterConnection": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "s3",
+              "github",
+              "gitlab"
+            ],
+            "title": "Kind"
+          },
+          "endpoint": {
+            "type": "string",
+            "maxLength": 2048,
+            "minLength": 1,
+            "pattern": "^(s3|https)://[A-Za-z0-9][A-Za-z0-9./:_-]*$",
+            "title": "Endpoint"
+          },
+          "region": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]{1,63}$",
+            "title": "Region",
+            "default": "us-east-1"
+          },
+          "addressing": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "path",
+              "virtual"
+            ],
+            "title": "Addressing",
+            "default": "auto"
+          },
+          "ca_pem": {
+            "type": "string",
+            "maxLength": 65536,
+            "title": "Ca Pem",
+            "default": ""
+          },
+          "workload_identity": {
+            "type": "boolean",
+            "title": "Workload Identity",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "endpoint"
+        ],
+        "title": "WriterConnection"
       },
       "WriterOptions": {
         "properties": {

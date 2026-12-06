@@ -225,6 +225,7 @@ describe("SettingsPageComponent", () => {
       "Email",
       "Endpoints",
       "Publish destinations",
+      "Release sources",
       "Model preparation",
       "Registries",
     ]);

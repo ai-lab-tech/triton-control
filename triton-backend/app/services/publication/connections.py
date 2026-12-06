@@ -70,7 +70,10 @@ def s3_credentials(connection: WriterConnection, keys: PublishCredentials) -> S3
     }
 
 
-def check_s3(connection: WriterConnection, keys: PublishCredentials, folder: StorageFolder, prefix: str) -> None:
+def check_s3(
+    connection: WriterConnection, keys: PublishCredentials, folder: StorageFolder, prefix: str,
+    *, verify_update: bool = False,
+) -> None:
     with trust_bundle(connection.ca_pem) as verify:
         client = boto3.client(
             "s3",
@@ -97,14 +100,30 @@ def check_s3(connection: WriterConnection, keys: PublishCredentials, folder: Sto
         version = result.get("VersionId")
         if not version or version == "null":
             raise ValueError("Probe did not receive an immutable version")
+        versions = [version]
         try:
+            if verify_update:
+                latest = client.get_object(**location)
+                with latest["Body"] as stream:
+                    if stream.read(len(body) + 1) != body:
+                        raise ValueError("Current object verification failed")
+                body = uuid4().bytes
+                updated = client.put_object(**location, Body=body, IfMatch=latest["ETag"]).get("VersionId")
+                if not updated or updated in {"null", version}:
+                    raise ValueError("Conditional update did not create an immutable version")
+                versions.append(updated)
+                version = updated
             with client.get_object(**location, VersionId=version)["Body"] as stream:
                 if stream.read(len(body) + 1) != body:
                     raise ValueError("Version verification failed")
         finally:
-            try:
-                client.delete_object(**location, VersionId=version)
-            except Exception:
+            cleanup_failed = False
+            for created in reversed(versions):
+                try:
+                    client.delete_object(**location, VersionId=created)
+                except Exception:
+                    cleanup_failed = True
+            if cleanup_failed:
                 raise ProbeRejected("Grant version cleanup for disposable connection-test objects.") from None
 
 

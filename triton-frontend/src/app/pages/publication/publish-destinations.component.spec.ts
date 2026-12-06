@@ -1,6 +1,6 @@
 import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
-import { of } from "rxjs";
+import { of, Subject } from "rxjs";
 import { PublishDestinationsService, S3ProfilesService, TeamsService } from "../../api/generated";
 import { PublishDestinationsComponent } from "./publish-destinations.component";
 
@@ -105,13 +105,19 @@ describe("PublishDestinationsComponent", () => {
     expect(picker.metadataFolder).toBe("production");
   });
   for (const kind of ["github", "gitlab"] as const) {
-    it(`adds a ${kind} repository, selects its branch and preserves model storage`, async () => {
+    it(`lists ${kind} branches and preserves manual entry and model storage`, async () => {
       picker.editing = true;
       picker.form.model_connection = 42;
-      discover.and.returnValue(of(["release", "main"]));
+      const branches = new Subject<string[]>();
+      discover.and.returnValue(branches);
       picker.connections.set([{ ...repository, kind }]);
-      await picker.selectMetadata(repository.id);
-      expect(picker.form.branch).toBe("release");
+      const loading = picker.selectMetadata(repository.id);
+      picker.form.branch = "custom-release";
+      branches.next(["release", "main"]);
+      branches.complete();
+      await loading;
+      expect(picker.branches()).toEqual(["release", "main"]);
+      expect(picker.form.branch).toBe("custom-release");
       expect(picker.form.model_connection).toBe(42);
       await picker.selectMetadata("");
       expect(picker.form.branch).toBeNull();

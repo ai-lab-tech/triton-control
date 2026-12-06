@@ -70,7 +70,7 @@ for (const provider of ["GitHub", "GitLab"]) {
     await expect(page.getByRole("heading", { name: profileName })).toBeVisible();
     await page.goto(frontend + "/settings");
     await page.getByRole("tab", { name: "Publish destinations" }).click();
-    await expect(page.getByRole("tab", { name: "Release sources", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("tab", { name: "Release sources", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Add destination", exact: true }).click();
     await page.getByLabel("Destination name").fill(name);
     const teams = page.getByRole("combobox", { name: "Team", exact: true });
@@ -85,11 +85,14 @@ for (const provider of ["GitHub", "GitLab"]) {
     await page
       .getByLabel("Release metadata")
       .selectOption({ label: profileName + " · " + provider });
-    await expect(page.getByLabel("Publication branch")).toHaveValue("trunk");
+    await expect(page.locator('#publication-branches option[value="trunk"]')).toHaveCount(1);
+    await page.getByLabel("Publication branch").fill("trunk");
     await expect(page.getByLabel("Repository access token")).toHaveCount(0);
     await page.getByRole("button", { name: "Test connection", exact: true }).click();
     await expect(
-      page.getByRole("status").filter({ hasText: "Write access verified" }),
+      page
+        .getByRole("status")
+        .filter({ hasText: "Temporary model storage and Git branch checks passed" }),
     ).toBeVisible();
     await page.getByRole("button", { name: "Save destination", exact: true }).click();
     await expect(page.getByText("Destination saved.", { exact: true })).toBeVisible();

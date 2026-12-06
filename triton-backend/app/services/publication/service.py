@@ -28,13 +28,15 @@ def read_file(path: Path, limit: int = MAX_ARCHIVE_BYTES) -> bytes:
 
 def publish(
     bundle: Path, store: MetadataStore, client: Any, bucket: str, prefix: str,
-    limits: CaptureLimits, previous: str | None,
+    limits: CaptureLimits, previous: str | None, *, target_name: str | None = None,
 ) -> str:
     original = load_metadata(read_file(bundle / "release.json"))
     target_input = load_metadata(read_file(bundle / "target.json"))
     release, target = original.document, target_input.document
     if not isinstance(release, ServingRelease) or not isinstance(target, ServingTarget):
         raise ValueError("Expected ServingRelease and ServingTarget")
+    if target_name is not None and target.metadata.name != target_name:
+        raise ValueError("The frozen target name differs from the selected task destination")
     if target.spec.release.digest != original.digest:
         raise ValueError("Target does not select the input release")
     spec = release.spec

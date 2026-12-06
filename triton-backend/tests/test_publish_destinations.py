@@ -1,5 +1,6 @@
 """Destination acceptance through the HTTP boundary and runner-side provider contracts."""
 
+import sys
 from io import BytesIO
 from unittest import TestCase
 from unittest.mock import MagicMock, patch
@@ -22,8 +23,8 @@ from app.db.entities import (
 )
 from app.db.schema import create_tables
 from app.main import app
-from app.schemas.publish_destinations import PublishCredentials, StorageFolder, WriterConnection
-from app.services.publication import connections
+from app.schemas.publish_destinations import PublicationPlan, PublishCredentials, StorageFolder, WriterConnection
+from app.services.publication import cli, connections
 
 API = "/api/publish-destinations"
 PASSWORD = "secret-used-only-by-publication"
@@ -143,6 +144,44 @@ class DestinationTests(TestCase):
         result = self.client.delete(f"/api/s3-profiles/{profile}")
         # Assert
         self.assertEqual(result.status_code, 409)
+
+    def test_publication_plan_uses_selected_destination_without_writer_secrets(self):
+        model = self.publication_profile()
+        metadata = self.register()
+        data = self.payload(model)
+        data["metadata_connection"] = metadata
+        url = f"{API}/tasks/{self.task}"
+        with patch.object(connections, "check_s3"):
+            created = self.client.post(API, json=data)
+        created.raise_for_status()
+        self.claims = MEMBER
+        self.assertEqual(self.client.get(url + "/publication-plan").status_code, 400)
+        self.client.put(url + "/selection", json={"destination_id": created.json()["id"]}).raise_for_status()
+        result = self.client.get(url + "/publication-plan")
+        result.raise_for_status()
+        self.assertEqual(result.json()["destination"], created.json())
+        self.assertEqual(result.json()["metadata_writer"]["endpoint"], "https://s3.example")
+        self.assertNotIn(PASSWORD, result.text)
+
+        plan = PublicationPlan.model_validate(result.json())
+        model_client, metadata_client = MagicMock(), MagicMock()
+        args = ["triton-publish-release", "frozen", "--limits", "budgets.json", "task", str(self.task)]
+        with (
+            patch.object(sys, "argv", args),
+            patch.object(cli, "read_document"),
+            patch.object(cli, "configured_limits"),
+            patch.object(cli, "load_task_plan", return_value=plan) as load,
+            patch.object(cli, "writer_client", side_effect=[model_client, metadata_client]),
+            patch.object(cli, "require_versioning") as versioning,
+            patch.object(cli, "publish", return_value="sha256:example") as publish,
+        ):
+            self.assertEqual(cli.main(), 0)
+        load.assert_called_once_with(self.task)
+        versioning.assert_called_once_with(metadata_client, "metadata")
+        _, store, client, bucket, prefix, *_ = publish.call_args.args
+        self.assertIs(store.client, metadata_client)
+        self.assertIs(client, model_client)
+        self.assertEqual((bucket, prefix), ("models", "serving"))
 
     def test_next_probe_uses_rotated_publisher_key(self):
         # Arrange
@@ -450,6 +489,20 @@ class DestinationTests(TestCase):
 
 class ProviderTests(TestCase):
     keys = PublishCredentials(access_key="publisher", secret=PASSWORD)
+
+    def test_metadata_probe_reads_latest_and_removes_both_versions(self):
+        s3 = MagicMock()
+        s3.get_bucket_versioning.return_value = {"Status": "Enabled"}
+        s3.put_object.side_effect = [{"VersionId": "first"}, {"VersionId": "second"}]
+        s3.get_object.side_effect = lambda **_: {
+            "Body": BytesIO(s3.put_object.call_args.kwargs["Body"]), "ETag": '"etag"',
+        }
+        config = WriterConnection(name="production", kind="s3", endpoint="https://s3.example")
+        with patch.object(connections.boto3, "client", return_value=s3):
+            connections.check_s3(config, self.keys, StorageFolder(bucket="metadata"), "", verify_update=True)
+        self.assertNotIn("VersionId", s3.get_object.call_args_list[0].kwargs)
+        self.assertEqual(s3.put_object.call_args.kwargs["IfMatch"], '"etag"')
+        self.assertEqual([call.kwargs["VersionId"] for call in s3.delete_object.call_args_list], ["second", "first"])
 
     def test_s3_probe_checks_versioned_bytes_at_requested_prefix_and_removes_only_its_version(self):
         # Arrange

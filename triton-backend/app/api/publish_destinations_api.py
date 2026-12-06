@@ -19,6 +19,7 @@ from app.schemas.publish_destinations import (
     NewConnection,
     Preview,
     ProbeResult,
+    PublicationPlan,
     PublishCredentials,
     PublishSelection,
     WriterOptions,
@@ -111,3 +112,9 @@ def workspace_choices(task_id: UUID, session: Database, claims: Claims) -> Choic
 @translate_app_errors
 def select_destination(task_id: UUID, request: PublishSelection, session: Database, claims: Claims) -> Preview:
     return service.select_destination(session, claims, task_id, request.destination_id)
+
+
+@router.get("/tasks/{task_id}/publication-plan")
+@translate_app_errors
+def publication_plan(task_id: UUID, session: Database, claims: Claims) -> PublicationPlan:
+    return service.publication_plan(session, claims, task_id)

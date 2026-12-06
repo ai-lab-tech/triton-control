@@ -123,3 +123,9 @@ class Preview(Contract):
     metadata_location: str
     ref: str | None
     startup_args: list[str]
+
+
+class PublicationPlan(Contract):
+    destination: Destination
+    model_writer: WriterConnection
+    metadata_writer: WriterConnection

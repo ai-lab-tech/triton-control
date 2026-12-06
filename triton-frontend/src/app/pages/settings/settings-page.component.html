@@ -783,7 +783,8 @@
             <mat-card class="card destinations-card"><app-publish-destinations /></mat-card></div
         ></ng-template>
       </mat-tab>
-    } @else if (installation.allows("credential_admin")) {
+    }
+    @if (installation.allows("credential_admin")) {
       <mat-tab label="Release sources">
         <ng-template matTabContent>
           <div class="tab-content">

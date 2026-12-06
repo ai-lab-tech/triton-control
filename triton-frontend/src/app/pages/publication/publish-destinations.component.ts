@@ -164,7 +164,6 @@ export class PublishDestinationsComponent implements OnInit {
       );
       if (this.metadataId !== connection) return;
       this.branches.set(names);
-      this.form.branch = savedBranch ?? names[0] ?? null;
     });
   }
   repositories() {
@@ -212,7 +211,11 @@ export class PublishDestinationsComponent implements OnInit {
           this.api.testDestinationApiPublishDestinationsTestPost(body),
         );
         this.form.branch = verified.branch;
-        this.message.set("Write access verified.");
+        this.message.set(
+          body.metadata
+            ? "Temporary S3 objects verified. Release file permissions were not tested."
+            : "Temporary model storage and Git branch checks passed.",
+        );
         return;
       }
       const result = await firstValueFrom(

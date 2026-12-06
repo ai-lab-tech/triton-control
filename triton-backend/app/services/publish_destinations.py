@@ -23,6 +23,7 @@ from app.schemas.publish_destinations import (
     GitRepository,
     NewConnection,
     Preview,
+    PublicationPlan,
     PublishCredentials,
     WriterConnection,
     WriterOptions,
@@ -230,7 +231,7 @@ def probe(session: Session, claims: Claims, data: DestinationInput, *, saving: b
         current = metadata
         keys = PublishCredentials.model_validate_json(decrypt_secret(metadata.credential_enc))
         if data.metadata:
-            connections.check_s3(details(metadata), keys, data.metadata, "")
+            connections.check_s3(details(metadata), keys, data.metadata, "", verify_update=True)
         else:
             data = data.model_copy(update={"branch": connections.check_git(details(metadata), keys, data.branch)})
     except connections.ProbeRejected as error:
@@ -286,4 +287,16 @@ def select_destination(session: Session, claims: Claims, task_id: UUID, key: UUI
         metadata_location=metadata_uri,
         ref="refs/heads/" + selected.branch if selected.branch else None,
         startup_args=list(VERIFIED_STARTUP_ARGS),
+    )
+
+
+def publication_plan(session: Session, claims: Claims, task_id: UUID) -> PublicationPlan:
+    allowed = choices(session, claims, task_id, lock=True)
+    selected = next((item for item in allowed.destinations if item.id == allowed.selected), None)
+    if selected is None:
+        raise BadRequestError("Choose a publish destination on the task first")
+    return PublicationPlan(
+        destination=selected,
+        model_writer=details(resolve_storage(session, selected.model_connection)),
+        metadata_writer=details(resolve_storage(session, selected.metadata_connection)),
     )
