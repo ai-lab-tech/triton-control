@@ -1,0 +1,135 @@
+<div class="s3-profiles">
+  <header><h1 class="page-title">Git Profiles</h1></header>
+  @if (error()) {
+    <p class="message error" role="alert">{{ error() }}</p>
+  }
+  <div class="profile-layout">
+    <aside class="card profile-list" aria-label="Saved Git profiles">
+      <div class="pane-heading">
+        <h2>Profiles</h2>
+        <button
+          mat-stroked-button
+          [disabled]="busy() || creating || editing || rotating"
+          (click)="open()"
+        >
+          New profile
+        </button>
+      </div>
+      @for (p of profiles(); track p.id) {
+        <button
+          class="profile-entry"
+          [disabled]="busy()"
+          [attr.aria-current]="selected?.id === p.id"
+          (click)="open(p)"
+        >
+          <span
+            >{{ p.name }} · {{ p.kind === "github" ? "GitHub" : "GitLab" }}
+            @if (p.publish_destinations?.length) {
+              <span class="usage-badge">Publish destination</span>
+            }
+          </span>
+        </button>
+      } @empty {
+        <p>{{ busy() ? "Loading profiles…" : "No saved Git profiles." }}</p>
+      }
+    </aside>
+    @if (creating || editing) {
+      <form class="card editor" #form="ngForm" (ngSubmit)="save()">
+        <div class="pane-heading">
+          <h2>{{ editing ? "Edit Git profile" : "New Git profile" }}</h2>
+        </div>
+        <div class="form-grid">
+          <mat-form-field appearance="outline"
+            ><mat-label>Profile name</mat-label
+            ><input matInput required maxlength="100" name="name" [(ngModel)]="draft.name"
+          /></mat-form-field>
+          <mat-form-field appearance="outline"
+            ><mat-label>Provider</mat-label
+            ><mat-select [disabled]="editing" name="provider" [(ngModel)]="draft.kind"
+              ><mat-option value="github">GitHub</mat-option
+              ><mat-option value="gitlab">GitLab</mat-option></mat-select
+            ></mat-form-field
+          >
+          <mat-form-field class="wide" appearance="outline"
+            ><mat-label>Repository URL</mat-label
+            ><input
+              matInput
+              required
+              type="url"
+              [readonly]="editing"
+              name="url"
+              [(ngModel)]="draft.endpoint"
+              [placeholder]="
+                draft.kind === 'github'
+                  ? 'https://github.com/owner/repository'
+                  : 'https://gitlab.com/group/project'
+              "
+          /></mat-form-field>
+          @if (!editing) {
+            <mat-form-field class="wide" appearance="outline"
+              ><mat-label>Repository access token</mat-label
+              ><input
+                matInput
+                required
+                type="password"
+                autocomplete="new-password"
+                name="token"
+                [(ngModel)]="draft.secret"
+            /></mat-form-field>
+          }
+          <details class="wide">
+            <summary>Private CA certificate</summary>
+            <mat-form-field appearance="outline"
+              ><mat-label>Certificate (PEM)</mat-label
+              ><textarea matInput name="ca" [(ngModel)]="draft.ca_pem"></textarea>
+            </mat-form-field>
+          </details>
+        </div>
+        <div class="actions">
+          <button mat-flat-button type="submit" [disabled]="busy() || form.invalid">
+            Save profile
+          </button>
+          <button
+            mat-button
+            type="button"
+            [disabled]="busy()"
+            (click)="open(selected ?? profiles()[0]); creating = false"
+          >
+            Cancel
+          </button>
+        </div>
+      </form>
+    } @else if (selected; as p) {
+      <section class="card editor" aria-label="Git profile details">
+        <div class="pane-heading">
+          <h2>{{ p.name }}</h2>
+        </div>
+        <dl>
+          <dt>Provider</dt>
+          <dd>{{ p.kind === "github" ? "GitHub" : "GitLab" }}</dd>
+          <dt>Repository</dt>
+          <dd>{{ p.endpoint }}</dd>
+        </dl>
+        @if (p.publish_destinations?.length) {
+          <dl class="profile-usage">
+            <dt>Used by</dt>
+            <dd>{{ p.publish_destinations.join(", ") }}</dd>
+          </dl>
+        }
+        @if (rotating) {
+          <app-publication-connection-editor
+            [existing]="p"
+            (saved)="profileSaved($event)"
+            (cancelled)="rotating = false"
+          />
+        } @else {
+          <button mat-stroked-button [disabled]="busy()" (click)="edit(p)">Edit profile</button>
+          <button mat-stroked-button [disabled]="busy()" (click)="remove(p)">Delete profile</button>
+          <button mat-stroked-button [disabled]="busy()" (click)="rotating = true">
+            Update token
+          </button>
+        }
+      </section>
+    }
+  </div>
+</div>

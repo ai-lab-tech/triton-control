@@ -1,0 +1,24 @@
+<form (ngSubmit)="save()" #form="ngForm">
+  <h3>Update credentials for {{ existing().name }}</h3>
+  @if (!existing().workload_identity) {
+    @if (existing().kind === "s3") {
+      <label
+        >Access key ID <input required name="accessKey" [(ngModel)]="accessKey" autocomplete="off"
+      /></label>
+    }
+    <label
+      >{{ existing().kind === "s3" ? "Secret access key" : "Repository access token" }}
+      <input
+        required
+        name="secret"
+        type="password"
+        [(ngModel)]="secret"
+        autocomplete="new-password"
+    /></label>
+  }
+  @if (error()) {
+    <p role="alert">{{ error() }}</p>
+  }
+  <button type="submit" [disabled]="form.invalid || busy()">Save credentials</button>
+  <button type="button" (click)="cancelled.emit()">Cancel</button>
+</form>

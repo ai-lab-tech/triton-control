@@ -18,6 +18,14 @@ def create_tables(engine: Engine) -> None:
         if connection.dialect.name == "postgresql":
             connection.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": SCHEMA_LOCK_ID})
         SQLModel.metadata.create_all(connection)
+        if "s3_profile_id" not in {c["name"] for c in inspect(connection).get_columns("publish_connections")}:
+            connection.execute(text("ALTER TABLE publish_connections ADD COLUMN s3_profile_id INTEGER "
+                                    "REFERENCES s3_profiles(id) ON DELETE CASCADE"))
+        if "publication_only" not in {c["name"] for c in inspect(connection).get_columns("s3_profiles")}:
+            connection.execute(text("ALTER TABLE s3_profiles ADD COLUMN publication_only BOOLEAN "
+                                    "NOT NULL DEFAULT FALSE"))
+            connection.execute(text("UPDATE s3_profiles SET publication_only = TRUE WHERE id IN "
+                                    "(SELECT s3_profile_id FROM publish_connections WHERE s3_profile_id IS NOT NULL)"))
         instance_columns = inspect(connection).get_columns("triton_instances")
         if not any(column["name"] == "model_state" for column in instance_columns):
             connection.execute(text("ALTER TABLE triton_instances ADD COLUMN model_state JSON"))

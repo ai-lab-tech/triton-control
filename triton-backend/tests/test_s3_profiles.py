@@ -225,7 +225,7 @@ class S3ProfileTests(unittest.TestCase):
             # Assert
             self.assertEqual([p.id for p in choices], [foreign.id, owned.id])
             self.assertEqual(
-                set(choices[0].model_dump()), {"id", "name", "endpoint", "bucket", "region", "used_by_mlflow"},
+                set(choices[0].model_dump()), {"id", "name", "endpoint", "bucket", "region", "used_by_mlflow", "used_by_publish_destination"},
             )
 
     def test_MlflowProfileMarkerTracksInstallationForProfilesAndWorkflowChoices(self) -> None:

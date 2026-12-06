@@ -21,6 +21,11 @@ rbac:
 podAnnotations: {}
 podLabels: {}
 
+publishWorkloadIdentity:
+  enabled: false
+  endpoint: ""
+  roleArn: ""
+
 releaseSources:
   # MetadataSource documents to mount as JSON. Alternatively set
   # TRITON_RELEASE_SOURCES_JSON in app.env. Use logical binding names.

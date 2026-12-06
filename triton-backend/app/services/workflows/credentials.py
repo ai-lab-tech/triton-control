@@ -231,6 +231,7 @@ def sync_profile_credentials(session: Session, profile_id: int) -> None:
     installation_policy.require("development_tools")
     profile = session.exec(select(S3ProfileEntity).where(
         S3ProfileEntity.id == profile_id,
+        S3ProfileEntity.publication_only == False,  # noqa: E712
     ).with_for_update().execution_options(populate_existing=True)).first()
     if not profile:
         return

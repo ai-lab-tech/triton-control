@@ -16,6 +16,7 @@ class TaskSource(BaseModel):
     instance_id: int | None = None
 
 class TaskActions(BaseModel):
+    select_destination: bool = False
     claim: bool = False
     release: bool = False
     request_information: bool = False
@@ -46,5 +47,6 @@ class ConversionSummary(BaseModel):
 
 
 class TaskOverview(QueueEntry):
+    publish_destination: str | None = None
     conversions: list[ConversionSummary] = Field(default_factory=list)
     candidates: list[CandidateSummary] = Field(default_factory=list)

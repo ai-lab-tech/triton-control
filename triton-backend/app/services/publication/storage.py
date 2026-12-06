@@ -28,6 +28,10 @@ def checksum(data: bytes) -> str:
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
+def target_document_name(target_name: str) -> str:
+    return f"target-{target_name}.json"
+
+
 class MetadataStore(ABC):
     def write(self, key: str, data: bytes) -> None:
         self._write(key, data, None)
@@ -78,7 +82,8 @@ def missing(error: ClientError) -> bool:
 
 class S3Store(MetadataStore):
     def __init__(self, client: Any, bucket: str, prefix: str) -> None:
-        self.client, self.bucket, self.prefix = client, bucket, prefix.rstrip("/") + "/"
+        self.client, self.bucket = client, bucket
+        self.prefix = prefix.rstrip("/") + "/" if prefix else ""
 
     def _write(self, key: str, data: bytes, previous: str | None) -> None:
         location = dict(Bucket=self.bucket, Key=self.prefix + key)

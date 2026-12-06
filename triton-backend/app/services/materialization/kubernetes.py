@@ -21,6 +21,7 @@ from app.services.materialization.normalization import MaterializationError
 from app.services.materialization.qualification import require_qualified
 from app.services.materialization.readiness import probe_timeout_seconds
 from app.services.materialization.runtime import receipt_for
+from app.services.materialization.startup import VERIFIED_STARTUP_ARGS
 
 
 @dataclass(frozen=True)
@@ -214,7 +215,7 @@ def serving_manifests(
                             "timeoutSeconds": 2,
                             "failureThreshold": 6,
                         },
-                        "args": ["--model-repository=/models", "--model-control-mode=none", "--strict-readiness=true"],
+                        "args": list(VERIFIED_STARTUP_ARGS),
                         "env": [
                             {"name": "HOME", "value": "/tmp"},  # nosec B108
                             {"name": "XDG_CACHE_HOME", "value": "/tmp/.cache"},  # nosec B108

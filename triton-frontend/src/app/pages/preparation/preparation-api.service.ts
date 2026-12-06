@@ -33,12 +33,14 @@ export interface QueueEntry {
     claim: boolean;
     release: boolean;
     request_information: boolean;
+    select_destination: boolean;
     read_validation: boolean;
     submit_validation: boolean;
     open_workspace: boolean;
   };
 }
 export interface Overview extends QueueEntry {
+  publish_destination?: string | null;
   conversions?: {
     export_id: string;
     directory: string;

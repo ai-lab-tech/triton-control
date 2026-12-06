@@ -1,5 +1,6 @@
+import { PublishDestinationsComponent } from "../publication/publish-destinations.component";
 import { Component, DestroyRef, inject, signal } from "@angular/core";
-import { DatePipe, JsonPipe } from "@angular/common";
+import { DatePipe, JsonPipe, NgTemplateOutlet } from "@angular/common";
 import { FormsModule } from "@angular/forms";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
@@ -26,8 +27,10 @@ import { TaskWorkspaceOptionsComponent } from "../handoffs/task-workspace-option
   selector: "app-preparation-detail",
   standalone: true,
   imports: [
+    PublishDestinationsComponent,
     DatePipe,
     JsonPipe,
+    NgTemplateOutlet,
     FormsModule,
     RouterLink,
     MatButtonModule,
@@ -37,6 +40,7 @@ import { TaskWorkspaceOptionsComponent } from "../handoffs/task-workspace-option
   styleUrls: ["./preparation.scss", "./preparation-detail.component.scss"],
 })
 export class PreparationDetailComponent {
+  publishOpen = false;
   private readonly api = inject(PreparationApiService);
   private readonly workspaces = inject(HandoffsApiService);
   private readonly buildsApi = inject(BuildsApiService);
@@ -96,6 +100,7 @@ export class PreparationDetailComponent {
   missing = "";
   readonly busy = signal(false);
   readonly error = signal("");
+  readonly workspaceError = signal("");
   readonly sourceError = signal("");
   readonly buildLabel = buildLabel;
   constructor() {
@@ -125,6 +130,11 @@ export class PreparationDetailComponent {
     return this.label(kind);
   }
 
+  updatePublishDestination(item: Overview, name: string) {
+    if (this.entry()?.task.id === item.task.id)
+      this.entry.set({ ...item, publish_destination: name });
+  }
+
   async load() {
     clearTimeout(this.validationTimer);
     const generation = ++this.generation;
@@ -143,6 +153,7 @@ export class PreparationDetailComponent {
     this.buildsError.set("");
     this.busy.set(true);
     this.error.set("");
+    this.workspaceError.set("");
     this.sourceError.set("");
     try {
       const entry = await firstValueFrom(this.api.overview(id));
@@ -271,19 +282,26 @@ export class PreparationDetailComponent {
       this.buildsBusy.set(false);
     }
   }
+  private showWorkspaceError(error: unknown) {
+    const message = mapApiErrorMessage(error, "Try opening the workspace again.");
+    this.workspaceError.set(
+      message === "Source profile is unavailable"
+        ? "The S3 profile for this task’s model source is unavailable. Ask an administrator to check it in S3 Profiles."
+        : message,
+    );
+  }
   async prepareWorkspace() {
     if (!this.entry()?.actions.open_workspace || this.busy()) return;
     const generation = this.generation;
     this.busy.set(true);
-    this.error.set("");
+    this.workspaceError.set("");
     try {
       const sizing = await firstValueFrom(this.workspaces.workspaceSizing(this.id));
       if (generation === this.generation) {
         this.sizing.set(sizing);
       }
     } catch (error) {
-      if (generation === this.generation)
-        this.error.set(mapApiErrorMessage(error, "Could not size task workspace."));
+      if (generation === this.generation) this.showWorkspaceError(error);
     } finally {
       if (generation === this.generation) this.busy.set(false);
     }
@@ -292,6 +310,7 @@ export class PreparationDetailComponent {
     if (!this.entry()?.actions.open_workspace || this.busy()) return;
     const generation = this.generation;
     this.busy.set(true);
+    this.workspaceError.set("");
     try {
       const result = await firstValueFrom(this.workspaces.openWorkspace(this.id, options));
       if (generation === this.generation)
@@ -299,8 +318,7 @@ export class PreparationDetailComponent {
           queryParams: { workspace: result.workspace.id },
         });
     } catch (error) {
-      if (generation === this.generation)
-        this.error.set(mapApiErrorMessage(error, "Could not open task workspace."));
+      if (generation === this.generation) this.showWorkspaceError(error);
     } finally {
       if (generation === this.generation) this.busy.set(false);
     }

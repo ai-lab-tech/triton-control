@@ -13,7 +13,7 @@ from app.services.candidates.artifacts import CaptureLimits
 from app.services.contract_io import parse_json_document
 from app.services.gate_evidence import MAX_ARCHIVE_BYTES
 from app.services.publication.models import promote_models
-from app.services.publication.storage import MetadataStore, checksum
+from app.services.publication.storage import MetadataStore, checksum, target_document_name
 from app.services.serving_metadata import load_metadata
 from app.services.validation import check_release_binding, check_report, document_digest
 
@@ -28,13 +28,15 @@ def read_file(path: Path, limit: int = MAX_ARCHIVE_BYTES) -> bytes:
 
 def publish(
     bundle: Path, store: MetadataStore, client: Any, bucket: str, prefix: str,
-    limits: CaptureLimits, previous: str | None,
+    limits: CaptureLimits, previous: str | None, *, target_name: str | None = None,
 ) -> str:
     original = load_metadata(read_file(bundle / "release.json"))
     target_input = load_metadata(read_file(bundle / "target.json"))
     release, target = original.document, target_input.document
     if not isinstance(release, ServingRelease) or not isinstance(target, ServingTarget):
         raise ValueError("Expected ServingRelease and ServingTarget")
+    if target_name is not None and target.metadata.name != target_name:
+        raise ValueError("The frozen target name differs from the selected task destination")
     if target.spec.release.digest != original.digest:
         raise ValueError("Target does not select the input release")
     spec = release.spec
@@ -111,5 +113,5 @@ def publish(
     store.write(f"origin-{origin_key}.json", canonical_bytes(published.digest))
     store.write(release_key, published.canonical)
     store.write("receipt-" + pointer.digest[7:] + ".json", receipt_bytes)
-    store.write_target(f"target-{target.metadata.name}.json", pointer.canonical, previous)
+    store.write_target(target_document_name(target.metadata.name), pointer.canonical, previous)
     return pointer.digest

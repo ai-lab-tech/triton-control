@@ -63,6 +63,10 @@
   gap: 0.4rem;
 }
 
+.profile-access {
+  width: min(100%, 24rem);
+}
+
 .wide {
   grid-column: 1 / -1;
 }

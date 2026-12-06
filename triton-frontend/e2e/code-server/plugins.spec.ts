@@ -392,8 +392,28 @@ test.describe.serial("code-server plugin workflows", () => {
       .toBe(readFile(`/workspace/${repository}/${model}/1/model.py`));
     expect(readFile(`/workspace/${repository}/${model}/1/model.py`)).toContain("TritonPythonModel");
     // Reverse direction exercises S3 -> workspace copy, including patched drop handling.
-    await row(filename).click();
-    await row(filename).getByText(filename, { exact: true }).dragTo(localRoot);
+    const remoteFile = row(filename).getByText(filename, { exact: true });
+    await remoteFile.click();
+    await localRoot.scrollIntoViewIfNeeded();
+    await remoteFile.scrollIntoViewIfNeeded();
+    const source = await remoteFile.boundingBox();
+    const target = await localRoot.boundingBox();
+    if (!source || !target) {
+      throw new Error("S3 file and workspace root must be visible for drag and drop.");
+    }
+    const from = { x: source.x + source.width / 2, y: source.y + source.height / 2 };
+    const to = { x: target.x + target.width / 2, y: target.y + target.height / 2 };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    try {
+      // Start the native drag inside the source row before crossing Explorer rows.
+      await page.mouse.move(from.x + 12, from.y, { steps: 3 });
+      await page.mouse.move(to.x, to.y, { steps: 12 });
+      // Chromium can require a second move over the drop target to dispatch dragover.
+      await page.mouse.move(to.x + 1, to.y);
+    } finally {
+      await page.mouse.up();
+    }
     await expect
       .poll(() => probe(() => readFile(`/workspace/${filename}`)))
       .toBe("edited smoke content");

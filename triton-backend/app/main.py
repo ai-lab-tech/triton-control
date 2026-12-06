@@ -61,6 +61,7 @@ from app.api.perf_analyzer_api import router as perf_analyzer_router
 from app.api.pod_api import router as pod_router
 from app.api.preparation_api import router as preparation_router
 from app.api.preparation_settings_api import router as preparation_settings_router
+from app.api.publish_destinations_api import router as publish_destinations_router
 from app.api.registry_api import router as registry_router
 from app.api.release_sources_api import router as release_sources_router
 from app.api.s3_api import router as s3_router
@@ -265,6 +266,7 @@ async def on_shutdown() -> None:
 
 app.include_router(capabilities_router)
 app.include_router(release_sources_router)
+app.include_router(publish_destinations_router)
 app.include_router(oidc_router)
 app.include_router(registry_router)
 app.include_router(preparation_settings_router)

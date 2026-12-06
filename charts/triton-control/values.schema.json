@@ -19,6 +19,15 @@
         }
       }
     },
+    "publishWorkloadIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "endpoint": {"type": "string", "pattern": "^$|^https://[^/@?# ]+/?$"},
+        "roleArn": {"type": "string"}
+      }
+    },
     "releaseSources": {
       "type": "object",
       "additionalProperties": false,

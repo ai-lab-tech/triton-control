@@ -160,6 +160,22 @@ function registerServingBuild(context, vscode) {
       monitor(connection, build.id);
     }
   }
+  async function chooseDestination() {
+    const { connection, taskId } = await scope();
+    const base = `/api/publish-destinations/tasks/${taskId}`;
+    const state = await request(connection, base + "/choices");
+    if (!state.destinations.length) {
+      await vscode.window.showInformationMessage("Ask a Control administrator to add a destination for your task team in Settings → Publish destinations.");
+      return;
+    }
+    const selected = await vscode.window.showQuickPick(state.destinations.map(d => ({
+      label: d.name, id: d.id, description: d.id === state.selected ? "Selected" : "",
+    })), {title: "Choose publish destination"});
+    if (!selected) return;
+    const plan = await request(connection, base + "/selection", {method:"PUT", body:{destination_id:selected.id}});
+    output.show(true);
+    output.appendLine([plan.model_location, plan.metadata_location, plan.ref, ...plan.startup_args].filter(Boolean).join("\n"));
+  }
   async function validateModel() {
     const { connection, taskId } = await scope();
     const route = `/api/preparation-tasks/${taskId}/workspace-validation`;
@@ -194,6 +210,7 @@ function registerServingBuild(context, vscode) {
   const guard = fn => async (...args) => { try { await fn(...args); } catch (error) { await vscode.window.showErrorMessage(error.message); } };
   context.subscriptions.push(output,
     vscode.commands.registerCommand("tritonControl.buildServingImage", guard(start)),
+    vscode.commands.registerCommand("tritonControl.choosePublishDestination", guard(chooseDestination)),
     vscode.commands.registerCommand("tritonControl.validateModel", guard(validateModel)),
     vscode.commands.registerCommand("tritonControl.inspectServingBuilds", guard(inspect)),
     { dispose() { disposed = true; for (const timer of monitors.values()) clearTimeout(timer); monitors.clear(); } });
