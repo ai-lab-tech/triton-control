@@ -91,8 +91,12 @@ describe("VersionPreparationComponent", () => {
     // Act
     fixture.detectChanges();
     await fixture.whenStable();
-    const radios = fixture.nativeElement.querySelectorAll('input[type="radio"]');
-    radios[1].click();
+    const options: HTMLDetailsElement = fixture.nativeElement.querySelector(".previous-options");
+    expect(options.open).toBeFalse();
+    expect(component.combined).toBeFalse();
+    expect(component.reuseConfig).toBeFalse();
+    options.querySelector("summary")!.click();
+    options.querySelector("input")!.click();
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain("Will serve iris: v1, v2");
 

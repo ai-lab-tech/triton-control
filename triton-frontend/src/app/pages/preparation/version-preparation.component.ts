@@ -37,37 +37,6 @@ interface Predecessor {
     <details (toggle)="onToggle($event)">
       <summary>Prepare serving versions</summary>
       <fieldset [disabled]="busy()">
-        <fieldset>
-          <legend>Which versions do you want to serve?</legend>
-          <label
-            ><span
-              ><input
-                type="radio"
-                name="serveMode"
-                [value]="false"
-                [ngModel]="combined"
-                (ngModelChange)="chooseMode($event)"
-              />
-              New version {{ version }} only</span
-            ></label
-          >
-          <label
-            ><span
-              ><input
-                type="radio"
-                name="serveMode"
-                [value]="true"
-                [ngModel]="combined"
-                (ngModelChange)="chooseMode($event)"
-                [disabled]="!canReuse"
-              />
-              New and previous versions together</span
-            ></label
-          >
-          @if (loaded && !canReuse) {
-            <small>No saved previous conversion is available.</small>
-          }
-        </fieldset>
         @if (verified.length > 1) {
           <label
             >New conversion<select [(ngModel)]="current">
@@ -82,42 +51,6 @@ interface Predecessor {
         } @else if (!verified.length) {
           <p>Save a verified conversion for this task before registering.</p>
         }
-        @if (canReuse) {
-          <label
-            ><span
-              ><input type="checkbox" [(ngModel)]="reuseConfig" /> Use settings from the previous
-              version</span
-            ></label
-          >
-        }
-        @if (combined || reuseConfig) {
-          @if (options.length > 1) {
-            <label
-              >Previous model<select [ngModel]="previous" (ngModelChange)="choosePrevious($event)">
-                <option [ngValue]="null">Choose a previous model</option>
-                @for (candidate of options; track candidate.origin) {
-                  <option [ngValue]="candidate">
-                    {{ candidateLabel(candidate) }} · {{ candidate.origin.record_id }}
-                  </option>
-                }
-              </select></label
-            >
-          } @else if (previous) {
-            <span>Previous model: {{ candidateLabel(previous) }}</span>
-          }
-          @if (previous && previous.exports.length > 1) {
-            <label
-              >Previous conversion<select [(ngModel)]="oldExport">
-                <option value="">Choose a conversion</option>
-                @for (entry of previous.exports; track entry.export_id) {
-                  <option [value]="entry.export_id">
-                    {{ entry.directory }} · {{ entry.export_id.slice(0, 8) }}
-                  </option>
-                }
-              </select></label
-            >
-          }
-        }
         @if (capturedModel) {
           <span>New model: {{ model }} · v{{ version }}</span>
         } @else {
@@ -127,6 +60,54 @@ interface Predecessor {
         <label
           >Triton server release <input placeholder="e.g. 26.06" [(ngModel)]="release"
         /></label>
+        @if (canReuse) {
+          <details class="previous-options">
+            <summary>Previous version options</summary>
+            <label
+              ><span
+                ><input type="checkbox" [ngModel]="combined" (ngModelChange)="chooseMode($event)" />
+                Also serve the previous version</span
+              ></label
+            >
+            <label
+              ><span
+                ><input type="checkbox" [(ngModel)]="reuseConfig" /> Use settings from the previous
+                version</span
+              ></label
+            >
+            @if (combined || reuseConfig) {
+              @if (options.length > 1) {
+                <label
+                  >Previous model<select
+                    [ngModel]="previous"
+                    (ngModelChange)="choosePrevious($event)"
+                  >
+                    <option [ngValue]="null">Choose a previous model</option>
+                    @for (candidate of options; track candidate.origin) {
+                      <option [ngValue]="candidate">
+                        {{ candidateLabel(candidate) }} · {{ candidate.origin.record_id }}
+                      </option>
+                    }
+                  </select></label
+                >
+              } @else if (previous) {
+                <span>Previous model: {{ candidateLabel(previous) }}</span>
+              }
+              @if (previous && previous.exports.length > 1) {
+                <label
+                  >Previous conversion<select [(ngModel)]="oldExport">
+                    <option value="">Choose a conversion</option>
+                    @for (entry of previous.exports; track entry.export_id) {
+                      <option [value]="entry.export_id">
+                        {{ entry.directory }} · {{ entry.export_id.slice(0, 8) }}
+                      </option>
+                    }
+                  </select></label
+                >
+              }
+            }
+          </details>
+        }
         <details>
           <summary>Configuration details</summary>
           @if (capturedModel) {
@@ -150,6 +131,9 @@ interface Predecessor {
         </details>
         @if (combined && previous && model && version) {
           <p>Will serve {{ model }}: {{ servingVersions }}.</p>
+        }
+        @if (reuseConfig) {
+          <small>Using previous settings</small>
         }
         <button
           type="button"
