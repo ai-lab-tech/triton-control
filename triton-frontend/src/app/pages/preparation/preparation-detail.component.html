@@ -194,6 +194,20 @@
             <dt>Revision</dt>
             <dd>{{ item.source.revision }}</dd>
           }
+          @if (item.source.object_key) {
+            <dt>Captured source path</dt>
+            <dd><code>{{ item.source.object_key }}</code></dd>
+          }
+          @if (item.source.mlflow_model_uri) {
+            <dt>MLflow source</dt>
+            <dd><code>{{ item.source.mlflow_model_uri }}</code></dd>
+          }
+          @for (model of item.source.models; track model) {
+            @if (item.source.selected_versions?.[model]; as versions) {
+              <dt>Selected Triton versions for {{ model }}</dt>
+              <dd>{{ versions.join(", ") }}</dd>
+            }
+          }
           @if (item.source.models.length) {
             <dt>Models</dt>
             <dd>{{ item.source.models.join(", ") }}</dd>
@@ -248,6 +262,11 @@
           </details>
         }
       </section>
+      @if (item.source.handoff_id && item.actions.submit_validation) {
+        @for (taskId of [item.task.id]; track taskId) {
+          <app-version-preparation [overview]="item" (registered)="load()" />
+        }
+      }
       @if (item.conversions?.length) {
         <section class="records">
           <h3>Workspace conversions</h3>
@@ -316,6 +335,12 @@
             {{ candidate.created_at | date: "medium" }}<br /><code>{{
               candidate.candidate_digest
             }}</code>
+            @for (model of candidate.models | keyvalue; track model.key) {
+              <br />{{ model.key }} · versions {{ model.value.join(", ") }}
+            }
+            @if (candidate.previous_serving_candidate) {
+              <br />Previous candidate: {{ candidate.previous_serving_candidate }}
+            }
           </p>
         } @empty {
           <p>No candidates linked to this task.</p>

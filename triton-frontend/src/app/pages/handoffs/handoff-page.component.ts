@@ -68,6 +68,8 @@ export class HandoffPageComponent {
   servingInstance: Instance | null = null;
   readyVersions: string[] = [];
   selectedVersion = "";
+  conversionModel = "";
+  conversionVersion = "";
 
   private draftGeneration = 0;
   readonly capture = signal<CaptureOperation | null>(null);
@@ -130,6 +132,7 @@ export class HandoffPageComponent {
           this.servingInstance = null;
           this.readyVersions = [];
           this.selectedVersion = "";
+          this.conversionModel = this.conversionVersion = "";
           this.original.set(null);
           this.title = this.sourcePath = this.datasetPath = this.baselinePath = "";
           this.expectedBehavior = this.criteria = this.previousHandoffId = "";
@@ -186,6 +189,8 @@ export class HandoffPageComponent {
         this.sourceKind = request.source.kind;
         this.profileId = request.source.profile_id;
         this.sourcePath = request.source.path;
+        this.conversionModel = request.conversion_model?.name ?? "";
+        this.conversionVersion = request.conversion_model?.versions[0] ?? "";
         this.datasetPath = request.dataset?.path ?? "";
         this.datasetProfileId = request.dataset?.profile_id ?? null;
         this.baselinePath = request.baseline?.path ?? "";
@@ -370,6 +375,9 @@ export class HandoffPageComponent {
       !this.title.trim() ||
       !this.sourcePath.trim() ||
       !this.revision.trim() ||
+      (this.sourceKind === "s3_repository" &&
+        !this.servingInstance &&
+        Boolean(this.conversionModel.trim()) !== Boolean(this.conversionVersion.trim())) ||
       this.unavailableRevisionProfile()
     )
       return;
@@ -411,6 +419,16 @@ export class HandoffPageComponent {
       revision: this.revision.trim(),
       title: this.title.trim(),
       source,
+      ...(this.sourceKind === "s3_repository" &&
+      !this.servingInstance &&
+      this.conversionModel.trim()
+        ? {
+            conversion_model: {
+              name: this.conversionModel.trim(),
+              versions: [this.conversionVersion.trim()],
+            },
+          }
+        : {}),
       ...(sameSource && previous?.lineage ? { lineage: previous.lineage } : {}),
       dataset: this.datasetPath.trim()
         ? this.objectInput(

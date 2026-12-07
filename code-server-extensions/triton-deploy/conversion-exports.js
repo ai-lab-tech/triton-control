@@ -10,6 +10,29 @@ const { planUpload } = require("./s3-files");
 const conversionRoot = "/workspace/conversion";
 
 function registerConversionExports(command, { getProfile, listProfiles }) {
+  command("tritonControl.restoreTunedConfiguration", async () => {
+    if (!vscode.workspace.isTrusted) throw new Error("Trust the assigned task workspace first.");
+    const { endpoint, workload, token } = workspaceConnection();
+    const base = "/api/preparation/version-preparation/" + workload;
+    const candidates = await profileApi.requestJson(endpoint, base + "/predecessors", { token });
+    const options = candidates.flatMap(candidate => candidate.exports.flatMap(receipt =>
+      candidate.models.map(model => ({
+        label: model.name + " · versions " + model.versions.join(", "),
+        description: candidate.origin.record_id + " · " + receipt.directory + " · " + receipt.export_id,
+        selection: { model: model.name, predecessor: candidate.origin, predecessor_export: receipt.export_id },
+      }))));
+    if (!options.length) return vscode.window.showInformationMessage("No accessible predecessor conversion for this task.");
+    const choice = await vscode.window.showQuickPick(options, { title: "Choose a verified predecessor configuration" });
+    if (!choice) return;
+    const { config } = await profileApi.requestJson(endpoint, base + "/configuration", {
+      token, body: choice.selection, maxResponseBytes: 8 * 1024 * 1024,
+      failureHint: "Check predecessor access and the saved export. You can still prepare the new version alone.",
+    });
+    const root = await fs.mkdtemp(path.join(conversionRoot, "tuned-"));
+    const file = path.join(root, "config.pbtxt");
+    await fs.writeFile(file, config, { flag: "wx" });
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(vscode.Uri.file(file)));
+  });
   command("tritonControl.restoreConvertedModel", async () => {
     if (!vscode.workspace.isTrusted) throw new Error("Trust the assigned task workspace first.");
     const connection = workspaceConnection();

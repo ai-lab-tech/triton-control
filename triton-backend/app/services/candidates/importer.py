@@ -29,7 +29,7 @@ from app.services.candidates.artifacts import (
 from app.services.candidates.validation import partition, validate_layout
 
 
-def _authorize(
+def authorize_import(
     session: Session,
     claims: dict[str, Any],
     task_id: UUID | None,
@@ -114,7 +114,7 @@ def import_repository(
     caller-owned transaction; a rollback may leave an unreferenced stored snapshot,
     which must never be mistaken for an approved candidate/release.
     """
-    actor = _authorize(session, claims, request.task_id, request.expected_task_revision, lock=False)
+    actor = authorize_import(session, claims, request.task_id, request.expected_task_revision, lock=False)
     if not isinstance(source, ArtifactSource) or not isinstance(store, ArtifactStore):
         raise BadRequestError("Exactly one supported artifact source and one store are required")
     if isinstance(source, DirectorySource) and isinstance(store, DirectoryArtifactStore):
@@ -136,7 +136,7 @@ def import_repository(
             identities.validate_publication(session, candidate, inventories)
             # Recheck claims, assignment, revision and eligibility after potentially
             # slow I/O, before publishing any database/artifact references.
-            _authorize(session, claims, request.task_id, request.expected_task_revision, lock=False)
+            authorize_import(session, claims, request.task_id, request.expected_task_revision, lock=False)
             missing = set(request.missing_evaluation_inputs)
             if request.task_id is not None:
                 missing.update(task_repository.get(session, request.task_id).missing_inputs)
@@ -187,7 +187,7 @@ def import_repository(
             # Keep database locks out of artifact/network I/O. A competing or
             # revoked import may leave a verified but unregistered snapshot; it
             # is never exposed as a candidate and is retained for reconciliation.
-            _authorize(session, claims, request.task_id, request.expected_task_revision, lock=True)
+            authorize_import(session, claims, request.task_id, request.expected_task_revision, lock=True)
             lineage.insert(
                 session,
                 candidate.origin.installation_id,
@@ -243,7 +243,7 @@ def get_import(
     if row is None:
         raise NotFoundError("Imported candidate not found")
     result = ImportedCandidate.model_validate(row.result)
-    actor = _authorize(session, claims, row.task_id, None, lock=False, allow_cancelled=True)
+    actor = authorize_import(session, claims, row.task_id, None, lock=False, allow_cancelled=True)
     user = task_repository.current_user(session, actor)
     if row.task_id is None and actor != row.owner_user_id and (user is None or user.role.strip().lower() != "admin"):
         raise ForbiddenError("Imported candidate access denied")

@@ -50,6 +50,7 @@ export interface HandoffRequest {
   revision: string;
   title: string;
   source: SourceInput | RepositoryInput;
+  conversion_model?: {name: string; versions: string[]};
   lineage?: ControlLineage | null;
   dataset: SourceInput | null;
   baseline: SourceInput | null;

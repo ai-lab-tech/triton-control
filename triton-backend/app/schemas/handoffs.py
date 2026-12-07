@@ -44,6 +44,7 @@ class HandoffRequest(Request):
     revision: str = Field(min_length=1, max_length=256)
     title: str = Field(min_length=1, max_length=200)
     source: S3Input | S3RepositoryInput
+    conversion_model: StartupModel | None = Field(default=None, exclude_if=lambda value: value is None)
     lineage: ControlLineage | None = None
     dataset: S3Input | None = None
     baseline: S3Input | None = None
@@ -53,6 +54,12 @@ class HandoffRequest(Request):
 
     @model_validator(mode="after")
     def lineage_origin(self) -> "HandoffRequest":
+        if self.conversion_model:
+            if not isinstance(self.source, S3RepositoryInput) or len(self.conversion_model.versions) != 1:
+                raise ValueError("Select one Triton model version from a repository handoff")
+            if self.source.model and (self.source.model.name != self.conversion_model.name
+                                      or not set(self.conversion_model.versions) <= set(self.source.model.versions)):
+                raise ValueError("The conversion model must belong to the selected source")
         if self.lineage and (self.origin != self.lineage.origin or not isinstance(self.source, S3RepositoryInput)):
             raise ValueError("MLflow handoffs require the logged-model origin and a repository source")
         return self

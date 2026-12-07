@@ -5268,6 +5268,181 @@
         }
       }
     },
+    "/api/preparation-tasks/{task_id}/version-preparation/predecessors": {
+      "get": {
+        "tags": [
+          "preparation"
+        ],
+        "summary": "Version Predecessors",
+        "operationId": "version_predecessors_api_preparation_tasks__task_id__version_preparation_predecessors_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
+                  "title": "Response Version Predecessors Api Preparation Tasks  Task Id  Version Preparation Predecessors Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/preparation-tasks/{task_id}/version-preparation/configuration": {
+      "post": {
+        "tags": [
+          "preparation"
+        ],
+        "summary": "Version Configuration",
+        "operationId": "version_configuration_api_preparation_tasks__task_id__version_preparation_configuration_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionSelection"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Version Configuration Api Preparation Tasks  Task Id  Version Preparation Configuration Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/preparation-tasks/{task_id}/version-preparation/candidates": {
+      "post": {
+        "tags": [
+          "preparation"
+        ],
+        "summary": "Register Version Candidate",
+        "operationId": "register_version_candidate_api_preparation_tasks__task_id__version_preparation_candidates_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssembleVersions"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Register Version Candidate Api Preparation Tasks  Task Id  Version Preparation Candidates Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/preparation/handoff-submission-policy": {
       "get": {
         "tags": [
@@ -9414,6 +9589,79 @@
         ],
         "title": "ArtifactSubjects"
       },
+      "AssembleVersions": {
+        "properties": {
+          "current_export": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Current Export"
+          },
+          "model": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$",
+            "title": "Model"
+          },
+          "predecessor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Origin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "predecessor_export": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Predecessor Export"
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Revision"
+          },
+          "include_previous": {
+            "type": "boolean",
+            "title": "Include Previous"
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$",
+            "title": "Version"
+          },
+          "triton_release": {
+            "type": "string",
+            "pattern": "^[0-9]{2}\\.[0-9]{2}$",
+            "title": "Triton Release"
+          },
+          "config": {
+            "type": "string",
+            "maxLength": 1048576,
+            "minLength": 1,
+            "title": "Config"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "current_export",
+          "model",
+          "expected_revision",
+          "include_previous",
+          "version",
+          "triton_release",
+          "config"
+        ],
+        "title": "AssembleVersions"
+      },
       "AttemptDTO": {
         "properties": {
           "id": {
@@ -10427,6 +10675,27 @@
           "candidate_digest": {
             "type": "string",
             "title": "Candidate Digest"
+          },
+          "models": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Models"
+          },
+          "previous_serving_candidate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Serving Candidate"
           },
           "created_at": {
             "type": "string",
@@ -13747,6 +14016,16 @@
               }
             ],
             "title": "Source"
+          },
+          "conversion_model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StartupModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "lineage": {
             "anyOf": [
@@ -18611,6 +18890,38 @@
             "type": "array",
             "title": "Models"
           },
+          "object_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Object Key"
+          },
+          "selected_versions": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Selected Versions"
+          },
+          "mlflow_model_uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mlflow Model Uri"
+          },
           "handoff_id": {
             "anyOf": [
               {
@@ -19917,6 +20228,55 @@
           "supportedTargets"
         ],
         "title": "ValidationManifest"
+      },
+      "VersionSelection": {
+        "properties": {
+          "current_export": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Export"
+          },
+          "model": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$",
+            "title": "Model"
+          },
+          "predecessor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Origin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "predecessor_export": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Predecessor Export"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "model"
+        ],
+        "title": "VersionSelection"
       },
       "WorkflowS3CredentialDTO": {
         "properties": {

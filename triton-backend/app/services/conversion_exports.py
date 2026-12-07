@@ -2,7 +2,7 @@
 
 import hashlib
 import time
-from typing import Any
+from typing import Any, BinaryIO
 from uuid import UUID
 
 from botocore.exceptions import BotoCoreError, ClientError
@@ -66,7 +66,7 @@ def verify_objects(store: ContextStore, request: ConversionExport, prefix: str, 
         if store.client.get_bucket_versioning(Bucket=store.bucket).get("Status") != "Enabled":
             raise BadRequestError("Select a versioned S3 bucket")
         for obj in request.objects:
-            _verify_object(store, obj, deadline)
+            read_verified_object(store, obj, deadline)
     except ClientError as exc:
         if exc.response.get("Error", {}).get("Code") in {"NoSuchKey", "NoSuchVersion", "404", "NotFound"}:
             raise ConflictError("Stored conversion object version is missing") from None
@@ -75,7 +75,7 @@ def verify_objects(store: ContextStore, request: ConversionExport, prefix: str, 
         raise ServiceUnavailableError("Conversion storage unavailable") from None
 
 
-def _verify_object(store: ContextStore, obj: ExportObject, deadline: float) -> None:
+def read_verified_object(store: ContextStore, obj: ExportObject, deadline: float, output: BinaryIO | None = None) -> None:
     if time.monotonic() >= deadline:
         raise ConflictError("Conversion verification timed out")
     response = store.client.get_object(Bucket=store.bucket, Key=obj.key, VersionId=obj.version_id)
@@ -85,11 +85,13 @@ def _verify_object(store: ContextStore, obj: ExportObject, deadline: float) -> N
             raise ConflictError("Stored conversion version or size differs")
         digest = hashlib.sha256()
         count = 0
-        for chunk in body.iter_chunks(chunk_size=1024**2):
+        while chunk := body.read(1024**2):
             count += len(chunk)
             if count > obj.size or time.monotonic() >= deadline:
                 raise ConflictError("Conversion verification limit exceeded")
             digest.update(chunk)
+            if output is not None:
+                output.write(chunk)
         if time.monotonic() >= deadline:
             raise ConflictError("Conversion verification timed out")
         if count != obj.size or digest.hexdigest() != obj.sha256:

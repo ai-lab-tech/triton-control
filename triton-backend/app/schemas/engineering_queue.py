@@ -11,6 +11,9 @@ class TaskSource(BaseModel):
     kind: str = "unavailable"
     revision: str | None = None
     models: list[str] = Field(default_factory=list)
+    object_key: str | None = None
+    selected_versions: dict[str, list[str]] = Field(default_factory=dict)
+    mlflow_model_uri: str | None = None
     handoff_id: UUID | None = None
     snapshot_id: UUID | None = None
     instance_id: int | None = None
@@ -36,6 +39,8 @@ class CandidateSummary(BaseModel):
     installation_id: str
     record_id: str
     candidate_digest: str
+    models: dict[str, list[str]] = Field(default_factory=dict)
+    previous_serving_candidate: str | None = None
     created_at: datetime
 
 class ConversionSummary(BaseModel):

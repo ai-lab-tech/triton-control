@@ -157,3 +157,20 @@ URLs, so those tests were exercised despite being skipped by default discovery.
 
 Explicit scientist submission and recipient notifications are documented in
 [Scientist handoffs](scientist-handoffs.md).
+
+## Preparing a subsequent serving version
+
+For a repository handoff, select the model and Triton version to convert when the
+captured repository contains multiple versions. The engineering task shows this
+selection alongside the scientist's source identity.
+
+In **Prepare serving versions**, select the new verified export. To reuse tuning,
+select a previous serving candidate and its saved conversion, then load and edit
+its configuration. You can load this configuration before the new conversion is
+ready, including from the workspace command **Edit Previous Serving Configuration**.
+The previous workspace can already have been deleted.
+
+Register the new version alone, or select **Also serve the predecessor versions**
+to package the selected versions together. Review the shared configuration and
+its version policy before registering. Select the registered candidate in the
+task's validation workflow and use its validation report for publication.

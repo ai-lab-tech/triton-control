@@ -87,7 +87,8 @@ def _reuse(
             original[name] = _selection(captured.source, captured.endpoint, captured.bucket, captured.key)
     if receipt.request.lineage:
         # Authorized storage relocation must not create a new source identity.
-        original["source"] = selectors["source"]
+        for location in ("endpoint", "bucket", "key"):
+            original["source"][location] = selectors["source"][location]
     if digest(original) != digest(selectors):
         raise ConflictError("Handoff source and revision already contain different content; submit a new revision")
     return receipt
@@ -142,6 +143,10 @@ def submit(session: Session, claims: dict[str, Any], request: HandoffRequest, *,
         if checkpoint:
             checkpoint(0)
         artifacts = source.files if isinstance(source, ResolvedRepository) else [source]
+        if request.conversion_model:
+            selected_folder = f"{request.conversion_model.name}/{request.conversion_model.versions[0]}/"
+            if not any(item.file.path.startswith(selected_folder) for item in artifacts):
+                raise BadRequestError("Selected conversion version is missing from the captured repository")
         total_bytes = sum(item.file.size for item in [*artifacts, dataset, baseline] if item is not None)
         if total_bytes > effective(session).max_input_gib * 1024**3:
             raise BadRequestError("Combined inputs exceed the configured workspace input size limit")

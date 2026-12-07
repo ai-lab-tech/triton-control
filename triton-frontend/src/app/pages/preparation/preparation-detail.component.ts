@@ -1,6 +1,6 @@
 import { PublishDestinationsComponent } from "../publication/publish-destinations.component";
 import { Component, DestroyRef, inject, signal } from "@angular/core";
-import { DatePipe, JsonPipe, NgTemplateOutlet } from "@angular/common";
+import { DatePipe, KeyValuePipe, JsonPipe, NgTemplateOutlet } from "@angular/common";
 import { FormsModule } from "@angular/forms";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
@@ -23,10 +23,14 @@ import { BuildsApiService, TaskBuild, buildLabel } from "../builds/builds-api.se
 import { mapApiErrorMessage } from "../../shared/api-error-message";
 import { TaskWorkspaceOptionsComponent } from "../handoffs/task-workspace-options.component";
 
+import { VersionPreparationComponent } from "./version-preparation.component";
+
 @Component({
   selector: "app-preparation-detail",
   standalone: true,
   imports: [
+    VersionPreparationComponent,
+    KeyValuePipe,
     PublishDestinationsComponent,
     DatePipe,
     JsonPipe,

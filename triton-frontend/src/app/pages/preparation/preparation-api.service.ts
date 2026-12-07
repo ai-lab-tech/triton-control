@@ -22,6 +22,9 @@ export interface QueueEntry {
     kind: string;
     revision: string | null;
     models: string[];
+    object_key?: string | null;
+    selected_versions?: Record<string, string[]>;
+    mlflow_model_uri?: string | null;
     snapshot_id: string | null;
     handoff_id: string | null;
     instance_id: number | null;
@@ -52,6 +55,8 @@ export interface Overview extends QueueEntry {
     installation_id: string;
     record_id: string;
     candidate_digest: string;
+    models?: Record<string, string[]>;
+    previous_serving_candidate?: string | null;
     created_at: string;
   }[];
 }

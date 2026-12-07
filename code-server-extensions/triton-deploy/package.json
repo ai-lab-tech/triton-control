@@ -133,6 +133,11 @@
         "icon": "$(plug)"
       },
       {
+        "command": "tritonControl.restoreTunedConfiguration",
+        "title": "Edit Previous Serving Configuration",
+        "category": "Triton Control"
+      },
+      {
         "command": "tritonControl.restoreConvertedModel",
         "title": "Restore Saved Conversion",
         "category": "Triton Control"

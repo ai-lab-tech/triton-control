@@ -3,7 +3,7 @@
 from typing import Any
 from uuid import UUID
 
-from sqlmodel import Session
+from sqlmodel import Session, col, select
 
 from app.db.entities import CandidateImportEntity, ServingCandidateEntity
 from app.exceptions import ConflictError
@@ -13,11 +13,17 @@ def find(session: Session, installation: str, record: str) -> CandidateImportEnt
     return session.get(CandidateImportEntity, (installation, record))
 
 
+def for_source(session: Session, installation: str, record: str) -> list[CandidateImportEntity]:
+    origin = col(CandidateImportEntity.result)["candidate"]["derived_from_snapshot"]["origin"]
+    return list(session.exec(select(CandidateImportEntity).where(
+        origin["installation_id"].as_string() == installation,
+        origin["record_id"].as_string() == record,
+    ).order_by(col(CandidateImportEntity.created_at), col(CandidateImportEntity.record_id))).all())
+
+
 def lock_candidate(session: Session, installation: str, record: str) -> None:
     # #25 insert/savepoint handles the absent-row race; lock its resulting row to
     # serialize receipts even when the candidate was published by another caller.
-    from sqlmodel import select
-
     session.exec(
         select(ServingCandidateEntity)
         .where(

@@ -13,6 +13,8 @@ from app.core.security import get_claims
 from app.db.database import get_session
 from app.schemas.task_workspaces import OpenTaskWorkspace, TaskWorkspaceDTO, WorkspaceSizing
 from app.services import conversion_exports, task_workspaces
+from app.services.builds.access import authenticate
+from app.services.candidates import task_versions
 
 router = APIRouter(prefix="/api/preparation", tags=["task-workspaces"])
 
@@ -78,3 +80,26 @@ def workspace_conversion_receipt(namespace: str, name: str, export_id: UUID, aut
     scheme, _, token = authorization.partition(" ")
     return conversion_exports.saved_receipt(session, namespace, name, token if scheme.lower() == "bearer" else "",
                                            export_id)
+
+
+def _version_workspace(session: Session, namespace: str, name: str, authorization: str) -> tuple[UUID, dict[str, Any]]:
+    scheme, _, token = authorization.partition(" ")
+    claims = authenticate(session, f"{namespace}/{name}", token if scheme.lower() == "bearer" else "")
+    return UUID(claims["build_task_id"]), claims
+
+
+@router.get("/version-preparation/{namespace}/{name}/predecessors", include_in_schema=False)
+@translate_app_errors
+def workspace_predecessors(namespace: str, name: str, authorization: str = Header(default=""),
+                           session: Session = Depends(get_session)) -> list[dict[str, Any]]:
+    task, claims = _version_workspace(session, namespace, name, authorization)
+    return task_versions.choices(session, claims, task)
+
+
+@router.post("/version-preparation/{namespace}/{name}/configuration", include_in_schema=False)
+@translate_app_errors
+def workspace_tuned_config(namespace: str, name: str, selection: task_versions.VersionSelection,
+                           authorization: str = Header(default=""), session: Session = Depends(get_session)
+                           ) -> dict[str, str]:
+    task, claims = _version_workspace(session, namespace, name, authorization)
+    return task_versions.configuration(session, claims, task, selection)

@@ -91,6 +91,27 @@ class RepositoryTests(HandoffFixture, unittest.TestCase):
         ])
         self.assertEqual(receipt.request.source, source)
 
+    def test_two_folder_mlflow_handoff_keeps_logged_model_and_selected_version_independent(self):
+        # Arrange
+        self.contents["repo/iris/2/model.onnx"] = b"retrained"
+        origin = {"installation_id": "lab", "record_id": "models:/m-training-18"}
+        request = self.repository_request(origin=origin, lineage={"origin": origin},
+                                          conversion_model={"name": "iris", "versions": ["2"]})
+
+        # Act
+        receipt = handoffs.submit(self.session, self.submitter, request)
+        from app.services.engineering_queue import overview
+        source = overview(self.session, self.engineer, receipt.task.id).source
+
+        # Assert
+        self.assertEqual(source.mlflow_model_uri, "models:/m-training-18")
+        self.assertEqual(source.selected_versions, {"iris": ["2"]})
+        self.assertTrue({"iris/1/model.onnx", "iris/2/model.onnx"} <= {f.file.path for f in receipt.source.files})
+        other = self.repository_request(origin=origin, lineage={"origin": origin},
+                                        conversion_model={"name": "iris", "versions": ["1"]})
+        with self.assertRaises(ConflictError):
+            handoffs.submit(self.session, self.submitter, other)
+
     def test_selected_models_and_versions_have_independent_idempotent_receipts(self):
         self.contents.update({
             "repo/iris/2/model.onnx": b"version two",

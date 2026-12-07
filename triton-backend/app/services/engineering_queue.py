@@ -36,10 +36,17 @@ def _entries(session: Session, claims: dict[str, Any], rows: list[TaskDTO]) -> l
             manifest = snapshot.manifest
             source = TaskSource(kind="experiment", revision=str(snapshot.id), snapshot_id=snapshot.id,
                                 instance_id=snapshot.instance_id,
-                                models=[model["name"] for model in manifest["request"]["models"]])
+                                models=[model["name"] for model in manifest["request"]["models"]],
+                                selected_versions={m["name"]: m["versions"] for m in manifest["request"]["models"]})
         elif handoff:
             request = handoff.payload["request"]
-            source = TaskSource(kind=request["source"]["kind"], revision=request["revision"], handoff_id=handoff.id)
+            model = request.get("conversion_model") or request["source"].get("model")
+            lineage = request.get("lineage")
+            source = TaskSource(kind=request["source"]["kind"], revision=request["revision"], handoff_id=handoff.id,
+                                object_key=handoff.payload["source"]["key"],
+                                models=[model["name"]] if model else [],
+                                selected_versions={model["name"]: model["versions"]} if model else {},
+                                mlflow_model_uri=lineage["origin"]["record_id"] if lineage else None)
         member = actor in eligible.get(task.assigned_team_id, set()) and role in {"admin", "member"}
         assigned = member and task.assignee_user_id == actor
         mutable = task.state != "cancelled" and role in {"admin", "member"}
@@ -73,9 +80,14 @@ def overview(session: Session, claims: dict[str, Any], task_id: UUID) -> TaskOve
     installation_policy.require("development_jobs")
     task = preparation.get_task(session, claims, task_id)
     entry = _entries(session, claims, [task])[0]
-    candidates = [CandidateSummary(installation_id=row.installation_id, record_id=row.record_id,
-                                   candidate_digest=row.candidate_digest, created_at=row.created_at)
-                  for row in repository.candidates(session, task_id)]
+    candidates = []
+    for row in repository.candidates(session, task_id):
+        previous = row.result.get("candidate", {}).get("previous_serving_candidate")
+        candidates.append(CandidateSummary(
+            installation_id=row.installation_id, record_id=row.record_id, candidate_digest=row.candidate_digest,
+            created_at=row.created_at, models={m["name"]: m["versions"] for m in row.result.get("models", [])},
+            previous_serving_candidate=f"{previous['installation_id']} / {previous['record_id']}" if previous else None,
+        ))
     conversions = [ConversionSummary.model_validate(row) for row in conversion_exports.statuses(session, task_id)]
     destination = publish_destinations.selected_name(session, task_id) if entry.actions.select_destination else None
     return TaskOverview(**entry.model_dump(), candidates=candidates, conversions=conversions,
