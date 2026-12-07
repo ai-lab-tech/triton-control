@@ -159,22 +159,11 @@
               @if (sourceKind === "s3_repository") {
                 <mat-form-field appearance="outline">
                   <mat-label>Model to convert (optional)</mat-label>
-                  <input
-                    matInput
-                    name="conversionModel"
-                    [(ngModel)]="conversionModel"
-                    [required]="!!conversionVersion"
-                  />
+                  <input matInput name="conversionModel" [(ngModel)]="conversionModel" [required]="!!conversionVersion" />
                 </mat-form-field>
                 <mat-form-field appearance="outline">
                   <mat-label>Triton version folder to convert</mat-label>
-                  <input
-                    matInput
-                    name="conversionVersion"
-                    [(ngModel)]="conversionVersion"
-                    pattern="[1-9][0-9]*"
-                    [required]="!!conversionModel"
-                  />
+                  <input matInput name="conversionVersion" [(ngModel)]="conversionVersion" pattern="[1-9][0-9]*" [required]="!!conversionModel" />
                 </mat-form-field>
               }
               <mat-form-field appearance="outline">

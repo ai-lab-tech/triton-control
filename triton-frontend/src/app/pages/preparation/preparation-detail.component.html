@@ -196,15 +196,11 @@
           }
           @if (item.source.object_key) {
             <dt>Captured source path</dt>
-            <dd>
-              <code>{{ item.source.object_key }}</code>
-            </dd>
+            <dd><code>{{ item.source.object_key }}</code></dd>
           }
           @if (item.source.mlflow_model_uri) {
             <dt>MLflow source</dt>
-            <dd>
-              <code>{{ item.source.mlflow_model_uri }}</code>
-            </dd>
+            <dd><code>{{ item.source.mlflow_model_uri }}</code></dd>
           }
           @for (model of item.source.models; track model) {
             @if (item.source.selected_versions?.[model]; as versions) {
