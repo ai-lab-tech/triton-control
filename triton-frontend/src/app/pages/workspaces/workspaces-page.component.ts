@@ -1,3 +1,4 @@
+import { GPU_REQUEST_HINT, validGpuCount } from "../../shared/gpu-request";
 import {
   Component,
   ElementRef,
@@ -57,6 +58,7 @@ type CodeServer = CodeServerDTO;
   templateUrl: "./workspaces-page.component.html",
 })
 export class WorkspacesPageComponent implements OnDestroy {
+  readonly gpuRequestHint = GPU_REQUEST_HINT;
   private static readonly statusPollIntervalMs = 3000;
   private static readonly deploymentNavigationPollIntervalMs = 1500;
   private static readonly handledDeploymentNavigationKey =
@@ -88,7 +90,7 @@ export class WorkspacesPageComponent implements OnDestroy {
   storageSize = "20Gi";
   cpu = "";
   memoryGi: number | null = null;
-  gpuCount: string | number = "";
+  gpuCount: number | null = null;
   imageHasCodeServer = false;
   installHfBuilder = true;
   installMlflow = true;
@@ -265,6 +267,10 @@ export class WorkspacesPageComponent implements OnDestroy {
   }
 
   async create(): Promise<void> {
+    if (!validGpuCount(this.gpuCount)) {
+      this.setMessage("GPU count must be a non-negative whole number.", "error");
+      return;
+    }
     if (!this.canCreate()) {
       this.setMessage(
         this.hasValidMemoryGi()
@@ -288,7 +294,7 @@ export class WorkspacesPageComponent implements OnDestroy {
         cpu_limit: this.cpu.trim() || undefined,
         memory: this.memoryQuantity() || undefined,
         memory_limit: this.memoryQuantity() || undefined,
-        gpu_count: this.parseGpuCount(),
+        gpu_count: this.gpuCount || undefined,
 
         image_has_code_server: this.imageHasCodeServer,
         install_hf_builder: this.installHfBuilder,
@@ -331,12 +337,6 @@ export class WorkspacesPageComponent implements OnDestroy {
     const name = typeof maybe.name === "string" ? maybe.name.toLowerCase() : "";
     const message = typeof maybe.message === "string" ? maybe.message.toLowerCase() : "";
     return name.includes("canceled") || message.includes("canceled");
-  }
-
-  private parseGpuCount(): number | undefined {
-    const raw = typeof this.gpuCount === "number" ? String(this.gpuCount) : this.gpuCount;
-    const parsed = Number.parseInt((raw || "").trim(), 10);
-    return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
   }
 
   private memoryQuantity(): string {
@@ -406,6 +406,7 @@ export class WorkspacesPageComponent implements OnDestroy {
     return (
       this.name.trim().length > 0 &&
       this.image.trim().length > 0 &&
+      validGpuCount(this.gpuCount) &&
       this.hasValidMemoryGi() &&
       !this.saving()
     );

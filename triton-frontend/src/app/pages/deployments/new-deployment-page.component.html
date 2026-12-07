@@ -362,7 +362,7 @@
           <div class="form-grid split">
             <div class="form-row">
               <label class="field-label" for="deployment-gpu-count">GPU count</label>
-              <mat-form-field appearance="outline">
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
                 <input
                   id="deployment-gpu-count"
                   matInput
@@ -372,6 +372,7 @@
                   [(ngModel)]="gpuCount"
                   placeholder="0"
                 />
+                <mat-hint>{{ gpuRequestHint }}</mat-hint>
               </mat-form-field>
             </div>
             <div class="form-row">

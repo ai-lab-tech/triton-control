@@ -6,7 +6,7 @@ import re
 from typing import List, Literal, Optional
 
 from packaging.version import InvalidVersion, Version
-from pydantic import field_validator
+from pydantic import NonNegativeInt, field_validator
 from sqlmodel import SQLModel
 
 
@@ -27,7 +27,7 @@ class CreateCodeServerRequest(SQLModel):
     cpu_limit: Optional[str] = None
     memory: Optional[str] = None
     memory_limit: Optional[str] = None
-    gpu_count: Optional[int] = None
+    gpu_count: Optional[NonNegativeInt] = None
     dockerconfigjson: Optional[str] = None
     image_has_code_server: bool = False
     install_hf_builder: bool = True

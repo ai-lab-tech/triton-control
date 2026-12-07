@@ -54,8 +54,6 @@ class OpenTaskWorkspace(Request):
     def local_registry_only(self) -> "OpenTaskWorkspace":
         if self.workspace.dockerconfigjson:
             raise ValueError("Use the installation registry configuration, not inline credentials")
-        if self.workspace.gpu_count is not None and self.workspace.gpu_count < 0:
-            raise ValueError("GPU count must be zero or greater")
         return self
 
 

@@ -207,7 +207,7 @@
                 </div>
                 <div class="form-row">
                   <label class="field-label" for="code-server-gpu">GPU count</label>
-                  <mat-form-field appearance="outline">
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
                     <input
                       id="code-server-gpu"
                       matInput
@@ -217,6 +217,7 @@
                       [(ngModel)]="gpuCount"
                       placeholder="0"
                     />
+                    <mat-hint>{{ gpuRequestHint }}</mat-hint>
                   </mat-form-field>
                 </div>
               </div>

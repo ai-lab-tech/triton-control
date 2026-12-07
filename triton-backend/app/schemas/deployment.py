@@ -18,7 +18,7 @@ from typing import Any, List, Literal, Optional
 from urllib.parse import urlsplit
 
 from packaging.requirements import Requirement
-from pydantic import field_validator, model_validator
+from pydantic import NonNegativeInt, field_validator, model_validator
 from sqlmodel import Field, SQLModel
 
 from app.schemas.control_lineage import ControlLineage
@@ -75,7 +75,7 @@ class CreateDeploymentRequest(DeploymentAccessRequest):
     example_request: Optional[dict[str, Any]] = None
     allow_metrics: bool = True
     requirements_txt: Optional[str] = None
-    gpu_count: Optional[int] = None
+    gpu_count: Optional[NonNegativeInt] = None
     cpu: Optional[str] = None
     cpu_limit: Optional[str] = None
     memory: Optional[str] = None

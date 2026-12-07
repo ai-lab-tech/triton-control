@@ -1,3 +1,4 @@
+import { GPU_REQUEST_HINT, validGpuCount } from "../../shared/gpu-request";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { AuthStore } from "../../shared/auth/auth.store";
@@ -67,6 +68,7 @@ const DEFAULT_GPU_COUNT = 0;
   templateUrl: "./new-deployment-page.component.html",
 })
 export class NewDeploymentPageComponent {
+  readonly gpuRequestHint = GPU_REQUEST_HINT;
   private readonly router = inject(Router);
   private readonly deploymentsApi = inject(DeploymentsService);
   private readonly http = inject(HttpClient);
@@ -221,8 +223,12 @@ export class NewDeploymentPageComponent {
 
   resourcesStatus(): { label: string; tone: "neutral" | "ok" | "warn" | "error"; detail: string } {
     const gpu = this.gpuCount ?? 0;
-    if (gpu < 0) {
-      return { label: "Invalid", tone: "error", detail: "GPU count cannot be negative" };
+    if (!validGpuCount(gpu)) {
+      return {
+        label: "Invalid",
+        tone: "error",
+        detail: "GPU count must be a non-negative whole number.",
+      };
     }
     if (!this.hasValidMemoryGi()) {
       return { label: "Invalid", tone: "error", detail: "Memory must be a whole Gi number" };
@@ -394,14 +400,9 @@ export class NewDeploymentPageComponent {
               !!this.basicAuthPassword &&
               this.ingressScheme === "https")))) &&
       this.hasValidMemoryGi() &&
-      this.hasValidGpuCount() &&
+      validGpuCount(this.gpuCount) &&
       !this.deploying()
     );
-  }
-
-  private hasValidGpuCount(): boolean {
-    const value = this.gpuCount ?? 0;
-    return value >= 0 && Number.isInteger(value);
   }
 
   private setMessage(message: string, tone: "info" | "success" | "error"): void {

@@ -1,3 +1,4 @@
+import { GPU_REQUEST_HINT } from "../../shared/gpu-request";
 import { Component, input, linkedSignal, output } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { MatButtonModule } from "@angular/material/button";
@@ -42,7 +43,7 @@ import { TaskWorkspaceOptions, WorkspaceSizing } from "./handoffs-api.service";
           <mat-label>Workspace image</mat-label>
           <input matInput [(ngModel)]="draft().image" [disabled]="busy()" required />
         </mat-form-field>
-        <mat-form-field appearance="outline">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
           <mat-label>GPU count</mat-label>
           <input
             matInput
@@ -53,7 +54,7 @@ import { TaskWorkspaceOptions, WorkspaceSizing } from "./handoffs-api.service";
             [disabled]="busy()"
             required
           />
-          <mat-hint>Use 0 for CPU only.</mat-hint>
+          <mat-hint>{{ gpuRequestHint }}</mat-hint>
         </mat-form-field>
         <mat-form-field appearance="outline">
           <mat-label>CPU cores (optional)</mat-label>
@@ -112,6 +113,7 @@ import { TaskWorkspaceOptions, WorkspaceSizing } from "./handoffs-api.service";
   `,
 })
 export class TaskWorkspaceOptionsComponent {
+  readonly gpuRequestHint = GPU_REQUEST_HINT;
   readonly sizing = input.required<WorkspaceSizing>();
   readonly busy = input(false);
   readonly confirmOptions = output<TaskWorkspaceOptions | undefined>();

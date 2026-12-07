@@ -26,6 +26,26 @@ Members and admins can additionally perform write workflows.
 If an expected instance is missing, an administrator must assign that instance
 to the user account.
 
+## Request GPU capacity
+
+When creating a workspace or serving deployment, enter the number of GPU resources
+each pod needs in **GPU count**. Use zero for a CPU-only workload. A deployment
+with two replicas requesting one GPU each needs two GPU resources in total.
+Each replica can run on a different node, but a single pod requesting two GPUs
+must fit on one eligible node.
+
+Triton Control uses on-demand pod scheduling. The request has no start time or
+duration and creates no team entitlement. Before submitting, check with your
+cluster administrator for namespace quota and eligible node sizes. Quota headroom
+does not guarantee that any node currently has enough free GPUs.
+
+If admission allows the pod but GPUs are busy, Kubernetes keeps it **Pending**
+and retries scheduling as capacity changes. Look for an **Insufficient nvidia.com/gpu**
+scheduling event. There is no guaranteed start time. If a namespace quota prevents
+pod creation, the workload controller reports a quota error. Reduce the request
+or ask the administrator to adjust the quota. GPU capacity becomes available
+again when the consuming pod terminates.
+
 ## Account Activation and Password Recovery
 
 For local authentication, administrators do not assign an initial password.

@@ -57,6 +57,21 @@ describe("NewDeploymentPageComponent", () => {
     return fixture;
   }
 
+  it("shows a fractional GPU request as invalid and prevents deployment", async () => {
+    // Arrange
+    const component = createComponent().componentInstance;
+    component.deploymentName = "gpu-request";
+    component.gpuCount = 1.5;
+    const api = TestBed.inject(DeploymentsService);
+
+    // Act
+    await component.deploy();
+
+    // Assert
+    expect(component.resourcesStatus().tone).toBe("error");
+    expect(api.createDeploymentApiDeploymentsPost).not.toHaveBeenCalled();
+  });
+
   it("retains the request key after a lost response and recovers the instance after reload", async () => {
     const component = createComponent([{ id: 1 }]).componentInstance;
     component.deploymentName = "retry-example";

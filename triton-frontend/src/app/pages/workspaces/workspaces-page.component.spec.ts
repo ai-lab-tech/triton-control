@@ -358,6 +358,22 @@ describe("WorkspacesPageComponent", () => {
     expect(codeServersApi.createCodeServerApiDevelopmentPost).toHaveBeenCalled();
   });
 
+  for (const count of [-1, 1.5]) {
+    it(`rejects a workspace request for ${count} GPUs before submission`, async () => {
+      // Arrange
+      const component = TestBed.createComponent(WorkspacesPageComponent).componentInstance;
+      component.gpuCount = count;
+
+      // Act
+      await component.create();
+
+      // Assert
+      expect(component.canCreate()).toBeFalse();
+      expect(component.message()).toContain("GPU count");
+      expect(codeServersApi.createCodeServerApiDevelopmentPost).not.toHaveBeenCalled();
+    });
+  }
+
   it("Create_GpuCountAsNumber_SendsParsedGpuCount", async () => {
     // Arrange
     const fixture = TestBed.createComponent(WorkspacesPageComponent);
