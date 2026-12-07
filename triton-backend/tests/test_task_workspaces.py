@@ -107,7 +107,7 @@ class TaskWorkspaceTests(HandoffFixture, unittest.TestCase):
         provider.get_object.side_effect = lambda **args: {
             "VersionId": args["VersionId"],
             "ContentLength": 5,
-            "Body": SimpleNamespace(iter_chunks=lambda **_: [b"model"], close=lambda: None),
+            "Body": io.BytesIO(b"model"),
         }
         backend.return_value.__enter__.return_value = conversion_exports.ContextStore(provider, "models")
         return backend
