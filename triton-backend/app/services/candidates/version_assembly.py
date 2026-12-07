@@ -2,6 +2,7 @@
 
 import hashlib
 import io
+import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,7 +10,7 @@ from typing import Any
 
 from botocore.exceptions import BotoCoreError, ClientError
 
-from app.exceptions import ConflictError, ForbiddenError, ServiceUnavailableError
+from app.exceptions import BadRequestError, ConflictError, ForbiddenError, ServiceUnavailableError
 from app.schemas.lineage import FileEntry, InventoryV1
 from app.services.builds.contexts_storage import ContextStore
 from app.services.candidates.artifacts import ArtifactSource, CapturedSource, CaptureLimits, safe_path
@@ -156,12 +157,22 @@ class VersionAssembly(ArtifactSource):
 
     def capture(self, destination: Path, limits: CaptureLimits) -> CapturedSource:
         deadline = time.monotonic() + limits.deadline_seconds
-        for path, (source, obj) in self.sources.items():
-            target = destination / safe_path(path, limits)
+        # The importer owns this private temporary directory. Apply the same
+        # containment check to receipt paths and to the reviewed configuration.
+        root = destination.resolve(strict=True)
+
+        def target_for(relative: str) -> Path:
+            path = root / safe_path(relative, limits)
+            resolved = os.path.realpath(path)
+            if not resolved.startswith(str(root) + os.sep) or Path(resolved) != path:
+                raise BadRequestError("Assembly output must stay inside the staging directory")
+            target = Path(resolved)
             target.parent.mkdir(parents=True, exist_ok=True)
-            with target.open("xb") as output:
+            return target
+
+        for path, (source, obj) in self.sources.items():
+            with target_for(path).open("xb") as output:
                 source.read(obj, output, deadline)
-        config = destination / self.config_path
-        config.parent.mkdir(parents=True, exist_ok=True)
-        config.write_bytes(self.config)
+        with target_for(self.config_path).open("xb") as output:
+            output.write(self.config)
         return CapturedSource(self.inventory, {"kind": "verified-conversions", "exports": self.exports})

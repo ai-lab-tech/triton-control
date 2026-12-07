@@ -9,7 +9,7 @@ import time
 import unittest
 from contextlib import ExitStack, nullcontext
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
@@ -18,13 +18,14 @@ from botocore.exceptions import ClientError
 from cryptography.fernet import Fernet
 
 from app.core.canonical import inventory_digest
-from app.exceptions import ConflictError, ForbiddenError
+from app.exceptions import BadRequestError, ConflictError, ForbiddenError
 from app.repositories import conversion_exports, preparation
 from app.services import engineering_queue
 from app.services.builds.contexts_storage import ContextStore
 from app.services.candidate_validation.workspace import Evaluation, SharedInputs, resolve
 from app.services.candidates.artifacts import CaptureLimits
 from app.services.candidates.task_versions import AssembleVersions, assemble, choices, configuration
+from app.services.candidates.version_assembly import SavedModel, VersionAssembly
 from app.services.conversion_exports import ConversionExport, verify_objects
 from app.services.materialization.s3 import VersionedS3
 from app.services.publication.models import promote_models
@@ -50,6 +51,32 @@ class TritonPythonModel:
             pb.Tensor("y", pb.get_input_tensor_by_name(req, "x").as_numpy() + OFFSET)
         ]) for req in requests]
 """
+
+
+class AssemblyStagingTests(unittest.TestCase):
+    def test_capture_rejects_redirected_model_and_config_outputs(self):
+        for redirected in ("iris/2", "iris/config.pbtxt"):
+            with self.subTest(redirected=redirected), tempfile.TemporaryDirectory() as directory:
+                # Arrange
+                root = Path(directory)
+                staging = root / "staging"
+                (staging / "iris").mkdir(parents=True)
+                outside = root / "outside"
+                outside.mkdir()
+                (staging / redirected).symlink_to(outside if redirected == "iris/2" else outside / "config.pbtxt")
+                source = Mock(spec=SavedModel)
+                source.files = {"iris/2/model.py": Mock(size=0, sha256="0" * 64)}
+                source.receipt = {}
+                source.config.return_value = CONFIG.encode()
+                limits = CaptureLimits()
+                assembly = VersionAssembly(source, None, "iris", "2", CONFIG.encode(), "26.06", limits)
+
+                # Act
+                with self.assertRaises(BadRequestError):
+                    assembly.capture(staging, limits)
+
+                # Assert
+                self.assertEqual(list(outside.iterdir()), [])
 
 
 class VersionStorage(MemoryS3):
