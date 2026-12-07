@@ -24,6 +24,7 @@ async function setValidationContext(vscode) {
     // Standalone workspaces have no verified task manifest.
   }
   await vscode.commands.executeCommand("setContext", "tritonControl.taskWorkspace", assigned);
+  return assigned;
 }
 
 function registerServingBuild(context, vscode) {
@@ -176,6 +177,78 @@ function registerServingBuild(context, vscode) {
     output.show(true);
     output.appendLine([plan.model_location, plan.metadata_location, plan.ref, ...plan.startup_args].filter(Boolean).join("\n"));
   }
+  async function publishModel() {
+    const { connection, taskId } = await scope();
+    const base = `/api/publish-destinations/tasks/${taskId}`;
+    const route = `/api/preparation-tasks/${taskId}/workspace-validation`;
+    const validation = await request(connection, route);
+    const models = validation.choices.map(choice => ({
+      label: choice.manifest.startup.models.map(m => m.name + " v" + m.versions.join(", ")).join(" · "),
+      description: choice.label, detail: choice.manifest.image, choice,
+    }));
+    if (!models.length) {
+      await vscode.window.showInformationMessage(validation.missing.join(" ") || "Save a model candidate to this task first.");
+      return;
+    }
+    const model = models.length === 1 ? models[0] : await vscode.window.showQuickPick(models, {title: "Publish model"});
+    if (!model) return;
+    const evidence = validation.attempts?.find(attempt => attempt.id === model.choice.passingAttempt)?.result;
+    if (!model.choice.passingAttempt || (evidence && !(Date.parse(evidence.envelope?.validUntil) > Date.now()))) {
+      const action = await vscode.window.showInformationMessage(`${model.label} needs a current validation before publication.`, "Validate and continue");
+      if (!action) return;
+      const verified = await vscode.window.withProgress({
+        location: vscode.ProgressLocation.Notification, title: "Validating " + model.label, cancellable: true,
+      }, async (_, cancellation) => {
+        const stateKey = "publish.validation." + taskId + "." + model.choice.identity;
+        const key = context.workspaceState.get(stateKey) || crypto.randomUUID();
+        await context.workspaceState.update(stateKey, key);
+        const run = await request(connection, route, {method: "POST", body: {identity: model.choice.identity}, key});
+        while (!disposed && !cancellation.isCancellationRequested) {
+          const latest = await request(connection, route);
+          const choice = latest.choices.find(c => c.identity === model.choice.identity);
+          const attempt = latest.attempts.find(a => a.id === run.id);
+          if (!choice || !attempt || ["succeeded", "failed", "cancelled"].includes(attempt.state)) {
+            await context.workspaceState.update(stateKey, undefined);
+            if (choice?.passingAttempt === run.id && attempt?.result.envelope) return choice;
+            throw new Error("Publication stopped. Inspect the validation result and the installation's validation signing key.");
+          }
+          await new Promise(resolve => setTimeout(resolve, 3000));
+        }
+      });
+      if (!verified) return;
+      model.choice = verified;
+    }
+    const state = await request(connection, base + "/choices");
+    const destinations = state.destinations.map(d => ({label: d.name, id: d.id}));
+    if (!destinations.length) {
+      await vscode.window.showInformationMessage("Ask your administrator to add a publish destination for this team.");
+      return;
+    }
+    let destination = destinations.find(d => d.id === state.selected) || (destinations.length === 1 && destinations[0]);
+    while (true) {
+      destination ||= await vscode.window.showQuickPick(destinations, {title: "Publish to"});
+      if (!destination) return;
+      const preview = await request(connection, base + "/preview/" + destination.id);
+      if (destination.id !== state.selected) {
+        const action = await vscode.window.showInformationMessage(`Publish ${model.label} to ${destination.label}?`, {
+          modal: true, detail: [model.detail, preview.model_location, preview.metadata_location, preview.ref].filter(Boolean).join("\n"),
+        }, "Publish", ...(destinations.length > 1 ? ["Change destination"] : []));
+        if (action === "Change destination") { destination = undefined; continue; }
+        if (action !== "Publish") return;
+        await request(connection, base + "/selection", {method: "PUT", body: {destination_id: destination.id}});
+      }
+      const result = await vscode.window.withProgress({
+        location: vscode.ProgressLocation.Notification, title: "Publishing " + model.label,
+      }, () => request(connection, base + "/publish", {method: "POST", body: {
+        identity: model.choice.identity, attempt: model.choice.passingAttempt, destination_revision: preview.destination_revision,
+      }}));
+      output.appendLine(`Published ${model.label}: ${result.release_link}`);
+      if (await vscode.window.showInformationMessage(`Published ${model.label} to ${destination.label}.`, "Copy release link")) {
+        await vscode.env.clipboard.writeText(result.release_link);
+      }
+      return;
+    }
+  }
   async function validateModel() {
     const { connection, taskId } = await scope();
     const route = `/api/preparation-tasks/${taskId}/workspace-validation`;
@@ -210,6 +283,7 @@ function registerServingBuild(context, vscode) {
   const guard = fn => async (...args) => { try { await fn(...args); } catch (error) { await vscode.window.showErrorMessage(error.message); } };
   context.subscriptions.push(output,
     vscode.commands.registerCommand("tritonControl.buildServingImage", guard(start)),
+    vscode.commands.registerCommand("tritonControl.publishModel", guard(publishModel)),
     vscode.commands.registerCommand("tritonControl.choosePublishDestination", guard(chooseDestination)),
     vscode.commands.registerCommand("tritonControl.validateModel", guard(validateModel)),
     vscode.commands.registerCommand("tritonControl.inspectServingBuilds", guard(inspect)),

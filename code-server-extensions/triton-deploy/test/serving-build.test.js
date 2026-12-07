@@ -502,3 +502,50 @@ test("task workspace selects an authorized destination without requesting writer
   ]);
   assert.match(output[0], /model-control-mode=none/);
 });
+
+for (const action of ["Saved destination", "Validate first", "Publish", undefined]) {
+  test("Publish model " + (action || "cancel"), async t => {
+    const task = crypto.randomUUID(), destination = crypto.randomUUID();
+    const calls = [], copied = [], commands = new Map(), subscriptions = [];
+    const release = "s3://releases/iris.json?versionId=v7";
+    const server = http.createServer(async (req, res) => {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      const route = req.url.split("/").pop();
+      calls.push({route, body: body && JSON.parse(body)});
+      const needsValidation = action === "Validate first" && calls.length === 1;
+      const responses = {
+        "workspace-validation": req.method === "POST" ? {id: "report"} : {
+          attempts: needsValidation ? [] : [{id: "report", state: "succeeded", result: {envelope: {validUntil: "2099-01-01T00:00:00Z"}}}], choices: [{identity: "manifest", passingAttempt: needsValidation ? null : "report", label: "Iris",
+          manifest: {image: "runtime", startup: {models: [{name: "iris", versions: ["7"]}]}}}]},
+        choices: {selected: ["Saved destination", "Validate first"].includes(action) ? destination : null, destinations: [{id: destination, name: "Production"}]},
+        [destination]: {destination_revision: "revision", model_location: "s3://models/iris", metadata_location: "s3://releases"},
+        selection: {}, publish: {release_link: release},
+      };
+      res.end(JSON.stringify(responses[route]));
+    });
+    await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+    t.after(() => new Promise(resolve => server.close(resolve)));
+    workspaceEnvironment(t, `http://127.0.0.1:${server.address().port}/api/development/workspace-s3-profiles/dev/task`);
+    t.mock.method(fs, "readFile", async () => JSON.stringify({task_id: task}));
+    const vscode = {commands: {registerCommand(name, fn) { commands.set(name, fn); return {dispose() {}}; }},
+      ProgressLocation: {Notification: 1}, env: {clipboard: {writeText: text => copied.push(text)}},
+      window: {createOutputChannel: () => ({dispose() {}, appendLine() {}}), showErrorMessage: assert.fail,
+        withProgress: (_, fn) => fn({}, {isCancellationRequested: false}), showInformationMessage: async (message, options) => {
+          if (options === "Validate and continue") return options;
+          if (!options.modal) return "Copy release link";
+          assert.notEqual(action, "Saved destination");
+          assert.match(message, /iris v7 to Production/);
+          assert.match(options.detail, /s3:\/\/releases/);
+          return action;
+        }}};
+    require("../serving-build").registerServingBuild({subscriptions, workspaceState: {get() {}, async update() {}}}, vscode);
+    t.after(() => subscriptions.forEach(item => item.dispose()));
+
+    await commands.get("tritonControl.publishModel")();
+
+    assert.deepEqual(copied, action ? [release] : []);
+    assert.deepEqual(calls.filter(c => c.route === "publish").map(c => c.body), action
+      ? [{identity: "manifest", attempt: "report", destination_revision: "revision"}] : []);
+  });
+}

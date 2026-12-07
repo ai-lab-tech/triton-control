@@ -86,6 +86,15 @@ def add_event(
     )
 
 
+def publication_receipt(session: Session, task_id: UUID, request_id: str) -> dict[str, Any] | None:
+    event = session.exec(select(PreparationTaskEventEntity).where(
+        PreparationTaskEventEntity.task_id == task_id,
+        PreparationTaskEventEntity.action == "published",
+        col(PreparationTaskEventEntity.changes)["request"].as_string() == request_id,
+    )).first()
+    return event.changes if event else None
+
+
 def events(session: Session, task_id: UUID, limit: int, offset: int) -> list[PreparationTaskEventEntity]:
     return list(
         session.exec(

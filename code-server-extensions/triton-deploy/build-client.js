@@ -37,7 +37,7 @@ function buildErrorMessage(status, chunks) {
 }
 function request(connection, route, { method = "GET", body, key } = {}) {
   const validation = /^\/api\/preparation-tasks\/[a-f0-9-]{36}\/workspace-validation$/.test(route);
-  const destination = /^\/api\/publish-destinations\/tasks\/[a-f0-9-]{36}\/(choices|selection)$/.test(route);
+  const destination = /^\/api\/publish-destinations\/tasks\/[a-f0-9-]{36}\/(choices|selection|publish|preview\/[a-f0-9-]{36})$/.test(route);
   if (!destination && !validation && !/^\/api\/(builds|build-contexts)([/?]|$)/.test(route)) throw new Error("Invalid build API route.");
   const url = new URL(connection.endpoint + route);
   const binary = Buffer.isBuffer(body);
@@ -54,14 +54,27 @@ function request(connection, route, { method = "GET", body, key } = {}) {
       res.on("error", () => reject(Object.assign(new Error("Build response interrupted."), { retryable: true })));
       res.on("end", () => {
         if (res.statusCode < 200 || res.statusCode >= 300) {
-          const error = new Error(validation ? `Validation request failed (HTTP ${res.statusCode}). Refresh the task and check your assignment.` : buildErrorMessage(res.statusCode, chunks));
+          let publicationMessage;
+          if (destination) {
+            let detail;
+            try { detail = JSON.parse(Buffer.concat(chunks).toString("utf8")).detail; } catch {}
+            const messages = new Set([
+              "Validate this model again before publishing.", "The destination changed. Review it again.",
+              "Configure the validation signing key and validate this model again.",
+              "Validation evidence expired. Validate this model again.",
+              "Configure a development S3 profile for the tested repository.",
+              "Publication failed. Check destination access, versioning and model verification before retrying.",
+            ]);
+            publicationMessage = messages.has(detail) ? detail : `Publication request failed (HTTP ${res.statusCode}). Check your task assignment and destination.`;
+          }
+          const error = new Error(publicationMessage || (validation ? `Validation request failed (HTTP ${res.statusCode}). Refresh the task and check your assignment.` : buildErrorMessage(res.statusCode, chunks)));
           error.status = res.statusCode; reject(error); return;
         }
         try { resolve(JSON.parse(Buffer.concat(chunks).toString("utf8"))); }
         catch { reject(new Error("Invalid build response.")); }
       });
     });
-    const timer = setTimeout(() => req.destroy(new Error("Build request timed out. Refresh before resubmitting.")), binary ? 120000 : 15000);
+    const timer = setTimeout(() => req.destroy(new Error("Build request timed out. Refresh before resubmitting.")), route.endsWith("/publish") ? 600000 : binary ? 120000 : 15000);
     req.on("close", () => clearTimeout(timer));
     req.on("error", () => reject(Object.assign(
       new Error("Build connection failed. Check connectivity and refresh before resubmitting."), { retryable: true },

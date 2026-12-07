@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, m
 from typing_extensions import Self
 
 from app.schemas.certificates import validate_ca_certificate
+from app.schemas.lineage import Digest
 from app.schemas.serving_metadata import GitRef, Name, Path, Uri
 
 
@@ -117,7 +118,14 @@ class Choices(Contract):
     can_manage: bool
 
 
+class WorkspacePublish(Contract):
+    identity: Digest
+    attempt: str = Field(min_length=1, max_length=64)
+    destination_revision: Digest
+
+
 class Preview(Contract):
+    destination_revision: Digest | None = None
     target: Name | None = None
     model_location: str
     metadata_location: str

@@ -4,13 +4,15 @@
 
 1. In **S3 Profiles**, create a **Publication only** profile with a dedicated HTTPS publisher key. Open **Settings → Publish destinations → Add destination**. Enter a name, confirm the team and choose an **S3 profile** for the model files.
 2. Under **Release metadata**, keep S3 or choose a saved Git profile and branch. Create GitHub or GitLab profiles under **Git Profiles** with the repository URL, token and optional private CA.
-3. Choose **Save destination** to verify write access. In the task, select **Choose publish destination → Use destination and preview**. In code-server, use **Choose publish destination**.
+3. Choose **Save destination** to verify write access. In the task, select **Choose publish destination → Use destination and preview**. In a task workspace, click **Publish model**. On first use, choose a destination and confirm it. Later clicks reuse the saved destination. If a model needs a new test, **Validate and continue** resumes publication when it passes. Use **Copy release link** to share the published version. The task history retains the link.
 
-Choosing a destination saves the task selection and previews the paths. Use the publisher's `task` command to resolve the current selection and check task access before transferring the release. Under **Storage folders**, set the optional **Release target name** to the name in the frozen target document (for example, `iris-classifier`). Reuse that name for subsequent versions. Without a configured name the preview shows `<target-name>`, and the publisher uses the frozen document’s name.
+Choosing a destination saves the task selection and previews the paths. Use the publisher's `task` command to resolve the current selection and check task access before transferring the release. Under **Storage folders**, set the optional **Release target name** to the name in the frozen target document (for example, `iris-classifier`). Reuse that name for subsequent versions. Workspace publication defaults to a task-specific target name. The CLI uses the target name in its frozen bundle.
 
 On upgrade, S3 profiles previously linked to publication become publication-only. Revoke their old keys at the storage provider, replace them with dedicated publisher keys and remove old workflow secrets. Previously issued credentials remain usable until revoked.
 
 Profiles in use show **Publish destination**. Rotate credentials under **S3 Profiles** or **Git Profiles → Update token**. Back up `S3_SECRET_ENCRYPTION_KEY` with the database.
+
+The development Helm installation creates a persistent validation signing key when a validation namespace is configured. Back up the validation-signer Secret. The controller signs passing reports with a one-day validity. For installations outside Helm, mount a hex-encoded 32-byte Ed25519 seed at `TRITON_VALIDATION_SIGNING_KEY_FILE`. Production manages trust in the corresponding public key independently. The development S3 profile must grant access to the repository used by validation.
 
 ## Publisher requirements
 

@@ -8,6 +8,7 @@ from pydantic import SecretStr, ValidationError
 from sqlmodel import Session
 
 from app.core import installation_policy
+from app.core.canonical import digest
 from app.core.crypto import decrypt_secret, encrypt_secret
 from app.core.identity import require_user_entity
 from app.db.entities import PublishConnectionEntity, PublishDestinationEntity, S3ProfileEntity
@@ -267,12 +268,18 @@ def save(session: Session, claims: Claims, data: DestinationInput, key: UUID | N
 
 
 def select_destination(session: Session, claims: Claims, task_id: UUID, key: UUID) -> Preview:
+    preview = preview_destination(session, claims, task_id, key)
+    registry.select_destination(session, task_id, key)
+    return preview
+
+
+def preview_destination(session: Session, claims: Claims, task_id: UUID, key: UUID) -> Preview:
     allowed = choices(session, claims, task_id, lock=True)
     selected = next((item for item in allowed.destinations if item.id == key), None)
     if not selected:
         raise ForbiddenError("Ask the assigned team administrator for this destination")
     target = selected.target_name
-    filename = target_document_name(target or "<target-name>")
+    filename = target_document_name(target or "task-" + task_id.hex)
     metadata = selected.metadata
     if metadata:
         metadata_uri = "/".join(filter(None, ("s3://" + metadata.bucket, metadata.prefix, filename)))
@@ -280,8 +287,9 @@ def select_destination(session: Session, claims: Claims, task_id: UUID, key: UUI
         metadata_uri = registry.connection(session, selected.metadata_connection).endpoint + " · " + filename
     else:
         raise BadRequestError("Select a saved Git profile for release metadata")
-    registry.select_destination(session, task_id, key)
+    revision = digest(_plan(session, selected).model_dump(mode="json"))
     return Preview(
+        destination_revision=revision,
         target=target,
         model_location="/".join(filter(None, ("s3://" + selected.models.bucket, selected.models.prefix, "models"))),
         metadata_location=metadata_uri,
@@ -295,6 +303,10 @@ def publication_plan(session: Session, claims: Claims, task_id: UUID) -> Publica
     selected = next((item for item in allowed.destinations if item.id == allowed.selected), None)
     if selected is None:
         raise BadRequestError("Choose a publish destination on the task first")
+    return _plan(session, selected)
+
+
+def _plan(session: Session, selected: Destination) -> PublicationPlan:
     return PublicationPlan(
         destination=selected,
         model_writer=details(resolve_storage(session, selected.model_connection)),

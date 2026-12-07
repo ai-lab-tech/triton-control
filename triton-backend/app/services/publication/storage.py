@@ -13,12 +13,12 @@ from botocore.exceptions import ClientError
 from app.services.serving_metadata import load_metadata
 
 
-def run_git(*args: str, cwd: Path | None = None) -> bytes:
+def run_git(*args: str, cwd: Path | None = None, environment: dict[str, str] | None = None) -> bytes:
     executable = shutil.which("git", path=os.defpath)
     if executable is None:
         raise FileNotFoundError("Git is required for release publication")
     # Only built-in publication transports are allowed. All arguments stay separate.
-    env = {**os.environ, "GIT_ALLOW_PROTOCOL": "file:https:ssh"}
+    env = {**os.environ, "GIT_ALLOW_PROTOCOL": "file:https:ssh", **(environment or {})}
     return subprocess.run(  # nosec B603 - system executable, fixed subcommands, no shell.
         [executable, *args], cwd=cwd, env=env, check=True, stdout=subprocess.PIPE,
     ).stdout

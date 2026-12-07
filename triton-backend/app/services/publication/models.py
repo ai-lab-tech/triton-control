@@ -57,7 +57,8 @@ def _upload(client: Any, location: dict[str, str], path: Path, deadline: float) 
 
 
 def promote_models(
-    client: Any, origin: str, bucket: str, prefix: str, plan: MaterializationPlan, limits: CaptureLimits
+    client: Any, origin: str, bucket: str, prefix: str, plan: MaterializationPlan, limits: CaptureLimits,
+    *, source_client: Any = None,
 ) -> tuple[str, MaterializationPlan]:
     started = time.monotonic()
     deadline = started + limits.deadline_seconds
@@ -71,7 +72,10 @@ def promote_models(
     with TemporaryDirectory() as staging:
         root = Path(staging) / "source"
         root.mkdir()
-        reader = VersionedS3(client, source.netloc, source.path.strip("/"), selected_objects=True)
+        reader = VersionedS3(
+            source_client if source_client is not None else client, source.netloc, source.path.strip("/"),
+            selected_objects=True,
+        )
         reader.download(plan, root, limits)
         prepared = Path(staging) / "prepared"
         normalize(root, prepared, plan.source_inventory, plan.normalization)

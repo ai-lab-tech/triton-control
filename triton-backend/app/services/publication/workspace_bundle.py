@@ -1,0 +1,122 @@
+"""Freeze the selected task records into the same inputs used by the offline publisher."""
+
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+from uuid import UUID
+
+from sqlmodel import Session
+
+from app.core.canonical import canonical_bytes, digest
+from app.exceptions import ConflictError
+from app.repositories import engineering_queue, lineage, operations
+from app.schemas.candidate_import import ImportedCandidate
+from app.schemas.materialization import StorageBinding
+from app.schemas.serving_metadata import API_VERSION
+from app.schemas.validation import EvidenceEnvelope, ValidationReport
+from app.services.candidate_validation import workspace
+from app.services.gate_evidence import package_evidence
+from app.services.operations import dto
+from app.services.publication.storage import checksum
+from app.services.serving_metadata import load_metadata
+from app.services.validation import document_digest
+
+
+def freeze(
+    root: Path,
+    session: Session,
+    claims: dict[str, Any],
+    task: UUID,
+    identity: str,
+    attempt: str,
+    destination: str,
+    target: str | None,
+) -> tuple[StorageBinding, str]:
+    options, _ = workspace.choices(session, claims, task)
+    option = options.get(identity)
+    row = next((r for r in operations.latest_validation_results(session, task) if str(r.id) == attempt), None)
+    if not option or not row or not workspace.passing_evidence(option, dto(row)):
+        raise ConflictError("Validate this model again before publishing.")
+    result = row.result
+    if not result.get("envelope") or not result.get("signature"):
+        raise ConflictError("Configure the validation signing key and validate this model again.")
+    report = ValidationReport.model_validate(result["report"])
+    envelope = EvidenceEnvelope.model_validate(result["envelope"])
+    if envelope.valid_until <= datetime.now(timezone.utc):
+        raise ConflictError("Validation evidence expired. Validate this model again.")
+    manifest = option.manifest
+    archive = package_evidence(manifest, report, envelope, result["signature"])
+    imported = next(
+        (
+            ImportedCandidate.model_validate(r.result)
+            for r in engineering_queue.candidates(session, task)
+            if r.result.get("candidate_digest") == option.candidate
+        ),
+        None,
+    )
+    if not imported:
+        raise ConflictError("The tested candidate is unavailable.")
+    candidate = imported.candidate
+    record = lineage.find(session, candidate.origin.installation_id, candidate.origin.record_id)
+    if not record or record.digest != option.candidate:
+        raise ConflictError("The tested candidate lineage is unavailable.")
+    fingerprint = digest([str(task), attempt, destination])[7:]
+    name = "task-" + task.hex
+    version = "r-" + fingerprint[:40]
+    origin = candidate.origin.model_dump(mode="json")
+    ancestry = {
+        "schema_version": 1,
+        "origin": {**origin, "record_id": version},
+        "candidate": origin,
+        "candidate_digest": option.candidate,
+        "runtime_image": manifest.image,
+        "replaces_release": None,
+    }
+
+    def write(filename: str, data: Any) -> bytes:
+        raw = canonical_bytes(data)
+        (root / filename).write_bytes(raw)
+        return raw
+
+    (root / "validation-archive.json").write_bytes(archive)
+    write("candidate.json", candidate.model_dump(mode="json"))
+    write("plan.json", option.inputs.plan.model_dump(mode="json"))
+    for number, inventory in enumerate(json.loads(record.inventories)):
+        write(f"inventory-{number}.json", inventory)
+    release = write(
+        "release.json",
+        {
+            "apiVersion": API_VERSION,
+            "kind": "ServingRelease",
+            "metadata": {"name": name, "release": version},
+            "spec": {
+                "image": manifest.image,
+                "repository": manifest.repository.model_dump(mode="json", by_alias=True),
+                "models": [m.model_dump(mode="json") for m in manifest.startup.models],
+                "resourcesPerReplica": manifest.startup.resources_per_replica.model_dump(mode="json", by_alias=True),
+                "lineage": ancestry,
+                "lineageManifest": {"uri": "lineage.json", "digest": checksum(write("lineage.json", ancestry))},
+                "validation": {
+                    "uri": "evidence.json",
+                    "digest": document_digest(envelope),
+                    "subjects": envelope.subjects.model_dump(mode="json", by_alias=True),
+                },
+            },
+        },
+    )
+    write(
+        "target.json",
+        {
+            "apiVersion": API_VERSION,
+            "kind": "ServingTarget",
+            "metadata": {"name": target or name},
+            "spec": {
+                "release": {"uri": "release.json", "digest": load_metadata(release).digest},
+                "replicas": 1,
+                "credentials": {"modelStorage": "production-models", "imageRegistry": "serving-registry"},
+                "rollout": {"maxSurge": 0, "maxUnavailable": 1},
+            },
+        },
+    )
+    return option.inputs.storage, f"release-{name}.{version}.json"

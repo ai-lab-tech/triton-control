@@ -22,9 +22,11 @@ from app.schemas.publish_destinations import (
     PublicationPlan,
     PublishCredentials,
     PublishSelection,
+    WorkspacePublish,
     WriterOptions,
 )
 from app.services import publish_destinations as service
+from app.services.publication.workspace import publish_task
 
 router = APIRouter(prefix="/api/publish-destinations", tags=["publish-destinations"])
 Database = Annotated[Session, Depends(get_session)]
@@ -108,6 +110,12 @@ def workspace_choices(task_id: UUID, session: Database, claims: Claims) -> Choic
     return service.choices(session, claims, task_id)
 
 
+@router.get("/tasks/{task_id}/preview/{key}")
+@translate_app_errors
+def preview_destination(task_id: UUID, key: UUID, session: Database, claims: Claims) -> Preview:
+    return service.preview_destination(session, claims, task_id, key)
+
+
 @router.put("/tasks/{task_id}/selection")
 @translate_app_errors
 def select_destination(task_id: UUID, request: PublishSelection, session: Database, claims: Claims) -> Preview:
@@ -118,3 +126,9 @@ def select_destination(task_id: UUID, request: PublishSelection, session: Databa
 @translate_app_errors
 def publication_plan(task_id: UUID, session: Database, claims: Claims) -> PublicationPlan:
     return service.publication_plan(session, claims, task_id)
+
+
+@router.post("/tasks/{task_id}/publish")
+@translate_app_errors
+def workspace_publish(task_id: UUID, request: WorkspacePublish, session: Database, claims: Claims) -> dict[str, Any]:
+    return publish_task(session, claims, task_id, request)

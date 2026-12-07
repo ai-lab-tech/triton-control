@@ -18,6 +18,7 @@ from app.repositories import preparation, teams
 from app.schemas.operations import ReconcileResult
 from app.schemas.serving_metadata import Name
 from app.schemas.validation import ValidationManifest, ValidationReport
+from app.services.candidate_validation.attestation import attest
 from app.services.candidate_validation.workload import Inputs, render
 from app.services.contract_io import MetadataError
 from app.services.kubernetes_client import api_client
@@ -191,6 +192,7 @@ def reconcile(operation: OperationEntity, context: ExecutionContext, core: Any, 
                     raise
                 raise MetadataError("completed-runner-evidence-missing") from exc
             result.update(report=report.model_dump(mode="json", by_alias=True), reportDigest=document_digest(report))
+            result.update(attest(report))
             result.update(finishedState="succeeded" if report.status == "passed" else "failed", outcome=report.status)
             return ReconcileResult(result=result, retry_after=1)
         return ReconcileResult(result=result)

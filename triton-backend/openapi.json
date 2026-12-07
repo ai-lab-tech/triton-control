@@ -840,6 +840,64 @@
         }
       }
     },
+    "/api/publish-destinations/tasks/{task_id}/preview/{key}": {
+      "get": {
+        "tags": [
+          "publish-destinations"
+        ],
+        "summary": "Preview Destination",
+        "operationId": "preview_destination_api_publish_destinations_tasks__task_id__preview__key__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/publish-destinations/tasks/{task_id}/selection": {
       "put": {
         "tags": [
@@ -929,6 +987,66 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PublicationPlan"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/publish-destinations/tasks/{task_id}/publish": {
+      "post": {
+        "tags": [
+          "publish-destinations"
+        ],
+        "summary": "Workspace Publish",
+        "operationId": "workspace_publish_api_publish_destinations_tasks__task_id__publish_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspacePublish"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Workspace Publish Api Publish Destinations Tasks  Task Id  Publish Post"
                 }
               }
             }
@@ -16189,6 +16307,18 @@
       },
       "Preview": {
         "properties": {
+          "destination_revision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Revision"
+          },
           "target": {
             "anyOf": [
               {
@@ -20131,6 +20261,34 @@
           "files"
         ],
         "title": "WorkspaceInput"
+      },
+      "WorkspacePublish": {
+        "properties": {
+          "identity": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Identity"
+          },
+          "attempt": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Attempt"
+          },
+          "destination_revision": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Destination Revision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "identity",
+          "attempt",
+          "destination_revision"
+        ],
+        "title": "WorkspacePublish"
       },
       "WorkspaceSizing": {
         "properties": {
