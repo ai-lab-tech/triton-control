@@ -164,13 +164,13 @@ For a repository handoff, select the model and Triton version to convert when th
 captured repository contains multiple versions. The engineering task shows this
 selection alongside the scientist's source identity.
 
-In **Prepare serving versions**, select the new verified export. To reuse tuning,
-select a previous serving candidate and its saved conversion, then load and edit
-its configuration. You can load this configuration before the new conversion is
-ready, including from the workspace command **Edit Previous Serving Configuration**.
-The previous workspace can already have been deleted.
+In **Prepare serving versions**, choose the new version alone or both versions
+together. The form selects a verified conversion automatically when there is
+only one choice. Select **Use settings from the previous version** to reuse its
+tuning with either serving option. Under **Configuration details**, you can
+view and edit those settings even before the new conversion is ready. The
+workspace command **Edit Previous Serving Configuration** also works after
+the previous workspace has been deleted.
 
-Register the new version alone, or select **Also serve the predecessor versions**
-to package the selected versions together. Review the shared configuration and
-its version policy before registering. Select the registered candidate in the
+Enter the Triton server release and register the candidate. Select it in the
 task's validation workflow and use its validation report for publication.

@@ -37,78 +37,118 @@ interface Predecessor {
     <details (toggle)="onToggle($event)">
       <summary>Prepare serving versions</summary>
       <fieldset [disabled]="busy()">
-        <label
-          >New verified conversion
-          <select [(ngModel)]="current" (ngModelChange)="currentChanged()">
-            <option value="">Select a saved export</option>
-            @for (entry of overview().conversions; track entry.export_id) {
-              @if (entry.status === "verified") {
-                <option [value]="entry.export_id">
-                  {{ entry.directory }} · {{ entry.export_id }}
-                </option>
-              }
-            }
-          </select>
-        </label>
-        <label
-          >Converted model name <input [(ngModel)]="model" (ngModelChange)="resetConfig()"
-        /></label>
-        <label>New Triton model version <input [(ngModel)]="version" /></label>
-        <label>Triton server release <input placeholder="26.06" [(ngModel)]="release" /></label>
-        <label
-          >Previous serving candidate
-          <select
-            [(ngModel)]="previous"
-            (ngModelChange)="oldExport = ''; combined = false; resetConfig()"
-          >
-            <option [ngValue]="null">None selected</option>
-            @for (candidate of predecessors(); track candidate.digest) {
-              <option [ngValue]="candidate">
-                {{ candidate.origin.record_id }} · {{ candidate.digest }}
-              </option>
-            }
-          </select>
-        </label>
-        @if (previous) {
+        <fieldset>
+          <legend>Which versions do you want to serve?</legend>
           <label
-            >Saved predecessor conversion
-            <select [(ngModel)]="oldExport" (ngModelChange)="combined = false; resetConfig()">
-              <option value="">Use the new conversion only</option>
-              @for (entry of previous.exports; track entry.export_id) {
+            ><span
+              ><input type="radio" name="serveMode" [value]="false" [(ngModel)]="combined" /> New
+              version {{ version }} only</span
+            ></label
+          >
+          <label
+            ><span
+              ><input
+                type="radio"
+                name="serveMode"
+                [value]="true"
+                [(ngModel)]="combined"
+                [disabled]="!canReuse"
+              />
+              New and previous versions together</span
+            ></label
+          >
+          @if (loaded && !canReuse) {
+            <small>No saved previous conversion is available.</small>
+          }
+        </fieldset>
+        @if (verified.length > 1) {
+          <label
+            >New conversion<select [(ngModel)]="current">
+              <option value="">Choose a conversion</option>
+              @for (entry of verified; track entry.export_id) {
                 <option [value]="entry.export_id">
-                  {{ entry.directory }} · {{ entry.export_id }}
+                  {{ entry.directory }} · {{ entry.export_id.slice(0, 8) }}
                 </option>
               }
-            </select>
-          </label>
-          @if (oldExport) {
+            </select></label
+          >
+        } @else if (!verified.length) {
+          <p>Save a verified conversion for this task before registering.</p>
+        }
+        @if (canReuse) {
+          <label
+            ><span
+              ><input type="checkbox" [(ngModel)]="reuseConfig" /> Use settings from the previous
+              version</span
+            ></label
+          >
+        }
+        @if (combined || reuseConfig) {
+          @if (options.length > 1) {
             <label
-              ><input type="checkbox" [(ngModel)]="combined" /> Also serve the predecessor
-              versions</label
+              >Previous model<select [ngModel]="previous" (ngModelChange)="choosePrevious($event)">
+                <option [ngValue]="null">Choose a previous model</option>
+                @for (candidate of options; track candidate.origin) {
+                  <option [ngValue]="candidate">
+                    {{ candidateLabel(candidate) }} · {{ candidate.origin.record_id }}
+                  </option>
+                }
+              </select></label
+            >
+          } @else if (previous) {
+            <span>Previous model: {{ candidateLabel(previous) }}</span>
+          }
+          @if (previous && previous.exports.length > 1) {
+            <label
+              >Previous conversion<select [(ngModel)]="oldExport">
+                <option value="">Choose a conversion</option>
+                @for (entry of previous.exports; track entry.export_id) {
+                  <option [value]="entry.export_id">
+                    {{ entry.directory }} · {{ entry.export_id.slice(0, 8) }}
+                  </option>
+                }
+              </select></label
             >
           }
         }
-        <button
-          type="button"
-          [disabled]="(!current && !oldExport) || !model"
-          (click)="readConfig()"
-        >
-          {{ oldExport ? "Load verified predecessor configuration" : "Load new configuration" }}
-        </button>
+        @if (capturedModel) {
+          <span>New model: {{ model }} · v{{ version }}</span>
+        } @else {
+          <label>Converted model name <input [(ngModel)]="model" /></label>
+          <label>New model version <input [(ngModel)]="version" /></label>
+        }
         <label
-          >Reviewed config.pbtxt
-          <textarea rows="9" [(ngModel)]="config"></textarea>
-        </label>
-        <p>
-          Review the backend, runtime, batching, instance groups and version policy for the selected
-          versions.
-        </p>
+          >Triton server release <input placeholder="e.g. 26.06" [(ngModel)]="release"
+        /></label>
+        <details>
+          <summary>Configuration details</summary>
+          @if (capturedModel) {
+            <label>Converted model name <input [(ngModel)]="model" /></label>
+          }
+          <button type="button" [disabled]="!configReady" (click)="readConfig()">
+            View settings
+          </button>
+          @if (drafts.has(configKey)) {
+            <label
+              >Edit config.pbtxt<textarea
+                rows="9"
+                [ngModel]="config"
+                (ngModelChange)="drafts.set(configKey, $event)"
+              ></textarea>
+            </label>
+          }
+          @if (previous && (combined || reuseConfig)) {
+            <small>Previous candidate: {{ previous.digest }}</small>
+          }
+        </details>
         <button
           type="button"
-          [disabled]="!current || !version || !model || !release || !config.trim()"
+          [disabled]="
+            !current || !version || !configReady || !release.trim() || (combined && !oldExport)
+          "
           (click)="register()"
         >
-          Register {{ combined ? "combined candidate" : "new version only" }}
+          Register {{ combined ? "both versions" : "new version" }}
         </button>
       </fieldset>
       @if (error()) {
@@ -123,16 +163,27 @@ export class VersionPreparationComponent {
   readonly predecessors = signal<Predecessor[]>([]);
   readonly busy = signal(false);
   readonly error = signal("");
-  private loaded = false;
+  loaded = false;
+  capturedModel = false;
+  reuseConfig = false;
+  readonly drafts = new Map<string, string>();
   private readonly http = inject(HttpClient);
   private readonly base = (inject(BASE_PATH, { optional: true }) ?? "").replace(/\/$/, "");
-  current = "";
+  private chosenExport = "";
+  get current() {
+    const exports = this.verified;
+    if (exports.length === 1) return exports[0].export_id;
+    return exports.some((entry) => entry.export_id === this.chosenExport) ? this.chosenExport : "";
+  }
+  set current(value: string) {
+    this.chosenExport = value;
+  }
   previous: Predecessor | null = null;
   oldExport = "";
   model = "";
   version = "";
   release = "";
-  config = "";
+
   combined = false;
 
   private url(action: string) {
@@ -145,19 +196,41 @@ export class VersionPreparationComponent {
     );
   }
 
-  currentChanged() {
-    if (!this.oldExport) this.resetConfig();
+  get verified() {
+    return (this.overview().conversions ?? []).filter((entry) => entry.status === "verified");
+  }
+  get options() {
+    return this.predecessors().filter((candidate) => candidate.exports.length);
+  }
+  get canReuse() {
+    return this.options.length > 0;
+  }
+  get configReady() {
+    return !!(this.model && (this.reuseConfig ? this.oldExport : this.current));
+  }
+  get configKey() {
+    return JSON.stringify([this.model, this.reuseConfig ? this.oldExport : this.current]);
+  }
+  get config() {
+    return this.drafts.get(this.configKey);
   }
 
-  resetConfig() {
-    this.config = "";
-    this.error.set("");
+  candidateLabel(candidate: Predecessor) {
+    return candidate.models
+      .map((model) => model.name + " " + model.versions.map((v) => "v" + v).join(", "))
+      .join(" · ");
+  }
+
+  choosePrevious(candidate: Predecessor | null) {
+    this.previous = candidate;
+    this.oldExport = candidate?.exports.length === 1 ? candidate.exports[0].export_id : "";
   }
 
   async onToggle(event: Event) {
     if (!(event.target as HTMLDetailsElement).open || this.loaded || this.busy()) return;
     const selected = Object.entries(this.overview().source.selected_versions ?? {});
     if (selected.length === 1 && selected[0][1].length === 1) {
+      this.capturedModel = true;
       this.model = selected[0][0];
       this.version = selected[0][1][0];
     }
@@ -165,6 +238,7 @@ export class VersionPreparationComponent {
       this.predecessors.set(
         await firstValueFrom(this.http.get<Predecessor[]>(this.url("predecessors"))),
       );
+      if (this.options.length === 1) this.choosePrevious(this.options[0]);
       this.loaded = true;
     });
   }
@@ -173,26 +247,36 @@ export class VersionPreparationComponent {
     return {
       current_export: this.current || null,
       model: this.model,
-      predecessor: this.previous?.origin,
+      predecessor: this.combined || this.reuseConfig ? this.previous?.origin : undefined,
       predecessor_export: this.oldExport || null,
     };
   }
 
   async readConfig() {
-    await this.perform(async () => {
-      this.config = (
-        await firstValueFrom(
-          this.http.post<{ config: string }>(this.url("configuration"), this.selection()),
-        )
-      ).config;
-    });
+    await this.perform(() => this.ensureConfig());
+  }
+
+  private async ensureConfig() {
+    if (this.drafts.has(this.configKey)) return;
+    const selection = this.selection();
+    const key = this.configKey;
+    const result = await firstValueFrom(
+      this.http.post<{ config: string }>(this.url("configuration"), {
+        ...selection,
+        predecessor: this.reuseConfig ? selection.predecessor : undefined,
+        predecessor_export: this.reuseConfig ? selection.predecessor_export : null,
+      }),
+    );
+    this.drafts.set(key, result.config);
   }
 
   async register() {
     await this.perform(async () => {
+      await this.ensureConfig();
       await firstValueFrom(
         this.http.post(this.url("candidates"), {
           ...this.selection(),
+          predecessor_export: this.combined || this.reuseConfig ? this.oldExport : null,
           expected_revision: this.overview().task.revision,
           version: this.version,
           triton_release: this.release,
