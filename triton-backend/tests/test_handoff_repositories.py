@@ -2,12 +2,14 @@
 
 import hashlib
 import io
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from botocore.exceptions import ClientError
+from cryptography.fernet import Fernet
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
@@ -30,6 +32,7 @@ from tests.test_handoffs import HandoffFixture
 
 class RepositoryTests(HandoffFixture, unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.dict(os.environ, S3_SECRET_ENCRYPTION_KEY=Fernet.generate_key().decode()))
         super().setUp()
         self.configure_storage()
 

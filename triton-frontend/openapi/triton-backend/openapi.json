@@ -5300,8 +5300,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object",
-                    "additionalProperties": true
+                    "$ref": "#/components/schemas/PredecessorChoice"
                   },
                   "title": "Response Version Predecessors Api Preparation Tasks  Task Id  Version Preparation Predecessors Get"
                 }
@@ -5361,11 +5360,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "title": "Response Version Configuration Api Preparation Tasks  Task Id  Version Preparation Configuration Post"
+                  "$ref": "#/components/schemas/ServingConfiguration"
                 }
               }
             }
@@ -5423,9 +5418,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Register Version Candidate Api Preparation Tasks  Task Id  Version Preparation Candidates Post"
+                  "$ref": "#/components/schemas/RegisteredVersions"
                 }
               }
             }
@@ -15180,6 +15173,33 @@
         "title": "MlflowStatusResponse",
         "description": "Response describing singleton MLflow installation and UI proxy base path."
       },
+      "ModelInventory": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "backend": {
+            "type": "string",
+            "title": "Backend"
+          },
+          "versions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Versions"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "backend",
+          "versions"
+        ],
+        "title": "ModelInventory"
+      },
       "ModelPerfRunResponse": {
         "properties": {
           "mlflow_state": {
@@ -16213,6 +16233,39 @@
         ],
         "title": "PolicyUpdate"
       },
+      "PredecessorChoice": {
+        "properties": {
+          "origin": {
+            "$ref": "#/components/schemas/Origin"
+          },
+          "digest": {
+            "type": "string",
+            "title": "Digest"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelInventory"
+            },
+            "type": "array",
+            "title": "Models"
+          },
+          "exports": {
+            "items": {
+              "$ref": "#/components/schemas/ConversionSummary"
+            },
+            "type": "array",
+            "title": "Exports"
+          }
+        },
+        "type": "object",
+        "required": [
+          "origin",
+          "digest",
+          "models",
+          "exports"
+        ],
+        "title": "PredecessorChoice"
+      },
       "PreparationAccepted": {
         "properties": {
           "operation": {
@@ -16752,6 +16805,27 @@
           "digest"
         ],
         "title": "Reference"
+      },
+      "RegisteredVersions": {
+        "properties": {
+          "digest": {
+            "type": "string",
+            "title": "Digest"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelInventory"
+            },
+            "type": "array",
+            "title": "Models"
+          }
+        },
+        "type": "object",
+        "required": [
+          "digest",
+          "models"
+        ],
+        "title": "RegisteredVersions"
       },
       "RegistryCredential": {
         "properties": {
@@ -17866,6 +17940,19 @@
           "output_inventory"
         ],
         "title": "ServingCandidateV1"
+      },
+      "ServingConfiguration": {
+        "properties": {
+          "config": {
+            "type": "string",
+            "title": "Config"
+          }
+        },
+        "type": "object",
+        "required": [
+          "config"
+        ],
+        "title": "ServingConfiguration"
       },
       "ServingRelease": {
         "properties": {

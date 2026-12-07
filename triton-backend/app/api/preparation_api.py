@@ -22,10 +22,17 @@ from app.schemas.preparation import (
     TaskRevision,
 )
 from app.schemas.validation import ValidationManifest
+from app.schemas.version_preparation import (
+    AssembleVersions,
+    PredecessorChoice,
+    RegisteredVersions,
+    ServingConfiguration,
+    VersionSelection,
+)
 from app.services import engineering_queue, preparation
-from app.services.candidates import task_versions
 from app.services.candidate_validation import attempts as validation
 from app.services.candidate_validation import workspace as workspace_validation
+from app.services.candidates import task_versions
 
 router = APIRouter(prefix="/api/preparation-tasks", tags=["preparation"])
 
@@ -195,24 +202,24 @@ def validate_workspace_model(task_id: UUID, selection: workspace_validation.Sele
     return operation
 
 
-@router.get("/{task_id}/version-preparation/predecessors")
+@router.get("/{task_id}/version-preparation/predecessors", response_model=list[PredecessorChoice])
 @translate_app_errors
 def version_predecessors(task_id: UUID, session: Session = Depends(get_session),
                          claims: dict[str, Any] = Depends(get_claims)) -> list[dict[str, Any]]:
     return task_versions.choices(session, claims, task_id)
 
 
-@router.post("/{task_id}/version-preparation/configuration")
+@router.post("/{task_id}/version-preparation/configuration", response_model=ServingConfiguration)
 @translate_app_errors
-def version_configuration(task_id: UUID, selection: task_versions.VersionSelection,
+def version_configuration(task_id: UUID, selection: VersionSelection,
                           session: Session = Depends(get_session), claims: dict[str, Any] = Depends(get_claims)
                           ) -> dict[str, str]:
     return task_versions.configuration(session, claims, task_id, selection)
 
 
-@router.post("/{task_id}/version-preparation/candidates")
+@router.post("/{task_id}/version-preparation/candidates", response_model=RegisteredVersions)
 @translate_app_errors
-def register_version_candidate(task_id: UUID, selection: task_versions.AssembleVersions,
+def register_version_candidate(task_id: UUID, selection: AssembleVersions,
                                session: Session = Depends(get_session), claims: dict[str, Any] = Depends(get_claims)
                                ) -> dict[str, Any]:
     candidate = task_versions.assemble(session, claims, task_id, selection)

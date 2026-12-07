@@ -5,6 +5,7 @@ import { VersionPreparationComponent } from "./version-preparation.component";
 
 describe("VersionPreparationComponent", () => {
   it("keeps the edited predecessor configuration when registering only the new version", async () => {
+    // Arrange
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting()],
     });
@@ -34,13 +35,13 @@ describe("VersionPreparationComponent", () => {
     configRequest.flush({ config: "original" });
     await read;
 
+    // Act
     component.drafts.set(component.configKey, "edited");
     fixture.componentRef.setInput("overview", {
       ...component.overview(),
       conversions: [{ export_id: "verified-second", status: "verified" }],
     });
-    component.reuseConfig = false;
-    component.reuseConfig = true;
+
     component.release = "26.06";
     const registered = component.register();
     await Promise.resolve();
@@ -48,6 +49,7 @@ describe("VersionPreparationComponent", () => {
     request.flush({});
     await registered;
 
+    // Assert
     expect(request.request.body).toEqual(
       jasmine.objectContaining({
         current_export: "verified-second",
@@ -61,7 +63,8 @@ describe("VersionPreparationComponent", () => {
     );
     http.verify();
   });
-  it("registers both versions with the new settings when both exports are unambiguous", async () => {
+  it("registers both versions with the previous settings when both exports are unambiguous", async () => {
+    // Arrange
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting()],
     });
@@ -85,24 +88,32 @@ describe("VersionPreparationComponent", () => {
     ]);
     await opened;
 
-    component.combined = true;
+    // Act
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const radios = fixture.nativeElement.querySelectorAll('input[type="radio"]');
+    radios[1].click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain("Will serve iris: v1, v2");
+
     component.release = "26.06";
     const registered = component.register();
     const settings = http.expectOne(endpoint + "configuration");
-    expect(settings.request.body.predecessor_export).toBeNull();
-    settings.flush({ config: "new settings" });
+    expect(settings.request.body.predecessor_export).toBe("old");
+    settings.flush({ config: "previous settings" });
     await Promise.resolve();
     await Promise.resolve();
     const request = http.expectOne(endpoint + "candidates");
     request.flush({});
     await registered;
 
+    // Assert
     expect(request.request.body).toEqual(
       jasmine.objectContaining({
         include_previous: true,
         predecessor_export: "old",
         current_export: "new",
-        config: "new settings",
+        config: "previous settings",
       }),
     );
     http.verify();

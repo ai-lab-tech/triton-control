@@ -28,6 +28,7 @@ function registerConversionExports(command, { getProfile, listProfiles }) {
       token, body: choice.selection, maxResponseBytes: 8 * 1024 * 1024,
       failureHint: "Check predecessor access and the saved export. You can still prepare the new version alone.",
     });
+    await fs.mkdir(conversionRoot, { recursive: true });
     const root = await fs.mkdtemp(path.join(conversionRoot, "tuned-"));
     const file = path.join(root, "config.pbtxt");
     await fs.writeFile(file, config, { flag: "wx" });
@@ -49,6 +50,7 @@ function registerConversionExports(command, { getProfile, listProfiles }) {
     const scope = profile.prefix?.replace(/^\/+|\/+$/g, "");
     if (profile.endpoint !== receipt.endpoint || profile.bucket !== receipt.bucket ||
         (scope && !receipt.prefix.startsWith(scope + "/"))) throw new Error("The S3 profile binding has changed.");
+    await fs.mkdir(conversionRoot, { recursive: true });
     const root = await fs.mkdtemp(path.join(conversionRoot, "restored-"));
     try {
       for (const obj of receipt.objects) {

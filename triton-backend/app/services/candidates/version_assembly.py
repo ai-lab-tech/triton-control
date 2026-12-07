@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from botocore.exceptions import BotoCoreError, ClientError
+from google.protobuf import text_format
 
 from app.exceptions import BadRequestError, ConflictError, ForbiddenError, ServiceUnavailableError
 from app.schemas.lineage import FileEntry, InventoryV1
@@ -99,7 +100,8 @@ class VersionAssembly(ArtifactSource):
             raise ConflictError("Save only the newly converted Triton version in the current export")
         reviewed_config = parse_triton_config_pbtxt(config, release)
         converted_config = parse_triton_config_pbtxt(current.config(model, limits), release)
-        for field in ("backend", "platform", "runtime", "input", "output", "default_model_filename"):
+        contract_fields = ("backend", "platform", "runtime", "input", "output", "default_model_filename")
+        for field in contract_fields:
             if getattr(converted_config, field, None) != getattr(reviewed_config, field, None):
                 raise ConflictError(f"The reviewed {field} differs from the new conversion")
         self.versions = set(selected)
@@ -108,16 +110,13 @@ class VersionAssembly(ArtifactSource):
             if not older or version in older:
                 raise ConflictError("The predecessor must contain distinct earlier Triton versions")
             self.versions.update(older)
-            # One config serves every version. Keep observable model/runtime settings
-            # identical to the predecessor; the engineer can review a different version policy.
             old_config = parse_triton_config_pbtxt(previous.config(model, limits), release)
-            reviewed = parse_triton_config_pbtxt(config, release)
-            for message in (old_config, reviewed):
-                message.ClearField("version_policy")
-            if old_config != reviewed:
-                raise ConflictError(
-                    "Shared Triton settings differ from the predecessor; review the tuned configuration"
-                )
+            for original in (old_config, converted_config):
+                if bool(original.max_batch_size) != bool(reviewed_config.max_batch_size):
+                    raise ConflictError("Shared configuration changes the batching dimension")
+            for field in contract_fields:
+                if getattr(old_config, field) != getattr(reviewed_config, field):
+                    raise ConflictError(f"The reviewed {field} differs from the predecessor")
             for path, obj in previous.files.items():
                 if path == self.config_path:
                     continue
@@ -125,7 +124,7 @@ class VersionAssembly(ArtifactSource):
                 if other and (other[1].size, other[1].sha256) != (obj.size, obj.sha256):
                     raise ConflictError(f"Incompatible shared dependency: {path}")
                 self.sources[path] = (previous, obj)
-        policy = parse_triton_config_pbtxt(config, release).version_policy
+        policy = reviewed_config.version_policy
         choice = policy.WhichOneof("policy_choice")
         if choice == "specific":
             callable_versions = {str(number) for number in policy.specific.versions}
@@ -134,8 +133,16 @@ class VersionAssembly(ArtifactSource):
         else:
             count = policy.latest.num_versions or 1
             callable_versions = set(sorted(self.versions, key=int)[-count:])
-        if callable_versions != self.versions:
-            raise ConflictError("The reviewed Triton version policy must serve every included version")
+        if previous or callable_versions != self.versions:
+            reviewed_config.ClearField("version_policy")
+            numbers = sorted(map(int, self.versions))
+            if numbers[-1] > 2**63 - 1:
+                raise ConflictError("Triton version exceeds its signed 64-bit limit")
+            reviewed_config.version_policy.specific.versions.extend(numbers)
+            config = text_format.MessageToString(reviewed_config).encode()
+            if len(config) > limits.max_config_bytes:
+                raise ConflictError("Combined model configuration exceeds the configured limit")
+            self.config = config
         entries = [FileEntry(path=p, size=o.size, digest="sha256:" + o.sha256) for p, (_, o) in self.sources.items()]
         entries.append(
             FileEntry(path=self.config_path, size=len(config), digest="sha256:" + hashlib.sha256(config).hexdigest())

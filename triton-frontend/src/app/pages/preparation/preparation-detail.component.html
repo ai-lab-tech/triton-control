@@ -62,6 +62,14 @@
   </header>
   <div class="task-grid">
     <div class="task-body card">
+      @if (item.source.handoff_id && item.actions.submit_validation) {
+        @for (taskId of [item.task.id]; track taskId) {
+          <app-version-preparation [overview]="item" (registered)="load($event)" />
+        }
+      }
+      @if (registration()) {
+        <p role="status">{{ registration() }}</p>
+      }
       @if (item.actions.read_validation) {
         <section>
           <h2>Validate model</h2>
@@ -266,11 +274,6 @@
           </details>
         }
       </section>
-      @if (item.source.handoff_id && item.actions.submit_validation) {
-        @for (taskId of [item.task.id]; track taskId) {
-          <app-version-preparation [overview]="item" (registered)="load()" />
-        }
-      }
       @if (item.conversions?.length) {
         <section class="records">
           <h3>Workspace conversions</h3>

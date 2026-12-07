@@ -75,7 +75,9 @@ def verify_objects(store: ContextStore, request: ConversionExport, prefix: str, 
         raise ServiceUnavailableError("Conversion storage unavailable") from None
 
 
-def read_verified_object(store: ContextStore, obj: ExportObject, deadline: float, output: BinaryIO | None = None) -> None:
+def read_verified_object(
+    store: ContextStore, obj: ExportObject, deadline: float, output: BinaryIO | None = None
+) -> None:
     if time.monotonic() >= deadline:
         raise ConflictError("Conversion verification timed out")
     response = store.client.get_object(Bucket=store.bucket, Key=obj.key, VersionId=obj.version_id)

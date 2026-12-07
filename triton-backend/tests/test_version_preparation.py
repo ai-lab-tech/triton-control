@@ -19,17 +19,21 @@ from cryptography.fernet import Fernet
 
 from app.core.canonical import inventory_digest
 from app.exceptions import BadRequestError, ConflictError, ForbiddenError
-from app.repositories import conversion_exports, preparation
+from app.repositories import conversion_exports, preparation, teams
+from app.schemas.preparation import TaskRevision
+from app.schemas.version_preparation import AssembleVersions
 from app.services import engineering_queue
+from app.services import preparation as task_service
 from app.services.builds.contexts_storage import ContextStore
 from app.services.candidate_validation.workspace import Evaluation, SharedInputs, resolve
 from app.services.candidates.artifacts import CaptureLimits
-from app.services.candidates.task_versions import AssembleVersions, assemble, choices, configuration
+from app.services.candidates.task_versions import assemble, choices, configuration
 from app.services.candidates.version_assembly import SavedModel, VersionAssembly
 from app.services.conversion_exports import ConversionExport, verify_objects
 from app.services.materialization.s3 import VersionedS3
 from app.services.publication.models import promote_models
 from app.services.publication.storage import GitStore
+from app.services.triton.config import parse_triton_config_pbtxt
 from tests.test_candidate_s3 import MemoryS3
 from tests.test_candidate_validation import bound_manifest
 from tests.test_handoffs import HandoffFixture
@@ -211,7 +215,12 @@ class VersionPreparationTests(HandoffFixture, unittest.TestCase):
 
     def test_replace_without_reading_previous_weights(self):
         # Arrange
-        request = self.selection.model_copy(update={"include_previous": False})
+        request = self.selection.model_copy(
+            update={
+                "include_previous": False,
+                "config": CONFIG.replace("all {}", "specific { versions: 1 }"),
+            }
+        )
 
         # Act
         tuned = configuration(self.session, self.engineer, self.new.id, request)["config"]
@@ -326,10 +335,24 @@ class VersionPreparationTests(HandoffFixture, unittest.TestCase):
             self.first.candidate_digest,
         )
 
-    def test_denied_predecessor_cannot_be_read(self):
+    def test_old_claim_can_change_or_be_released(self):
         # Arrange
         row = preparation.get(self.session, self.old.id)
         row.assignee_user_id = 3
+        self.session.commit()
+        self.assertEqual(len(choices(self.session, self.engineer, self.new.id)), 1)
+        task_service.release_claim(self.session, self.admin, row.id, TaskRevision(expected_revision=row.revision))
+
+        # Act
+        result = assemble(self.session, self.engineer, self.new.id, self.selection)
+
+        # Assert
+        self.assertEqual(result.models[0].versions, ("1", "2"))
+
+    def test_denied_predecessor_cannot_be_read(self):
+        # Arrange
+        row = preparation.get(self.session, self.old.id)
+        row.assigned_team_id = teams.create(self.session, "Other engineering team", True).id
         self.session.commit()
 
         # Act
@@ -337,19 +360,43 @@ class VersionPreparationTests(HandoffFixture, unittest.TestCase):
             configuration(self.session, self.engineer, self.new.id, self.selection)
 
         # Assert
+        self.assertEqual(choices(self.session, self.engineer, self.new.id), [])
         self.assertEqual(self.storage.calls, [])
 
-    def test_rejects_hidden_versions_and_incompatible_settings(self):
-        for config in (CONFIG.replace("all {}", "latest {num_versions:1}"), CONFIG.replace("count: 1", "count: 2")):
-            # Arrange
-            request = self.selection.model_copy(update={"config": config})
+    def test_combined_versions_use_exact_policy_and_reviewed_tuning(self):
+        # Arrange
+        config = CONFIG.replace("version_policy { all {} }", "").replace("count: 1", "count: 2")
+        request = self.selection.model_copy(update={"config": config})
+        task = preparation.get(self.session, self.new.id)
+        task.missing_inputs = []
+        self.session.commit()
 
-            # Act
-            with self.assertRaises(ConflictError):
-                assemble(self.session, self.engineer, self.new.id, request)
+        # Act
+        result = assemble(self.session, self.engineer, self.new.id, request)
+        inputs, _ = self.validate_inputs(result)
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        VersionedS3(self.storage, inputs.storage.bucket, inputs.storage.prefix).download(
+            inputs.plan, root, CaptureLimits()
+        )
 
-            # Assert
-            self.assertFalse(engineering_queue.overview(self.session, self.engineer, self.new.id).candidates)
+        stored = parse_triton_config_pbtxt((root / "iris/config.pbtxt").read_bytes(), "26.06")
+
+        # Assert
+        self.assertEqual(list(stored.version_policy.specific.versions), [1, 2])
+        self.assertEqual(stored.instance_group[0].count, 2)
+        self.assertEqual(result.completeness, "evaluation_inputs_declared")
+        self.assertEqual(result.missing_evaluation_inputs, ())
+
+    def test_rejects_incompatible_input_contract(self):
+        # Arrange
+        request = self.selection.model_copy(update={"config": CONFIG.replace('name: "x"', 'name: "z"')})
+
+        # Act
+        with self.assertRaises(ConflictError):
+            assemble(self.session, self.engineer, self.new.id, request)
+
+        # Assert
+        self.assertFalse(engineering_queue.overview(self.session, self.engineer, self.new.id).candidates)
 
     @unittest.skipUnless(os.getenv("VERSION_PREPARATION_TRITON_IMAGE"), "requires a local CPU Triton image")
     def test_version_specific_inference_from_the_registered_repository(self):

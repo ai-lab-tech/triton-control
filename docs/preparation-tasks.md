@@ -166,8 +166,9 @@ selection alongside the scientist's source identity.
 
 In **Prepare serving versions**, choose the new version alone or both versions
 together. The form selects a verified conversion automatically when there is
-only one choice. Select **Use settings from the previous version** to reuse its
-tuning with either serving option. Under **Configuration details**, you can
+only one choice. Choosing both versions selects the previous settings and shows
+the versions that will be served. You can change the tuning or use the new
+settings instead. Registration sets the version policy for the selected versions. Under **Configuration details**, you can
 view and edit those settings even before the new conversion is ready. The
 workspace command **Edit Previous Serving Configuration** also works after
 the previous workspace has been deleted.

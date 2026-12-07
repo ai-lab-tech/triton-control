@@ -139,7 +139,10 @@ export class PreparationDetailComponent {
       this.entry.set({ ...item, publish_destination: name });
   }
 
-  async load() {
+  readonly registration = signal("");
+
+  async load(message = "") {
+    this.registration.set(message);
     clearTimeout(this.validationTimer);
     const generation = ++this.generation;
     const id = this.id;
@@ -147,7 +150,7 @@ export class PreparationDetailComponent {
     this.validating.set(false);
     this.validationError.set("");
     this.selectValidation("");
-    this.entry.set(null);
+    if (!message) this.entry.set(null);
     this.snapshot.set(null);
     this.sizing.set(null);
     this.attempts.set([]);

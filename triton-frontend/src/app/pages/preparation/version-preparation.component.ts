@@ -41,8 +41,14 @@ interface Predecessor {
           <legend>Which versions do you want to serve?</legend>
           <label
             ><span
-              ><input type="radio" name="serveMode" [value]="false" [(ngModel)]="combined" /> New
-              version {{ version }} only</span
+              ><input
+                type="radio"
+                name="serveMode"
+                [value]="false"
+                [ngModel]="combined"
+                (ngModelChange)="chooseMode($event)"
+              />
+              New version {{ version }} only</span
             ></label
           >
           <label
@@ -51,7 +57,8 @@ interface Predecessor {
                 type="radio"
                 name="serveMode"
                 [value]="true"
-                [(ngModel)]="combined"
+                [ngModel]="combined"
+                (ngModelChange)="chooseMode($event)"
                 [disabled]="!canReuse"
               />
               New and previous versions together</span
@@ -141,6 +148,9 @@ interface Predecessor {
             <small>Previous candidate: {{ previous.digest }}</small>
           }
         </details>
+        @if (combined && previous && model && version) {
+          <p>Will serve {{ model }}: {{ servingVersions }}.</p>
+        }
         <button
           type="button"
           [disabled]="
@@ -159,7 +169,7 @@ interface Predecessor {
 })
 export class VersionPreparationComponent {
   readonly overview = input.required<Overview>();
-  readonly registered = output<void>();
+  readonly registered = output<string>();
   readonly predecessors = signal<Predecessor[]>([]);
   readonly busy = signal(false);
   readonly error = signal("");
@@ -185,6 +195,14 @@ export class VersionPreparationComponent {
   release = "";
 
   combined = false;
+  chooseMode(combined: boolean) {
+    this.combined = combined;
+    if (combined) this.reuseConfig = true;
+  }
+  get servingVersions() {
+    const old = this.previous?.models.find((entry) => entry.name === this.model)?.versions ?? [];
+    return [...old, this.version].map((value) => "v" + value).join(", ");
+  }
 
   private url(action: string) {
     return (
@@ -284,7 +302,13 @@ export class VersionPreparationComponent {
           include_previous: this.combined,
         }),
       );
-      this.registered.emit();
+      this.registered.emit(
+        "Registered " +
+          this.model +
+          " (" +
+          (this.combined ? this.servingVersions : "v" + this.version) +
+          "). Ready to validate.",
+      );
     });
   }
 

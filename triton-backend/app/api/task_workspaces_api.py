@@ -12,6 +12,7 @@ from app.api.errors import translate_app_errors
 from app.core.security import get_claims
 from app.db.database import get_session
 from app.schemas.task_workspaces import OpenTaskWorkspace, TaskWorkspaceDTO, WorkspaceSizing
+from app.schemas.version_preparation import VersionSelection
 from app.services import conversion_exports, task_workspaces
 from app.services.builds.access import authenticate
 from app.services.candidates import task_versions
@@ -98,7 +99,7 @@ def workspace_predecessors(namespace: str, name: str, authorization: str = Heade
 
 @router.post("/version-preparation/{namespace}/{name}/configuration", include_in_schema=False)
 @translate_app_errors
-def workspace_tuned_config(namespace: str, name: str, selection: task_versions.VersionSelection,
+def workspace_tuned_config(namespace: str, name: str, selection: VersionSelection,
                            authorization: str = Header(default=""), session: Session = Depends(get_session)
                            ) -> dict[str, str]:
     task, claims = _version_workspace(session, namespace, name, authorization)

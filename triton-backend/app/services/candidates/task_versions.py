@@ -5,7 +5,6 @@ from contextlib import ExitStack
 from typing import Any
 from uuid import UUID, uuid5
 
-from pydantic import BaseModel, ConfigDict, Field
 from sqlmodel import Session
 
 from app.core import installation_policy
@@ -16,31 +15,15 @@ from app.repositories import candidate_imports, conversion_exports, engineering_
 from app.schemas.candidate_import import ImportedCandidate, PreparedImportRequest
 from app.schemas.handoffs import HandoffRequest, ResolvedInput, ResolvedRepository
 from app.schemas.lineage import EngineeringAttempt, InventoryV1, Origin, Snapshot
+from app.schemas.version_preparation import AssembleVersions, VersionSelection
 from app.services.builds.contexts_storage import ContextStore
 from app.services.candidates.artifacts import CaptureLimits, S3ArtifactStore
 from app.services.candidates.importer import authorize_import, import_repository
 from app.services.candidates.profiles import source_from_profile
 from app.services.candidates.validation import partition
 from app.services.candidates.version_assembly import SavedModel, VersionAssembly
+from app.services.preparation import authorize_task_access
 from app.services.preparation_settings import effective
-
-
-class VersionSelection(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    current_export: UUID | None = None
-    model: str = Field(pattern=r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$")
-    predecessor: Origin | None = None
-    predecessor_export: UUID | None = None
-
-
-class AssembleVersions(VersionSelection):
-    current_export: UUID
-    expected_revision: int = Field(ge=1)
-    include_previous: bool
-    version: str = Field(pattern=r"^[1-9][0-9]{0,18}$")
-    triton_release: str = Field(pattern=r"^[0-9]{2}\.[0-9]{2}$")
-    config: str = Field(min_length=1, max_length=1024**2)
 
 
 def _handoff(session: Session, claims: dict[str, Any], task: UUID) -> HandoffEntity:
@@ -75,6 +58,14 @@ def _predecessors(session: Session, request: HandoffRequest) -> list[CandidateIm
     return rows
 
 
+def _authorize_predecessor(session: Session, claims: dict[str, Any], task: UUID | None, *, lock: bool = False) -> None:
+    if task is None:
+        raise ForbiddenError("Predecessor requires a linked preparation task")
+    _, admin, eligible = authorize_task_access(session, claims, task, lock=lock)
+    if not (admin or eligible):
+        raise ForbiddenError("Current engineering responsibility required for predecessor access")
+
+
 def choices(session: Session, claims: dict[str, Any], task: UUID) -> list[dict[str, Any]]:
     handoff = _handoff(session, claims, task)
     options = []
@@ -82,7 +73,7 @@ def choices(session: Session, claims: dict[str, Any], task: UUID) -> list[dict[s
         if not row.task_id:
             continue
         try:
-            authorize_import(session, claims, row.task_id, None, lock=False, allow_cancelled=True)
+            _authorize_predecessor(session, claims, row.task_id)
         except ForbiddenError:
             continue
         options.append(
@@ -108,7 +99,7 @@ def _previous(
             selection.predecessor.installation_id,
             selection.predecessor.record_id,
         ):
-            authorize_import(session, claims, row.task_id, None, lock=False, allow_cancelled=True)
+            _authorize_predecessor(session, claims, row.task_id)
             return ImportedCandidate.model_validate(row.result)
     raise ForbiddenError("Predecessor is unavailable for this handoff")
 
@@ -172,7 +163,7 @@ def configuration(session: Session, claims: dict[str, Any], task: UUID, selectio
         session.expire_all()
         authorize_import(session, claims, task, None, lock=False)
         if previous:
-            authorize_import(session, claims, previous.task_id, None, lock=False, allow_cancelled=True)
+            _authorize_predecessor(session, claims, previous.task_id)
         return {"config": content}
 
 
@@ -209,7 +200,7 @@ def assemble(session: Session, claims: dict[str, Any], task: UUID, selection: As
     installation = os.getenv("TRITON_INSTALLATION_ID") or os.getenv("TASK_WORKSPACE_INSTALLATION_ID")
     if not installation:
         raise ConflictError("Configure a stable installation ID before registering candidates")
-    identity = uuid5(task, digest(selection.model_dump(mode="json")))
+    identity = uuid5(task, "version-assembly/v2/" + digest(selection.model_dump(mode="json")))
 
     def origin(label: str) -> Origin:
         return Origin(installation_id=installation, record_id=f"{identity}/{label}")
@@ -237,6 +228,7 @@ def assemble(session: Session, claims: dict[str, Any], task: UUID, selection: As
         operation = PreparedImportRequest(
             task_id=task,
             expected_task_revision=selection.expected_revision,
+            missing_evaluation_inputs=(),
             candidate_origin=origin("candidate"),
             capture_origin=origin("import"),
             source_snapshot=snapshot,
@@ -266,7 +258,7 @@ def assemble(session: Session, claims: dict[str, Any], task: UUID, selection: As
         try:
             result = import_repository(session, claims, operation, assembled, store, limits=limits, commit=False)
             if previous:
-                authorize_import(session, claims, previous.task_id, None, lock=True, allow_cancelled=True)
+                _authorize_predecessor(session, claims, previous.task_id, lock=True)
             session.commit()
             return result
         except Exception:
