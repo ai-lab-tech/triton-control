@@ -62,7 +62,11 @@ export class S3ProfilesPageComponent {
   readonly messageTone = signal<"success" | "error" | "info">("info");
   selectedId = "";
 
-  creating = false;
+  mode: "view" | "create" | "edit" = "view";
+  get creating(): boolean {
+    return this.mode === "create";
+  }
+  private baseline = "";
   private previousId = "";
 
   draft = this.emptyDraft();
@@ -105,41 +109,48 @@ export class S3ProfilesPageComponent {
   }
 
   selectProfile(id: string): void {
-    this.creating = false;
+    this.mode = "view";
     this.selectedId = id;
     const profile = this.profiles().find((item) => String(item.id) === id);
-    this.draft = profile ? { ...profile } : this.emptyDraft();
+    this.draft = profile ? { ...profile, secret_key: "" } : this.emptyDraft();
+    this.baseline = JSON.stringify(this.draft);
   }
 
   newProfile(): void {
     if (!this.installation.allows("trust_admin") || this.creating || !this.canLeave()) return;
     this.previousId = this.selectedId;
-    this.creating = true;
+    this.mode = "create";
     this.message.set("");
     this.selectedId = "";
     this.draft = this.emptyDraft();
+    this.baseline = JSON.stringify(this.draft);
+  }
+
+  editProfile(): void {
+    this.mode = "edit";
+    this.message.set("");
+  }
+
+  hasChanges(): boolean {
+    return this.mode !== "view" && JSON.stringify(this.draft) !== this.baseline;
   }
 
   canLeave(): boolean {
-    const original =
-      this.profiles().find((p) => String(p.id) === this.selectedId) ?? this.emptyDraft();
     return (
-      !this.saving() &&
-      (JSON.stringify(original) === JSON.stringify(this.draft) ||
-        window.confirm("Discard unsaved profile changes?"))
+      !this.saving() && (!this.hasChanges() || window.confirm("Discard unsaved profile changes?"))
     );
   }
 
   openProfile(id: string): void {
-    if (id !== this.selectedId && this.canLeave()) {
+    if ((id !== this.selectedId || this.mode !== "view") && this.canLeave()) {
       this.message.set("");
       this.selectProfile(id);
     }
   }
 
-  cancelNew(): void {
+  cancelChanges(): void {
     if (this.canLeave()) {
-      this.selectProfile(this.previousId);
+      this.selectProfile(this.creating ? this.previousId : this.selectedId);
       this.message.set("");
     }
   }
@@ -185,7 +196,7 @@ export class S3ProfilesPageComponent {
               publication_only: !!this.draft.publication_only,
             }),
           );
-      this.setMessage("S3 profile saved.", "success");
+      this.setMessage(this.selectedId ? "Changes saved." : "Profile created.", "success");
       this.profiles.update((items) =>
         items.some((item) => item.id === saved.id)
           ? items.map((item) => (item.id === saved.id ? saved : item))

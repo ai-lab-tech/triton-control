@@ -102,7 +102,8 @@ describe("S3ProfilesPageComponent", () => {
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector("#s3-profile-name").value).toBe("dev");
+    expect(fixture.nativeElement.querySelector("#s3-profile-name")).toBeNull();
+    expect(fixture.nativeElement.querySelector(".profile-summary").textContent).toContain("dev");
     expect(fixture.nativeElement.querySelector(".profile-usage dt").textContent).toBe("Usage");
     expect(fixture.nativeElement.querySelector(".profile-usage dd").textContent).toBe(
       "MLflow artifact store",
@@ -110,6 +111,24 @@ describe("S3ProfilesPageComponent", () => {
     const trigger = fixture.nativeElement.querySelector(".profile-entry");
     expect(trigger.querySelector(".profile-name").textContent).toBe("dev");
     expect(trigger.querySelector(".usage-badge")).not.toBeNull();
+  });
+
+  it("opens a saved profile in view mode and discards draft edits on cancel", async () => {
+    const fixture = createComponent([
+      { id: 8, name: "minio-test", endpoint: "https://minio", prefix: "" },
+    ]);
+    await fixture.whenStable();
+    const component = fixture.componentInstance;
+    component.editProfile();
+    component.draft.prefix = "team-a";
+    expect(component.hasChanges()).toBeTrue();
+    spyOn(window, "confirm").and.returnValue(true);
+    component.cancelChanges();
+    fixture.detectChanges();
+    expect(component.mode).toBe("view");
+    expect(component.draft.prefix).toBe("");
+    expect(component.selectedId).toBe("8");
+    expect(fixture.nativeElement.querySelector("#s3-profile-prefix")).toBeNull();
   });
 
   it("CreateComponent_ProfilesLoaded_SelectsFirstProfile", async () => {
@@ -166,6 +185,7 @@ describe("S3ProfilesPageComponent", () => {
     const fixture = createComponent();
     await fixture.whenStable();
     const component = fixture.componentInstance;
+    component.newProfile();
     component.draft = {
       id: 0,
       name: " local ",
@@ -205,7 +225,7 @@ describe("S3ProfilesPageComponent", () => {
     await savePromise;
 
     expect(component.selectedId).toBe("9");
-    expect(component.message()).toBe("S3 profile saved.");
+    expect(component.message()).toBe("Profile created.");
     expect(component.messageTone()).toBe("success");
   });
 
@@ -213,6 +233,7 @@ describe("S3ProfilesPageComponent", () => {
     const fixture = createComponent();
     await fixture.whenStable();
     const component = fixture.componentInstance;
+    component.newProfile();
     component.draft = {
       id: 0,
       name: "dev",
@@ -302,6 +323,10 @@ describe("S3ProfilesPageComponent", () => {
     await fixture.whenStable();
     fixture.detectChanges();
     const component = fixture.componentInstance;
+    component.editProfile();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
     component.draft.access_key = "rotated";
     component.draft.secret_key = "new-secret";
     // Act

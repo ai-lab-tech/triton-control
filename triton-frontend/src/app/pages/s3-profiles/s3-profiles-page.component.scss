@@ -133,3 +133,20 @@
   margin: 0;
   font-weight: 600;
 }
+
+.profile-summary dt {
+  font-weight: 600;
+}
+.profile-summary dd {
+  margin: 0.3rem 0 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  .profile-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "profiles" "editor";
+  }
+  .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
