@@ -195,6 +195,47 @@ class ValidationTests(unittest.TestCase):
         batch.delete_namespaced_job.assert_not_called()
 
 
+    def test_gpu_capacity_rejection_at_job_creation_is_terminal(self):
+        manifest, inputs = bound_manifest()
+        row = OperationEntity(id=uuid4().hex, target=str(uuid4()), result={"namespace": "isolated"},
+                              payload=manifest.model_dump(mode="json", by_alias=True))
+        self.core.read_namespaced_config_map.return_value = NS(
+            immutable=True, metadata=NS(uid="binding", name="validation-inputs"),
+            data={"inputs.json": inputs.model_dump_json()},
+        )
+        batch = Mock()
+        batch.read_namespaced_job.side_effect = ApiException(status=404)
+        row.result = execution.reconcile(row, Mock(), self.core, batch).result
+        rejection = ApiException(status=403)
+        rejection.body = json.dumps({"message": "Admission denied: insufficient GPU capacity"})
+        batch.create_namespaced_job.side_effect = rejection
+        outcome = execution.reconcile(row, Mock(), self.core, batch)
+        self.assertEqual(outcome.state, "failed")
+        self.assertNotIn("jobUID", outcome.result)
+        self.assertEqual(outcome.message, "Your job could not start because there is insufficient GPU capacity. "
+                         "Try again later.")
+
+    def test_owned_gpu_job_waits_and_clears_message_on_next_observation(self):
+        payload = self.manifest.model_dump(mode="json", by_alias=True)
+        payload["startup"]["resourcesPerReplica"]["gpuCount"] = 2
+        payload["supportedTargets"][0].update(gpuCount=2, gpuModel="fixture", driverVersion="1", cudaVersion="1")
+        row = OperationEntity(id=uuid4().hex, target=str(uuid4()), payload=payload,
+                              result={"namespace": "isolated", "jobUID": self.job.metadata.uid})
+        self.job.metadata.annotations = {execution.OWNER: row.id}
+        self.job.spec, self.job.status = NS(suspend=False), NS(conditions=[])
+        batch = Mock()
+        batch.read_namespaced_job.return_value = self.job
+        pod = {"spec": {"containers": [{"resources": {"limits": {"nvidia.com/gpu": "2"}}}]},
+               "status": {"phase": "Pending", "conditions": [{"type": "PodScheduled", "status": "False",
+                          "reason": "Unschedulable", "message": "1 Insufficient nvidia.com/gpu"}]}}
+        self.core.api_client.sanitize_for_serialization.return_value = pod
+        outcome = execution.reconcile(row, Mock(), self.core, batch)
+        self.assertEqual(outcome.state, "pending")
+        self.assertIn("needs 2 GPUs", outcome.message)
+        pod["status"]["phase"] = "Running"
+        self.assertEqual(execution.reconcile(row, Mock(), self.core, batch).message, "")
+        batch.create_namespaced_job.assert_not_called()
+
     def test_completed_job_with_missing_evaluator_logs_cannot_publish_a_report(self):
         # Arrange
         row = OperationEntity(

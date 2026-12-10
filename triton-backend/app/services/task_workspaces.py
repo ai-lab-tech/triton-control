@@ -21,7 +21,7 @@ from app.schemas.task_workspaces import (
     WorkspaceInputs,
     WorkspaceSizing,
 )
-from app.services import handoff_sources, task_workspace_sizing
+from app.services import gpu_capacity, handoff_sources, task_workspace_sizing
 from app.services import task_workspace_access as access
 from app.services.development import kubernetes as k8s
 from app.services.development import profiles, workspaces
@@ -140,9 +140,12 @@ def _provision_workspace(
                 service_name=workspace.service_name, secret_name=workspace.secret_name,
                 task_document=document(task_id, inputs, effective(session).transfer_timeout_seconds),
             )
-        except Exception:
+        except Exception as exc:
             workspace.status = "blocked"
-            workspace.status_message = "Workspace provisioning was interrupted. Reopen the task workspace to retry."
+            workspace.status_message = (
+                gpu_capacity.REJECTED if isinstance(exc, gpu_capacity.CapacityRejected)
+                else "Workspace provisioning was interrupted. Reopen the task workspace to retry."
+            )
             repository.save_workspace(session, workspace)
             session.commit()
             raise ServiceUnavailableError(workspace.status_message) from None

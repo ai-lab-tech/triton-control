@@ -23,6 +23,7 @@ from app.repositories import instances, operations, s3_profiles, users
 from app.schemas import CreateDeploymentRequest, DeploymentResponse
 from app.schemas.deployment_access import DeploymentAccessRequest
 from app.schemas.operations import OperationResponse, ReconcileResult
+from app.services import gpu_capacity
 from app.services.access import effective_instance_names
 from app.services.deployment import kubernetes as kube
 from app.services.deployment.access import validate_new_hostname
@@ -286,6 +287,8 @@ class DeploymentAdapter:
                     if not current.cancel_requested:
                         provider.preflight(manifests)
                     outcome = self.advance(provider, current, intent, manifests, guard, session)
+                except gpu_capacity.CapacityRejected as exc:
+                    outcome = ReconcileResult(state="failed", message=exc.detail)
                 except (BadRequestError, ApiException) as exc:
                     if isinstance(exc, ApiException) and exc.status not in {400, 401, 403, 422}:
                         raise
@@ -357,7 +360,13 @@ class DeploymentAdapter:
             return ReconcileResult(state="succeeded", message="Deployment reached configured serving readiness",
                                    result={"instance_id": intent.instance_id,
                                            "deployment_uid": deployment["metadata"]["uid"]})
-        return ReconcileResult(message="Resources created; waiting for configured serving readiness",
+        message = "Resources created; waiting for configured serving readiness"
+        if deployment and gpu_capacity.requested_gpus(deployment["spec"]["template"]["spec"]):
+            for pod in provider.pods(intent.namespace, operation.id):
+                if waiting := gpu_capacity.waiting_message(pod):
+                    message = waiting
+                    break
+        return ReconcileResult(message=message,
                                result={"instance_id": intent.instance_id})
 
 

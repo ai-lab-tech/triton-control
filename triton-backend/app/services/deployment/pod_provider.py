@@ -9,6 +9,7 @@ from kubernetes.client.rest import ApiException  # type: ignore[import-untyped]
 
 from app.exceptions import BadGatewayError, ConflictError, NotFoundError
 from app.schemas.pods import ContainerState, DeploymentState, PodCondition, PodState
+from app.services import gpu_capacity
 from app.services.kubernetes_client import api_client
 
 TIMEOUT = (3, 5)
@@ -94,7 +95,7 @@ def pod_state(pod: dict[str, Any], replica_set: dict[str, Any], revision: str | 
         reason=status.get("reason")
         or (failure.reason if failure else None)
         or (condition.reason if condition else None),
-        message=status.get("message")
+        message=gpu_capacity.waiting_message(pod) or status.get("message")
         or (failure.message if failure else None)
         or (condition.message if condition else None),
         conditions=conds,
