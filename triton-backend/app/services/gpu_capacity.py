@@ -43,8 +43,9 @@ def capacity_rejection(error: Any) -> bool:
 def requested_gpus(spec: dict[str, Any]) -> int:
     def count(container: dict[str, Any]) -> int:
         resources = container.get("resources") or {}
-        requests, limits = resources.get("requests") or {}, resources.get("limits") or {}
-        return int(parse_quantity(requests.get(GPU, limits.get(GPU, 0))))
+        resource_requests = resources.get("requests") or {}
+        limits = resources.get("limits") or {}
+        return int(parse_quantity(resource_requests.get(GPU, limits.get(GPU, 0))))
 
     # Restartable init containers keep their requests while subsequent containers run.
     sidecars = peak = 0
