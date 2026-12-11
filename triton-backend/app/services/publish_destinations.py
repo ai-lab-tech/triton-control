@@ -233,7 +233,8 @@ def probe(session: Session, claims: Claims, data: DestinationInput, *, saving: b
         keys = PublishCredentials.model_validate_json(decrypt_secret(metadata.credential_enc))
         if data.metadata:
             connections.check_s3(
-                details(metadata), keys, data.metadata, "", verify_update=True, require_versions=data.require_s3_versioning,
+                details(metadata), keys, data.metadata, "", verify_update=True,
+                require_versions=data.require_s3_versioning,
             )
         else:
             data = data.model_copy(update={"branch": connections.check_git(details(metadata), keys, data.branch)})

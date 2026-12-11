@@ -93,7 +93,11 @@ def check_release_binding(
     release: ServingRelease, manifest: ValidationManifest, envelope: EvidenceEnvelope,
 ) -> None:
     """Bridge S08-A artifact/evidence references without a release -> evidence hash cycle."""
+    from app.schemas.serving_metadata import Evidence
+
     spec = release.spec
+    if not isinstance(spec.validation, Evidence):
+        raise MetadataError("release-not-tested")
     if (
         spec.image != manifest.image
         # Storage can change during promotion. The signed validation input retains

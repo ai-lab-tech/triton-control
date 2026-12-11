@@ -27,6 +27,7 @@ class PreparationSettingsTests(HandoffFixture, unittest.TestCase):
         self.assertEqual(result.limits.model_dump(), {
             "max_input_gib": 15, "max_workspace_storage_gib": 50, "transfer_timeout_seconds": 3600,
             "require_s3_versioning": True,
+            "require_model_validation": True,
         })
         self.assertEqual(result.source, "deployment")
 
@@ -61,6 +62,7 @@ class PreparationSettingsTests(HandoffFixture, unittest.TestCase):
         self.assertEqual(result.limits.model_dump(), {
             "max_input_gib": 30, "max_workspace_storage_gib": 50, "transfer_timeout_seconds": 1800,
             "require_s3_versioning": True,
+            "require_model_validation": True,
         })
         self.assertEqual(result.source, "admin")
 

@@ -64,6 +64,10 @@ def scan(
 ) -> None:
     if os.getenv("TRITON_CONTROL_MODE") != "development":
         raise ValueError("Security scanning requires development mode")
+    from app.schemas.serving_metadata import Evidence
+
+    if not isinstance(release.spec.validation, Evidence):
+        raise ValueError("This scan requires a validated release")
     subjects = release.spec.validation.subjects
     prepared = inventory(models, limits, inspect_file=inspect_scan_input)
     if not prepared.files:

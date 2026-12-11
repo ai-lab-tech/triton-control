@@ -23,10 +23,12 @@ from app.schemas.publish_destinations import PublicationPlan, PublishCredentials
 from app.services import publish_destinations as destinations
 from app.services.candidates.artifacts import CaptureLimits
 from app.services.candidates.profiles import source_from_profile
+from app.services.preparation_settings import effective
 from app.services.publication.connections import s3_credentials, trust_bundle
 from app.services.publication.models import require_versioning
 from app.services.publication.service import publish, read_file
 from app.services.publication.storage import GitStore, MetadataStore, S3Store, missing, run_git, target_document_name
+from app.services.publication.untested import SourceLocation
 from app.services.publication.workspace_bundle import freeze
 from app.services.serving_metadata import load_metadata
 
@@ -49,8 +51,8 @@ def s3_writer(stack: ExitStack, config: WriterConnection, keys: PublishCredentia
     return client
 
 
-def source_reader(session: Session, claims: dict[str, Any], binding: StorageBinding) -> Any:
-    endpoints = {(binding.endpoint or "").rstrip("/")} if binding.endpoint else {
+def source_reader(session: Session, claims: dict[str, Any], binding: StorageBinding | SourceLocation) -> Any:
+    endpoints = {(binding.endpoint or "").rstrip("/")} if isinstance(binding, SourceLocation) or binding.endpoint else {
         f"https://s3.{binding.region}.amazonaws.com",
         *(["https://s3.amazonaws.com"] if binding.region == "us-east-1" else []),
     }
@@ -112,9 +114,10 @@ def export(
     root: Path,
     session: Session,
     claims: dict[str, Any],
-    binding: StorageBinding,
+    binding: StorageBinding | SourceLocation,
     plan: PublicationPlan,
     filename: str,
+    *, allow_untested: bool = False,
 ) -> str:
     destination = plan.destination
     source = source_reader(session, claims, binding)
@@ -158,6 +161,7 @@ def export(
         previous,
         target_name=destination.target_name,
         source_client=source,
+        allow_untested=allow_untested,
         require_versions=destination.require_s3_versioning,
     )
     if destination.metadata:
@@ -182,6 +186,8 @@ def publish_task(session: Session, claims: dict[str, Any], task_id: UUID, reques
         raise ConflictError("The destination changed. Review it again.")
     task = preparation.get(session, task_id)
     request_id = digest(request.model_dump(mode="json"))
+    if request.attempt is None and effective(session).require_model_validation:
+        raise ConflictError("A passing model test is required before publication.")
     existing = preparation.publication_receipt(session, task_id, request_id)
     if existing is not None:
         return existing
@@ -191,7 +197,7 @@ def publish_task(session: Session, claims: dict[str, Any], task_id: UUID, reques
             root, session, claims, task_id, request.identity, request.attempt, revision, plan.destination.target_name
         )
         try:
-            link = export(stack, root, session, claims, binding, plan, filename)
+            link = export(stack, root, session, claims, binding, plan, filename, allow_untested=request.attempt is None)
         except AppError:
             raise
         except Exception:
@@ -201,7 +207,7 @@ def publish_task(session: Session, claims: dict[str, Any], task_id: UUID, reques
     result = {
         "request": request_id,
         "release_link": link,
-        "validation": request.attempt,
+        "validation": request.attempt or "not_tested",
         "destination": plan.destination.name,
         "version": filename,
     }

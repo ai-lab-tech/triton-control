@@ -182,11 +182,15 @@ function registerServingBuild(context, vscode) {
     const base = `/api/publish-destinations/tasks/${taskId}`;
     const route = `/api/preparation-tasks/${taskId}/workspace-validation`;
     const validation = await request(connection, route);
+    const untested = validation.validationRequired === false;
+    const available = untested ? validation.untestedChoices.map(choice => ({
+      ...choice, manifest: {image: choice.image, startup: {models: choice.models}},
+    })) : validation.choices;
     const folder = resource?.path ? path.posix.basename(resource.path) : undefined;
     const choices = folder
-      ? validation.choices.filter(choice => choice.manifest.startup.models.some(model => model.name === folder))
-      : validation.choices;
-    if (folder && !choices.length) {
+      ? available.filter(choice => choice.manifest.startup.models.some(model => model.name === folder))
+      : available;
+    if (folder && available.length && !choices.length) {
       await vscode.window.showInformationMessage(`No saved model candidate for "${folder}" in this task.`);
       return;
     }
@@ -201,7 +205,7 @@ function registerServingBuild(context, vscode) {
     const model = models.length === 1 ? models[0] : await vscode.window.showQuickPick(models, {title: "Publish model"});
     if (!model) return;
     const evidence = validation.attempts?.find(attempt => attempt.id === model.choice.passingAttempt)?.result;
-    if (!model.choice.passingAttempt || (evidence && !(Date.parse(evidence.envelope?.validUntil) > Date.now()))) {
+    if (!untested && (!model.choice.passingAttempt || (evidence && !(Date.parse(evidence.envelope?.validUntil) > Date.now())))) {
       const action = await vscode.window.showInformationMessage(`${model.label} needs a current validation before publication.`, "Validate and continue");
       if (!action) return;
       const verified = await vscode.window.withProgress({
@@ -237,9 +241,9 @@ function registerServingBuild(context, vscode) {
       destination ||= await vscode.window.showQuickPick(destinations, {title: "Publish to"});
       if (!destination) return;
       const preview = await request(connection, base + "/preview/" + destination.id);
-      if (destination.id !== state.selected) {
+      if (untested || destination.id !== state.selected) {
         const action = await vscode.window.showInformationMessage(`Publish ${model.label} to ${destination.label}?`, {
-          modal: true, detail: [model.detail, preview.model_location, preview.metadata_location, preview.ref].filter(Boolean).join("\n"),
+          modal: true, detail: [untested && "This release will be marked Not tested.", model.detail, preview.model_location, preview.metadata_location, preview.ref].filter(Boolean).join("\n"),
         }, "Publish", ...(destinations.length > 1 ? ["Change destination"] : []));
         if (action === "Change destination") { destination = undefined; continue; }
         if (action !== "Publish") return;
@@ -248,10 +252,10 @@ function registerServingBuild(context, vscode) {
       const result = await vscode.window.withProgress({
         location: vscode.ProgressLocation.Notification, title: "Publishing " + model.label,
       }, () => request(connection, base + "/publish", {method: "POST", body: {
-        identity: model.choice.identity, attempt: model.choice.passingAttempt, destination_revision: preview.destination_revision,
+        identity: model.choice.identity, attempt: model.choice.passingAttempt ?? null, destination_revision: preview.destination_revision,
       }}));
       output.appendLine(`Published ${model.label}: ${result.release_link}`);
-      if (await vscode.window.showInformationMessage(`Published ${model.label} to ${destination.label}.`, "Copy release link")) {
+      if (await vscode.window.showInformationMessage(`Published ${model.label} to ${destination.label}.${untested ? " Not tested." : ""}`, "Copy release link")) {
         await vscode.env.clipboard.writeText(result.release_link);
       }
       return;
@@ -260,7 +264,8 @@ function registerServingBuild(context, vscode) {
   async function validateModel() {
     const { connection, taskId } = await scope();
     const route = `/api/preparation-tasks/${taskId}/workspace-validation`;
-    const state = await request(connection, route);
+    let state = await request(connection, route);
+    if (state.validationRequired === false) state = await request(connection, route + "?manual_test=true");
     const options = state.choices.map(({ label, manifest, identity, passingAttempt }) => ({
       label, identity, description: (passingAttempt ? "Passed · " : "") + manifest.startup.models.map(m => m.name + " v" + m.versions.join(", ")).join(" · "),
       detail: [manifest.image, manifest.dataset.uri, manifest.expectedOutputs.uri,

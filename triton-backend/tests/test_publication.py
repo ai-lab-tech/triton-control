@@ -171,6 +171,7 @@ class PublicationTest(unittest.TestCase):
         prefix = release.spec.repository.uri.removeprefix(f"s3://{self.destination}/").rstrip("/")
         reference = copied.objects[0]
         self.assertEqual(self.get(prefix + "/" + reference.path, VersionId=reference.version_id), self.weights)
+        assert receipt.validation_archive is not None
         self.assertEqual(self.get("metadata/" + receipt.validation_archive),
                          (self.root / "validation-archive.json").read_bytes())
         binding = StorageBinding(bucket=self.destination, prefix=prefix, secret_name="storage")

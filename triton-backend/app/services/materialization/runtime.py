@@ -20,6 +20,8 @@ class Source(Protocol):
 
 
 def receipt_for(plan: MaterializationPlan) -> MaterializationReceipt:
+    if not plan.materializer_image:
+        raise MaterializationError("Select a qualified materializer before deployment")
     return MaterializationReceipt(
         plan_digest=digest(plan.model_dump(mode="json")),
         source_inventory_digest=inventory_digest(plan.source_inventory),

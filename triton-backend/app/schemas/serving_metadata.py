@@ -161,14 +161,18 @@ class Evidence(Reference):
     subjects: ArtifactSubjects
 
 
+class NotTested(Contract):
+    status: Literal["not_tested"]
+
+
 class ReleaseSpec(Contract):
     image: Image
     repository: Repository
     models: tuple[StartupModel, ...] = Field(min_length=1, max_length=100)
-    resources_per_replica: Resources
+    resources_per_replica: Resources | None
     lineage: ReleaseLineageV1
     lineage_manifest: Reference
-    validation: Evidence
+    validation: Evidence | NotTested
     security: Evidence | None = None
 
     @model_validator(mode="after")
@@ -179,9 +183,11 @@ class ReleaseSpec(Contract):
             raise ValueError("Lineage runtime differs from release image")
         if self.lineage.origin == self.lineage.replaces_release:
             raise ValueError("Release cannot replace itself")
+        if isinstance(self.validation, Evidence) and self.resources_per_replica is None:
+            raise ValueError("Validated releases require tested resource settings")
         repository = self.repository
         for evidence in (self.validation, self.security):
-            if evidence is None:
+            if not isinstance(evidence, Evidence):
                 continue
             subjects = evidence.subjects
             materializer = repository.materializer_image

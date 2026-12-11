@@ -89,108 +89,122 @@
     <div class="task-grid">
       <div class="task-body card">
         @if (item.actions.read_validation) {
-          <section class="detail-section">
-            <div class="section-heading">
-              <h2>Validate model</h2>
-              <button
-                mat-stroked-button
-                type="button"
-                [disabled]="validating()"
-                (click)="checkValidation()"
-              >
-                Refresh validation
-              </button>
-            </div>
-            @if (validationError()) {
-              <p class="task-alert" role="alert">{{ validationError() }}</p>
-            }
-            @if (validation(); as state) {
-              @for (message of state.missing; track message) {
-                <p class="muted-note">{{ message }}</p>
+          @if (validation()?.validationRequired === false) {
+            <section class="detail-section">
+              <h2>Publish model</h2>
+              <p>
+                Model tests are optional on this installation. Publish from the task workspace.
+                Skipping the test marks the release “Not tested”.
+              </p>
+              @for (message of validation()?.missing; track message) {
+                <p>{{ message }}</p>
               }
-              @if (state.choices.length) {
-                <label>
-                  Model and evaluation
-                  <select
-                    [ngModel]="selectedValidation"
-                    (ngModelChange)="selectValidation($event)"
-                    [disabled]="validating()"
-                  >
-                    @for (choice of state.choices; track choice.identity) {
-                      <option [value]="choice.identity">
-                        {{ choice.label }} · {{ choice.candidateDigest.slice(7, 19) }}
-                      </option>
-                    }
-                  </select>
-                </label>
-                @for (choice of state.choices; track choice.identity) {
-                  @if (choice.identity === selectedValidation) {
-                    <div class="validation-summary">
-                      @for (model of choice.manifest.startup.models; track model.name) {
+            </section>
+          } @else {
+            <section class="detail-section">
+              <div class="section-heading">
+                <h2>Validate model</h2>
+                <button
+                  mat-stroked-button
+                  type="button"
+                  [disabled]="validating()"
+                  (click)="checkValidation()"
+                >
+                  Refresh validation
+                </button>
+              </div>
+              @if (validationError()) {
+                <p class="task-alert" role="alert">{{ validationError() }}</p>
+              }
+              @if (validation(); as state) {
+                @for (message of state.missing; track message) {
+                  <p class="muted-note">{{ message }}</p>
+                }
+                @if (state.choices.length) {
+                  <label>
+                    Model and evaluation
+                    <select
+                      [ngModel]="selectedValidation"
+                      (ngModelChange)="selectValidation($event)"
+                      [disabled]="validating()"
+                    >
+                      @for (choice of state.choices; track choice.identity) {
+                        <option [value]="choice.identity">
+                          {{ choice.label }} · {{ choice.candidateDigest.slice(7, 19) }}
+                        </option>
+                      }
+                    </select>
+                  </label>
+                  @for (choice of state.choices; track choice.identity) {
+                    @if (choice.identity === selectedValidation) {
+                      <div class="validation-summary">
+                        @for (model of choice.manifest.startup.models; track model.name) {
+                          <p>
+                            <strong>{{ model.name }}</strong> · Triton versions
+                            {{ model.versions.join(", ") }}
+                          </p>
+                        }
                         <p>
-                          <strong>{{ model.name }}</strong> · Triton versions
-                          {{ model.versions.join(", ") }}
+                          Runtime image <code>{{ choice.manifest.image }}</code>
                         </p>
-                      }
-                      <p>
-                        Runtime image <code>{{ choice.manifest.image }}</code>
-                      </p>
-                      <p>
-                        Dataset <code>{{ choice.manifest.dataset.uri }}</code> · Expected outputs
-                        <code>{{ choice.manifest.expectedOutputs.uri }}</code>
-                      </p>
-                      @for (criterion of choice.manifest.criteria; track criterion.metric) {
-                        <p class="criterion-line">
-                          {{ criterion.metric }} {{ criterion.operator }} {{ criterion.threshold }}
-                          {{ criterion.unit }}
+                        <p>
+                          Dataset <code>{{ choice.manifest.dataset.uri }}</code> · Expected outputs
+                          <code>{{ choice.manifest.expectedOutputs.uri }}</code>
                         </p>
-                      }
-                      @if (choice.passingAttempt) {
-                        <details>
-                          <summary class="app-disclosure">Open passing report</summary>
-                          @for (run of state.attempts; track run.id) {
-                            @if (run.id === choice.passingAttempt) {
-                              <pre class="code-panel">{{ run.result["report"] | json }}</pre>
+                        @for (criterion of choice.manifest.criteria; track criterion.metric) {
+                          <p class="criterion-line">
+                            {{ criterion.metric }} {{ criterion.operator }}
+                            {{ criterion.threshold }}
+                            {{ criterion.unit }}
+                          </p>
+                        }
+                        @if (choice.passingAttempt) {
+                          <details>
+                            <summary class="app-disclosure">Open passing report</summary>
+                            @for (run of state.attempts; track run.id) {
+                              @if (run.id === choice.passingAttempt) {
+                                <pre class="code-panel">{{ run.result["report"] | json }}</pre>
+                              }
                             }
-                          }
-                        </details>
-                      }
+                          </details>
+                        }
+                      </div>
+                    }
+                  }
+                  @if (item.actions.submit_validation) {
+                    <div class="section-actions">
+                      <button
+                        mat-flat-button
+                        color="primary"
+                        type="button"
+                        [disabled]="validating()"
+                        (click)="checkValidation(true)"
+                      >
+                        Validate model
+                      </button>
                     </div>
                   }
                 }
-                @if (item.actions.submit_validation) {
-                  <div class="section-actions">
-                    <button
-                      mat-flat-button
-                      color="primary"
-                      type="button"
-                      [disabled]="validating()"
-                      (click)="checkValidation(true)"
-                    >
-                      Validate model
-                    </button>
-                  </div>
+                @for (run of state.attempts; track run.id) {
+                  <details class="attempt-disclosure">
+                    <summary class="app-disclosure">
+                      {{ run.state }} · {{ run.id }}
+                      @if (
+                        run.result["manifestDigest"] &&
+                        run.result["manifestDigest"] !== selectedValidation
+                      ) {
+                        · Different inputs
+                      }
+                    </summary>
+                    <p>{{ run.message }}</p>
+                    @if (run.result["report"]; as report) {
+                      <pre class="code-panel">{{ report | json }}</pre>
+                    }
+                  </details>
                 }
               }
-              @for (run of state.attempts; track run.id) {
-                <details class="attempt-disclosure">
-                  <summary class="app-disclosure">
-                    {{ run.state }} · {{ run.id }}
-                    @if (
-                      run.result["manifestDigest"] &&
-                      run.result["manifestDigest"] !== selectedValidation
-                    ) {
-                      · Different inputs
-                    }
-                  </summary>
-                  <p>{{ run.message }}</p>
-                  @if (run.result["report"]; as report) {
-                    <pre class="code-panel">{{ report | json }}</pre>
-                  }
-                </details>
-              }
-            }
-          </section>
+            </section>
+          }
         }
 
         <section class="review detail-section">

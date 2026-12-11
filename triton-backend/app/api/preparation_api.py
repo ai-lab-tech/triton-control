@@ -179,8 +179,9 @@ def validation_history(
 @router.get("/{task_id}/workspace-validation")
 @translate_app_errors
 def workspace_validation_options(task_id: UUID, session: Session = Depends(get_session),
-                                 claims: dict[str, Any] = Depends(get_claims)) -> dict[str, Any]:
-    return workspace_validation.overview(session, claims, task_id)
+                                 claims: dict[str, Any] = Depends(get_claims),
+                                 manual_test: bool = False) -> dict[str, Any]:
+    return workspace_validation.overview(session, claims, task_id, manual_test=manual_test)
 
 
 @router.post("/{task_id}/workspace-validation", status_code=202, response_model=OperationResponse)

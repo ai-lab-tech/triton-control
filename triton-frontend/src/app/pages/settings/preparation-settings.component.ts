@@ -17,6 +17,7 @@ interface NumericLimits {
 
 interface Limits extends NumericLimits {
   require_s3_versioning: boolean;
+  require_model_validation: boolean;
 }
 
 interface Settings {
@@ -78,6 +79,16 @@ interface Settings {
           </p>
         }
         <p>For publishing, set “Require bucket versioning” on the publish destination.</p>
+        <mat-checkbox
+          name="require_model_validation"
+          [(ngModel)]="values.require_model_validation"
+          [disabled]="busy()"
+        >
+          Require a passing model test before publishing
+        </mat-checkbox>
+        @if (!values.require_model_validation) {
+          <p>Engineers can publish without test data. These releases are marked “Not tested”.</p>
+        }
         <details>
           <summary class="app-disclosure">How preparation limits apply</summary>
           <p>

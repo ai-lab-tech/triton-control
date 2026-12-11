@@ -8,7 +8,7 @@ from app.schemas.gate_evidence import EvidenceArchive
 from app.schemas.lineage import InventoryV1, ReleaseLineageV1, ServingCandidateV1
 from app.schemas.materialization import MaterializationPlan
 from app.schemas.publication import PublicationReceipt
-from app.schemas.serving_metadata import ServingRelease, ServingTarget
+from app.schemas.serving_metadata import NotTested, ServingRelease, ServingTarget
 from app.services.candidates.artifacts import CaptureLimits
 from app.services.contract_io import parse_json_document
 from app.services.gate_evidence import MAX_ARCHIVE_BYTES
@@ -29,7 +29,7 @@ def read_file(path: Path, limit: int = MAX_ARCHIVE_BYTES) -> bytes:
 def publish(
     bundle: Path, store: MetadataStore, client: Any, bucket: str, prefix: str,
     limits: CaptureLimits, previous: str | None, *, target_name: str | None = None,
-    source_client: Any = None, require_versions: bool = True,
+    source_client: Any = None, require_versions: bool = True, allow_untested: bool = False,
 ) -> str:
     original = load_metadata(read_file(bundle / "release.json"))
     target_input = load_metadata(read_file(bundle / "target.json"))
@@ -51,14 +51,20 @@ def publish(
             or spec.repository.prepared_inventory_digest != inventory_digest(plan.prepared_inventory)
             or spec.repository.materializer_image != plan.materializer_image):
         raise ValueError("Candidate, plan and release inputs differ")
-    archive_bytes = read_file(bundle / "validation-archive.json")
-    archive = EvidenceArchive.model_validate(parse_json_document(archive_bytes))
-    if archive.manifest.repository != spec.repository:
-        raise ValueError("Source repository differs from validation input")
-    check_release_binding(release, archive.manifest, archive.envelope)
-    check_report(archive.manifest, archive.report)
-    if archive.report.status != "passed" or archive.envelope.report.digest != document_digest(archive.report):
-        raise ValueError("Archived validation report does not match passing evidence")
+    archive_bytes = None
+    archive = None
+    if isinstance(spec.validation, NotTested):
+        if not allow_untested:
+            raise ValueError("This publication requires a tested release")
+    else:
+        archive_bytes = read_file(bundle / "validation-archive.json")
+        archive = EvidenceArchive.model_validate(parse_json_document(archive_bytes))
+        if archive.manifest.repository != spec.repository:
+            raise ValueError("Source repository differs from validation input")
+        check_release_binding(release, archive.manifest, archive.envelope)
+        check_report(archive.manifest, archive.report)
+        if archive.report.status != "passed" or archive.envelope.report.digest != document_digest(archive.report):
+            raise ValueError("Archived validation report does not match passing evidence")
 
     artifacts: dict[str, bytes] = {}
 
@@ -74,7 +80,8 @@ def publish(
             or ReleaseLineageV1.model_validate(parse_json_document(lineage_bytes)) != lineage):
         raise ValueError("Lineage manifest digest mismatch")
     output["lineageManifest"]["uri"] = retain(lineage_bytes)
-    output["validation"]["uri"] = retain(canonical_bytes(archive.envelope.model_dump(mode="json", by_alias=True)))
+    if archive is not None:
+        output["validation"]["uri"] = retain(canonical_bytes(archive.envelope.model_dump(mode="json", by_alias=True)))
     if spec.security:
         security = read_file(bundle / "security.json")
         if digest(parse_json_document(security)) != spec.security.digest:
@@ -106,7 +113,8 @@ def publish(
         "candidate": retain(canonical_bytes(candidate_data)), "inventories": index,
         "origin_plan": retain(canonical_bytes(plan.model_dump(mode="json"))),
         "published_plan": retain(canonical_bytes(promoted.model_dump(mode="json"))),
-        "validation_archive": retain(archive_bytes), "target_digest": pointer.digest,
+        "validation_archive": retain(archive_bytes) if archive_bytes is not None else None,
+        "target_digest": pointer.digest,
     }
     receipt_bytes = canonical_bytes(PublicationReceipt.model_validate(receipt).model_dump(mode="json"))
     for key, data in artifacts.items():

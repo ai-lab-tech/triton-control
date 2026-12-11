@@ -5,7 +5,7 @@ from app.schemas.materialization import MaterializationPlan, ObjectVersion
 from app.services.materialization.normalization import MaterializationError
 
 
-def from_import(imported: ImportedCandidate, materializer_image: str) -> MaterializationPlan:
+def from_import(imported: ImportedCandidate, materializer_image: str | None) -> MaterializationPlan:
     """Caller authorizes the import and resolves its local S3 binding separately."""
     location = imported.artifacts
     if location.kind != "s3":

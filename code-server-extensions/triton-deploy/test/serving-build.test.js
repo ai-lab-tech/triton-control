@@ -503,7 +503,7 @@ test("task workspace selects an authorized destination without requesting writer
   assert.match(output[0], /model-control-mode=none/);
 });
 
-for (const action of ["Saved destination", "Validate first", "Publish", "Other folder", undefined]) {
+for (const action of ["Saved destination", "Validate first", "Untested", "Publish", "Other folder", undefined]) {
   test("Publish model " + (action || "cancel"), async t => {
     const task = crypto.randomUUID(), destination = crypto.randomUUID();
     const calls = [], copied = [], commands = new Map(), subscriptions = [];
@@ -522,6 +522,11 @@ for (const action of ["Saved destination", "Validate first", "Publish", "Other f
         [destination]: {destination_revision: "revision", model_location: "s3://models/iris", metadata_location: "s3://releases"},
         selection: {}, publish: {release_link: release},
       };
+      if (action === "Untested") {
+        responses["workspace-validation"] = {validationRequired: false, missing: [], attempts: [], choices: [],
+          untestedChoices: [{identity: "manifest", image: "runtime", label: "Not tested", models: [{name: "iris", versions: ["7"]}]}]};
+        responses.choices.selected = destination;
+      }
       res.end(JSON.stringify(responses[route]));
     });
     await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -538,6 +543,7 @@ for (const action of ["Saved destination", "Validate first", "Publish", "Other f
           assert.notEqual(action, "Saved destination");
           assert.match(message, /iris v7 to Production/);
           assert.match(options.detail, /s3:\/\/releases/);
+          if (action === "Untested") { assert.match(options.detail, /Not tested/); return "Publish"; }
           return action;
         }}};
     require("../serving-build").registerServingBuild({subscriptions, workspaceState: {get() {}, async update() {}}}, vscode);
@@ -553,6 +559,6 @@ for (const action of ["Saved destination", "Validate first", "Publish", "Other f
 
     assert.deepEqual(copied, action ? [release] : []);
     assert.deepEqual(calls.filter(c => c.route === "publish").map(c => c.body), action
-      ? [{identity: "manifest", attempt: "report", destination_revision: "revision"}] : []);
+      ? [{identity: "manifest", attempt: action === "Untested" ? null : "report", destination_revision: "revision"}] : []);
   });
 }

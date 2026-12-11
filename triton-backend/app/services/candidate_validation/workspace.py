@@ -26,6 +26,8 @@ from app.services.candidate_validation.workload import Inputs
 from app.services.kubernetes_client import api_client
 from app.services.materialization.imports import from_import
 from app.services.operations import dto, service
+from app.services.preparation_settings import effective
+from app.services.publication import untested
 from app.services.validation import check_report, document_digest
 
 
@@ -188,7 +190,15 @@ def passing_evidence(option: Option, attempt: OperationResponse) -> bool:
         return False
 
 
-def overview(session: Session, claims: dict[str, Any], task: UUID) -> dict[str, Any]:
+def overview(session: Session, claims: dict[str, Any], task: UUID, *, manual_test: bool = False) -> dict[str, Any]:
+    if not manual_test and not effective(session).require_model_validation:
+        task_scope(claims, task)
+        service.authorize(session, require_user_entity(session, claims), operations.VALIDATION_KIND, str(task), "read")
+        candidates, missing = untested.choices(session, task)
+        return {
+            "validationRequired": False, "untestedChoices": [item.summary(key) for key, item in candidates.items()],
+            "choices": [], "attempts": attempts.history(session, claims, task, 25, 0), "missing": missing,
+        }
     options, missing = choices(session, claims, task)
     history = attempts.history(session, claims, task, 25, 0)
     # Recent history is paged. A selected candidate may have last run much earlier.

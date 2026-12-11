@@ -48,6 +48,8 @@ def manifests(
         admit_release(release, approval.archive, target=approval.target, approved_binding=approval.binding)
     elif release.spec.security is not None or POLICY_FILE in os.environ or installation_policy.mode() == "production":
         raise MetadataError("release-approval-required")
+    if release.spec.resources_per_replica is None:
+        raise MaterializationError("Configure serving resources before deploying an untested release")
     return serving_manifests(
         plan, policy, binding, name=name, namespace=namespace, limits=limits,
         identity_digest=digest(release.model_dump(mode="json", by_alias=True)), image=release.spec.image,

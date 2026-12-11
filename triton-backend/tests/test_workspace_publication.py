@@ -39,7 +39,10 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
     def test_publishes_to_unversioned_destination_and_reopens_same_receipt(self):
         self.check_publication(require_versions=False)
 
-    def check_publication(self, *, require_versions):
+    def test_admin_can_allow_publication_without_any_test_environment_or_report(self):
+        self.check_publication(require_versions=False, untested=True)
+
+    def check_publication(self, *, require_versions, untested=False):
         client = boto3.client(
             "s3",
             endpoint_url=ENDPOINT,
@@ -62,59 +65,78 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
             request(task_id=task.id, expected_task_revision=task.revision), store=S3ArtifactStore(client, bucket)
         )
         reference, defaults = bound_manifest()
-        inputs = SharedInputs(
-            evaluator=defaults.evaluator,
-            claim=defaults.claim,
-            policy=defaults.policy,
-            storage=defaults.storage.model_copy(
-                update={"bucket": bucket, "prefix": "", "endpoint": ENDPOINT, "allow_http": True}
-            ),
-        )
-        selected = inputs.for_candidate(imported)
-        evaluation = Evaluation(
-            label="iris",
-            image=reference.image,
-            dataset=reference.dataset,
-            expected=reference.expected_outputs,
-            criteria=reference.criteria,
-            resources=reference.startup.resources_per_replica,
-            targets=reference.supported_targets,
-        )
-        manifest = resolve(imported, selected, evaluation)
-        identity = document_digest(manifest)
-        option = Option("iris", imported.candidate_digest, manifest, selected)
-        report = ValidationReport.model_validate(
-            {
-                **fixture("report-passed"),
-                "manifestDigest": identity,
-                "completedAt": datetime.now(timezone.utc),
-                "subjects": artifact_subjects(manifest),
-            }
-        )
-        key = self.root / "key"
-        key.write_text(Ed25519PrivateKey.generate().private_bytes_raw().hex())
-        self.enterContext(
-            patch.dict(
-                os.environ, TRITON_VALIDATION_SIGNING_KEY_FILE=str(key), S3_SECRET_ENCRYPTION_KEY="workspace-test"
+        if untested:
+            from app.schemas.preparation_settings import PreparationLimits
+            from app.services import preparation_settings
+            from app.services.candidate_validation.workspace import overview
+            from app.services.candidate_validation.execution import ValidationAdapter
+            from app.services.operations import service
+            self.enterContext(patch.dict(service.adapters, {operations.VALIDATION_KIND: ValidationAdapter()}))
+            self.enterContext(patch.dict(os.environ, S3_SECRET_ENCRYPTION_KEY="workspace-test"))
+            self.enterContext(patch("app.repositories.builds.validation_images", return_value=[reference.image]))
+            self.enterContext(patch("app.services.candidate_validation.workspace.validation_namespace",
+                                    side_effect=AssertionError("Publication must not need a validation namespace")))
+            preparation_settings.update(self.session, self.admin, PreparationLimits(require_model_validation=False))
+            state = overview(self.session, claims, task.id)
+            self.assertIs(state["validationRequired"], False)
+            identity = state["untestedChoices"][0]["identity"]
+            attempt_id = None
+        else:
+            inputs = SharedInputs(
+                evaluator=defaults.evaluator,
+                claim=defaults.claim,
+                policy=defaults.policy,
+                storage=defaults.storage.model_copy(
+                    update={"bucket": bucket, "prefix": "", "endpoint": ENDPOINT, "allow_http": True}
+                ),
             )
-        )
-        attempt = OperationEntity(
-            id=uuid4().hex,
-            actor_id=2,
-            kind=operations.VALIDATION_KIND,
-            target=str(task.id),
-            idempotency_key="test",
-            state="succeeded",
-            payload_hash=identity[7:],
-            payload={},
-            result={
-                "report": report.model_dump(mode="json", by_alias=True),
-                "reportDigest": document_digest(report),
-                "manifestDigest": identity,
-                **attest(report),
-            },
-        )
-        self.session.add(attempt)
+            selected = inputs.for_candidate(imported)
+            evaluation = Evaluation(
+                label="iris",
+                image=reference.image,
+                dataset=reference.dataset,
+                expected=reference.expected_outputs,
+                criteria=reference.criteria,
+                resources=reference.startup.resources_per_replica,
+                targets=reference.supported_targets,
+            )
+            manifest = resolve(imported, selected, evaluation)
+            identity = document_digest(manifest)
+            option = Option("iris", imported.candidate_digest, manifest, selected)
+            report = ValidationReport.model_validate(
+                {
+                    **fixture("report-passed"),
+                    "manifestDigest": identity,
+                    "completedAt": datetime.now(timezone.utc),
+                    "subjects": artifact_subjects(manifest),
+                }
+            )
+            key = self.root / "key"
+            key.write_text(Ed25519PrivateKey.generate().private_bytes_raw().hex())
+            self.enterContext(
+                patch.dict(
+                    os.environ, TRITON_VALIDATION_SIGNING_KEY_FILE=str(key), S3_SECRET_ENCRYPTION_KEY="workspace-test"
+                )
+            )
+            attempt = OperationEntity(
+                id=uuid4().hex,
+                actor_id=2,
+                kind=operations.VALIDATION_KIND,
+                target=str(task.id),
+                idempotency_key="test",
+                state="succeeded",
+                payload_hash=identity[7:],
+                payload={},
+                result={
+                    "report": report.model_dump(mode="json", by_alias=True),
+                    "reportDigest": document_digest(report),
+                    "manifestDigest": identity,
+                    **attest(report),
+                },
+            )
+            self.session.add(attempt)
+            attempt_id = attempt.id
+
         self.session.add(
             S3ProfileEntity(
                 name="reader",
@@ -153,11 +175,12 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
             )
         preview = publish_destinations.select_destination(self.session, claims, task.id, dest.id)
         selection = WorkspacePublish(
-            identity=identity, attempt=attempt.id, destination_revision=preview.destination_revision
+            identity=identity, attempt=attempt_id, destination_revision=preview.destination_revision
         )
-        self.enterContext(
-            patch("app.services.candidate_validation.workspace.choices", return_value=({identity: option}, []))
-        )
+        if not untested:
+            self.enterContext(
+                patch("app.services.candidate_validation.workspace.choices", return_value=({identity: option}, []))
+            )
         self.enterContext(patch.object(workspace, "s3_writer", return_value=client))
 
         with self.assertRaises(ConflictError):
@@ -174,8 +197,15 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
         options = {"VersionId": parse_qs(link.query)["versionId"][0]} if require_versions else {}
         with client.get_object(Bucket=link.netloc, Key=link.path.lstrip("/"), **options)["Body"] as body:
             release = load_metadata(body.read()).document
-        self.assertEqual(release.spec.image, manifest.image)
-        self.assertEqual(release.spec.models, manifest.startup.models)
+        self.assertEqual(release.spec.image, reference.image)
+        if untested:
+            self.assertEqual(release.spec.validation.model_dump(), {"status": "not_tested"})
+            self.assertEqual(result["validation"], "not_tested")
+            preparation_settings.update(self.session, self.admin, PreparationLimits(require_model_validation=True))
+            with self.assertRaisesRegex(ConflictError, "passing model test"):
+                workspace.publish_task(self.session, claims, task.id, selection)
+        else:
+            self.assertEqual(release.spec.models, manifest.startup.models)
         self.assertTrue(release.spec.repository.uri.startswith(f"s3://{destination_bucket}/production/models/"))
         events = task_records.events(self.session, task.id, 10, 0)
         self.assertEqual([e.changes for e in events if e.action == "published"], [result])

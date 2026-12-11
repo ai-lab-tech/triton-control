@@ -5291,6 +5291,16 @@
               "format": "uuid",
               "title": "Task Id"
             }
+          },
+          {
+            "name": "manual_test",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Manual Test"
+            }
           }
         ],
         "responses": {
@@ -15408,6 +15418,21 @@
         ],
         "title": "NewConnection"
       },
+      "NotTested": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "not_tested",
+            "title": "Status"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "NotTested"
+      },
       "NotificationDTO": {
         "properties": {
           "id": {
@@ -16102,6 +16127,11 @@
             "minimum": 60.0,
             "title": "Transfer Timeout Seconds",
             "default": 3600
+          },
+          "require_model_validation": {
+            "type": "boolean",
+            "title": "Require Model Validation",
+            "default": true
           },
           "require_s3_versioning": {
             "type": "boolean",
@@ -16827,7 +16857,14 @@
             "title": "Models"
           },
           "resourcesPerReplica": {
-            "$ref": "#/components/schemas/Resources"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Resources"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "lineage": {
             "$ref": "#/components/schemas/ReleaseLineageV1"
@@ -16836,7 +16873,15 @@
             "$ref": "#/components/schemas/Reference"
           },
           "validation": {
-            "$ref": "#/components/schemas/Evidence"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Evidence"
+              },
+              {
+                "$ref": "#/components/schemas/NotTested"
+              }
+            ],
+            "title": "Validation"
           },
           "security": {
             "anyOf": [
@@ -20280,9 +20325,16 @@
             "title": "Identity"
           },
           "attempt": {
-            "type": "string",
-            "maxLength": 64,
-            "minLength": 1,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Attempt"
           },
           "destination_revision": {
@@ -20295,7 +20347,6 @@
         "type": "object",
         "required": [
           "identity",
-          "attempt",
           "destination_revision"
         ],
         "title": "WorkspacePublish"

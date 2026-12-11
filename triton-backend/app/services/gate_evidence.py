@@ -10,7 +10,7 @@ from pydantic import ValidationError
 
 from app.core.canonical import digest
 from app.schemas.gate_evidence import EvidenceArchive, GatePolicy, SecurityPolicy, SecurityReport, SignedSecurityReport
-from app.schemas.serving_metadata import ServingRelease
+from app.schemas.serving_metadata import Evidence, ServingRelease
 from app.schemas.validation import EvidenceEnvelope, HardwareRuntime, ValidationManifest, ValidationReport
 from app.services.contract_io import MetadataError, parse_json_document
 from app.services.validation import check_evidence_consistency, check_release_binding, document_digest
@@ -51,6 +51,7 @@ def verify_security(
     if (
         reference.digest != digest(signed.model_dump(mode="json", by_alias=True))
         or reference.subjects != report.subjects
+        or not isinstance(release.spec.validation, Evidence)
         or report.subjects != release.spec.validation.subjects
     ):
         raise MetadataError("security-subject-mismatch")

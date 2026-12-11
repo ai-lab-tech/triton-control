@@ -17,7 +17,10 @@ from app.schemas.serving_metadata import API_VERSION
 from app.schemas.validation import EvidenceEnvelope, ValidationReport
 from app.services.candidate_validation import workspace
 from app.services.gate_evidence import package_evidence
+from app.services.materialization.imports import from_import
 from app.services.operations import dto
+from app.services.preparation_settings import effective
+from app.services.publication import untested
 from app.services.publication.storage import checksum
 from app.services.serving_metadata import load_metadata
 from app.services.validation import document_digest
@@ -29,39 +32,69 @@ def freeze(
     claims: dict[str, Any],
     task: UUID,
     identity: str,
-    attempt: str,
+    attempt: str | None,
     destination: str,
     target: str | None,
-) -> tuple[StorageBinding, str]:
-    options, _ = workspace.choices(session, claims, task)
-    option = options.get(identity)
-    row = next((r for r in operations.latest_validation_results(session, task) if str(r.id) == attempt), None)
-    if not option or not row or not workspace.passing_evidence(option, dto(row)):
-        raise ConflictError("Validate this model again before publishing.")
-    result = row.result
-    if not result.get("envelope") or not result.get("signature"):
-        raise ConflictError("Configure the validation signing key and validate this model again.")
-    report = ValidationReport.model_validate(result["report"])
-    envelope = EvidenceEnvelope.model_validate(result["envelope"])
-    if envelope.valid_until <= datetime.now(timezone.utc):
-        raise ConflictError("Validation evidence expired. Validate this model again.")
-    manifest = option.manifest
-    archive = package_evidence(manifest, report, envelope, result["signature"])
-    imported = next(
-        (
-            ImportedCandidate.model_validate(r.result)
-            for r in engineering_queue.candidates(session, task)
-            if r.result.get("candidate_digest") == option.candidate
-        ),
-        None,
-    )
-    if not imported:
-        raise ConflictError("The tested candidate is unavailable.")
+) -> tuple[StorageBinding | untested.SourceLocation, str]:
+    imported: ImportedCandidate | None
+    if attempt is None:
+        if effective(session).require_model_validation:
+            raise ConflictError("A passing model test is required before publication.")
+        candidates, _ = untested.choices(session, task)
+        selected = candidates.get(identity)
+        if selected is None:
+            raise ConflictError("The selected candidate or serving image is no longer available.")
+        imported = selected.imported
+        image = selected.image
+        plan = from_import(imported, None)
+        storage: StorageBinding | untested.SourceLocation = untested.source_location(session, imported)
+        repository = {
+            "uri": f"s3://{storage.bucket}/{storage.prefix}",
+            "inventoryDigest": imported.candidate.output_inventory,
+            "preparedInventoryDigest": imported.candidate.output_inventory,
+        }
+        models = [model.model_dump(include={"name", "versions"}) for model in imported.models]
+        resources = None
+        validation: dict[str, Any] = {"status": "not_tested"}
+    else:
+        options, _ = workspace.choices(session, claims, task)
+        option = options.get(identity)
+        row = next((r for r in operations.latest_validation_results(session, task) if str(r.id) == attempt), None)
+        if not option or not row or not workspace.passing_evidence(option, dto(row)):
+            raise ConflictError("Validate this model again before publishing.")
+        result = row.result
+        if not result.get("envelope") or not result.get("signature"):
+            raise ConflictError("Configure the validation signing key and validate this model again.")
+        report = ValidationReport.model_validate(result["report"])
+        envelope = EvidenceEnvelope.model_validate(result["envelope"])
+        if envelope.valid_until <= datetime.now(timezone.utc):
+            raise ConflictError("Validation evidence expired. Validate this model again.")
+        manifest = option.manifest
+        archive = package_evidence(manifest, report, envelope, result["signature"])
+        imported = next(
+            (
+                ImportedCandidate.model_validate(r.result)
+                for r in engineering_queue.candidates(session, task)
+                if r.result.get("candidate_digest") == option.candidate
+            ),
+            None,
+        )
+        if not imported:
+            raise ConflictError("The tested candidate is unavailable.")
+        (root / "validation-archive.json").write_bytes(archive)
+        image = manifest.image
+        plan = option.inputs.plan
+        storage = option.inputs.storage
+        repository = manifest.repository.model_dump(mode="json", by_alias=True)
+        models = [model.model_dump(mode="json") for model in manifest.startup.models]
+        resources = manifest.startup.resources_per_replica.model_dump(mode="json", by_alias=True)
+        validation = {"uri": "evidence.json", "digest": document_digest(envelope),
+                      "subjects": envelope.subjects.model_dump(mode="json", by_alias=True)}
     candidate = imported.candidate
     record = lineage.find(session, candidate.origin.installation_id, candidate.origin.record_id)
-    if not record or record.digest != option.candidate:
+    if not record or record.digest != imported.candidate_digest:
         raise ConflictError("The tested candidate lineage is unavailable.")
-    fingerprint = digest([str(task), attempt, destination])[7:]
+    fingerprint = digest([str(task), attempt or identity, destination])[7:]
     name = "task-" + task.hex
     version = "r-" + fingerprint[:40]
     origin = candidate.origin.model_dump(mode="json")
@@ -69,8 +102,8 @@ def freeze(
         "schema_version": 1,
         "origin": {**origin, "record_id": version},
         "candidate": origin,
-        "candidate_digest": option.candidate,
-        "runtime_image": manifest.image,
+        "candidate_digest": imported.candidate_digest,
+        "runtime_image": image,
         "replaces_release": None,
     }
 
@@ -79,9 +112,8 @@ def freeze(
         (root / filename).write_bytes(raw)
         return raw
 
-    (root / "validation-archive.json").write_bytes(archive)
     write("candidate.json", candidate.model_dump(mode="json"))
-    write("plan.json", option.inputs.plan.model_dump(mode="json"))
+    write("plan.json", plan.model_dump(mode="json"))
     for number, inventory in enumerate(json.loads(record.inventories)):
         write(f"inventory-{number}.json", inventory)
     release = write(
@@ -91,17 +123,13 @@ def freeze(
             "kind": "ServingRelease",
             "metadata": {"name": name, "release": version},
             "spec": {
-                "image": manifest.image,
-                "repository": manifest.repository.model_dump(mode="json", by_alias=True),
-                "models": [m.model_dump(mode="json") for m in manifest.startup.models],
-                "resourcesPerReplica": manifest.startup.resources_per_replica.model_dump(mode="json", by_alias=True),
+                "image": image,
+                "repository": repository,
+                "models": models,
+                "resourcesPerReplica": resources,
                 "lineage": ancestry,
                 "lineageManifest": {"uri": "lineage.json", "digest": checksum(write("lineage.json", ancestry))},
-                "validation": {
-                    "uri": "evidence.json",
-                    "digest": document_digest(envelope),
-                    "subjects": envelope.subjects.model_dump(mode="json", by_alias=True),
-                },
+                "validation": validation,
             },
         },
     )
@@ -119,4 +147,4 @@ def freeze(
             },
         },
     )
-    return option.inputs.storage, f"release-{name}.{version}.json"
+    return storage, f"release-{name}.{version}.json"

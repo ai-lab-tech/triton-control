@@ -139,6 +139,7 @@ export interface ValidationChoice {
   };
 }
 export interface WorkspaceValidation {
+  validationRequired?: boolean;
   choices: ValidationChoice[];
   missing: string[];
   attempts: CaptureOperation[];

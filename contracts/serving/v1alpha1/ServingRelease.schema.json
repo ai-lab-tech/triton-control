@@ -103,6 +103,21 @@
       "title": "Evidence",
       "type": "object"
     },
+    "NotTested": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "not_tested",
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "title": "NotTested",
+      "type": "object"
+    },
     "Origin": {
       "additionalProperties": false,
       "properties": {
@@ -281,7 +296,14 @@
           "$ref": "#/$defs/Repository"
         },
         "resourcesPerReplica": {
-          "$ref": "#/$defs/Resources"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Resources"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "security": {
           "anyOf": [
@@ -295,7 +317,15 @@
           "default": null
         },
         "validation": {
-          "$ref": "#/$defs/Evidence"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Evidence"
+            },
+            {
+              "$ref": "#/$defs/NotTested"
+            }
+          ],
+          "title": "Validation"
         }
       },
       "required": [
