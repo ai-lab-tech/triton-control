@@ -2,6 +2,7 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const crypto = require("node:crypto");
+const { isTritonRepositoryFolder } = require("./workspace-repositories");
 const { snapshot, runtimeSnapshot } = require("./build-snapshot");
 const { workspaceConnection, request, buildState, exactImage } = require("./build-client");
 const keyFor = value => crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -232,7 +233,7 @@ function registerServingBuild(context, vscode) {
       const config = await fs.lstat(path.join(folder, "config.pbtxt")).catch(error => {
         if (error.code !== "ENOENT") throw error;
       });
-      if (config?.isFile()) models.push({label: entry.name, uri: vscode.Uri.file(folder)});
+      if (config?.isFile() || isTritonRepositoryFolder(folder)) models.push({label: entry.name, uri: vscode.Uri.file(folder)});
     }
     if (models.length === 1) return models[0].uri;
     if (models.length > 1) return (await vscode.window.showQuickPick(models, {title: "Model to publish"}))?.uri ?? null;

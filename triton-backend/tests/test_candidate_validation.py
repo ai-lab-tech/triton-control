@@ -166,6 +166,18 @@ class ValidationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             render(manifest.model_copy(update={"evaluator": changed}), inputs, "candidate", "isolated")
 
+    def test_large_handoff_has_space_for_test_data_and_evaluator(self):
+        manifest, inputs = bound_manifest()
+        handoff_size = 12 * 1024**3
+        inputs = inputs.model_copy(update={"handoff_input_bytes": handoff_size})
+        _, job = render(manifest, inputs, "candidate", "isolated")
+        spec = job["spec"]["template"]["spec"]
+        verified = next(v for v in spec["volumes"] if v["name"] == "verified")
+        stage = next(c for c in spec["initContainers"] if c["name"] == "verify-inputs")
+        limit = int(verified["emptyDir"]["sizeLimit"])
+        self.assertGreater(limit, handoff_size)
+        self.assertIn({"name": "VERIFIED_BYTES", "value": str(limit)}, stage["env"])
+
     def test_lost_create_response_recovers_only_the_suspended_job_and_retains_uid(self):
         manifest, inputs = bound_manifest()
         row = OperationEntity(

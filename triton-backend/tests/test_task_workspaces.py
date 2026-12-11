@@ -510,6 +510,18 @@ class TaskWorkspaceTests(HandoffFixture, unittest.TestCase):
         self.assertEqual(response.status_code, 422)
         self.apply.assert_not_called()
 
+    def test_candidate_capture_accepts_runtime_version_and_legacy_empty_body(self):
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_session] = lambda: self.session
+        export_id = uuid4()
+        with TestClient(app) as http, patch("app.services.candidates.workspace_capture.capture") as capture:
+            capture.return_value = {"candidate_digest": "model"}
+            for body in ({}, {"runtime_version": "26.06"}):
+                result = http.post(f"/api/preparation/conversion-exports/dev/task/{export_id}/candidate", json=body)
+                self.assertEqual(result.status_code, 200, result.text)
+                self.assertEqual(capture.call_args.args[-1], body.get("runtime_version"))
+
     def test_http_boundary_opens_workspace_with_defaults(self):
         client = self.http_client()
         path = f"/api/preparation/tasks/{self.task.id}/workspace"

@@ -42,6 +42,13 @@ class WorkspaceValidationTests(CandidateFixture, unittest.TestCase):
                 if required:
                     self.assertIn("Settings → Model preparation", messages[0])
 
+    def test_missing_handoff_data_identifies_who_can_supply_it(self):
+        handoff = SimpleNamespace(payload={"dataset": None, "baseline": None})
+        with patch.object(workspace.handoffs, "for_tasks", return_value=[handoff]):
+            options, missing = workspace.available(self.session, uuid4(), None)
+        self.assertFalse(options)
+        self.assertEqual(missing, ["Ask the submitter to add test data and expected outputs to this handoff."])
+
     def test_current_passing_report_outside_recent_history_is_included_once(self):
         older = SimpleNamespace(id="older", payload_hash="a")
         recent = [SimpleNamespace(id=str(i), payload_hash=str(i)) for i in range(25)]

@@ -86,9 +86,8 @@ function registerConversionExports(command, { getProfile, listProfiles }) {
       const send = (suffix, body) => profileApi.requestJson(connection.endpoint, route + suffix,
         { token: connection.token, timeoutMs: (task.download_timeout_seconds + 30) * 1000,
           failureHint: "Check task history and the S3 profile before retrying the export.", body });
-      const version = process.env.NVIDIA_TRITON_SERVER_VERSION;
-      const capture = id => send("/" + id + "/candidate" +
-        (version ? "?runtime_version=" + encodeURIComponent(version) : ""), {});
+      const version = process.env.NVIDIA_TRITON_SERVER_VERSION || process.env.TRITON_SERVER_VERSION;
+      const capture = id => send("/" + id + "/candidate", {runtime_version: version});
       if (captureCandidate === true) {
         const get = suffix => profileApi.requestJson(connection.endpoint, route + suffix,
           {token: connection.token, maxResponseBytes: 64 * 1024 * 1024});
