@@ -85,7 +85,7 @@ jobs:
         run: pip install -e './triton-backend[dev]'
       - name: Qualify the actual pinned helper and read-only Kubernetes mount
         env:
-          PYTHON_BASE_IMAGE: python@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+          PYTHON_BASE_IMAGE: mirror.gcr.io/library/python@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
           MATERIALIZER_EVIDENCE_DIR: ${{ runner.temp }}/materializer-evidence
         run: bash triton-backend/scripts/ci_materializer.sh
       - uses: actions/upload-artifact@v4
