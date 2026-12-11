@@ -5,7 +5,9 @@ import re
 import traceback
 from collections.abc import Iterator
 from contextlib import contextmanager
-from subprocess import CalledProcessError
+
+# Only the exception type is used to report Git failures.
+from subprocess import CalledProcessError  # nosec B404
 from uuid import uuid4
 
 from botocore.exceptions import ClientError, EndpointConnectionError, NoCredentialsError, SSLError
