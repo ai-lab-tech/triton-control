@@ -81,7 +81,11 @@ interface Settings {
         }
         <details open>
           <summary class="app-disclosure">How preparation limits apply</summary>
-          <p>{{ source() === "admin" ? "Using saved admin settings." : "Using deployment defaults." }}</p>
+          <p>
+            {{
+              source() === "admin" ? "Using saved admin settings." : "Using deployment defaults."
+            }}
+          </p>
           <p>For publishing, set “Require bucket versioning” on the publish destination.</p>
           <p>
             Writable workspace storage is calculated from actual task inputs plus the larger of the
