@@ -59,6 +59,13 @@ function request(connection, route, { method = "GET", body, key } = {}) {
             let detail;
             try { detail = JSON.parse(Buffer.concat(chunks).toString("utf8")).detail; } catch {}
             const messages = new Set([
+              "A passing model test is required before publication.",
+              "The selected candidate or serving image is no longer available.",
+              "The tested candidate is unavailable.",
+              "The saved candidate lineage is unavailable.",
+              "The saved candidate needs an unambiguous S3 read profile for its bucket and folder.",
+              "Choose a publish destination on the task first",
+              "Set the materializer image and serving resources in the publish destination.",
               "Validate this model again before publishing.", "The destination changed. Review it again.",
               "Configure the validation signing key and validate this model again.",
               "Validation evidence expired. Validate this model again.",

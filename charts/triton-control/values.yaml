@@ -496,4 +496,6 @@ modelPreparation:
 # Existing, dedicated namespace for isolated development validation Jobs.
 # Empty disables submissions. Provision task inputs before running a validation.
 candidateValidation:
+  # For GitOps, reference a persistent Secret with a seed key (64 hex characters).
+  signingKeyExistingSecret: ""
   namespace: ""

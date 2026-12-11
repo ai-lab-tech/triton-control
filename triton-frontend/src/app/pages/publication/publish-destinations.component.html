@@ -276,6 +276,28 @@
         }
       </datalist>
     }
+    <details>
+      <summary>Deployment settings</summary>
+      <label
+        >Production model storage binding <input [(ngModel)]="form.model_storage_binding"
+      /></label>
+      <label>Production image registry binding <input [(ngModel)]="form.registry_binding" /></label>
+      <label
+        >Materializer image for releases without validation
+        <input [(ngModel)]="form.materializer_image" placeholder="registry/repository@sha256:…" />
+      </label>
+      @if (form.materializer_image) {
+        <label>CPU request <input [(ngModel)]="serving.requests.cpu" placeholder="500m" /></label>
+        <label>CPU limit <input [(ngModel)]="serving.limits.cpu" placeholder="1" /></label>
+        <label
+          >Memory request <input [(ngModel)]="serving.requests.memory" placeholder="1Gi"
+        /></label>
+        <label>Memory limit <input [(ngModel)]="serving.limits.memory" placeholder="2Gi" /></label>
+        <label
+          >GPUs per replica <input type="number" min="0" [(ngModel)]="serving.gpuCount"
+        /></label>
+      }
+    </details>
     <details [open]="storageOptionsOpen">
       <summary>Storage folders</summary>
       <label

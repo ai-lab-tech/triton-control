@@ -70,7 +70,7 @@ class GitStore(MetadataStore):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
         run_git("add", "--", key, cwd=self.root)
-        run_git("commit", "-m", f"Publish {key}", cwd=self.root)
+        run_git("commit", "--no-gpg-sign", "-m", f"Publish {key}", cwd=self.root)
         blob = run_git("show", f"HEAD:{key}", cwd=self.root)
         if blob != data:
             raise ValueError("Committed bytes differ from publication input")

@@ -503,17 +503,18 @@ test("task workspace selects an authorized destination without requesting writer
   assert.match(output[0], /model-control-mode=none/);
 });
 
-for (const action of ["Saved destination", "Validate first", "Untested", "Publish", "Other folder", undefined]) {
+for (const action of ["Saved destination", "Change destination", "Validate first", "Resume validation", "Untested", "Publish", "Other folder", undefined]) {
   test("Publish model " + (action || "cancel"), async t => {
     const task = crypto.randomUUID(), destination = crypto.randomUUID();
     const calls = [], copied = [], commands = new Map(), subscriptions = [];
+    const otherDestination = crypto.randomUUID();
     const release = "s3://releases/iris.json?versionId=v7";
     const server = http.createServer(async (req, res) => {
       let body = "";
       for await (const chunk of req) body += chunk;
       const route = req.url.split("/").pop();
       calls.push({route, body: body && JSON.parse(body)});
-      const needsValidation = action === "Validate first" && calls.length === 1;
+      const needsValidation = ["Validate first", "Resume validation"].includes(action) && calls.length === 1;
       const responses = {
         "workspace-validation": req.method === "POST" ? {id: "report"} : {
           attempts: needsValidation ? [] : [{id: "report", state: "succeeded", result: {envelope: {validUntil: "2099-01-01T00:00:00Z"}}}], choices: [{identity: "manifest", passingAttempt: needsValidation ? null : "report", label: "Iris",
@@ -522,6 +523,11 @@ for (const action of ["Saved destination", "Validate first", "Untested", "Publis
         [destination]: {destination_revision: "revision", model_location: "s3://models/iris", metadata_location: "s3://releases"},
         selection: {}, publish: {release_link: release},
       };
+      if (action === "Change destination") {
+        responses.choices.selected = destination;
+        responses.choices.destinations.push({id: otherDestination, name: "Other"});
+        responses[otherDestination] = responses[destination];
+      }
       if (action === "Untested") {
         responses["workspace-validation"] = {validationRequired: false, missing: [], attempts: [], choices: [],
           untestedChoices: [{identity: "manifest", image: "runtime", label: "Not tested", models: [{name: "iris", versions: ["7"]}]}]};
@@ -536,17 +542,23 @@ for (const action of ["Saved destination", "Validate first", "Untested", "Publis
     const vscode = {commands: {registerCommand(name, fn) { commands.set(name, fn); return {dispose() {}}; }},
       ProgressLocation: {Notification: 1}, env: {clipboard: {writeText: text => copied.push(text)}},
       window: {createOutputChannel: () => ({dispose() {}, appendLine() {}}), showErrorMessage: assert.fail,
+        showQuickPick: async choices => choices.find(choice => choice.id === otherDestination),
         withProgress: (_, fn) => fn({}, {isCancellationRequested: false}), showInformationMessage: async (message, options) => {
           if (action === "Other folder") { assert.match(message, /No saved model candidate for "other"/); return; }
           if (options === "Validate and continue") return options;
           if (!options.modal) return "Copy release link";
-          assert.notEqual(action, "Saved destination");
+
+          if (action === "Change destination") {
+            if (message.includes("Production")) return "Change destination";
+            assert.match(message, /iris v7 to Other/);
+            return "Publish";
+          }
           assert.match(message, /iris v7 to Production/);
           assert.match(options.detail, /s3:\/\/releases/);
           if (action === "Untested") { assert.match(options.detail, /Not tested/); return "Publish"; }
-          return action;
+          return ["Saved destination", "Validate first", "Resume validation"].includes(action) ? "Publish" : action;
         }}};
-    require("../serving-build").registerServingBuild({subscriptions, workspaceState: {get() {}, async update() {}}}, vscode);
+    require("../serving-build").registerServingBuild({subscriptions, workspaceState: {get() { return action === "Resume validation" ? {runId: "report"} : undefined; }, async update() {}}}, vscode);
     t.after(() => subscriptions.forEach(item => item.dispose()));
 
     const resource = action === "Publish" ? {path: "/workspace/conversion/iris"}
@@ -557,6 +569,8 @@ for (const action of ["Saved destination", "Validate first", "Untested", "Publis
       return;
     }
 
+    if (action === "Resume validation") assert.equal(calls.filter(c => c.route === "workspace-validation" && c.body).length, 0);
+    if (action === "Change destination") assert.deepEqual(calls.find(c => c.route === "selection").body, {destination_id: otherDestination});
     assert.deepEqual(copied, action ? [release] : []);
     assert.deepEqual(calls.filter(c => c.route === "publish").map(c => c.body), action
       ? [{identity: "manifest", attempt: action === "Untested" ? null : "report", destination_revision: "revision"}] : []);

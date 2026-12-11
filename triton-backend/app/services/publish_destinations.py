@@ -266,8 +266,11 @@ def save(session: Session, claims: Claims, data: DestinationInput, key: UUID | N
     checked = probe(session, claims, data, saving=True)
     fields = checked.model_dump(include={"team_id", "name", "model_connection", "metadata_connection"})
     fields["location"] = checked.model_dump(
-        mode="json", include={"models", "metadata", "branch", "target_name", "require_s3_versioning"},
+        mode="json", include={"models", "metadata", "branch", "target_name", "require_s3_versioning",
+                              "materializer_image", "serving_resources", "model_storage_binding", "registry_binding"},
     )
+    if checked.serving_resources:
+        fields["location"]["serving_resources"] = checked.serving_resources.model_dump(by_alias=True)
     saved = registry.save_destination(session, key, fields)
     return destination(saved, registry.profile_ids(session, [saved]))
 

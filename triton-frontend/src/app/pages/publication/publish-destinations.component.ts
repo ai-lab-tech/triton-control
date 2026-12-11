@@ -61,6 +61,7 @@ export class PublishDestinationsComponent implements OnInit {
   legacyModel = "";
   legacyMetadata = "";
   storageOptionsOpen = false;
+  serving = { requests: { cpu: "", memory: "" }, limits: { cpu: "", memory: "" }, gpuCount: 0 };
   metadataBucket = "";
   metadataFolder = "";
 
@@ -103,6 +104,15 @@ export class PublishDestinationsComponent implements OnInit {
   async edit(item?: Destination) {
     this.editingId = item?.id ?? "";
     this.form = item ? { ...item, models: { ...item.models } } : this.blank();
+    this.serving = structuredClone(
+      item?.serving_resources ?? {
+        requests: { cpu: "", memory: "" },
+        limits: { cpu: "", memory: "" },
+        gpuCount: 0,
+      },
+    );
+    this.form.model_storage_binding ??= "production-models";
+    this.form.registry_binding ??= "serving-registry";
     this.form.require_s3_versioning ??= true;
     this.form.team_id ||= this.teams()[0]?.id ?? "";
     this.metadataId =
@@ -200,6 +210,10 @@ export class PublishDestinationsComponent implements OnInit {
       model_connection,
       models,
       require_s3_versioning: this.form.require_s3_versioning ?? true,
+      model_storage_binding: this.form.model_storage_binding,
+      registry_binding: this.form.registry_binding,
+      materializer_image: this.form.materializer_image?.trim() || null,
+      serving_resources: this.form.materializer_image?.trim() ? this.serving : null,
       target_name: this.form.target_name?.trim() || null,
       metadata_connection: this.metadataId || model_connection,
       metadata: s3

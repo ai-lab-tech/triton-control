@@ -12,6 +12,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "signingKeyExistingSecret": {"type": "string", "maxLength": 253, "pattern": "^$|^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"},
         "namespace": {
           "type": "string",
           "maxLength": 63,

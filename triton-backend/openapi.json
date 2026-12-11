@@ -12582,6 +12582,45 @@
       },
       "Destination": {
         "properties": {
+          "materializer_image": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512,
+                "pattern": "^[a-z0-9][a-z0-9.:-]*(/[a-z0-9][a-z0-9._-]*)+@sha256:[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Materializer Image"
+          },
+          "serving_resources": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Resources"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model_storage_binding": {
+            "type": "string",
+            "maxLength": 63,
+            "minLength": 1,
+            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+            "title": "Model Storage Binding",
+            "default": "production-models"
+          },
+          "registry_binding": {
+            "type": "string",
+            "maxLength": 63,
+            "minLength": 1,
+            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+            "title": "Registry Binding",
+            "default": "serving-registry"
+          },
           "require_s3_versioning": {
             "type": "boolean",
             "title": "Require S3 Versioning",
@@ -12683,6 +12722,45 @@
       },
       "DestinationInput": {
         "properties": {
+          "materializer_image": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512,
+                "pattern": "^[a-z0-9][a-z0-9.:-]*(/[a-z0-9][a-z0-9._-]*)+@sha256:[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Materializer Image"
+          },
+          "serving_resources": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Resources"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model_storage_binding": {
+            "type": "string",
+            "maxLength": 63,
+            "minLength": 1,
+            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+            "title": "Model Storage Binding",
+            "default": "production-models"
+          },
+          "registry_binding": {
+            "type": "string",
+            "maxLength": 63,
+            "minLength": 1,
+            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+            "title": "Registry Binding",
+            "default": "serving-registry"
+          },
           "require_s3_versioning": {
             "type": "boolean",
             "title": "Require S3 Versioning",

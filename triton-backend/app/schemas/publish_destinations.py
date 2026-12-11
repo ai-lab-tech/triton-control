@@ -9,7 +9,7 @@ from typing_extensions import Self
 
 from app.schemas.certificates import validate_ca_certificate
 from app.schemas.lineage import Digest
-from app.schemas.serving_metadata import GitRef, Name, Path, Uri
+from app.schemas.serving_metadata import GitRef, Image, Name, Path, Resources, Uri
 
 
 class Contract(BaseModel):
@@ -78,6 +78,10 @@ class StorageFolder(Contract):
 
 
 class DestinationInput(Contract):
+    materializer_image: Image | None = None
+    serving_resources: Resources | None = None
+    model_storage_binding: Name = "production-models"
+    registry_binding: Name = "serving-registry"
     require_s3_versioning: bool = True
     target_name: Name | None = None
     name: Label
@@ -87,6 +91,12 @@ class DestinationInput(Contract):
     models: StorageFolder
     metadata: StorageFolder | None = None
     branch: GitRef | None = None
+
+    @model_validator(mode="after")
+    def check_runtime_settings(self) -> Self:
+        if (self.serving_resources is None) != (self.materializer_image is None):
+            raise ValueError("Set both the materializer image and serving resources")
+        return self
 
 
 class Destination(DestinationInput):

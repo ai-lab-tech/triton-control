@@ -209,19 +209,25 @@ function registerServingBuild(context, vscode) {
       const action = await vscode.window.showInformationMessage(`${model.label} needs a current validation before publication.`, "Validate and continue");
       if (!action) return;
       const verified = await vscode.window.withProgress({
-        location: vscode.ProgressLocation.Notification, title: "Validating " + model.label, cancellable: true,
+        location: vscode.ProgressLocation.Notification, title: "Waiting for validation of " + model.label + " (Cancel stops waiting)", cancellable: true,
       }, async (_, cancellation) => {
         const stateKey = "publish.validation." + taskId + "." + model.choice.identity;
-        const key = context.workspaceState.get(stateKey) || crypto.randomUUID();
-        await context.workspaceState.update(stateKey, key);
-        const run = await request(connection, route, {method: "POST", body: {identity: model.choice.identity}, key});
+        const pending = context.workspaceState.get(stateKey);
+        let runId = pending?.runId;
+        if (!runId) {
+          const key = typeof pending === "string" ? pending : crypto.randomUUID();
+          await context.workspaceState.update(stateKey, key);
+          const run = await request(connection, route, {method: "POST", body: {identity: model.choice.identity}, key});
+          runId = run.id;
+          await context.workspaceState.update(stateKey, {runId});
+        }
         while (!disposed && !cancellation.isCancellationRequested) {
           const latest = await request(connection, route);
           const choice = latest.choices.find(c => c.identity === model.choice.identity);
-          const attempt = latest.attempts.find(a => a.id === run.id);
+          const attempt = latest.attempts.find(a => a.id === runId);
           if (!choice || !attempt || ["succeeded", "failed", "cancelled"].includes(attempt.state)) {
             await context.workspaceState.update(stateKey, undefined);
-            if (choice?.passingAttempt === run.id && attempt?.result.envelope) return choice;
+            if (choice?.passingAttempt === runId && attempt?.result.envelope) return choice;
             throw new Error("Publication stopped. Inspect the validation result and the installation's validation signing key.");
           }
           await new Promise(resolve => setTimeout(resolve, 3000));
@@ -230,6 +236,7 @@ function registerServingBuild(context, vscode) {
       if (!verified) return;
       model.choice = verified;
     }
+    if (model.choice.passingAttempt) await context.workspaceState.update("publish.validation." + taskId + "." + model.choice.identity, undefined);
     const state = await request(connection, base + "/choices");
     const destinations = state.destinations.map(d => ({label: d.name, id: d.id}));
     if (!destinations.length) {
@@ -241,14 +248,12 @@ function registerServingBuild(context, vscode) {
       destination ||= await vscode.window.showQuickPick(destinations, {title: "Publish to"});
       if (!destination) return;
       const preview = await request(connection, base + "/preview/" + destination.id);
-      if (untested || destination.id !== state.selected) {
-        const action = await vscode.window.showInformationMessage(`Publish ${model.label} to ${destination.label}?`, {
-          modal: true, detail: [untested && "This release will be marked Not tested.", model.detail, preview.model_location, preview.metadata_location, preview.ref].filter(Boolean).join("\n"),
-        }, "Publish", ...(destinations.length > 1 ? ["Change destination"] : []));
-        if (action === "Change destination") { destination = undefined; continue; }
-        if (action !== "Publish") return;
-        await request(connection, base + "/selection", {method: "PUT", body: {destination_id: destination.id}});
-      }
+      const action = await vscode.window.showInformationMessage(`Publish ${model.label} to ${destination.label}?`, {
+        modal: true, detail: [untested && "This release will be marked Not tested.", model.detail, preview.model_location, preview.metadata_location, preview.ref].filter(Boolean).join("\n"),
+      }, "Publish", ...(destinations.length > 1 ? ["Change destination"] : []));
+      if (action === "Change destination") { destination = undefined; continue; }
+      if (action !== "Publish") return;
+      if (destination.id !== state.selected) await request(connection, base + "/selection", {method: "PUT", body: {destination_id: destination.id}});
       const result = await vscode.window.withProgress({
         location: vscode.ProgressLocation.Notification, title: "Publishing " + model.label,
       }, () => request(connection, base + "/publish", {method: "POST", body: {

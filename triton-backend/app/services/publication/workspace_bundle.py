@@ -13,6 +13,7 @@ from app.exceptions import ConflictError
 from app.repositories import engineering_queue, lineage, operations
 from app.schemas.candidate_import import ImportedCandidate
 from app.schemas.materialization import StorageBinding
+from app.schemas.publish_destinations import Destination
 from app.schemas.serving_metadata import API_VERSION
 from app.schemas.validation import EvidenceEnvelope, ValidationReport
 from app.services.candidate_validation import workspace
@@ -34,7 +35,7 @@ def freeze(
     identity: str,
     attempt: str | None,
     destination: str,
-    target: str | None,
+    config: Destination,
 ) -> tuple[StorageBinding | untested.SourceLocation, str]:
     imported: ImportedCandidate | None
     if attempt is None:
@@ -46,15 +47,18 @@ def freeze(
             raise ConflictError("The selected candidate or serving image is no longer available.")
         imported = selected.imported
         image = selected.image
-        plan = from_import(imported, None)
-        storage: StorageBinding | untested.SourceLocation = untested.source_location(session, imported)
+        if config.materializer_image is None or config.serving_resources is None:
+            raise ConflictError("Set the materializer image and serving resources in the publish destination.")
+        plan = from_import(imported, config.materializer_image)
+        storage: StorageBinding | untested.SourceLocation = untested.source_location(session, claims, imported)
         repository = {
             "uri": f"s3://{storage.bucket}/{storage.prefix}",
             "inventoryDigest": imported.candidate.output_inventory,
             "preparedInventoryDigest": imported.candidate.output_inventory,
+            "materializerImage": config.materializer_image,
         }
         models = [model.model_dump(include={"name", "versions"}) for model in imported.models]
-        resources = None
+        resources = config.serving_resources.model_dump(by_alias=True)
         validation: dict[str, Any] = {"status": "not_tested"}
     else:
         options, _ = workspace.choices(session, claims, task)
@@ -93,7 +97,7 @@ def freeze(
     candidate = imported.candidate
     record = lineage.find(session, candidate.origin.installation_id, candidate.origin.record_id)
     if not record or record.digest != imported.candidate_digest:
-        raise ConflictError("The tested candidate lineage is unavailable.")
+        raise ConflictError("The saved candidate lineage is unavailable.")
     fingerprint = digest([str(task), attempt or identity, destination])[7:]
     name = "task-" + task.hex
     version = "r-" + fingerprint[:40]
@@ -138,11 +142,11 @@ def freeze(
         {
             "apiVersion": API_VERSION,
             "kind": "ServingTarget",
-            "metadata": {"name": target or name},
+            "metadata": {"name": config.target_name or name},
             "spec": {
                 "release": {"uri": "release.json", "digest": load_metadata(release).digest},
                 "replicas": 1,
-                "credentials": {"modelStorage": "production-models", "imageRegistry": "serving-registry"},
+                "credentials": {"modelStorage": config.model_storage_binding, "imageRegistry": config.registry_binding},
                 "rollout": {"maxSurge": 0, "maxUnavailable": 1},
             },
         },

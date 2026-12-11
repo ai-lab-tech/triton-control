@@ -30,6 +30,7 @@ def publish(
     bundle: Path, store: MetadataStore, client: Any, bucket: str, prefix: str,
     limits: CaptureLimits, previous: str | None, *, target_name: str | None = None,
     source_client: Any = None, require_versions: bool = True, allow_untested: bool = False,
+    prior_release: ServingRelease | None = None,
 ) -> str:
     original = load_metadata(read_file(bundle / "release.json"))
     target_input = load_metadata(read_file(bundle / "target.json"))
@@ -54,6 +55,8 @@ def publish(
     archive_bytes = None
     archive = None
     if isinstance(spec.validation, NotTested):
+        if not plan.materializer_image or spec.resources_per_replica is None:
+            raise ValueError("An untested release requires serving resources and a pinned materializer")
         if not allow_untested:
             raise ValueError("This publication requires a tested release")
     else:
@@ -79,6 +82,14 @@ def publish(
     if (checksum(lineage_bytes) != spec.lineage_manifest.digest
             or ReleaseLineageV1.model_validate(parse_json_document(lineage_bytes)) != lineage):
         raise ValueError("Lineage manifest digest mismatch")
+    if prior_release is not None:
+        prior = prior_release.spec.lineage
+        predecessor = prior.replaces_release if prior.origin == lineage.origin else prior.origin
+        lineage = lineage.model_copy(update={"replaces_release": predecessor})
+        output["lineage"] = lineage.model_dump(mode="json")
+        lineage_bytes = canonical_bytes(output["lineage"])
+        output["lineageManifest"]["digest"] = checksum(lineage_bytes)
+        original = load_metadata(canonical_bytes(release_data))
     output["lineageManifest"]["uri"] = retain(lineage_bytes)
     if archive is not None:
         output["validation"]["uri"] = retain(canonical_bytes(archive.envelope.model_dump(mode="json", by_alias=True)))

@@ -8,8 +8,9 @@ from sqlmodel import Session
 
 from app.core.canonical import digest
 from app.exceptions import ConflictError
-from app.repositories import builds, engineering_queue, s3_profiles
+from app.repositories import builds, engineering_queue
 from app.schemas.candidate_import import ImportedCandidate
+from app.services.candidates.profiles import matching_read_profiles
 
 
 @dataclass(frozen=True)
@@ -50,12 +51,11 @@ def choices(session: Session, task: UUID) -> tuple[dict[str, UntestedChoice], li
     return choices, missing
 
 
-def source_location(session: Session, imported: ImportedCandidate) -> SourceLocation:
+def source_location(session: Session, claims: dict[str, Any], imported: ImportedCandidate) -> SourceLocation:
     ref = imported.artifacts.reference
     prefix = ref["prefix"] + "/repository"
     endpoints = {
-        row.endpoint for row in s3_profiles.list_all(session)
-        if row.bucket == ref["bucket"] and (not row.prefix or prefix.startswith(row.prefix.rstrip("/") + "/"))
+        row.endpoint.rstrip("/") for row in matching_read_profiles(session, claims, ref["bucket"], prefix)
     }
     if len(endpoints) != 1:
         raise ConflictError("The saved candidate needs an unambiguous S3 read profile for its bucket and folder.")

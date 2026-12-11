@@ -1,9 +1,10 @@
 """A task publication consumes a retained validation result and returns a pinned release."""
 
+import json
 import os
 import unittest
 from datetime import datetime, timezone
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
@@ -14,21 +15,48 @@ from app.core.canonical import digest
 from app.core.crypto import encrypt_secret
 from app.db.entities import OperationEntity, S3ProfileEntity
 from app.exceptions import ConflictError
-from app.repositories import operations, preparation as task_records
+from app.repositories import operations
+from app.repositories import preparation as task_records
+from app.schemas.materialization import MaterializationPlan
 from app.schemas.preparation import TaskCreate, TaskRevision
 from app.schemas.publish_destinations import DestinationInput, NewConnection, WorkspacePublish
 from app.schemas.validation import ValidationReport
 from app.services import preparation, publish_destinations
 from app.services.candidate_validation.attestation import attest
 from app.services.candidate_validation.workspace import Evaluation, Option, SharedInputs, resolve
-from app.services.candidates.artifacts import S3ArtifactStore
-from app.services.publication import workspace
+from app.services.candidates.artifacts import CaptureLimits, S3ArtifactStore
+from app.services.materialization.kubernetes import manifests
+from app.services.publication import untested, workspace
+from app.services.publication.storage import run_git
 from app.services.serving_metadata import load_metadata
 from app.services.validation import artifact_subjects, document_digest
+from tests import test_local_bindings
+from tests.materialization_fixtures import policy
 from tests.test_candidate_import import CandidateFixture, request
 from tests.test_candidate_validation import bound_manifest, fixture
 
 ENDPOINT = os.getenv("CANDIDATE_IMPORT_TEST_S3_ENDPOINT")
+
+
+class PublicationSourceTests(unittest.TestCase):
+    def test_scoped_profile_and_normalized_endpoint(self):
+        imported = Mock()
+        imported.artifacts.reference = {"bucket": "models", "prefix": "task"}
+        profiles = [
+            S3ProfileEntity(id=1, name="first", bucket="models", prefix="/task/", endpoint="https://s3.test/"),
+            S3ProfileEntity(id=2, name="second", bucket="models", prefix="", endpoint="https://s3.test"),
+        ]
+        session = Mock()
+        with patch("app.services.candidates.profiles.s3_profiles.list_all", return_value=profiles):
+            binding = untested.source_location(session, {}, imported)
+            self.assertEqual(binding.endpoint, "https://s3.test")
+            claims = {"token_use": "mlflow_workflow", "allowed_s3_profile_id": 2}
+            with patch.object(workspace, "source_from_profile") as reader:
+                workspace.source_reader(session, claims, binding)
+                reader.assert_called_once_with(session, claims, 2, "task/repository")
+            profiles[1].endpoint = "https://other.test"
+            with self.assertRaises(ConflictError):
+                untested.source_location(session, {}, imported)
 
 
 @unittest.skipUnless(ENDPOINT, "requires disposable versioned S3")
@@ -42,7 +70,10 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
     def test_admin_can_allow_publication_without_any_test_environment_or_report(self):
         self.check_publication(require_versions=False, untested=True)
 
-    def check_publication(self, *, require_versions, untested=False):
+    def test_workspace_git_publish_returns_the_pushed_commit_and_release_file(self):
+        self.check_publication(require_versions=True, git=True)
+
+    def check_publication(self, *, require_versions, untested=False, git=False):
         client = boto3.client(
             "s3",
             endpoint_url=ENDPOINT,
@@ -66,16 +97,23 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
         )
         reference, defaults = bound_manifest()
         if untested:
+            helper = "registry.example.invalid/synthetic/materializer@" + digest("qualified")
+            defaults = defaults.model_copy(update={"policy": policy(helper)})
             from app.schemas.preparation_settings import PreparationLimits
             from app.services import preparation_settings
-            from app.services.candidate_validation.workspace import overview
             from app.services.candidate_validation.execution import ValidationAdapter
+            from app.services.candidate_validation.workspace import overview
             from app.services.operations import service
+
             self.enterContext(patch.dict(service.adapters, {operations.VALIDATION_KIND: ValidationAdapter()}))
             self.enterContext(patch.dict(os.environ, S3_SECRET_ENCRYPTION_KEY="workspace-test"))
             self.enterContext(patch("app.repositories.builds.validation_images", return_value=[reference.image]))
-            self.enterContext(patch("app.services.candidate_validation.workspace.validation_namespace",
-                                    side_effect=AssertionError("Publication must not need a validation namespace")))
+            self.enterContext(
+                patch(
+                    "app.services.candidate_validation.workspace.validation_namespace",
+                    side_effect=AssertionError("Publication must not need a validation namespace"),
+                )
+            )
             preparation_settings.update(self.session, self.admin, PreparationLimits(require_model_validation=False))
             state = overview(self.session, claims, task.id)
             self.assertIs(state["validationRequired"], False)
@@ -157,6 +195,46 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
             }
         )
         writer = publish_destinations.add_connection(self.session, self.admin, config)
+        metadata_id = writer.id
+        if git:
+            endpoint = "https://git.example.test/team/releases"
+            remote = self.root / "remote.git"
+            seed = self.root / "seed"
+            run_git("init", "--bare", "-b", "main", str(remote))
+            run_git("init", "-b", "main", str(seed))
+            run_git(
+                "-c",
+                "user.name=CI",
+                "-c",
+                "user.email=ci@localhost",
+                "commit",
+                "--allow-empty",
+                "--no-gpg-sign",
+                "-m",
+                "Init",
+                cwd=seed,
+            )
+            run_git("push", str(remote), "HEAD:main", cwd=seed)
+            metadata_id = publish_destinations.add_connection(
+                self.session,
+                self.admin,
+                NewConnection.model_validate(
+                    {"name": "GitLab", "kind": "gitlab", "endpoint": endpoint, "credentials": {"secret": "test-token"}}
+                ),
+            ).id
+            self.enterContext(patch.object(publish_destinations.connections, "check_git", return_value="main"))
+            config_file = self.root / "gitconfig"
+            run_git("config", "--file", str(config_file), f"url.{remote.as_uri()}.insteadOf", endpoint + ".git")
+            run_git("config", "--file", str(config_file), "commit.gpgsign", "true")
+            self.enterContext(patch.dict(os.environ, GIT_CONFIG_GLOBAL=str(config_file)))
+
+            def local_transport(*args, environment=None, **kwargs):
+                if environment:
+                    self.assertEqual(environment["GIT_CONFIG_KEY_0"], f"http.{endpoint}.git.extraHeader")
+                    environment = {**environment, "GIT_ALLOW_PROTOCOL": "file"}
+                return run_git(*args, environment=environment, **kwargs)
+
+            self.enterContext(patch.object(workspace, "run_git", local_transport))
         with patch.object(publish_destinations.connections, "check_s3"):
             dest = publish_destinations.save(
                 self.session,
@@ -166,10 +244,15 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
                         "name": "Production",
                         "team_id": task.assigned_team_id,
                         "model_connection": writer.id,
-                        "metadata_connection": writer.id,
+                        "metadata_connection": metadata_id,
                         "require_s3_versioning": require_versions,
+                        "serving_resources": reference.startup.resources_per_replica.model_dump(by_alias=True),
+                        "materializer_image": defaults.policy.image,
+                        "model_storage_binding": "prod-reader",
+                        "registry_binding": "prod-images",
                         "models": {"bucket": destination_bucket, "prefix": "production"},
-                        "metadata": {"bucket": destination_bucket, "prefix": "metadata"},
+                        "metadata": None if git else {"bucket": destination_bucket, "prefix": "metadata"},
+                        "branch": "main" if git else None,
                     }
                 ),
             )
@@ -188,10 +271,18 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
                 self.session, claims, task.id, selection.model_copy(update={"identity": digest("stale")})
             )
         result = workspace.publish_task(self.session, claims, task.id, selection)
+        expected_events = [result]
         retry = workspace.publish_task(self.session, claims, task.id, selection)
 
         self.assertEqual(result, retry)
         link = urlsplit(result["release_link"])
+        if git:
+            commit = run_git("--git-dir", str(remote), "rev-parse", "main").decode().strip()
+            filename = result["version"]
+            self.assertEqual(result["release_link"], f"{endpoint}/-/blob/{commit}/{filename}")
+            release_bytes = run_git("--git-dir", str(remote), "show", f"{commit}:{filename}")
+            self.assertEqual(load_metadata(release_bytes).document.spec.image, reference.image)
+            return
         self.assertEqual(link.netloc, destination_bucket)
         self.assertEqual(bool(link.query), require_versions)
         options = {"VersionId": parse_qs(link.query)["versionId"][0]} if require_versions else {}
@@ -201,6 +292,36 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
         if untested:
             self.assertEqual(release.spec.validation.model_dump(), {"status": "not_tested"})
             self.assertEqual(result["validation"], "not_tested")
+
+            def metadata(key):
+                with client.get_object(Bucket=link.netloc, Key="metadata/" + key)["Body"] as stream:
+                    return json.loads(stream.read())
+
+            target = metadata(f"target-task-{task.id.hex}.json")
+            self.assertEqual(
+                target["spec"]["credentials"], {"modelStorage": "prod-reader", "imageRegistry": "prod-images"}
+            )
+            receipt = metadata("receipt-" + digest(target)[7:] + ".json")
+            promoted = MaterializationPlan.model_validate(metadata(receipt["published_plan"]))
+            location = urlsplit(release.spec.repository.uri)
+            binding = defaults.storage.model_copy(
+                update={"bucket": location.netloc, "prefix": location.path.strip("/")}
+            )
+            self.check_production_binding(release, target, destination_bucket)
+            documents = manifests(
+                release, promoted, defaults.policy, binding, name="iris", namespace="serving", limits=CaptureLimits()
+            )
+            self.assertEqual(documents[1]["spec"]["initContainers"][0]["image"], defaults.policy.image)
+            self.assertEqual(release.spec.resources_per_replica, reference.startup.resources_per_replica)
+            replacement_image = reference.image.split("@")[0] + "@" + digest("new-serving-image")
+            with patch("app.repositories.builds.validation_images", return_value=[replacement_image]):
+                next_id = overview(self.session, claims, task.id)["untestedChoices"][0]["identity"]
+                replacement = workspace.publish_task(
+                    self.session, claims, task.id, selection.model_copy(update={"identity": next_id})
+                )
+                expected_events.insert(0, replacement)
+                lineage = metadata(replacement["version"])["spec"]["lineage"]
+                self.assertEqual(lineage["replaces_release"], release.spec.lineage.origin.model_dump(mode="json"))
             preparation_settings.update(self.session, self.admin, PreparationLimits(require_model_validation=True))
             with self.assertRaisesRegex(ConflictError, "passing model test"):
                 workspace.publish_task(self.session, claims, task.id, selection)
@@ -208,4 +329,29 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
             self.assertEqual(release.spec.models, manifest.startup.models)
         self.assertTrue(release.spec.repository.uri.startswith(f"s3://{destination_bucket}/production/models/"))
         events = task_records.events(self.session, task.id, 10, 0)
-        self.assertEqual([e.changes for e in events if e.action == "published"], [result])
+        self.assertEqual([e.changes for e in events if e.action == "published"], expected_events)
+
+    def check_production_binding(self, release, target, bucket):
+        # The receiving installation owns its database, profiles, and target policy.
+        production = test_local_bindings.LocalBindingTests()
+        self.addCleanup(production.doCleanups)
+        production.setUp()
+        name = target["metadata"]["name"]
+        source = production.request_data["source"]
+        source["spec"]["allowedTargets"] = [name]
+        model = production.profiles[1]
+        model.bucket, model.prefix = bucket, "production"
+        production.session.add(model)
+        production.session.commit()
+        raw = production.raw_policy
+        raw["model_storage"] = {"prod-reader": production.binding(model)}
+        raw["registry_pull"] = {"prod-images": raw["registry_pull"]["serving-registry"]}
+        grant = raw["targets"].pop("toy-production")
+        grant.update(model_storage=["prod-reader"], registry_pull=["prod-images"])
+        raw["targets"][name] = grant
+        with patch.dict(os.environ, TRITON_CONTROL_MODE="production"):
+            raw["build_push"] = {}
+            raw["build_user_ids"] = []
+            production.configure()
+            outcome = production.admit({"release": release, "source": source, "target": target, "hardware": "cpu"})
+            self.assertEqual(outcome.release_digest, target["spec"]["release"]["digest"])

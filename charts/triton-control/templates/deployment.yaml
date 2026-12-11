@@ -278,7 +278,7 @@ spec:
         {{- if $validationSigner }}
         - name: validation-signer
           secret:
-            secretName: {{ include "triton-control.fullname" . }}-validation-signer
+            secretName: {{ default (printf "%s-validation-signer" (include "triton-control.fullname" .)) .Values.candidateValidation.signingKeyExistingSecret | quote }}
         {{- end }}
         {{- if $mountIdentity }}
         - name: publication-identity

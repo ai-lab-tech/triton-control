@@ -13,7 +13,18 @@ Administrators configure model capture in **Settings → Model preparation**.
 To publish without a model test, clear **Validate model before publishing**
 and click **Save settings**. Engineers can then publish a saved model candidate with
 its serving image without configuring a validation namespace or providing test data.
-The release metadata records this as `not_tested`.
+The release metadata records this as `not_tested`. Under **Settings → Publish destinations →
+Edit destination → Deployment settings**, set the qualified materializer image by digest,
+CPU and memory requests and limits, and GPUs per replica. These values are frozen into
+untested releases. The production storage and registry binding names must match the
+bindings configured in the receiving installation. Production approval is independent
+of the development validation switch.
+
+For GitOps, set `candidateValidation.signingKeyExistingSecret` to an externally managed
+Secret in the chart namespace with a `seed` entry containing the 64 hexadecimal characters
+of a persistent Ed25519 seed. Keep the existing seed when migrating an installation.
+Automatic generation relies on cluster lookup during Helm install or upgrade. Offline
+rendering cannot recover the current key.
 
 The total input ceiling applies to all files combined. There are no separate
 per-file or repository size settings. For a 20 GiB model plus 4 GiB of evaluation

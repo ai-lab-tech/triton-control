@@ -25,6 +25,18 @@ describe("PreparationSettingsComponent", () => {
   });
   afterEach(() => http.verify());
 
+  it("shows the expanded settings as soon as the first request finishes", async () => {
+    const fixture = TestBed.createComponent(PreparationSettingsComponent);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain("Loading settings");
+    http.expectOne(url).flush({ limits, defaults: limits, source: "deployment" });
+    await fixture.whenStable();
+    const details = fixture.nativeElement.querySelector("details") as HTMLDetailsElement;
+    expect(details.open).toBeTrue();
+    details.querySelector("summary")!.click();
+    expect(details.open).toBeFalse();
+  });
+
   it("loads deployment defaults and saves administrator overrides", async () => {
     // Arrange
     const fixture = TestBed.createComponent(PreparationSettingsComponent);

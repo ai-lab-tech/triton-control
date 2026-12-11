@@ -8,11 +8,25 @@ from sqlmodel import Session
 
 from app.core.access_control import require_admin
 from app.core.identity import require_user_entity
+from app.db.entities import S3ProfileEntity
 from app.exceptions import ForbiddenError, NotFoundError
 from app.repositories import preparation, s3_profiles
 from app.services.candidates.artifacts import CaptureLimits, S3ArtifactStore, S3Source, safe_path
 from app.services.storage.s3_client import S3Config, build_s3_client
 from app.services.storage.s3_profiles import resolve_profile_reference
+
+
+def matching_read_profiles(
+    session: Session, claims: dict[str, Any], bucket: str, folder: str
+) -> list[S3ProfileEntity]:
+    matches = []
+    for profile in s3_profiles.list_all(session):
+        if claims.get("token_use") == "mlflow_workflow" and claims.get("allowed_s3_profile_id") != profile.id:
+            continue
+        prefix = (profile.prefix or "").strip("/")
+        if profile.bucket == bucket and (not prefix or folder == prefix or folder.startswith(prefix + "/")):
+            matches.append(profile)
+    return sorted(matches, key=lambda row: len((row.prefix or "").strip("/")), reverse=True)
 
 
 def _profile_client(session: Session, claims: dict[str, Any], profile_id: int) -> tuple[Any, str, str]:
@@ -40,7 +54,7 @@ def _profile_client(session: Session, claims: dict[str, Any], profile_id: int) -
         config,
         client_config=Config(connect_timeout=3, read_timeout=10, retries={"max_attempts": 2, "mode": "standard"}),
     )
-    prefix = profile.prefix.removesuffix("/")
+    prefix = profile.prefix.strip("/")
     if prefix:
         safe_path(prefix, CaptureLimits())
     return client, profile.bucket, prefix
@@ -48,7 +62,8 @@ def _profile_client(session: Session, claims: dict[str, Any], profile_id: int) -
 
 def source_from_profile(session: Session, claims: dict[str, Any], profile_id: int, relative_prefix: str) -> S3Source:
     """Single prefix beneath the selected profile; never a caller-supplied endpoint."""
-    relative_prefix = safe_path(relative_prefix.removesuffix("/"), CaptureLimits())
+    if relative_prefix:
+        relative_prefix = safe_path(relative_prefix.removesuffix("/"), CaptureLimits())
     client, bucket, prefix = _profile_client(session, claims, profile_id)
     return S3Source(client, bucket, "/".join(part for part in (prefix, relative_prefix) if part))
 

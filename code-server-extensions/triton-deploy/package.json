@@ -25,6 +25,7 @@
     "onCommand:tritonControl.buildServingImage",
     "onCommand:tritonControl.validateModel",
     "onCommand:tritonControl.inspectServingBuilds",
+    "onCommand:tritonControl.choosePublishDestination",
     "onCommand:tritonControl.publishModel"
   ],
   "main": "./extension.js",
@@ -179,6 +180,10 @@
         "icon": "$(package)"
       },
       {
+        "command": "tritonControl.choosePublishDestination",
+        "title": "Triton Control: Choose publish destination"
+      },
+      {
         "command": "tritonControl.publishModel",
         "title": "Triton Control: Publish model",
         "icon": "$(cloud-upload)"
@@ -203,6 +208,10 @@
     },
     "menus": {
       "commandPalette": [
+        {
+          "command": "tritonControl.choosePublishDestination",
+          "when": "tritonControl.taskWorkspace"
+        },
         {
           "command": "tritonControl.validateModel",
           "when": "tritonControl.taskWorkspace"
