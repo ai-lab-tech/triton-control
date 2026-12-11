@@ -11,6 +11,7 @@ from app.exceptions import ConflictError
 from app.repositories import engineering_queue
 from app.schemas.candidate_import import ImportedCandidate
 from app.services.candidates.profiles import matching_read_profiles
+from app.services.materialization.imports import repository_prefix
 from app.services.publication.images import task_images
 
 
@@ -56,7 +57,7 @@ def choices(
 
 def source_location(session: Session, claims: dict[str, Any], imported: ImportedCandidate) -> SourceLocation:
     ref = imported.artifacts.reference
-    prefix = ref["prefix"] + "/repository"
+    prefix = repository_prefix(ref)
     endpoints = {
         row.endpoint.rstrip("/") for row in matching_read_profiles(session, claims, ref["bucket"], prefix)
     }

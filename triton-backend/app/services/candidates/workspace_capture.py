@@ -2,7 +2,6 @@
 
 import tempfile
 from pathlib import Path
-from typing import Any
 from uuid import UUID
 
 from sqlmodel import Session
@@ -16,26 +15,12 @@ from app.schemas.handoffs import MANUAL_REVIEW, ResolvedInput
 from app.schemas.lineage import Origin
 from app.services import conversion_exports, handoff_sources
 from app.services.builds.contexts_storage import ContextStore, storage
-from app.services.candidates.artifacts import CapturedSource, CaptureLimits, S3ArtifactStore, S3Source
+from app.services.candidates.artifacts import CaptureLimits
 from app.services.candidates.importer import import_repository
+from app.services.candidates.verified_export import VerifiedExport
 from app.services.handoffs import evaluation_signature
 from app.services.preparation_settings import effective
 from app.services.triton.config import _map_triton_version_to_release_branch
-
-
-class ExportSource(S3Source):
-    expected: dict[str, tuple[int, str, str]]
-    evaluation: dict[str, Any]
-
-    def capture(self, destination: Path, limits: CaptureLimits) -> CapturedSource:
-        result = super().capture(destination, limits)
-        actual = {
-            f.path: (f.size, f.digest, result.receipt["objects"][f.path]["version_id"]) for f in result.inventory.files
-        }
-        if actual != self.expected:
-            raise ConflictError("Model files changed during capture. Select the folder again.")
-        result.receipt["evaluation"] = self.evaluation
-        return result
 
 
 def capture(session: Session, namespace: str, name: str, token: str, export_id: UUID,
@@ -63,6 +48,8 @@ def capture(session: Session, namespace: str, name: str, token: str, export_id: 
         raise UnprocessableEntityError(
             "Use a Triton release tag or set NVIDIA_TRITON_SERVER_VERSION in the workspace image."
         )
+    if any(not obj["key"].startswith(prefix) for obj in receipt["objects"]):
+        raise ConflictError("Saved objects are outside the workspace model folder")
     objects = {
         o["key"][len(prefix) :]: (o["size"], "sha256:" + o["sha256"], o["version_id"]) for o in receipt["objects"]
     }
@@ -83,7 +70,8 @@ def capture(session: Session, namespace: str, name: str, token: str, export_id: 
             receipt["bucket"],
             schema,
             evaluation,
-            {path: value[:2] for path, value in objects.items()},
+            prefix,
+            objects,
         ]
     )[7:]
     installation = "workspace-" + str(task_id)
@@ -91,9 +79,7 @@ def capture(session: Session, namespace: str, name: str, token: str, export_id: 
         if not isinstance(store, ContextStore):
             raise ConflictError("A versioned workspace storage profile is required")
         root = "/".join(filter(None, (profile.prefix.strip("/"), "candidate-imports")))
-        source = ExportSource(store.client, store.bucket, prefix.rstrip("/"), require_versioning=True)
-        source.expected = objects
-        source.evaluation = evaluation
+        source = VerifiedExport(store, prefix, objects, evaluation)
         existing = candidate_imports.find(session, installation, record)
         if existing:
             return {"candidate_digest": existing.candidate_digest}
@@ -120,6 +106,6 @@ def capture(session: Session, namespace: str, name: str, token: str, export_id: 
             candidate_origin=Origin(installation_id=installation, record_id=record),
         )
         imported = import_repository(
-            session, claims, request, source, S3ArtifactStore(store.client, store.bucket, root), limits=limits
+            session, claims, request, source, source, limits=limits
         )
         return {"candidate_digest": imported.candidate_digest}

@@ -6,6 +6,8 @@ import json
 import os
 import unittest
 from datetime import datetime, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
@@ -31,6 +33,7 @@ from app.services.candidate_validation.attestation import attest
 from app.services.candidate_validation.workspace import Evaluation, Option, SharedInputs, resolve
 from app.services.candidates.artifacts import CaptureLimits, S3ArtifactStore
 from app.services.materialization.kubernetes import manifests
+from app.services.materialization.s3 import VersionedS3
 from app.services.publication import untested, workspace
 from app.services.publication.storage import run_git
 from app.services.serving_metadata import load_metadata
@@ -254,6 +257,13 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
         )
         export_id = uuid4()
         self.assertEqual(untested.choices(self.session, task.id), ({}, "select_model"))
+        def model_versions():
+            return {(v["Key"], v["VersionId"]) for v in client.list_object_versions(Bucket=bucket)["Versions"]
+                    if v["Key"] not in {"model", "tests", "answers"} and "/evaluation/" not in v["Key"]}
+
+        weight = next(obj for obj in objects if "/1/" in obj["key"])
+        client.put_object(Bucket=bucket, Key=weight["key"], Body=b"a newer version outside the verified export")
+        original_versions = model_versions()
         first = capture(self.session, "dev", "ws", "token", export_id, "26.06")
         self.assertEqual(untested.choices(self.session, task.id), ({}, "build_image"))
         self.assertEqual(first, capture(self.session, "dev", "ws", "token", export_id, "26.06"))
@@ -270,6 +280,19 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
         self.assertFalse(available(self.session, task.id, binding)[0])
         second = capture(self.session, "dev", "ws", "token", export_id, "26.06")
         self.assertNotEqual(first, second)
+        refreshed = next(iter(available(self.session, task.id, binding)[0].values()))
+        self.assertEqual(model_versions(), original_versions)
+        self.assertTrue(refreshed.inputs.selected_objects)
+        self.assertEqual(selected.inputs.storage.prefix, prefix + "/repo")
+        self.assertEqual(selected.inputs.plan.objects, refreshed.inputs.plan.objects)
+        for obj in refreshed.inputs.plan.objects:
+            self.assertIn((prefix + "/repo/" + obj.path, obj.version_id), original_versions)
+        with TemporaryDirectory() as directory:
+            VersionedS3(client, bucket, refreshed.inputs.storage.prefix,
+                        selected_objects=refreshed.inputs.selected_objects).download(
+                refreshed.inputs.plan, Path(directory), CaptureLimits())
+            weight_path = weight["key"].removeprefix(prefix + "/repo/")
+            self.assertEqual((Path(directory) / weight_path).read_bytes(), (self.source / weight_path).read_bytes())
         self.assertTrue(set(options).isdisjoint(available(self.session, task.id, binding)[0]))
         binding.data["evaluations.json"] = "[" + evaluation.model_copy(update={"image": None}).model_dump_json(by_alias=True) + "]"
         with patch("app.repositories.builds.validation_images", return_value=[]):

@@ -28,7 +28,7 @@ from app.services.candidate_validation.execution import approved_binding, valida
 from app.services.candidate_validation.workload import REVIEW_CRITERIA, Inputs, perf_evaluator
 from app.services.handoffs import evaluation_signature
 from app.services.kubernetes_client import api_client
-from app.services.materialization.imports import from_import
+from app.services.materialization.imports import from_import, repository_prefix
 from app.services.operations import dto, service
 from app.services.preparation_settings import effective
 from app.services.publication import untested
@@ -58,7 +58,7 @@ class SharedInputs(BaseModel):
         if imported.artifacts.kind != "s3":
             return None
         ref = imported.artifacts.reference
-        prefix = ref["prefix"] + "/repository"
+        prefix = repository_prefix(ref)
         if ref["bucket"] != self.storage.bucket or (
             self.storage.prefix and not prefix.startswith(self.storage.prefix + "/")
         ):
@@ -90,7 +90,7 @@ def resolve(imported: ImportedCandidate, inputs: Inputs, evaluation: Evaluation)
     if imported.artifacts.kind != "s3":
         return None
     ref = imported.artifacts.reference
-    if (ref["bucket"], ref["prefix"] + "/repository") != (inputs.storage.bucket, inputs.storage.prefix):
+    if (ref["bucket"], repository_prefix(ref)) != (inputs.storage.bucket, inputs.storage.prefix):
         return None
     captured = from_import(imported, inputs.policy.image)
     if inventory_digest(captured.source_inventory) != inventory_digest(inputs.plan.source_inventory) or set(
@@ -161,6 +161,8 @@ def available(session: Session, task: UUID, binding: Any) -> tuple[dict[str, Opt
             inputs = defaults.for_candidate(imported) if defaults else scoped
             if inputs is None:
                 continue
+            if imported.artifacts.reference.get("layout") == "workspace-export":
+                inputs = inputs.model_copy(update={"selected_objects": True})
             configured = evaluations
             if handoff:
                 payload = handoff.payload

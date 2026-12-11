@@ -45,6 +45,7 @@ class Inputs(BaseModel):
     """Operator-controlled, task-specific source bindings; never accepted in the operation payload."""
 
     model_config = ConfigDict(extra="forbid")
+    selected_objects: bool = False
     handoff_input_bytes: int = Field(default=0, ge=0, le=8192 * 1024**3)
     evaluation_keys: dict[Literal["dataset", "expected"], str] | None = None
     evaluator: EvaluatorIdentity = Field(default_factory=perf_evaluator)
@@ -130,6 +131,8 @@ def render(
     )
     config["data"]["manifest.json"] = canonical_bytes(manifest.model_dump(mode="json", by_alias=True)).decode()
     spec = pod["spec"]
+    if inputs.selected_objects:
+        spec["initContainers"][0]["args"].append("--selected-objects")
     server, readiness = spec["containers"]
     # Native Job sidecars start in order. Gate the evaluator on the same exact
     # receipt/model-version probe used for production readiness.
