@@ -3,6 +3,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { isTritonRepositoryFolder } = require("./workspace-repositories");
+const folderPublication = require("./publish-folder");
 const { snapshot } = require("./build-snapshot");
 const { workspaceConnection, request, buildState, exactImage } = require("./build-client");
 const keyFor = value => crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -213,31 +214,46 @@ function registerServingBuild(context, vscode) {
       label: item.label, description: item.source, detail: item.image, image: item.image,
     })), {title: "Which image should run in production?"});
     if (!selected) return;
+    const state = await request(connection, base + "/choices");
+    const destinations = state.destinations.map(d => ({label: d.name, id: d.id,
+      description: d.models ? ["s3://" + d.models.bucket, d.models.prefix, "models"].filter(Boolean).join("/") : undefined}));
+    if (!destinations.length) {
+      await vscode.window.showInformationMessage("Ask your administrator to add a publish destination for this team.");
+      return;
+    }
+    const destination = destinations.find(d => d.id === state.selected)
+      || await vscode.window.showQuickPick(destinations, {title: "Choose publish destination"});
+    if (!destination) return;
+    if (destination.id !== state.selected) await request(connection, base + "/selection", {method: "PUT", body: {destination_id: destination.id}});
+    const preview = await request(connection, base + "/preview/" + destination.id);
     if (!resource?.path) {
       resource = await workspaceModelFolder();
       if (resource === null) return;
     }
     let folder = resource?.path ? path.posix.basename(resource.path) : undefined;
+    let validation = await request(connection, route);
+    if (!folder && (validation.validationRequired === false || validation.nextAction === "select_model")) {
+      const selection = await vscode.window.showOpenDialog({canSelectFolders: true, canSelectFiles: false, canSelectMany: false,
+        defaultUri: vscode.Uri.file("/workspace/conversion"), openLabel: "Publish this model"});
+      if (!selection?.length) return;
+      resource = selection[0];
+      folder = path.posix.basename(resource.path);
+    }
+    if (validation.validationRequired === false) {
+      if (!vscode.workspace.isTrusted) throw new Error("Trust the assigned task workspace before publishing.");
+      const result = await vscode.window.withProgress({
+        location: vscode.ProgressLocation.Notification, title: "Publishing " + folder + " to " + destination.label,
+      }, progress => folderPublication.publishFolder(connection, base, resource, selected.image, preview.destination_revision, progress));
+      await showPublished(folder, destination, result, true, preview.model_location);
+      return;
+    }
     let captured;
     if (folder) {
       captured = await vscode.commands.executeCommand("tritonControl.saveConvertedModel", resource, true);
       if (!captured) return;
-    }
-    let validation = await request(connection, route);
-    if (!folder && validation.nextAction === "select_model") {
-      const selected = await vscode.window.showOpenDialog({canSelectFolders: true, canSelectFiles: false, canSelectMany: false,
-        defaultUri: vscode.Uri.file("/workspace/conversion"), openLabel: "Publish this model"});
-      if (!selected?.length) return;
-      resource = selected[0];
-      folder = path.posix.basename(resource.path);
-      captured = await vscode.commands.executeCommand("tritonControl.saveConvertedModel", resource, true);
-      if (!captured) return;
       validation = await request(connection, route);
     }
-    const untested = validation.validationRequired === false;
-    const available = untested ? validation.untestedChoices.map(choice => ({
-      ...choice, manifest: {image: choice.image, startup: {models: choice.models}},
-    })) : validation.choices;
+    const available = validation.choices;
     const matching = captured
       ? available.filter(choice => choice.candidateDigest === captured)
       : available;
@@ -261,7 +277,7 @@ function registerServingBuild(context, vscode) {
       return;
     }
     const evidence = validation.attempts?.find(attempt => attempt.id === model.choice.passingAttempt)?.result;
-    if (!untested && (!model.choice.passingAttempt || (evidence && !(Date.parse(evidence.envelope?.validUntil) > Date.now())))) {
+    if (!model.choice.passingAttempt || (evidence && !(Date.parse(evidence.envelope?.validUntil) > Date.now()))) {
       const verified = await vscode.window.withProgress({
         location: vscode.ProgressLocation.Notification, title: "Waiting for validation of " + model.label + " (Cancel stops waiting)", cancellable: true,
       }, async (_, cancellation) => {
@@ -295,24 +311,16 @@ function registerServingBuild(context, vscode) {
       model.choice = verified;
     }
     if (model.choice.passingAttempt) await context.workspaceState.update("publish.validation." + taskId + "." + model.choice.identity, undefined);
-    const state = await request(connection, base + "/choices");
-    const destinations = state.destinations.map(d => ({label: d.name, id: d.id}));
-    if (!destinations.length) {
-      await vscode.window.showInformationMessage("Ask your administrator to add a publish destination for this team.");
-      return;
-    }
-    const destination = destinations.find(d => d.id === state.selected)
-      || await vscode.window.showQuickPick(destinations, {title: "Publish to"});
-    if (!destination) return;
-    if (destination.id !== state.selected) await request(connection, base + "/selection", {method: "PUT", body: {destination_id: destination.id}});
-    const preview = await request(connection, base + "/preview/" + destination.id);
     const result = await vscode.window.withProgress({
-      location: vscode.ProgressLocation.Notification, title: "Publishing " + model.label,
+      location: vscode.ProgressLocation.Notification, title: "Publishing " + model.label + " to " + destination.label,
     }, () => request(connection, base + "/publish", {method: "POST", body: {
       identity: model.choice.identity, attempt: model.choice.passingAttempt ?? null, destination_revision: preview.destination_revision,
     }}));
-    output.appendLine(`Published ${model.label}: ${result.release_link}`);
-    if (await vscode.window.showInformationMessage(`Published ${model.label} to ${destination.label}.${untested ? " Not tested." : ""}`, "Copy release link")) {
+    await showPublished(model.label, destination, result, false, preview.model_location);
+  }
+  async function showPublished(label, destination, result, untested, modelLocation) {
+    output.appendLine(`Published ${label} to ${destination.label} (${modelLocation}). Release: ${result.release_link}`);
+    if (await vscode.window.showInformationMessage(`Published ${label} to ${destination.label}.${untested ? " Not tested." : ""}`, "Copy release link")) {
       await vscode.env.clipboard.writeText(result.release_link);
     }
   }

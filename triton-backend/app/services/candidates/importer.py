@@ -65,7 +65,7 @@ def _authorize(
     return mapped.id
 
 
-def _candidate(
+def capture_candidate_record(
     request: PreparedImportRequest, inventory: InventoryV1
 ) -> tuple[ServingCandidateV1, tuple[InventoryV1, ...]]:
     output = identities.inventory_digest(inventory)
@@ -132,7 +132,7 @@ def import_repository(
             captured = source.capture(staging, limits)
             inventory, metadata = partition(captured.inventory)
             models = validate_layout(staging, inventory, request.triton_version, request.expected_backends, limits)
-            candidate, inventories = _candidate(request, inventory)
+            candidate, inventories = capture_candidate_record(request, inventory)
             identities.validate_publication(session, candidate, inventories)
             # Recheck claims, assignment, revision and eligibility after potentially
             # slow I/O, before publishing any database/artifact references.

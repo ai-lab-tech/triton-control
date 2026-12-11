@@ -51,6 +51,7 @@ export interface QueueEntry {
   };
 }
 export interface Overview extends QueueEntry {
+  workspace_state?: "not_created" | "created" | "deleted";
   validation_required?: boolean;
   release_current?: boolean;
   last_test_state?: string | null;

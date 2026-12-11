@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 from botocore.exceptions import ClientError
 
 from app.core.canonical import inventory_digest
+from app.schemas.lineage import FileEntry
 from app.schemas.materialization import MaterializationPlan, ObjectVersion
 from app.services.candidates.artifacts import CaptureLimits
 from app.services.materialization.budgets import check_plan
@@ -59,6 +60,26 @@ def _upload(client: Any, location: dict[str, str], path: Path, deadline: float) 
     return version
 
 
+def model_prefix(prefix: str, plan: MaterializationPlan) -> str:
+    return "/".join(filter(None, (prefix, "models", inventory_digest(plan.source_inventory)[7:])))
+
+
+def verify_object(
+    client: Any, location: dict[str, str], entry: FileEntry, version: str | None, deadline: float,
+) -> None:
+    _check_deadline(deadline)
+    copied = client.get_object(**location, **({"VersionId": version} if version else {}))
+    with copied["Body"] as body:
+        if copied["ContentLength"] != entry.size or (version and copied.get("VersionId") != version):
+            raise ValueError("Copied object size or version differs")
+        checksum = hashlib.sha256()
+        while chunk := body.read(1024**2):
+            _check_deadline(deadline)
+            checksum.update(chunk)
+        if "sha256:" + checksum.hexdigest() != entry.digest:
+            raise ValueError("Copied object differs from inventory")
+
+
 def promote_models(
     client: Any, origin: str, bucket: str, prefix: str, plan: MaterializationPlan, limits: CaptureLimits,
     *, source_client: Any = None, require_versions: bool = True,
@@ -71,7 +92,18 @@ def promote_models(
     check_plan(plan, limits)
     if require_versions:
         require_versioning(client, bucket)
-    destination = "/".join(filter(None, (prefix, "models", inventory_digest(plan.source_inventory)[7:])))
+    destination = model_prefix(prefix, plan)
+    if (source_client is client and source.netloc == bucket and source.path.strip("/") == destination
+            and plan.normalization.version == "identity/v1" and plan.source_inventory == plan.prepared_inventory):
+        versions_by_path = {o.path: o.version_id for o in plan.objects}
+        for entry in plan.source_inventory.files:
+            version = versions_by_path[entry.path]
+            if require_versions and not version:
+                raise ValueError("Published file has no immutable version")
+            verify_object(client, {"Bucket": bucket, "Key": destination + "/" + entry.path}, entry, version, deadline)
+        if VersionedS3(client, bucket, destination).paths(limits, started) != set(versions_by_path):
+            raise ValueError("Target model prefix contains unexpected objects")
+        return f"s3://{bucket}/{destination}/", plan
     versions = []
     with TemporaryDirectory() as staging:
         root = Path(staging) / "source"
@@ -99,17 +131,7 @@ def promote_models(
                     raise ValueError("Published file has no immutable version")
                 version = None
             reference = ObjectVersion(path=entry.path, version_id=version)
-            _check_deadline(deadline)
-            copied = client.get_object(**location, **({"VersionId": version} if version else {}))
-            with copied["Body"] as body:
-                if copied["ContentLength"] != entry.size or (version and copied.get("VersionId") != version):
-                    raise ValueError("Copied object size or version differs")
-                checksum = hashlib.sha256()
-                while chunk := body.read(1024**2):
-                    _check_deadline(deadline)
-                    checksum.update(chunk)
-                if "sha256:" + checksum.hexdigest() != entry.digest:
-                    raise ValueError("Copied object differs from inventory")
+            verify_object(client, location, entry, version, deadline)
             versions.append(reference)
         if VersionedS3(client, bucket, destination).paths(limits, started) != {v.path for v in versions}:
             raise ValueError("Target model prefix contains unexpected objects")

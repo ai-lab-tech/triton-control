@@ -37,7 +37,7 @@ function buildErrorMessage(status, chunks) {
 }
 function request(connection, route, { method = "GET", body, key } = {}) {
   const validation = /^\/api\/preparation-tasks\/[a-f0-9-]{36}\/workspace-validation(?:\?manual_test=true)?$/.test(route);
-  const destination = /^\/api\/publish-destinations\/tasks\/[a-f0-9-]{36}\/(images|choices|selection|publish|preview\/[a-f0-9-]{36})$/.test(route);
+  const destination = /^\/api\/publish-destinations\/tasks\/[a-f0-9-]{36}\/(images|choices|selection|publish|folder-uploads|publish-folder|preview\/[a-f0-9-]{36})$/.test(route);
   if (!destination && !validation && !/^\/api\/(builds|build-contexts)([/?]|$)/.test(route)) throw new Error("Invalid build API route.");
   const url = new URL(connection.endpoint + route);
   const binary = Buffer.isBuffer(body);
@@ -50,7 +50,7 @@ function request(connection, route, { method = "GET", body, key } = {}) {
       ...(payload ? { "Content-Type": binary ? "application/x-tar" : "application/json", "Content-Length": payload.length } : {}),
     } }, res => {
       const chunks = []; let size = 0;
-      res.on("data", chunk => { size += chunk.length; if (size > 4 * 1024 * 1024) req.destroy(new Error("Build response too large.")); else chunks.push(chunk); });
+      res.on("data", chunk => { size += chunk.length; if (size > (route.endsWith("/folder-uploads") ? 32 : 4) * 1024 * 1024) req.destroy(new Error("Build response too large.")); else chunks.push(chunk); });
       res.on("error", () => reject(Object.assign(new Error("Build response interrupted."), { retryable: true })));
       res.on("end", () => {
         if (res.statusCode < 200 || res.statusCode >= 300) {
@@ -81,7 +81,7 @@ function request(connection, route, { method = "GET", body, key } = {}) {
         catch { reject(new Error("Invalid build response.")); }
       });
     });
-    const timer = setTimeout(() => req.destroy(new Error("Build request timed out. Refresh before resubmitting.")), route.endsWith("/publish") ? 600000 : binary ? 120000 : 15000);
+    const timer = setTimeout(() => req.destroy(new Error("Build request timed out. Refresh before resubmitting.")), (route.endsWith("/publish") || route.endsWith("/publish-folder") || route.endsWith("/folder-uploads")) ? 3600000 : binary ? 120000 : 15000);
     req.on("close", () => clearTimeout(timer));
     req.on("error", () => reject(Object.assign(
       new Error("Build connection failed. Check connectivity and refresh before resubmitting."), { retryable: true },

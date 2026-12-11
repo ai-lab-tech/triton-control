@@ -283,15 +283,33 @@ describe("Engineering preparation workflow", () => {
     await finishDetailLoad(pending);
     fixture.detectChanges();
     const status = fixture.nativeElement.querySelector(".release-status") as HTMLElement;
-    expect(status.textContent).toContain("1 of 7 complete");
+    expect(status.textContent).toContain("1 of 8 complete");
     expect(status.textContent).toContain("Waiting for the submitter");
     fixture.componentInstance.entry.set({
       ...pending,
       task: { ...pending.task, missing_inputs: [], blocked_reasons: [] },
     });
     fixture.detectChanges();
-    expect(status.textContent).toContain("2 of 7 complete");
+    expect(status.textContent).toContain("2 of 8 complete");
     expect(status.textContent).toContain("An engineer can now claim");
+    fixture.destroy();
+  });
+  it("refreshes the release progress when another tab deletes this task's workspace", async () => {
+    const channel = { onmessage: null as ((event: MessageEvent) => void) | null, close: () => {} };
+    spyOn(window, "BroadcastChannel").and.returnValue(channel as BroadcastChannel);
+    const fixture = TestBed.createComponent(PreparationDetailComponent);
+    const task = { ...entry, workspace_state: "created" as const };
+    await finishDetailLoad(task);
+    const url = "/api/preparation-tasks/task-1/overview";
+    channel.onmessage!(new MessageEvent("message", { data: "other-task" }));
+    http.expectNone(url);
+    channel.onmessage!(new MessageEvent("message", { data: "task-1" }));
+    http.expectOne(url).flush({ ...task, workspace_state: "deleted" });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('li[data-status="Deleted"]').textContent).toContain(
+      "Task workspace",
+    );
     fixture.destroy();
   });
   it("shows a pending engineer review to a submitter without validation access", async () => {
@@ -310,6 +328,7 @@ describe("Engineering preparation workflow", () => {
       ...entry,
       task: { ...entry.task, state: "claimed", assignee_user_id: 2 },
       publish_destination: "Dev",
+      workspace_state: "created" as const,
       candidates: [
         {
           record_id: "iris",
@@ -331,11 +350,18 @@ describe("Engineering preparation workflow", () => {
     });
     fixture.detectChanges();
     const status = fixture.nativeElement.querySelector(".release-status") as HTMLElement;
-    expect(status.textContent).toContain("4 of 5 complete");
+    expect(status.textContent).toContain("5 of 6 complete");
     expect(status.textContent).toContain("Choose Publish model");
-    expect(status.querySelectorAll("li").length).toBe(5);
+    expect(status.querySelectorAll("li").length).toBe(6);
+    component.entry.set({ ...task, workspace_state: "deleted" });
+    fixture.detectChanges();
+    expect(status.textContent).toContain("4 of 6 complete");
+    expect(status.querySelector('li[data-status="Deleted"]')?.textContent).toContain(
+      "Task workspace",
+    );
     component.entry.set({
       ...task,
+      workspace_state: "deleted",
       published_release: {
         release_link: "s3://dev/releases/iris.json",
         destination: "Dev",
@@ -343,7 +369,7 @@ describe("Engineering preparation workflow", () => {
       },
     });
     fixture.detectChanges();
-    expect(status.textContent).toContain("5 of 5 complete");
+    expect(status.textContent).toContain("6 of 6 complete");
     expect(status.textContent).toContain("Not tested");
     expect(status.textContent).toContain("s3://dev/releases/iris.json");
     fixture.destroy();

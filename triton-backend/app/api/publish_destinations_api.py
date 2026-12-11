@@ -15,6 +15,7 @@ from app.schemas.publish_destinations import (
     ConnectionDetails,
     Destination,
     DestinationInput,
+    FolderPublish,
     GitProfileUpdate,
     GitRepository,
     NewConnection,
@@ -27,6 +28,7 @@ from app.schemas.publish_destinations import (
     WriterOptions,
 )
 from app.services import publish_destinations as service
+from app.services.publication.folder import publish_folder
 from app.services.publication.images import workspace_runtime
 from app.services.publication.workspace import publish_task
 
@@ -146,3 +148,15 @@ def publication_plan(task_id: UUID, session: Database, claims: Claims) -> Public
 @translate_app_errors
 def workspace_publish(task_id: UUID, request: WorkspacePublish, session: Database, claims: Claims) -> dict[str, Any]:
     return publish_task(session, claims, task_id, request)
+
+
+@router.post("/tasks/{task_id}/folder-uploads", include_in_schema=False)
+@translate_app_errors
+def folder_uploads(task_id: UUID, request: FolderPublish, session: Database, claims: Claims) -> dict[str, Any]:
+    return publish_folder(session, claims, task_id, request, prepare=True)
+
+
+@router.post("/tasks/{task_id}/publish-folder", include_in_schema=False)
+@translate_app_errors
+def publish_uploaded_folder(task_id: UUID, request: FolderPublish, session: Database, claims: Claims) -> dict[str, Any]:
+    return publish_folder(session, claims, task_id, request, prepare=False)

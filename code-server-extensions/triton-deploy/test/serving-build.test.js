@@ -525,8 +525,9 @@ test("task workspace selects an authorized destination without requesting writer
   assert.match(output[0], /model-control-mode=none/);
 });
 
-for (const action of ["Saved destination", "Change destination", "Validate first", "Resume validation", "Untested", "Workspace image", "Wrong image", "Publish", "Other folder", undefined]) {
+for (const action of ["Saved destination", "Change destination", "Validate first", "Resume validation", "Untested", "Workspace image", "Wrong image", "Direct folder", "Publish", "Other folder", undefined]) {
   test("Publish model " + (action || "cancel"), async t => {
+    // Arrange
     const task = crypto.randomUUID(), destination = crypto.randomUUID();
     const calls = [], copied = [], commands = new Map(), subscriptions = [];
     const otherDestination = crypto.randomUUID();
@@ -536,7 +537,7 @@ for (const action of ["Saved destination", "Change destination", "Validate first
       for await (const chunk of req) body += chunk;
       const route = req.url.split("/").pop();
       calls.push({route, body: body && JSON.parse(body)});
-      const needsValidation = ["Validate first", "Resume validation"].includes(action) && calls.length === 2;
+      const needsValidation = ["Validate first", "Resume validation"].includes(action) && calls.filter(call => call.route === "workspace-validation").length === 1;
       const responses = {
         images: [{image: "workspace", label: "Triton", source: "Workspace"}, {image: "runtime", label: "custom:v1", source: "Task build"}],
         "workspace-validation": req.method === "POST" ? {id: "report"} : {
@@ -552,7 +553,7 @@ for (const action of ["Saved destination", "Change destination", "Validate first
         responses.choices.destinations.push({id: otherDestination, name: "Other"});
         responses[otherDestination] = responses[destination];
       }
-      if (action === "Untested") {
+      if (action === "Untested" || action === "Direct folder") {
         responses["workspace-validation"] = {validationRequired: false, missing: [], attempts: [], choices: [],
           untestedChoices: [{identity: "manifest", image: "runtime", label: "Not tested", models: [{name: "iris", versions: ["7"]}]}]};
         responses.choices.selected = destination;
@@ -563,14 +564,14 @@ for (const action of ["Saved destination", "Change destination", "Validate first
     t.after(() => new Promise(resolve => server.close(resolve)));
     workspaceEnvironment(t, `http://127.0.0.1:${server.address().port}/api/development/workspace-s3-profiles/dev/task`);
     t.mock.method(fs, "readFile", async () => JSON.stringify({task_id: task}));
-    const vscode = {commands: {async executeCommand(command) { assert.equal(command, "tritonControl.saveConvertedModel"); return action === "Other folder" ? "other-candidate" : "current"; }, registerCommand(name, fn) { commands.set(name, fn); return {dispose() {}}; }},
+    const vscode = {Uri: {file: path => ({path})}, workspace: {isTrusted: true}, commands: {async executeCommand(command) { assert.equal(command, "tritonControl.saveConvertedModel"); return action === "Other folder" ? "other-candidate" : "current"; }, registerCommand(name, fn) { commands.set(name, fn); return {dispose() {}}; }},
       ProgressLocation: {Notification: 1}, env: {clipboard: {writeText: text => copied.push(text)}},
-      window: {createOutputChannel: () => ({dispose() {}, appendLine() {}}), showErrorMessage: assert.fail,
+      window: {showOpenDialog: async () => [{path: "/workspace/conversion/iris"}], createOutputChannel: () => ({dispose() {}, appendLine() {}}), showErrorMessage: assert.fail,
         showQuickPick: async choices => !action ? undefined : choices.find(choice => choice.image === (["Workspace image", "Wrong image"].includes(action) ? "workspace" : "runtime") || choice.id === otherDestination) || choices[0],
         withProgress: (_, fn) => fn({}, {isCancellationRequested: false}), showInformationMessage: async (message, option) => {
           if (action === "Wrong image") { assert.match(message, /selected image/); return; }
           if (action === "Other folder") { assert.match(message, /No saved model candidate for "other"/); return; }
-          assert.match(message, /Published iris v7/);
+          assert.match(message, ["Untested", "Direct folder"].includes(action) ? /Published iris to Production.*Not tested/ : /Published iris v7/);
           if (action === "Untested") assert.match(message, /Not tested/);
           assert.equal(option, "Copy release link");
           return option;
@@ -578,11 +579,27 @@ for (const action of ["Saved destination", "Change destination", "Validate first
     require("../serving-build").registerServingBuild({subscriptions, workspaceState: {get() { return action === "Resume validation" ? {runId: "report"} : undefined; }, async update() {}}}, vscode);
     t.after(() => subscriptions.forEach(item => item.dispose()));
 
-    const resource = action === "Publish" ? {path: "/workspace/conversion/iris"}
+    if (["Untested", "Direct folder"].includes(action)) {
+      t.mock.method(require("../publish-folder"), "publishFolder", async (_, base, resource, image, revision) => {
+        assert.equal(base, "/api/publish-destinations/tasks/" + task);
+        assert.equal(resource.path, "/workspace/conversion/iris");
+        assert.equal(image, "runtime");
+        assert.equal(revision, "revision");
+        return {release_link: release};
+      });
+    }
+    const resource = ["Publish", "Direct folder"].includes(action) ? {path: "/workspace/conversion/iris"}
       : action === "Other folder" ? {path: "/workspace/conversion/other"} : undefined;
+    // Act
     await commands.get("tritonControl.publishModel")(resource);
+    // Assert
+    if (["Untested", "Direct folder"].includes(action)) {
+      assert.deepEqual(calls.map(call => call.route), ["images", "choices", destination, "workspace-validation"]);
+      assert.deepEqual(copied, [release]);
+      return;
+    }
     if (["Other folder", "Wrong image"].includes(action)) {
-      assert.deepEqual(calls.map(call => call.route), ["images", "workspace-validation"]);
+      assert.deepEqual(calls.map(call => call.route), ["images", "choices", "selection", destination, "workspace-validation", ...(action === "Other folder" ? ["workspace-validation"] : [])]);
       return;
     }
 

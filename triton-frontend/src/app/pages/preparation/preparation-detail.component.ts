@@ -1,3 +1,4 @@
+import { TASK_WORKSPACE_DELETED } from "../../shared/workspace-directory.service";
 import { ClipboardModule } from "@angular/cdk/clipboard";
 import { PublishDestinationsComponent } from "../publication/publish-destinations.component";
 import {
@@ -200,6 +201,11 @@ export class PreparationDetailComponent {
     if (handoff && !skipped) steps.push(step("Test data", !waiting, "Missing"));
     steps.push(
       step("Engineering assignment", assigned),
+      step(
+        "Task workspace",
+        item.workspace_state === "created",
+        item.workspace_state === "deleted" ? "Deleted" : "Pending",
+      ),
       step("Prepared model", model),
       step("Publish destination", destination),
     );
@@ -220,6 +226,12 @@ export class PreparationDetailComponent {
       else if (item.task.blocked_reasons.includes("no_eligible_engineers"))
         next = "An administrator must assign an engineer to the team.";
       else if (!assigned) next = "An engineer can now claim this task.";
+      else if (item.workspace_state === "deleted")
+        next = item.actions.open_workspace
+          ? "Open a new task workspace to continue."
+          : "The assigned engineer can open a new task workspace.";
+      else if (item.workspace_state === "not_created" && item.actions.open_workspace)
+        next = "Open the task workspace to continue.";
       else if (!model)
         next = skipped
           ? "Right-click the model folder under Conversion and choose Publish model."
@@ -275,9 +287,18 @@ export class PreparationDetailComponent {
     const zone = inject(NgZone);
     const refresh = () => void this.refreshProgress();
     const timer = zone.runOutsideAngular(() => setInterval(refresh, 30000));
+    const changes =
+      typeof BroadcastChannel === "function" ? new BroadcastChannel(TASK_WORKSPACE_DELETED) : null;
+    if (changes)
+      changes.onmessage = (event) => {
+        if (event.data === this.id) refresh();
+      };
+    document.addEventListener("visibilitychange", refresh);
     window.addEventListener("focus", refresh);
     inject(DestroyRef).onDestroy(() => {
       clearInterval(timer);
+      changes?.close();
+      document.removeEventListener("visibilitychange", refresh);
       window.removeEventListener("focus", refresh);
       ++this.generation;
       clearTimeout(this.validationTimer);

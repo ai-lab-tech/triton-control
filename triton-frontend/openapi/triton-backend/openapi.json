@@ -10903,6 +10903,18 @@
       },
       "CodeServerDeleteResponse": {
         "properties": {
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
           "status": {
             "type": "string",
             "title": "Status"
@@ -19045,6 +19057,16 @@
           },
           "actions": {
             "$ref": "#/components/schemas/TaskActions"
+          },
+          "workspace_state": {
+            "type": "string",
+            "enum": [
+              "not_created",
+              "created",
+              "deleted"
+            ],
+            "title": "Workspace State",
+            "default": "not_created"
           },
           "last_test_state": {
             "anyOf": [

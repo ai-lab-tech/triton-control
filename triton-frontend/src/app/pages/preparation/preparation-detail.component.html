@@ -110,6 +110,9 @@
             @if (release.validation === "not_tested") {
               <span> · Not tested</span>
             }
+            @if (item.release_current !== false && item.workspace_state === "deleted") {
+              <p>Task workspace deleted.</p>
+            }
             <div class="release-link">
               @if (release.release_link.startsWith("https://")) {
                 <a [href]="release.release_link" target="_blank" rel="noopener noreferrer"

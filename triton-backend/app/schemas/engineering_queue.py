@@ -1,5 +1,6 @@
 """Read models for the engineering queue; statuses keep their original meaning."""
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -53,6 +54,7 @@ class PublishedRelease(BaseModel):
 
 
 class TaskOverview(QueueEntry):
+    workspace_state: Literal["not_created", "created", "deleted"] = "not_created"
     last_test_state: str | None = None
     test_valid_until: str | None = None
     release_current: bool = True

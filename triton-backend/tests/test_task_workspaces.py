@@ -129,8 +129,15 @@ class TaskWorkspaceTests(HandoffFixture, unittest.TestCase):
         self.enterContext(patch.object(k8s, "delete_code_server_resources", return_value="retired"))
         self.mock_conversion_storage()
         conversion_exports.record(self.session, first.namespace, first.name, "token", request)
-        workspaces.delete_code_server(self.session, self.engineer, first.id)
+        def workspace_state():
+            return engineering_queue.overview(self.session, self.engineer, self.task.id).workspace_state
+
+        self.assertEqual(workspace_state(), "created")
+        deleted = workspaces.delete_code_server(self.session, self.engineer, first.id)
+        self.assertEqual(deleted.task_id, self.task.id)
+        self.assertEqual(workspace_state(), "deleted")
         second = self.row(self.open())
+        self.assertEqual(workspace_state(), "created")
         auth.return_value = second
 
         # Act

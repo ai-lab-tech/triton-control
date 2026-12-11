@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, m
 from typing_extensions import Self
 
 from app.schemas.certificates import validate_ca_certificate
-from app.schemas.lineage import Digest
+from app.schemas.lineage import Digest, FileEntry
 from app.schemas.serving_metadata import GitRef, Image, Name, Path, Resources, Uri
 
 
@@ -127,6 +127,13 @@ class Choices(Contract):
     destinations: list[Destination]
     selected: UUID | None = None
     can_manage: bool
+
+
+class FolderPublish(Contract):
+    destination_revision: Digest
+    image: Image
+    runtime_version: str | None = Field(default=None, max_length=128)
+    files: list[FileEntry] = Field(min_length=1, max_length=10000)
 
 
 class WorkspacePublish(Contract):

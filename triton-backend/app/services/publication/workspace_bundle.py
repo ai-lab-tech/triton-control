@@ -12,7 +12,8 @@ from app.core.canonical import canonical_bytes, digest
 from app.exceptions import ConflictError
 from app.repositories import engineering_queue, lineage, operations
 from app.schemas.candidate_import import ImportedCandidate
-from app.schemas.materialization import StorageBinding
+from app.schemas.lineage import ServingCandidateV1
+from app.schemas.materialization import MaterializationPlan, StorageBinding
 from app.schemas.publish_destinations import Destination
 from app.schemas.serving_metadata import API_VERSION
 from app.schemas.validation import EvidenceEnvelope, ValidationReport
@@ -98,7 +99,17 @@ def freeze(
     record = lineage.find(session, candidate.origin.installation_id, candidate.origin.record_id)
     if not record or record.digest != imported.candidate_digest:
         raise ConflictError("The saved candidate lineage is unavailable.")
-    fingerprint = digest([str(task), attempt or identity, destination])[7:]
+    filename = write_bundle(root, task, attempt or identity, destination, config, candidate,
+                            json.loads(record.inventories), image, plan, repository, models, resources, validation)
+    return storage, filename
+
+
+def write_bundle(
+    root: Path, task: UUID, identity: str, destination: str, config: Destination, candidate: ServingCandidateV1,
+    inventories: list[Any], image: str, plan: MaterializationPlan, repository: dict[str, Any],
+    models: list[dict[str, Any]], resources: dict[str, Any], validation: dict[str, Any],
+) -> str:
+    fingerprint = digest([str(task), identity, destination])[7:]
     name = "task-" + task.hex
     version = "r-" + fingerprint[:40]
     origin = candidate.origin.model_dump(mode="json")
@@ -106,7 +117,7 @@ def freeze(
         "schema_version": 1,
         "origin": {**origin, "record_id": version},
         "candidate": origin,
-        "candidate_digest": imported.candidate_digest,
+        "candidate_digest": digest(candidate.model_dump(mode="json")),
         "runtime_image": image,
         "replaces_release": None,
     }
@@ -118,7 +129,7 @@ def freeze(
 
     write("candidate.json", candidate.model_dump(mode="json"))
     write("plan.json", plan.model_dump(mode="json"))
-    for number, inventory in enumerate(json.loads(record.inventories)):
+    for number, inventory in enumerate(inventories):
         write(f"inventory-{number}.json", inventory)
     release = write(
         "release.json",
@@ -151,4 +162,4 @@ def freeze(
             },
         },
     )
-    return storage, f"release-{name}.{version}.json"
+    return f"release-{name}.{version}.json"

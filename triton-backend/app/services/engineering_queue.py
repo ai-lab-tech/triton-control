@@ -5,7 +5,7 @@ from uuid import UUID
 from sqlmodel import Session
 
 from app.core import installation_policy
-from app.repositories import conversion_exports, handoffs, operations, publish_destinations
+from app.repositories import conversion_exports, handoffs, operations, publish_destinations, task_workspaces
 from app.repositories import engineering_queue as repository
 from app.repositories import preparation as tasks
 from app.schemas.engineering_queue import (
@@ -104,7 +104,10 @@ def overview(session: Session, claims: dict[str, Any], task_id: UUID) -> TaskOve
     last_test_state = run.state if run else None
     if run and run.state == "succeeded" and run.result.get("outcome") == "awaiting_review":
         last_test_state = "awaiting_review"
-    return TaskOverview(validation_required=required, release_current=current,
+    workspace = task_workspaces.get(session, task_id)
+    return TaskOverview(workspace_state=("not_created" if workspace is None else
+                                         "deleted" if workspace.workspace_id is None else "created"),
+                        validation_required=required, release_current=current,
                         last_test_state=last_test_state, test_valid_until=envelope.get("validUntil"),
                         published_release=PublishedRelease.model_validate(receipt) if receipt else None,
                         **entry.model_dump(), candidates=candidates, conversions=conversions,

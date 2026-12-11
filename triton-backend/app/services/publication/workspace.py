@@ -46,7 +46,7 @@ def s3_writer(stack: ExitStack, config: WriterConnection, keys: PublishCredentia
         endpoint_url=config.endpoint,
         region_name=config.region,
         verify=stack.enter_context(trust_bundle(config.ca_pem)),
-        config=Config(s3={"addressing_style": config.addressing}),
+        config=Config(signature_version="s3v4", s3={"addressing_style": config.addressing}),
         **s3_credentials(config, keys),
     )
     stack.callback(client.close)
@@ -113,15 +113,16 @@ def export(
     root: Path,
     session: Session,
     claims: dict[str, Any],
-    binding: StorageBinding | SourceLocation,
+    binding: StorageBinding | SourceLocation | None,
     plan: PublicationPlan,
     filename: str,
-    *, allow_untested: bool = False,
+    *, allow_untested: bool = False, limits: CaptureLimits | None = None,
 ) -> str:
     destination = plan.destination
-    source = source_reader(session, claims, binding)
-    stack.callback(source.close)
     model = s3_writer(stack, *writer(session, destination.model_connection))
+    source = source_reader(session, claims, binding) if binding else model
+    if binding:
+        stack.callback(source.close)
     config, keys = writer(session, destination.metadata_connection)
     pointer = target_document_name(load_metadata(read_file(root / "target.json")).document.metadata.name)
     prior_target = None
@@ -174,7 +175,7 @@ def export(
         model,
         destination.models.bucket,
         destination.models.prefix,
-        CaptureLimits(),
+        limits or CaptureLimits(),
         prior_target.digest if prior_target else None,
         prior_release=prior_release,
         target_name=destination.target_name,
@@ -202,7 +203,6 @@ def publish_task(session: Session, claims: dict[str, Any], task_id: UUID, reques
     revision = digest(plan.model_dump(mode="json"))
     if request.destination_revision != revision:
         raise ConflictError("The destination changed. Review it again.")
-    task = preparation.get(session, task_id)
     request_id = digest(request.model_dump(mode="json"))
     if request.attempt is None and effective(session).require_model_validation:
         raise ConflictError("A passing model test is required before publication.")
@@ -222,10 +222,16 @@ def publish_task(session: Session, claims: dict[str, Any], task_id: UUID, reques
             raise BadRequestError(
                 "Publication failed. Check destination access, versioning and model verification before retrying."
             ) from None
+    return record_release(session, claims, task_id, request_id, link, filename, plan, request.attempt)
+
+
+def record_release(session: Session, claims: dict[str, Any], task_id: UUID, request_id: str, link: str,
+                   filename: str, plan: PublicationPlan, attempt: str | None) -> dict[str, Any]:
+    task = preparation.get(session, task_id)
     result = {
         "request": request_id,
         "release_link": link,
-        "validation": request.attempt or "not_tested",
+        "validation": attempt or "not_tested",
         "destination": plan.destination.name,
         "version": filename,
     }

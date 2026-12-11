@@ -98,7 +98,7 @@ function registerConversionExports(command, { getProfile, listProfiles }) {
         }
       }
       if (!profile) {
-        const choice = choices.length === 1 ? choices[0] : await vscode.window.showQuickPick(choices, {title: "Where should this task store its model files?"});
+        const choice = choices.length === 1 ? choices[0] : await vscode.window.showQuickPick(choices, {title: captureCandidate === true ? "S3 storage for the validation copy" : "Where should this task store its model files?"});
         if (!choice) return;
         profile = choice.profile;
       }

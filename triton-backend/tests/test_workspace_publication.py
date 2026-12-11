@@ -1,5 +1,6 @@
 """A task publication consumes a retained validation result and returns a pinned release."""
 
+import base64
 import hashlib
 import json
 import os
@@ -11,6 +12,8 @@ from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import boto3
+import httpx
+from botocore.config import Config
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from app.core.canonical import digest
@@ -63,6 +66,77 @@ class PublicationSourceTests(unittest.TestCase):
 
 @unittest.skipUnless(ENDPOINT, "requires disposable versioned S3")
 class WorkspacePublication(CandidateFixture, unittest.TestCase):
+    def test_workspace_folder_uses_only_destination_bucket(self):
+        from app.schemas.preparation_settings import PreparationLimits
+        from app.schemas.publish_destinations import FolderPublish
+        from app.services import preparation_settings
+        from app.services.publication import folder
+
+        self.enterContext(patch.dict(os.environ, S3_SECRET_ENCRYPTION_KEY="workspace-test"))
+        client = boto3.client("s3", endpoint_url=ENDPOINT, region_name="us-east-1", aws_access_key_id="candidate_test",
+                              aws_secret_access_key="candidate_test_password", config=Config(signature_version="s3v4"))
+        self.addCleanup(client.close)
+        task = preparation.create_task(self.session, self.admin, TaskCreate(title="Publish folder"))
+        task = preparation.claim(self.session, self.engineer, task.id, TaskRevision(expected_revision=1))
+        claims = {**self.engineer, "build_task_id": str(task.id)}
+        reference, defaults = bound_manifest()
+        writer = publish_destinations.add_connection(self.session, self.admin, NewConnection.model_validate({
+            "name": "output", "kind": "s3", "endpoint": "https://s3.test",
+            "credentials": {"access_key": "candidate_test", "secret": "candidate_test_password"},
+        }))
+        self.enterContext(patch.object(folder, "task_images", return_value=[reference.image]))
+        self.enterContext(patch.object(folder.task_workspaces, "get", return_value=SimpleNamespace(
+            workspace_id=1, recovery_reason=None, configuration={"image": "runtime:26.06"})))
+        self.enterContext(patch.object(workspace, "source_reader", side_effect=AssertionError("unexpected Dev-S3")))
+        self.enterContext(patch.object(workspace, "s3_writer", return_value=client))
+        self.enterContext(patch.object(publish_destinations.connections, "check_s3"))
+        for versioned in (False, True):
+            bucket = "publish-" + uuid4().hex
+            client.create_bucket(Bucket=bucket)
+            if versioned:
+                client.put_bucket_versioning(Bucket=bucket, VersioningConfiguration={"Status": "Enabled"})
+            dest = publish_destinations.save(self.session, self.admin, DestinationInput.model_validate({
+                "name": bucket, "team_id": task.assigned_team_id, "model_connection": writer.id,
+                "metadata_connection": writer.id, "require_s3_versioning": versioned,
+                "serving_resources": reference.startup.resources_per_replica.model_dump(by_alias=True),
+                "materializer_image": defaults.policy.image, "models": {"bucket": bucket, "prefix": "prod"},
+                "metadata": {"bucket": bucket, "prefix": "metadata"},
+            }))
+            preview = publish_destinations.select_destination(self.session, claims, task.id, dest.id)
+            contents = {p.relative_to(self.source).as_posix(): p.read_bytes() for p in self.source.rglob("*") if p.is_file()}
+            request = FolderPublish.model_validate({
+                "image": reference.image, "destination_revision": preview.destination_revision,
+                "files": [{"path": p, "size": len(v), "digest": "sha256:" + hashlib.sha256(v).hexdigest()}
+                          for p, v in contents.items()],
+            })
+            preparation_settings.update(self.session, self.admin, PreparationLimits(require_model_validation=True))
+            with self.assertRaisesRegex(ConflictError, "passing model test"):
+                folder.publish_folder(self.session, claims, task.id, request, prepare=True)
+            preparation_settings.update(self.session, self.admin, PreparationLimits(require_model_validation=False))
+            uploads = folder.publish_folder(self.session, claims, task.id, request, prepare=True)["uploads"]
+            self.assertEqual(len(uploads), len(contents))
+            for upload in uploads:
+                data = contents[upload["path"]]
+                put = httpx.put(upload["url"], content=data, headers={
+                    "If-None-Match": "*", "x-amz-checksum-sha256": base64.b64encode(hashlib.sha256(data).digest()).decode(),
+                })
+                self.assertEqual(put.status_code, 200, put.text)
+            self.assertEqual(folder.publish_folder(self.session, claims, task.id, request, prepare=True)["uploads"], [])
+            result = folder.publish_folder(self.session, claims, task.id, request, prepare=False)
+            self.assertEqual(result["validation"], "not_tested")
+            self.assertEqual(folder.publish_folder(self.session, claims, task.id, request, prepare=False), result)
+            key = urlsplit(result["release_link"]).path.lstrip("/")
+            with client.get_object(Bucket=bucket, Key=key)["Body"] as stream:
+                release = json.load(stream)
+            model_uri = urlsplit(release["spec"]["repository"]["uri"])
+            self.assertEqual(model_uri.netloc, bucket)
+            self.assertTrue(model_uri.path.startswith("/prod/models/"))
+            keys = [obj["Key"] for obj in client.list_objects_v2(Bucket=bucket)["Contents"]]
+            self.assertTrue(all(k.startswith(("prod/models/", "metadata/")) for k in keys))
+            for file, data in contents.items():
+                with client.get_object(Bucket=bucket, Key=model_uri.path.strip("/") + "/" + file)["Body"] as stream:
+                    self.assertEqual(stream.read(), data)
+
     def test_late_handoff_data_is_bound_to_the_selected_workspace_folder(self):
         from app.schemas.handoffs import EvaluationUpdate, HandoffRequest
         from app.services import conversion_exports, handoffs
