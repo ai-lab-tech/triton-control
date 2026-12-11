@@ -507,7 +507,23 @@ describe("Engineering preparation workflow", () => {
     // Assert
     expect(fixture.nativeElement.textContent).toContain("runtime_changes_unknown");
     expect(fixture.nativeElement.textContent).toContain("iris/1/model.onnx");
-    expect(fixture.nativeElement.querySelector('a[href="/instances/7"]')).not.toBeNull();
+    expect(
+      fixture.nativeElement.querySelector('nav[aria-label="Breadcrumb"] a[href="/preparation"]')
+        ?.textContent,
+    ).toContain("Engineering queue");
+    expect(fixture.nativeElement.querySelector('a[href="/instances/7"]')?.textContent?.trim()).toBe(
+      "Open source instance",
+    );
+    expect(
+      fixture.nativeElement
+        .querySelector('a[href="/preparation/handoffs/handoff-1"]')
+        ?.textContent?.trim(),
+    ).toBe("Open handoff receipt");
+    expect(
+      fixture.nativeElement
+        .querySelector('.assignment a[href="/preparation/tasks/task-1/builds"]')
+        ?.textContent?.trim(),
+    ).toBe("Build serving image");
     fixture.destroy();
   });
   function captureFixture() {
