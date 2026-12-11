@@ -1,3 +1,4 @@
+import { ClipboardModule } from "@angular/cdk/clipboard";
 import { PublishDestinationsComponent } from "../publication/publish-destinations.component";
 import { Component, DestroyRef, ElementRef, ViewChild, inject, signal } from "@angular/core";
 import { DatePipe, JsonPipe, NgTemplateOutlet } from "@angular/common";
@@ -27,6 +28,7 @@ import { TaskWorkspaceOptionsComponent } from "../handoffs/task-workspace-option
   selector: "app-preparation-detail",
   standalone: true,
   imports: [
+    ClipboardModule,
     PublishDestinationsComponent,
     DatePipe,
     JsonPipe,
@@ -102,6 +104,38 @@ export class PreparationDetailComponent {
     this.selectedValidation = value;
     this.submissionKey = "";
   }
+  releaseProgress(item: Overview) {
+    const state = this.validation();
+    const receipt = item.published_release;
+    const choice = state?.choices.find((option) => option.identity === this.selectedValidation);
+    const attempt = state?.attempts.find((run) => run.id === choice?.passingAttempt);
+    const envelope = attempt?.result["envelope"] as { validUntil?: string } | undefined;
+    const passed = !!choice?.passingAttempt && Date.parse(envelope?.validUntil ?? "") > Date.now();
+    const skipped = receipt
+      ? receipt.validation === "not_tested"
+      : state?.validationRequired === false;
+    const steps = [
+      { label: "Model", done: !!receipt || !!item.candidates.length },
+      { label: "Destination", done: !!receipt || !!item.publish_destination },
+    ];
+    if (!skipped) steps.push({ label: "Validation", done: !!receipt || passed });
+    steps.push({ label: "Publication", done: !!receipt });
+    let next = "";
+    if (!receipt) {
+      if (item.task.state === "cancelled") next = "Task cancelled.";
+      else if (!steps[0].done && !item.actions.open_workspace && item.task.missing_inputs.length)
+        next = "Provide the missing inputs listed under Input readiness.";
+      else if (!steps[0].done) next = "Save the model in the task workspace.";
+      else if (!steps[1].done) next = "Choose a publish destination.";
+      else if (state?.missing.length) next = state.missing.join(" ");
+      else if (state && (skipped ? state.untestedChoices?.length : passed))
+        next = "Choose Publish model in the task workspace.";
+      else if (state?.attempts.some((run) => ["pending", "running"].includes(run.state)))
+        next = "Validation in progress.";
+      else if (state?.choices.length) next = "Validate the model before publishing.";
+    }
+    return { steps, completed: steps.filter((step) => step.done).length, skipped, next };
+  }
   readonly sizing = signal<WorkspaceSizing | null>(null);
   reason = "";
   missing = "";
@@ -166,7 +200,7 @@ export class PreparationDetailComponent {
       const entry = await firstValueFrom(this.api.overview(id));
       if (generation !== this.generation) return;
       this.entry.set(entry);
-      if (entry.actions.read_validation) void this.checkValidation();
+      if (entry.actions.read_validation && !entry.published_release) void this.checkValidation();
       const [attempts, events] = await Promise.all([
         firstValueFrom(this.api.attempts(id)),
         firstValueFrom(this.api.events(id)),

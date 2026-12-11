@@ -345,3 +345,31 @@ summary {
     grid-row: 1;
   }
 }
+
+.release-steps,
+.release-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1rem;
+}
+
+.release-steps {
+  list-style: none;
+  padding: 0;
+  margin: 0.8rem 0 1rem;
+
+  li {
+    padding-top: 0.45rem;
+    flex: 1 1 7rem;
+    border-top: 3px solid var(--mist-200);
+  }
+  .done {
+    border-color: var(--teal-700, #00695c);
+    font-weight: 600;
+  }
+}
+.release-link {
+  margin-top: 0.5rem;
+  overflow-wrap: anywhere;
+}

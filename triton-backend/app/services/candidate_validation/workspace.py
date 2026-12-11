@@ -169,9 +169,8 @@ def choices(session: Session, claims: dict[str, Any], task: UUID) -> tuple[dict[
     except ValueError:
         if effective(session).require_model_validation:
             return {}, [
-                "Publishing is blocked. A passing model test is required, but no test namespace is configured. "
-                "An administrator can configure the test namespace or turn off “Require a passing model test "
-                "before publishing” in Settings → Model preparation."
+                "Publishing is blocked. Configure a validation namespace or ask an admin to turn off "
+                "“Validate model before publishing” in Settings → Model preparation."
             ]
         return {}, ["To run this optional test, ask an administrator to configure the test namespace."]
     try:

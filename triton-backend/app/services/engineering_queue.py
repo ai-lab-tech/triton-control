@@ -11,6 +11,7 @@ from app.repositories import preparation as tasks
 from app.schemas.engineering_queue import (
     CandidateSummary,
     ConversionSummary,
+    PublishedRelease,
     QueueEntry,
     TaskActions,
     TaskOverview,
@@ -78,5 +79,7 @@ def overview(session: Session, claims: dict[str, Any], task_id: UUID) -> TaskOve
                   for row in repository.candidates(session, task_id)]
     conversions = [ConversionSummary.model_validate(row) for row in conversion_exports.statuses(session, task_id)]
     destination = publish_destinations.selected_name(session, task_id) if entry.actions.select_destination else None
-    return TaskOverview(**entry.model_dump(), candidates=candidates, conversions=conversions,
+    receipt = tasks.publication_receipt(session, task_id)
+    return TaskOverview(published_release=PublishedRelease.model_validate(receipt) if receipt else None,
+                        **entry.model_dump(), candidates=candidates, conversions=conversions,
                         publish_destination=destination)

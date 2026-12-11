@@ -46,7 +46,14 @@ class ConversionSummary(BaseModel):
     prefix: str | None = None
 
 
+class PublishedRelease(BaseModel):
+    release_link: str
+    destination: str
+    validation: str | None = None
+
+
 class TaskOverview(QueueEntry):
+    published_release: PublishedRelease | None = None
     publish_destination: str | None = None
     conversions: list[ConversionSummary] = Field(default_factory=list)
     candidates: list[CandidateSummary] = Field(default_factory=list)

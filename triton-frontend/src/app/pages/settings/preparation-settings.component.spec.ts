@@ -83,7 +83,7 @@ describe("PreparationSettingsComponent", () => {
     await fixture.whenStable();
     const loader = TestbedHarnessEnvironment.loader(fixture);
     const checkbox = await loader.getHarness(
-      MatCheckboxHarness.with({ label: /passing model test/ }),
+      MatCheckboxHarness.with({ label: "Validate model before publishing" }),
     );
     expect(await checkbox.isChecked()).toBeTrue();
     await checkbox.uncheck();

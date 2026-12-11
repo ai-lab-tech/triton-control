@@ -88,38 +88,65 @@
 
     <div class="task-grid">
       <div class="task-body card">
-        @if (item.actions.read_validation) {
-          @if (validation()?.validationRequired === false) {
-            <section class="detail-section">
-              <h2>Publish model</h2>
-              <p>
-                Model tests are optional on this installation. Publish from the task workspace.
-                Skipping the test marks the release “Not tested”.
-              </p>
-              @for (message of validation()?.missing; track message) {
-                <p>{{ message }}</p>
+        @if (item.actions.read_validation || item.published_release) {
+          @let progress = releaseProgress(item);
+          <section class="detail-section release-status" aria-label="Release status">
+            <div class="section-heading">
+              <h2>Release status</h2>
+              @if (validation() || item.published_release) {
+                <span>{{ progress.completed }} of {{ progress.steps.length }} complete</span>
               }
-            </section>
-          } @else {
-            <section class="detail-section">
-              <div class="section-heading">
-                <h2>Validate model</h2>
+            </div>
+            @if (validation() || item.published_release) {
+              <ol class="release-steps" aria-label="Release progress">
+                @for (step of progress.steps; track step.label) {
+                  <li [class.done]="step.done">
+                    <span aria-hidden="true">{{ step.done ? "✓" : "○" }}</span>
+                    {{ step.label
+                    }}<span class="cdk-visually-hidden">{{
+                      step.done ? " complete" : " pending"
+                    }}</span>
+                  </li>
+                }
+              </ol>
+            }
+            @if (item.published_release; as release) {
+              <strong>Published to {{ release.destination }}</strong>
+              @if (progress.skipped) {
+                <span> · Not tested</span>
+              }
+              <div class="release-link">
+                @if (release.release_link.startsWith("https://")) {
+                  <a [href]="release.release_link" target="_blank" rel="noopener noreferrer"
+                    >Open release</a
+                  >
+                } @else {
+                  <code>{{ release.release_link }}</code>
+                }
                 <button
                   mat-stroked-button
                   type="button"
-                  [disabled]="validating()"
-                  (click)="checkValidation()"
+                  [cdkCopyToClipboard]="release.release_link"
                 >
-                  Refresh validation
+                  Copy release link
                 </button>
               </div>
-              @if (validationError()) {
-                <p class="task-alert" role="alert">{{ validationError() }}</p>
+            } @else {
+              @if (progress.next) {
+                <p>{{ progress.next }}</p>
               }
-              @if (validation(); as state) {
-                @for (message of state.missing; track message) {
-                  <p class="muted-note">{{ message }}</p>
-                }
+              @if (progress.skipped) {
+                <p class="muted-note">Validation is off.</p>
+              }
+              @if (!validation() && validating()) {
+                <p role="status">Loading release status…</p>
+              }
+            }
+            @if (validationError()) {
+              <p class="task-alert" role="alert">{{ validationError() }}</p>
+            }
+            @if (validation(); as state) {
+              @if (!item.published_release && state.validationRequired !== false) {
                 @if (state.choices.length) {
                   <label>
                     Model and evaluation
@@ -203,8 +230,8 @@
                   </details>
                 }
               }
-            </section>
-          }
+            }
+          </section>
         }
 
         <section class="review detail-section">

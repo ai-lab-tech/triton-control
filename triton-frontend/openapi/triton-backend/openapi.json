@@ -16490,6 +16490,35 @@
         ],
         "title": "PublishSelection"
       },
+      "PublishedRelease": {
+        "properties": {
+          "release_link": {
+            "type": "string",
+            "title": "Release Link"
+          },
+          "destination": {
+            "type": "string",
+            "title": "Destination"
+          },
+          "validation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Validation"
+          }
+        },
+        "type": "object",
+        "required": [
+          "release_link",
+          "destination"
+        ],
+        "title": "PublishedRelease"
+      },
       "Quantities": {
         "properties": {
           "cpu": {
@@ -18718,6 +18747,16 @@
           },
           "actions": {
             "$ref": "#/components/schemas/TaskActions"
+          },
+          "published_release": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublishedRelease"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "publish_destination": {
             "anyOf": [

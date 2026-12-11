@@ -269,6 +269,49 @@ describe("Engineering preparation workflow", () => {
     http.expectOne("/api/preparation-tasks/task-1/events?limit=50&offset=0").flush([]);
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
   }
+  it("skips disabled validation and shows the release link after publication", async () => {
+    const fixture = TestBed.createComponent(PreparationDetailComponent);
+    const task = {
+      ...entry,
+      publish_destination: "Dev",
+      candidates: [
+        {
+          record_id: "iris",
+          installation_id: "dev",
+          candidate_digest: "digest",
+          created_at: "2026-01-01T00:00:00Z",
+        },
+      ],
+      actions: { ...entry.actions, read_validation: true },
+    };
+    await finishDetailLoad(task);
+    const component = fixture.componentInstance;
+    component.validation.set({
+      validationRequired: false,
+      choices: [],
+      attempts: [],
+      missing: [],
+      untestedChoices: [{ identity: "iris" }],
+    });
+    fixture.detectChanges();
+    const status = fixture.nativeElement.querySelector(".release-status") as HTMLElement;
+    expect(status.textContent).toContain("2 of 3 complete");
+    expect(status.textContent).toContain("Choose Publish model");
+    expect(status.querySelectorAll("li").length).toBe(3);
+    component.entry.set({
+      ...task,
+      published_release: {
+        release_link: "s3://dev/releases/iris.json",
+        destination: "Dev",
+        validation: "not_tested",
+      },
+    });
+    fixture.detectChanges();
+    expect(status.textContent).toContain("3 of 3 complete");
+    expect(status.textContent).toContain("Not tested");
+    expect(status.textContent).toContain("s3://dev/releases/iris.json");
+    fixture.destroy();
+  });
   for (const state of ["cancelled", "awaiting_information"] as const) {
     it(`keeps validation reports readable without offering submission when ${state}`, async () => {
       const fixture = TestBed.createComponent(PreparationDetailComponent);
@@ -384,7 +427,7 @@ describe("Engineering preparation workflow", () => {
 
     // Assert
     expect(fixture.nativeElement.textContent).toContain(
-      "Save a model candidate to this task first.",
+      "Provide the missing inputs listed under Input readiness.",
     );
     expect(workspace?.disabled).toBeTrue();
     expect(workspace?.getAttribute("aria-describedby")).toBe("workspace-blocked-reason");

@@ -8,9 +8,9 @@ Administrators configure model capture in **Settings → Model preparation**.
 | Maximum writable workspace storage | 50 GiB |
 | Shared transfer timeout | 3,600 seconds (1 hour) |
 | Require versioned S3 files when submitting a model for preparation | On |
-| Require a passing model test before publishing | On |
+| Validate model before publishing | On |
 
-To publish without a model test, clear **Require a passing model test before publishing**
+To publish without a model test, clear **Validate model before publishing**
 and click **Save settings**. Engineers can then publish a saved model candidate with
 its serving image without configuring a validation namespace or providing test data.
 The release metadata records this as `not_tested`.

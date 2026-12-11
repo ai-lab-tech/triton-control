@@ -40,6 +40,11 @@ export interface QueueEntry {
   };
 }
 export interface Overview extends QueueEntry {
+  published_release?: {
+    release_link: string;
+    destination: string;
+    validation?: string | null;
+  } | null;
   publish_destination?: string | null;
   conversions?: {
     export_id: string;
@@ -140,6 +145,7 @@ export interface ValidationChoice {
 }
 export interface WorkspaceValidation {
   validationRequired?: boolean;
+  untestedChoices?: { identity: string }[];
   choices: ValidationChoice[];
   missing: string[];
   attempts: CaptureOperation[];
