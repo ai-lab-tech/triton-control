@@ -177,12 +177,20 @@ function registerServingBuild(context, vscode) {
     output.show(true);
     output.appendLine([plan.model_location, plan.metadata_location, plan.ref, ...plan.startup_args].filter(Boolean).join("\n"));
   }
-  async function publishModel() {
+  async function publishModel(resource) {
     const { connection, taskId } = await scope();
     const base = `/api/publish-destinations/tasks/${taskId}`;
     const route = `/api/preparation-tasks/${taskId}/workspace-validation`;
     const validation = await request(connection, route);
-    const models = validation.choices.map(choice => ({
+    const folder = resource?.path ? path.posix.basename(resource.path) : undefined;
+    const choices = folder
+      ? validation.choices.filter(choice => choice.manifest.startup.models.some(model => model.name === folder))
+      : validation.choices;
+    if (folder && !choices.length) {
+      await vscode.window.showInformationMessage(`No saved model candidate for "${folder}" in this task.`);
+      return;
+    }
+    const models = choices.map(choice => ({
       label: choice.manifest.startup.models.map(m => m.name + " v" + m.versions.join(", ")).join(" · "),
       description: choice.label, detail: choice.manifest.image, choice,
     }));

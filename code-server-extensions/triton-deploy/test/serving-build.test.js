@@ -503,7 +503,7 @@ test("task workspace selects an authorized destination without requesting writer
   assert.match(output[0], /model-control-mode=none/);
 });
 
-for (const action of ["Saved destination", "Validate first", "Publish", undefined]) {
+for (const action of ["Saved destination", "Validate first", "Publish", "Other folder", undefined]) {
   test("Publish model " + (action || "cancel"), async t => {
     const task = crypto.randomUUID(), destination = crypto.randomUUID();
     const calls = [], copied = [], commands = new Map(), subscriptions = [];
@@ -532,6 +532,7 @@ for (const action of ["Saved destination", "Validate first", "Publish", undefine
       ProgressLocation: {Notification: 1}, env: {clipboard: {writeText: text => copied.push(text)}},
       window: {createOutputChannel: () => ({dispose() {}, appendLine() {}}), showErrorMessage: assert.fail,
         withProgress: (_, fn) => fn({}, {isCancellationRequested: false}), showInformationMessage: async (message, options) => {
+          if (action === "Other folder") { assert.match(message, /No saved model candidate for "other"/); return; }
           if (options === "Validate and continue") return options;
           if (!options.modal) return "Copy release link";
           assert.notEqual(action, "Saved destination");
@@ -542,7 +543,13 @@ for (const action of ["Saved destination", "Validate first", "Publish", undefine
     require("../serving-build").registerServingBuild({subscriptions, workspaceState: {get() {}, async update() {}}}, vscode);
     t.after(() => subscriptions.forEach(item => item.dispose()));
 
-    await commands.get("tritonControl.publishModel")();
+    const resource = action === "Publish" ? {path: "/workspace/conversion/iris"}
+      : action === "Other folder" ? {path: "/workspace/conversion/other"} : undefined;
+    await commands.get("tritonControl.publishModel")(resource);
+    if (action === "Other folder") {
+      assert.deepEqual(calls.map(call => call.route), ["workspace-validation"]);
+      return;
+    }
 
     assert.deepEqual(copied, action ? [release] : []);
     assert.deepEqual(calls.filter(c => c.route === "publish").map(c => c.body), action

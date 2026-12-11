@@ -268,6 +268,11 @@
       ],
       "explorer/context": [
         {
+          "command": "tritonControl.publishModel",
+          "when": "tritonControl.taskWorkspace && explorerResourceIsFolder && (resourceScheme == file || resourceScheme == vscode-remote) && resourcePath =~ /^\\/workspace\\/conversion\\/[^\\/]+$/",
+          "group": "navigation@92"
+        },
+        {
           "command": "tritonControl.buildHuggingFaceRepository",
           "when": "explorerResourceIsFolder && (resourceScheme == file || resourceScheme == vscode-remote)",
           "group": "navigation@88"
