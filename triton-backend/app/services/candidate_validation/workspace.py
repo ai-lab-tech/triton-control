@@ -147,6 +147,8 @@ def available(session: Session, task: UUID, binding: Any) -> tuple[dict[str, Opt
         images = []
         if any(evaluation.image is None for evaluation in evaluations):
             images = builds.validation_images(session, str(task))
+        stale_evaluation = False
+        current_evaluation = False
         for row in reversed(rows):
             imported = ImportedCandidate.model_validate(row.result)
             inputs = defaults.for_candidate(imported) if defaults else scoped
@@ -159,8 +161,9 @@ def available(session: Session, task: UUID, binding: Any) -> tuple[dict[str, Opt
                 if attached.get("signature") != evaluation_signature(payload) or not all(
                     attached.get(key) and payload.get(key) for key in ("dataset", "baseline")
                 ):
-                    missing = ["Right-click the folder and choose Validate Model to use the current handoff test data."]
+                    stale_evaluation = True
                     continue
+                current_evaluation = True
                 handoff_bytes = sum(payload[key]["file"]["size"] for key in ("dataset", "baseline"))
                 if handoff_bytes > effective(session).max_input_gib * 1024**3:
                     missing = ["The handoff test data exceed the configured preparation limit."]
@@ -208,6 +211,8 @@ def available(session: Session, task: UUID, binding: Any) -> tuple[dict[str, Opt
                         )
     except (ValidationError, ValueError, KeyError):
         return {}, [*missing, "The retained validation inputs are incomplete or inconsistent."]
+    if stale_evaluation and not current_evaluation:
+        missing.append("Right-click the folder and choose Validate Model to use the current handoff test data.")
     if not evaluations:
         missing.append("The validation profile needs a dataset, expected outputs and correctness criteria.")
     elif not images and all(e.image is None for e in evaluations):

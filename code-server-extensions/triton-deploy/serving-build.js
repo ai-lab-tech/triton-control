@@ -194,7 +194,8 @@ function registerServingBuild(context, vscode) {
     if (resource?.fsPath) {
       const names = await fs.readdir(resource.fsPath);
       const dockerfile = ["Dockerfile", "dockerfile"].find(name => names.includes(name));
-      if (dockerfile) frozen = await snapshot(resource.fsPath, dockerfile, options.max_context_bytes);
+      if (dockerfile) frozen = await snapshot(resource.fsPath, dockerfile, options.max_context_bytes, [], [], false,
+        {excludeModelVersions: true});
     }
     frozen ||= runtimeSnapshot(options.workspace_image, options.max_context_bytes);
     if (!frozen.request.dockerfile_only && options.staging_profiles?.length) {

@@ -29,6 +29,23 @@ test("snapshot is frozen, deterministic and excludes credential files", async t 
   assert.equal(first.archive.includes(Buffer.from("sensitive")), false);
   assert.equal(first.archive.includes(Buffer.from("model bytes")), true);
 });
+for (const modelPath of [".", "iris"]) {
+  test("publication excludes version weights but keeps build dependencies for " + modelPath, async t => {
+    const root = await fixture(t);
+    const model = path.join(root, modelPath);
+    await fs.mkdir(path.join(model, "1"), {recursive: true});
+    await fs.writeFile(path.join(model, "config.pbtxt"), "config");
+    const weights = path.join(model, "1", "model.safetensors");
+    await fs.writeFile(weights, "");
+    await fs.truncate(weights, 65 * 1024 ** 2);
+    await fs.mkdir(path.join(root, "dependencies", "2"), {recursive: true});
+    await fs.writeFile(path.join(root, "dependencies", "2", "requirements.txt"), "numpy");
+    const frozen = await snapshot(root, "Dockerfile", 64 * 1024 ** 2, [], [], false, {excludeModelVersions: true});
+    assert.ok(frozen.archive.includes(Buffer.from("dependencies/2/requirements.txt")));
+    assert.ok(!frozen.archive.includes(Buffer.from("model.safetensors")));
+    await assert.rejects(snapshot(root, "Dockerfile", 64 * 1024 ** 2), /limit/);
+  });
+}
 test("snapshot refuses symlinks outside the selected context", async t => {
   // Arrange
   const root = await fixture(t);

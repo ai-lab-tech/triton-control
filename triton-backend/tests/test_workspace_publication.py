@@ -66,7 +66,7 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
     def test_late_handoff_data_is_bound_to_the_selected_workspace_folder(self):
         from app.schemas.handoffs import EvaluationUpdate, HandoffRequest
         from app.services import conversion_exports, handoffs
-        from app.services.candidate_validation.workspace import available
+        from app.services.candidate_validation.workspace import BUILD_IMAGE, available
         from app.services.candidates.workspace_capture import capture
 
         self.enterContext(patch.dict(os.environ, S3_SECRET_ENCRYPTION_KEY="workspace-test"))
@@ -197,6 +197,11 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
         second = capture(self.session, "dev", "ws", "token", export_id, "26.06")
         self.assertNotEqual(first, second)
         self.assertTrue(set(options).isdisjoint(available(self.session, task.id, binding)[0]))
+        binding.data["evaluations.json"] = "[" + evaluation.model_copy(update={"image": None}).model_dump_json(by_alias=True) + "]"
+        with patch("app.repositories.builds.validation_images", return_value=[]):
+            options, missing = available(self.session, task.id, binding)
+        self.assertFalse(options)
+        self.assertEqual(missing, [BUILD_IMAGE])
 
     def test_publishes_tested_bytes_and_reopens_same_receipt(self):
         self.check_publication(require_versions=True)
