@@ -5,19 +5,9 @@ const vscode = require("vscode");
 const { workspaceConnection } = require("./build-client");
 const profileApi = require("./profile-api");
 const s3 = require("./s3-client");
-const { planUpload } = require("./s3-files");
+const { planUpload, matchesReceipt } = require("./s3-files");
 
 const conversionRoot = "/workspace/conversion";
-
-async function matchesReceipt(files, prefix, receipt) {
-  if (files.length !== receipt.objects.length) return false;
-  const objects = new Map(receipt.objects.map(obj => [obj.key, obj]));
-  for (const file of files) {
-    const obj = objects.get(receipt.prefix + "/" + file.key.slice(prefix.length));
-    if (!obj || obj.size !== file.size || obj.sha256 !== await s3.hashFile(file.file)) return false;
-  }
-  return true;
-}
 
 function registerConversionExports(command, { getProfile, listProfiles }) {
   command("tritonControl.restoreConvertedModel", async () => {
@@ -71,8 +61,9 @@ function registerConversionExports(command, { getProfile, listProfiles }) {
     if (!choice) return;
     const { profile } = choice;
     const exportId = randomUUID();
-    const prefix = [profile.prefix?.replace(/^\/+|\/+$/g, ""), "task-conversions", task.task_id, exportId]
-      .filter(Boolean).join("/") + "/";
+    const exportRoot = [profile.prefix?.replace(/^\/+|\/+$/g, ""), "task-conversions", task.task_id]
+      .filter(Boolean).join("/");
+    const prefix = exportRoot + "/" + exportId + "/";
     const files = await planUpload([uri.fsPath], [conversionRoot], prefix);
     const modelRoot = prefix + path.basename(uri.fsPath) + "/";
     const paths = files.map(file => file.key.slice(modelRoot.length));
@@ -107,7 +98,7 @@ function registerConversionExports(command, { getProfile, listProfiles }) {
           const receipt = await get("/" + header.export_id);
           if (receipt.profile_id !== profile.id || receipt.endpoint !== profile.endpoint ||
               receipt.namespace + "/" + receipt.workspace !== connection.workload ||
-              receipt.prefix !== prefix.slice(0, -exportId.length - 1) + header.export_id) continue;
+              receipt.prefix !== exportRoot + "/" + header.export_id) continue;
           if (await matchesReceipt(files, prefix, receipt)) return (await capture(header.export_id)).candidate_digest;
           break;
         }

@@ -151,3 +151,16 @@ test("downloads do not overwrite an existing file and abort removes partial file
   await assert.rejects(s3.download(f.profile, "large", partial, { signal: abort.signal, onBytes: () => abort.abort() }));
   await assert.rejects(fs.stat(partial), /ENOENT/);
 });
+
+test("reuse a verified export only for the same paths and bytes", async t => {
+  const { planUpload, matchesReceipt } = require("../s3-files");
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "export-reuse-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "config.pbtxt");
+  await fs.writeFile(file, "old");
+  const files = await planUpload([file], [dir], "new/");
+  const receipt = {prefix: "saved", objects: [{key: "saved/config.pbtxt", size: 3, sha256: await s3.hashFile(file)}]};
+  assert.equal(await matchesReceipt(files, "new/", receipt), true);
+  await fs.writeFile(file, "new");
+  assert.equal(await matchesReceipt(files, "new/", receipt), false);
+});

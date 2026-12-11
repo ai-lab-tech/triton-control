@@ -27,7 +27,7 @@ RUNTIME = os.getenv("VALIDATION_TEST_RUNTIME", "")
 
 @unittest.skipUnless(RUNTIME and cluster.IMAGE and cluster.KUBECONFIG, "Requires the disposable qualification cluster")
 class ValidationJobTests(cluster.MaterializerKubernetesFixture):
-    def run_case(self, expected, *, supported=True):
+    def run_case(self, expected, *, supported=True, handoff=False):
         suffix = uuid4().hex[:8]
         claim = "inputs-" + suffix
         seed = "seed-" + suffix
@@ -67,6 +67,9 @@ class ValidationJobTests(cluster.MaterializerKubernetesFixture):
             candidate = hashlib.sha256(b"retained-candidate").hexdigest()
             raw["startup"]["configuration"]["uri"] = f"candidates/{candidate}/startup.json"
             del artifacts[raw["startup"]["configuration"]["digest"].split(":")[1]]
+        if handoff:
+            for field in ("dataset", "expectedOutputs"):
+                del artifacts[raw[field]["digest"].split(":")[1]]
         cpu = next(
             line.split(":", 1)[1].strip()
             for line in Path("/proc/cpuinfo").read_text().splitlines()
@@ -122,6 +125,8 @@ class ValidationJobTests(cluster.MaterializerKubernetesFixture):
         inputs = Inputs(
             evaluator=manifest.evaluator,
             claim=claim,
+            evaluation_keys={"dataset": "handoff/dataset", "expected": "handoff/expected"} if handoff else None,
+            handoff_input_bytes=2 if handoff else 0,
             plan=desired,
             policy=policy(cluster.IMAGE, cluster.PLATFORM),
             storage=StorageBinding(
@@ -153,7 +158,7 @@ class ValidationJobTests(cluster.MaterializerKubernetesFixture):
         return outcome
 
     def test_matching_prediction_passes_correctness_and_latency(self):
-        outcome = self.run_case(6)
+        outcome = self.run_case(6, handoff=True)
         self.assertEqual(outcome.state, "succeeded", outcome.message)
         self.assertEqual(outcome.result["report"]["status"], "passed")
 

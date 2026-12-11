@@ -60,7 +60,9 @@ def capture(session: Session, namespace: str, name: str, token: str, export_id: 
     tag = workspace.image.split("@", 1)[0].rsplit("/", 1)[-1].partition(":")[2]
     schema = _map_triton_version_to_release_branch(tag) or _map_triton_version_to_release_branch(runtime_version)
     if not schema:
-        raise UnprocessableEntityError("Use a workspace image with a Triton release tag or NVIDIA_TRITON_SERVER_VERSION.")
+        raise UnprocessableEntityError(
+            "Use a Triton release tag or set NVIDIA_TRITON_SERVER_VERSION in the workspace image."
+        )
     objects = {
         o["key"][len(prefix) :]: (o["size"], "sha256:" + o["sha256"], o["version_id"]) for o in receipt["objects"]
     }

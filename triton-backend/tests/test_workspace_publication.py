@@ -153,7 +153,7 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
             patch.object(
                 conversion_exports,
                 "_workspace_task",
-                return_value=(SimpleNamespace(owner_user_id=2, image="registry/custom-with-long-name-for-workspace@sha256:" + "f" * 64), task.id),
+                return_value=(SimpleNamespace(owner_user_id=2, image="registry/custom@sha256:" + "f" * 64), task.id),
             )
         )
         self.enterContext(patch.object(conversion_exports, "saved_receipt", return_value=saved))

@@ -28,6 +28,27 @@ describe("PublishDestinationsComponent", () => {
     picker = TestBed.createComponent(PublishDestinationsComponent).componentInstance;
     picker.connections.set([repository]);
   });
+  it("requires complete deployment settings before saving or testing", () => {
+    Object.assign(picker.form, {
+      name: "test",
+      team_id: "team",
+      model_connection: 7,
+      models: { bucket: "models" },
+      registry_binding: "registry",
+      model_storage_binding: "models",
+    });
+    expect(picker.incomplete).toBeFalse();
+    picker.form.materializer_image = "registry/helper";
+    expect(picker.incomplete).toBeTrue();
+    picker.serving = {
+      requests: { cpu: "1", memory: "1Gi" },
+      limits: { cpu: "2", memory: "2Gi" },
+      gpuCount: 0,
+    };
+    expect(picker.incomplete).toBeFalse();
+    picker.form.registry_binding = " ";
+    expect(picker.incomplete).toBeTrue();
+  });
   it("saves GitHub and an existing S3 profile from the rendered destination form", async () => {
     const api = TestBed.inject(PublishDestinationsService);
     const save = jasmine.createSpy().and.returnValue(of({ id: "destination" }));

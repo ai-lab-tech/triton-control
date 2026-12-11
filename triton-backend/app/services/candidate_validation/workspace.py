@@ -131,6 +131,8 @@ def available(session: Session, task: UUID, binding: Any) -> tuple[dict[str, Opt
     rows = engineering_queue.candidates(session, task)
     missing = [] if rows else [SELECT_MODEL]
     handoff = next(iter(handoffs.for_tasks(session, [task])), None)
+    if handoff and (not handoff.payload.get("dataset") or not handoff.payload.get("baseline")):
+        return {}, ["Ask the submitter to add test data and expected outputs to this handoff."]
     if not binding or not binding.immutable:
         return {}, [*missing, "The installation needs a validation profile with a runtime, evaluator and test inputs."]
     data = binding.data or {}
@@ -153,9 +155,6 @@ def available(session: Session, task: UUID, binding: Any) -> tuple[dict[str, Opt
             configured = evaluations
             if handoff:
                 payload = handoff.payload
-                if not payload.get("dataset") or not payload.get("baseline"):
-                    missing = ["Ask the submitter to add test data and expected outputs to this handoff."]
-                    continue
                 attached = imported.source_receipt.get("evaluation", {})
                 if attached.get("signature") != evaluation_signature(payload) or not all(
                     attached.get(key) and payload.get(key) for key in ("dataset", "baseline")

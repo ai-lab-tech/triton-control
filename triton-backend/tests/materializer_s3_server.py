@@ -21,6 +21,14 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.end_headers()
             return
+        test_inputs = {"/fixture/handoff/dataset": b"3", "/fixture/handoff/expected": b"6"}
+        if url.path in test_inputs and not query:
+            body = test_inputs[url.path]
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if "list-type" in query:
             prefix = query["prefix"][0]
             case = prefix.split("/")[0]
