@@ -157,7 +157,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16-alpine
+        image: mirror.gcr.io/library/postgres:16-alpine
         env:
           POSTGRES_USER: teams_test
           POSTGRES_PASSWORD: teams_test
@@ -199,7 +199,7 @@ jobs:
         run: |
           docker run -d --name conversion-s3 -p 127.0.0.1:19000:9000 \
             -e RUSTFS_ACCESS_KEY=conversion-test -e RUSTFS_SECRET_KEY=conversion-test-secret \
-            docker.io/rustfs/rustfs@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a /data
+            mirror.gcr.io/rustfs/rustfs@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a /data
           trap 'docker rm -f conversion-s3' EXIT
           curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 1 --max-time 3 \
             "$CONVERSION_EXPORT_TEST_S3/health" || { docker logs conversion-s3; exit 1; }
@@ -273,7 +273,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:16-alpine
+        image: mirror.gcr.io/library/postgres:16-alpine
         env:
           POSTGRES_USER: candidate_test
           POSTGRES_PASSWORD: candidate_test
