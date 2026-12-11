@@ -17,9 +17,14 @@ import boto3
 import httpx
 from botocore.config import Config
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
+from app.api.publish_destinations_api import router
 from app.core.canonical import digest
 from app.core.crypto import encrypt_secret
+from app.core.security import get_claims
+from app.db.database import get_session
 from app.db.entities import OperationEntity, S3ProfileEntity
 from app.exceptions import ConflictError
 from app.repositories import operations
@@ -69,6 +74,13 @@ class PublicationSourceTests(unittest.TestCase):
 
 @unittest.skipUnless(ENDPOINT, "requires disposable versioned S3")
 class WorkspacePublication(CandidateFixture, unittest.TestCase):
+    def workspace_api(self, claims):
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_session] = lambda: self.session
+        app.dependency_overrides[get_claims] = lambda: claims
+        return self.enterContext(TestClient(app))
+
     def test_workspace_folder_uses_only_destination_bucket(self):
         from app.schemas.preparation_settings import PreparationLimits
         from app.schemas.publish_destinations import FolderPublish
@@ -82,6 +94,8 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
         task = preparation.create_task(self.session, self.admin, TaskCreate(title="Publish folder"))
         task = preparation.claim(self.session, self.engineer, task.id, TaskRevision(expected_revision=1))
         claims = {**self.engineer, "build_task_id": str(task.id)}
+        http = self.workspace_api(claims)
+        base = f"/api/publish-destinations/tasks/{task.id}"
         reference, defaults = bound_manifest()
         writer = publish_destinations.add_connection(self.session, self.admin, NewConnection.model_validate({
             "name": "output", "kind": "s3", "endpoint": "https://s3.test",
@@ -113,10 +127,14 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
                           for p, v in contents.items()],
             })
             preparation_settings.update(self.session, self.admin, PreparationLimits(require_model_validation=True))
-            with self.assertRaisesRegex(ConflictError, "passing model test"):
-                folder.publish_folder(self.session, claims, task.id, request, prepare=True)
+            payload = request.model_dump(mode="json")
+            blocked = http.post(base + "/folder-uploads", json=payload)
+            self.assertEqual(blocked.status_code, 409, blocked.text)
+            self.assertIn("passing model test", blocked.text)
             preparation_settings.update(self.session, self.admin, PreparationLimits(require_model_validation=False))
-            uploads = folder.publish_folder(self.session, claims, task.id, request, prepare=True)["uploads"]
+            response = http.post(base + "/folder-uploads", json=payload)
+            self.assertEqual(response.status_code, 200, response.text)
+            uploads = response.json()["uploads"]
             self.assertEqual(len(uploads), len(contents))
             for upload in uploads:
                 data = contents[upload["path"]]
@@ -125,7 +143,9 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
                 })
                 self.assertEqual(put.status_code, 200, put.text)
             self.assertEqual(folder.publish_folder(self.session, claims, task.id, request, prepare=True)["uploads"], [])
-            result = folder.publish_folder(self.session, claims, task.id, request, prepare=False)
+            response = http.post(base + "/publish-folder", json=payload)
+            self.assertEqual(response.status_code, 200, response.text)
+            result = response.json()
             self.assertEqual(result["validation"], "not_tested")
             self.assertEqual(folder.publish_folder(self.session, claims, task.id, request, prepare=False), result)
             key = urlsplit(result["release_link"]).path.lstrip("/")
@@ -312,7 +332,14 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
     def test_workspace_git_publish_returns_the_pushed_commit_and_release_file(self):
         self.check_publication(require_versions=True, git=True)
 
-    def check_publication(self, *, require_versions, untested=False, git=False):
+    def test_validated_workspace_multipart_publish_smoke(self):
+        # Exercise two real S3 parts with a small fixture; the S3 minimum part size is 5 MiB.
+        part_size = 5 * 1024**2
+        (self.source / "iris/1/model.onnx").write_bytes(b"a" * part_size + b"last part")
+        with patch("app.services.publication.models.MULTIPART_BYTES", part_size):
+            self.check_publication(require_versions=True, multipart=True)
+
+    def check_publication(self, *, require_versions, untested=False, git=False, multipart=False):
         client = boto3.client(
             "s3",
             endpoint_url=ENDPOINT,
@@ -509,9 +536,16 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
             workspace.publish_task(
                 self.session, claims, task.id, selection.model_copy(update={"identity": digest("stale")})
             )
-        result = workspace.publish_task(self.session, claims, task.id, selection)
+        http = self.workspace_api(claims)
+        url = f"/api/publish-destinations/tasks/{task.id}/publish"
+        payload = selection.model_dump(mode="json")
+        response = http.post(url, json=payload)
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()
         expected_events = [result]
-        retry = workspace.publish_task(self.session, claims, task.id, selection)
+        response = http.post(url, json=payload)
+        self.assertEqual(response.status_code, 200, response.text)
+        retry = response.json()
 
         self.assertEqual(result, retry)
         link = urlsplit(result["release_link"])
@@ -567,6 +601,14 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
         else:
             self.assertEqual(release.spec.models, manifest.startup.models)
         self.assertTrue(release.spec.repository.uri.startswith(f"s3://{destination_bucket}/production/models/"))
+        if multipart:
+            prefix = urlsplit(release.spec.repository.uri).path.strip("/") + "/"
+            weight_key = prefix + "iris/1/model.onnx"
+            versions = client.list_object_versions(Bucket=destination_bucket, Prefix=weight_key)["Versions"]
+            self.assertEqual(len(versions), 1)
+            self.assertEqual(versions[0]["ETag"].strip('"').split("-")[-1], "2")
+            with client.get_object(Bucket=destination_bucket, Key=weight_key)["Body"] as body:
+                self.assertEqual(body.read(), (self.source / "iris/1/model.onnx").read_bytes())
         events = task_records.events(self.session, task.id, 10, 0)
         self.assertEqual([e.changes for e in events if e.action == "published"], expected_events)
 
