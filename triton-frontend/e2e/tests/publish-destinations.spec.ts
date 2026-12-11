@@ -114,6 +114,8 @@ for (const provider of ["GitHub", "GitLab"]) {
     const dialog = page.getByRole("dialog", { name: "Choose publish destination" });
     await dialog.getByLabel("Publish destination", { exact: true }).selectOption({ label: name });
 
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+
     // Assert
     await expect(dialog.getByText("Publish preview", { exact: true })).toBeVisible();
     await expect(dialog).toContainText("--model-control-mode=none");
@@ -138,18 +140,20 @@ test("configures a private S3 destination inline and previews the versioned meta
   await page.getByRole("button", { name: /^(Choose|Change) publish destination$/ }).click();
   const dialog = page.getByRole("dialog", { name: "Choose publish destination" });
   // Act
+  await dialog.getByText("Manage destinations", { exact: true }).click();
   await dialog.getByRole("button", { name: "Add destination" }).click();
   await dialog.getByLabel("Destination name").fill(name);
   await selectProfile(page);
   await dialog.getByText("Storage folders", { exact: true }).click();
   await dialog.getByLabel("Metadata folder").fill("connection-tests/metadata");
   await dialog.getByRole("button", { name: "Save destination" }).click();
-  await dialog.getByRole("button", { name: "Use destination and preview" }).click();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await dialog.getByText("Manage destinations", { exact: true }).click();
   await dialog.getByRole("button", { name: "Edit destination" }).click();
   await dialog.getByText("Storage folders", { exact: true }).click();
   await dialog.getByLabel("Metadata folder").fill("connection-tests/rotated");
   await dialog.getByRole("button", { name: "Save destination", exact: true }).click();
-  await dialog.getByRole("button", { name: "Use destination and preview" }).click();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
   // Assert
   await expect(dialog).toContainText("/connection-tests/rotated/target-");
   await expect(dialog).not.toContainText("refs/heads/");

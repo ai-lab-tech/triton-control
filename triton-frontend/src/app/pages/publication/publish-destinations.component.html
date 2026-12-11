@@ -10,8 +10,8 @@
       >Publish destination
       <select
         aria-label="Publish destination"
-        [ngModel]="selected"
-        (ngModelChange)="choose($event)"
+        [(ngModel)]="selected"
+        (ngModelChange)="preview.set(null); message.set(''); error.set('')"
         [disabled]="busy()"
       >
         <option value="" disabled>Choose destination</option>
@@ -20,9 +20,14 @@
         }
       </select>
     </label>
-    @if (selected && !preview()) {
-      <button mat-flat-button type="button" [disabled]="busy()" (click)="choose(selected)">
-        Use destination and preview
+    @if (!preview()) {
+      <button
+        mat-flat-button
+        type="button"
+        [disabled]="!selected || busy()"
+        (click)="choose(selected)"
+      >
+        Save
       </button>
     }
     @if (preview(); as plan) {
@@ -113,21 +118,24 @@
   }
   @if (canManage()) {
     @if (task()) {
-      <button
-        mat-stroked-button
-        type="button"
-        [disabled]="connectionEditor || busy()"
-        (click)="edit()"
-      >
-        Add destination
-      </button>
-      @for (item of entries(); track item.id) {
-        @if (item.id === selected) {
-          <button type="button" [disabled]="connectionEditor || busy()" (click)="edit(item)">
-            Edit destination
-          </button>
+      <details>
+        <summary>Manage destinations</summary>
+        <button
+          mat-stroked-button
+          type="button"
+          [disabled]="connectionEditor || busy()"
+          (click)="edit()"
+        >
+          Add destination
+        </button>
+        @for (item of entries(); track item.id) {
+          @if (item.id === selected) {
+            <button type="button" [disabled]="connectionEditor || busy()" (click)="edit(item)">
+              Edit destination
+            </button>
+          }
         }
-      }
+      </details>
     }
     @if (legacyWriters().length) {
       <details>

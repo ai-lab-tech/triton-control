@@ -112,7 +112,11 @@ describe("PublishDestinationsComponent", () => {
     const select = jasmine.createSpy().and.returnValue(response);
     Object.assign(TestBed.inject(PublishDestinationsService), {
       workspaceChoicesApiPublishDestinationsTasksTaskIdChoicesGet: () =>
-        of({ destinations: [{ id: "dest", name: "Production" }], selected: null, can_manage: false }),
+        of({
+          destinations: [{ id: "dest", name: "Production" }],
+          selected: null,
+          can_manage: false,
+        }),
       selectDestinationApiPublishDestinationsTasksTaskIdSelectionPut: select,
     });
     const fixture = TestBed.createComponent(PublishDestinationsComponent);
@@ -125,6 +129,12 @@ describe("PublishDestinationsComponent", () => {
     const dropdown = fixture.nativeElement.querySelector("select") as HTMLSelectElement;
     dropdown.value = "dest";
     dropdown.dispatchEvent(new Event("change"));
+    fixture.detectChanges();
+    expect(select).not.toHaveBeenCalled();
+    const save = Array.from(
+      fixture.nativeElement.querySelectorAll("button") as NodeListOf<HTMLButtonElement>,
+    ).find((button) => button.textContent.trim() === "Save")!;
+    save.click();
     expect(select).toHaveBeenCalledOnceWith({ destination_id: "dest" }, "task");
     expect(chosen).not.toHaveBeenCalled();
     response.next({ model_location: "s3://models", metadata_location: "Git", startup_args: [] });
