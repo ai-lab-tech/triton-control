@@ -257,7 +257,10 @@
       Require bucket versioning
     </label>
     @if (!form.require_s3_versioning) {
-      <p>Unversioned buckets are allowed. Keep published files available so releases can be loaded again.</p>
+      <p>
+        Unversioned buckets are allowed. Keep published files available so releases can be loaded
+        again.
+      </p>
     }
     <details [open]="storageOptionsOpen">
       <summary>Storage folders</summary>

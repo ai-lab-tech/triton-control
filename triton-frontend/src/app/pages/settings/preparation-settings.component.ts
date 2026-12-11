@@ -73,7 +73,8 @@ interface Settings {
         </mat-checkbox>
         @if (!values.require_s3_versioning) {
           <p role="status">
-            Engineers can receive unversioned files. If those files change or are deleted, submit them again.
+            Engineers can receive unversioned files. If those files change or are deleted, submit
+            them again.
           </p>
         }
         <p>For publishing, set “Require bucket versioning” on the publish destination.</p>
