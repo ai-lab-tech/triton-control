@@ -56,7 +56,7 @@ class ConversionExportIntegration(HandoffFixture, unittest.TestCase):
         self.enterContext(patch.object(task_workspaces.k8s, "delete_code_server_resources", return_value="retired"))
         receipt = self.submit(self.request(dataset={"profile_id": 1, "path": "dataset.json"},
                                            baseline={"profile_id": 1, "path": "baseline.json"},
-                                           expected_behavior="Predict", acceptance_criteria="Matches baseline"))
+                                           expected_behavior="Predict", acceptance_criteria="accuracy >= 0.95"))
         task = self.claim(receipt.task)
         def open_workspace():
             result = task_workspaces.open_workspace(self.session, self.engineer, task.id, OpenTaskWorkspace())

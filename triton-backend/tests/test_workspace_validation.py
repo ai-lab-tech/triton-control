@@ -128,6 +128,7 @@ class WorkspaceValidationTests(CandidateFixture, unittest.TestCase):
             run = http.post(url, json=selection, headers=headers)
             self.assertEqual(run.status_code, 202, run.text)
             self.assertEqual(http.post(url, json=selection, headers=headers).json()["id"], run.json()["id"])
+            self.assertEqual(run.json()["result"]["manifestDigest"], choice["identity"])
             self.assertEqual(http.get(url).json()["attempts"], [run.json()])
             changed = json.loads(data["evaluations.json"])
             changed[0]["criteria"][0]["threshold"] = "0.875"

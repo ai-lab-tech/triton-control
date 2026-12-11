@@ -278,4 +278,5 @@ def start(session: Session, claims: dict[str, Any], task: UUID, selection: Selec
     option = options.get(selection.identity)
     if option is None:
         raise ConflictError("The selected validation inputs changed. Refresh and select the current candidate.")
-    return attempts.submit(session, claims, task, option.manifest, key)
+    attempt = attempts.submit(session, claims, task, option.manifest, key)
+    return attempts.with_manifest(attempt, selection.identity)

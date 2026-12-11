@@ -28,7 +28,6 @@ from tests.test_preparation import PreparationFixture
 class HandoffFixture(PreparationFixture):
     def seed(self):
         super().seed()
-        preparation_settings.update(self.session, self.admin, PreparationLimits(require_model_validation=False))
         self.session.add(
             S3ProfileEntity(
                 id=1,
@@ -43,6 +42,9 @@ class HandoffFixture(PreparationFixture):
             )
         )
         self.session.commit()
+
+    def allow_untested_handoffs(self):
+        preparation_settings.update(self.session, self.admin, PreparationLimits(require_model_validation=False))
 
     def request(self, **changes):
         return HandoffRequest.model_validate(
@@ -71,6 +73,10 @@ class HandoffFixture(PreparationFixture):
 
 
 class HandoffTests(HandoffFixture, unittest.TestCase):
+    def seed(self):
+        super().seed()
+        self.allow_untested_handoffs()
+
     def test_submitter_can_supply_required_tests_later_on_the_same_task(self):
         preparation_settings.update(self.session, self.admin, PreparationLimits(require_model_validation=True))
         receipt = self.submit()

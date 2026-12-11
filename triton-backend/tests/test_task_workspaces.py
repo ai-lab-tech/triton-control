@@ -45,7 +45,7 @@ class TaskWorkspaceTests(HandoffFixture, unittest.TestCase):
         self.receipt = self.submit(self.request(
             dataset={"profile_id": 1, "path": "dataset.json"},
             baseline={"profile_id": 1, "path": "baseline.json"},
-            expected_behavior="Predict iris class", acceptance_criteria="Accuracy >= 0.95",
+            expected_behavior="Predict iris class", acceptance_criteria="accuracy >= 0.95",
         ))
         self.task = self.claim(self.receipt.task)
 
@@ -257,6 +257,7 @@ class TaskWorkspaceTests(HandoffFixture, unittest.TestCase):
         self.apply.assert_called_once()
 
     def test_source_only_handoff_opens_assigned_workspace(self):
+        self.allow_untested_handoffs()
         receipt = self.submit(self.request(revision="source-only"))
         self.task = self.claim(receipt.task)
 
@@ -317,7 +318,7 @@ class TaskWorkspaceTests(HandoffFixture, unittest.TestCase):
                     revision="partial-" + status,
                     dataset={"profile_id": 1, "path": "dataset.json"},
                     baseline={"profile_id": 1, "path": "baseline.json"},
-                    expected_behavior="Predict iris class", acceptance_criteria="Accuracy >= 0.95",
+                    expected_behavior="Predict iris class", acceptance_criteria="accuracy >= 0.95",
                 )).task)
                 self.apply.reset_mock()
                 self.apply.side_effect = RuntimeError("Service failed after StatefulSet creation")
@@ -466,7 +467,7 @@ class TaskWorkspaceTests(HandoffFixture, unittest.TestCase):
         serialized = json.dumps(document)
         for text in ("encrypted", "access_key", "profile_id", "s3.test.invalid", "allowed/"):
             self.assertNotIn(text, serialized)
-        self.assertEqual(document["acceptance_criteria"], "Accuracy >= 0.95")
+        self.assertEqual(document["acceptance_criteria"], "accuracy >= 0.95")
         self.assertEqual(len(document["files"]), 3)
 
     def http_client(self):
