@@ -1,6 +1,8 @@
 """Render one bounded, pod-local candidate and evaluator from approved inputs."""
 
+import hashlib
 import re
+from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -11,7 +13,28 @@ from app.schemas.serving_metadata import Name
 from app.schemas.validation import EvaluatorIdentity, ValidationManifest
 from app.services.candidates.artifacts import CaptureLimits
 from app.services.materialization.kubernetes import serving_manifests
+from app.services.perf_analyzer.commands import inference_command
+from app.services.perf_analyzer.jobs_kubernetes import default_image
 from app.services.validation import document_digest
+
+PERF_RUNNER = Path(__file__).with_name("perf_runner.py")
+SDK_TAG = "nvcr.io/nvidia/tritonserver:26.06-py3-sdk"
+SDK_PIN = "nvcr.io/nvidia/tritonserver@sha256:425cdeb34b99ade253a0c85c7200dc46bc9fa1517910d50e32245fc03b033883"
+
+
+def perf_evaluator() -> EvaluatorIdentity:
+    image = default_image()
+    return EvaluatorIdentity.model_validate(
+        {
+            "name": "perf-analyzer",
+            "version": "1",
+            "image": SDK_PIN if image == SDK_TAG else image,
+            "code": {
+                "uri": "builtin/perf_runner.py",
+                "digest": "sha256:" + hashlib.sha256(PERF_RUNNER.read_bytes()).hexdigest(),
+            },
+        }
+    )
 
 
 class Inputs(BaseModel):
@@ -20,8 +43,8 @@ class Inputs(BaseModel):
     model_config = ConfigDict(extra="forbid")
     handoff_input_bytes: int = Field(default=0, ge=0, le=8192 * 1024**3)
     evaluation_keys: dict[Literal["dataset", "expected"], str] | None = None
-    evaluator: EvaluatorIdentity
-    claim: Name
+    evaluator: EvaluatorIdentity = Field(default_factory=perf_evaluator)
+    claim: Name | None = None
     plan: MaterializationPlan
     policy: MaterializerPolicy
     storage: StorageBinding
@@ -102,26 +125,33 @@ def render(
         resources=manifest.startup.resources_per_replica,
     )
     config["data"]["manifest.json"] = canonical_bytes(manifest.model_dump(mode="json", by_alias=True)).decode()
-    if sum(len(value.encode()) for value in config["data"].values()) > 950 * 1024:
-        raise ValueError("Validation configuration exceeds size budget")
     spec = pod["spec"]
     server, readiness = spec["containers"]
     # Native Job sidecars start in order. Gate the evaluator on the same exact
     # receipt/model-version probe used for production readiness.
     server["restartPolicy"] = readiness["restartPolicy"] = "Always"
     readiness["startupProbe"] = {**readiness["readinessProbe"], "failureThreshold": 360}
+    builtin = manifest.evaluator.code.uri == "builtin/perf_runner.py"
     artifacts = {
         "dataset": manifest.dataset,
         "expected": manifest.expected_outputs,
-        "evaluator.py": manifest.evaluator.code,
     }
+    if builtin and manifest.expected_outputs.uri == "builtin/engineer-review":
+        del artifacts["expected"]
+    if builtin:
+        if manifest.evaluator != perf_evaluator():
+            raise ValueError("Invalid built-in Perf Analyzer identity")
+        config["data"]["perf_runner.py"] = PERF_RUNNER.read_text()
+    else:
+        artifacts["evaluator.py"] = manifest.evaluator.code
     if not re.fullmatch(r"candidates/[0-9a-f]{64}/startup[.]json", manifest.startup.configuration.uri):
         artifacts["startup"] = manifest.startup.configuration
     if manifest.source_code:
         artifacts["source"] = manifest.source_code
     mounts = [
         {"name": "inputs", "mountPath": "/source/" + key, "subPath": ref.digest.split(":")[1], "readOnly": True}
-        for key, ref in artifacts.items() if key not in (inputs.evaluation_keys or {})
+        for key, ref in artifacts.items()
+        if key not in (inputs.evaluation_keys or {})
     ]
     resources = {"requests": {"cpu": "100m", "memory": "128Mi"}, "limits": {"cpu": "1", "memory": "1Gi"}}
     verified_bytes = 10 * 1024**3 + inputs.handoff_input_bytes
@@ -141,21 +171,44 @@ def render(
     }
     if inputs.evaluation_keys:
         helper = spec["initContainers"][0]
-        stage["env"] += [*helper["env"],
-                        {"name": "HANDOFF_KEYS", "value": canonical_bytes(inputs.evaluation_keys).decode()},
-                        {"name": "HANDOFF_BUCKET", "value": inputs.storage.bucket}]
+        stage["env"] += [
+            *helper["env"],
+            {"name": "HANDOFF_KEYS", "value": canonical_bytes(inputs.evaluation_keys).decode()},
+            {"name": "HANDOFF_BUCKET", "value": inputs.storage.bucket},
+        ]
         if inputs.storage.endpoint:
             stage["env"].append({"name": "HANDOFF_ENDPOINT", "value": inputs.storage.endpoint})
         if inputs.storage.ca_secret_name:
             stage["env"].append({"name": "HANDOFF_CA", "value": "/storage-ca/ca.crt"})
             stage["volumeMounts"].extend(m for m in helper["volumeMounts"] if m["name"] == "storage-ca")
-    spec["initContainers"].extend([stage, server, readiness])
+    spec["initContainers"].append(stage)
+    gpu_count = manifest.startup.resources_per_replica.gpu_count
+    if builtin and gpu_count:
+        spec["initContainers"].append(
+            {
+                "name": "measure-gpu",
+                "image": manifest.evaluator.image,
+                "command": ["python3", "-I", "-B", "/plan/perf_runner.py", "gpu"],
+                "resources": {"limits": {"nvidia.com/gpu": str(gpu_count)}},
+                "securityContext": readiness["securityContext"],
+                "volumeMounts": [
+                    {"name": "verified", "mountPath": "/verified"},
+                    {"name": "materialization-plan", "mountPath": "/plan", "readOnly": True},
+                ],
+            }
+        )
+    spec["initContainers"].extend([server, readiness])
     spec["volumes"].extend(
         [
-            {"name": "inputs", "persistentVolumeClaim": {"claimName": inputs.claim, "readOnly": True}},
             {"name": "verified", "emptyDir": {"sizeLimit": str(verified_bytes)}},
         ]
     )
+    if mounts:
+        if not inputs.claim:
+            raise ValueError("Configure a validation input claim or supply both files in the handoff")
+        spec["volumes"].append(
+            {"name": "inputs", "persistentVolumeClaim": {"claimName": inputs.claim, "readOnly": True}}
+        )
     spec["containers"] = [
         {
             "name": "evaluator",
@@ -175,6 +228,32 @@ def render(
             ],
         }
     ]
+    if builtin:
+        model = manifest.startup.models[0]
+        for mode, port in (("http", 8000), ("grpc", 8001)):
+            config["data"][mode + ".json"] = canonical_bytes(
+                inference_command(
+                    model.name,
+                    model.versions[0],
+                    f"localhost:{port}",
+                    mode,
+                    1,
+                    "1",
+                    1,
+                    mode == "grpc",
+                    "/tmp/case.json",
+                )
+            ).decode()
+        runner = spec["containers"][0]
+        runner["command"] = ["python3", "-I", "-B", "/plan/perf_runner.py", identity]
+        runner["volumeMounts"] = [
+            {"name": "verified", "mountPath": "/verified", "readOnly": True},
+            {"name": "materialization-plan", "mountPath": "/plan", "readOnly": True},
+            {"name": "perf-temp", "mountPath": "/tmp"},
+        ]
+        spec["volumes"].append({"name": "perf-temp", "emptyDir": {"sizeLimit": "512Mi"}})
+    if sum(len(value.encode()) for value in config["data"].values()) > 950 * 1024:
+        raise ValueError("Validation configuration exceeds size budget")
     spec["restartPolicy"] = "Never"
     job = {
         "apiVersion": "batch/v1",

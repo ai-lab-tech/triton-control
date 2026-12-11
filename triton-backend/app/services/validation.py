@@ -49,7 +49,12 @@ def check_report(manifest: ValidationManifest, report: ValidationReport) -> None
     if report.evaluator != manifest.evaluator:
         raise MetadataError("evaluator-mismatch")
     supported = report.measured_target in manifest.supported_targets
-    if report.status in {"passed", "failed"} and not supported:
+    manual = manifest.expected_outputs.uri == "builtin/engineer-review"
+    if (report.status == "awaiting_review" or report.engineer_review) and not manual:
+        raise MetadataError("unexpected-engineer-review")
+    if manual and report.status in {"passed", "failed"} and not report.engineer_review:
+        raise MetadataError("missing-engineer-review")
+    if report.status in {"passed", "failed", "awaiting_review"} and not supported:
         raise MetadataError("unsupported-measured-target")
     if report.status == "unsupported" and supported:
         raise MetadataError("contradictory-unsupported-result")
@@ -81,7 +86,8 @@ def check_evidence_consistency(
         raise MetadataError("evaluator-tool-version-missing")
     if now.tzinfo is None or now.utcoffset() is None:
         raise MetadataError("timezone-required")
-    if not report.completed_at <= envelope.issued_at <= now < envelope.valid_until:
+    reviewed = (report.engineer_review and report.engineer_review.reviewed_at) or report.completed_at
+    if not report.completed_at <= reviewed <= envelope.issued_at <= now < envelope.valid_until:
         raise MetadataError("evidence-outside-validity")
     if target not in manifest.supported_targets:
         raise MetadataError("unsupported-target")

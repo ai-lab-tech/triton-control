@@ -5,3 +5,11 @@
 3. **Publish** — Right-click the model folder and choose **Publish model**. Select the workspace image or a serving image built for this task. If a test is required, publication waits for that model and image to pass. Choose a destination if prompted. The release link appears under **Release status**.
 
 Admins can turn off **Validate model before publishing** under **Settings → Model preparation**. Engineering can then claim the task without test data and publish without a test. The progress display skips the test steps.
+
+For open-ended answers, select **Have the ML engineer review the model answers** and supply the test inputs. After **Validate Model** runs, the assigned engineer reads the answers under **Release status** and chooses **Passed** or **Failed**.
+
+For automatic comparison, supply two JSON files. For example, a model with input `X` and output `Y` can use `{"data":[{"X":[3]}]}` as input and `{"validation_data":[{"Y":[6]}]}` as the expected result. Use your model's tensor names. Each input has one expected result in the same order. For streaming responses, list output values in arrival order. For a stream of text fragments, you can supply the complete expected text as one string. `accuracy >= 0.95` requires at least 95% of the examples to match all expected output values.
+
+For a text answer, use `{"validation_data":[{"text_output":{"contains":"Paris"}}]}` to check a case-sensitive substring in the complete response. For numeric predictions, use `{"validation_data":[{"Y":{"values":[6],"absoluteTolerance":0.1}}]}` to accept values from 5.9 to 6.1 inclusive. A substring check only tests for the specified text.
+
+The standard test checks one model version per run. It requires the validation namespace and an approved profile with storage, runtime resources and supported hardware. Omit the profile's `evaluator` field to use the installed Perf Analyzer. For a custom SDK image, pin `perfAnalyzer.image` by digest.

@@ -17,6 +17,7 @@ def attest(report: ValidationReport) -> dict[str, Any]:
     if not key_file or report.status != "passed":
         return {}
     key = Ed25519PrivateKey.from_private_bytes(bytes.fromhex(Path(key_file).read_text().strip()))
+    issued = (report.engineer_review and report.engineer_review.reviewed_at) or report.completed_at
     envelope = EvidenceEnvelope.model_validate(
         {
             "apiVersion": report.api_version,
@@ -26,8 +27,8 @@ def attest(report: ValidationReport) -> dict[str, Any]:
             "tools": [{"name": report.evaluator.name, "version": report.evaluator.version}],
             "subjects": report.subjects,
             "report": {"uri": "report.json", "digest": document_digest(report)},
-            "issuedAt": report.completed_at,
-            "validUntil": report.completed_at + timedelta(days=1),
+            "issuedAt": issued,
+            "validUntil": issued + timedelta(days=1),
         }
     )
     return {

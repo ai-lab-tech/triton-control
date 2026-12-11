@@ -193,3 +193,11 @@ def validate_workspace_model(task_id: UUID, selection: workspace_validation.Sele
     operation = workspace_validation.start(session, claims, task_id, selection, idempotency_key)
     response.headers["Location"] = operation.status_url
     return operation
+
+
+@router.post("/{task_id}/workspace-validation/{run_id}/review", response_model=OperationResponse)
+@translate_app_errors
+def review_model_answer(task_id: UUID, run_id: str, decision: workspace_validation.ReviewDecision,
+                        session: Session = Depends(get_session), claims: dict[str, Any] = Depends(get_claims)
+                        ) -> OperationResponse:
+    return workspace_validation.decide(session, claims, task_id, run_id, decision)

@@ -319,6 +319,10 @@
               {{ help.text }}
             </p>
           </ng-template>
+          <label
+            ><input type="checkbox" name="engineerReview" [(ngModel)]="engineerReview" /> Have the
+            ML engineer review the model answers</label
+          >
           <div class="fields">
             <div class="evaluation-field">
               <mat-form-field appearance="outline">
@@ -329,7 +333,7 @@
                   aria-describedby="evaluation-help-dataset"
                   [(ngModel)]="datasetPath"
                   maxlength="1024"
-                  placeholder="datasets/evaluation.csv"
+                  placeholder="datasets/test-inputs.json"
                 />
               </mat-form-field>
               <ng-container
@@ -356,47 +360,51 @@
                 </mat-select>
               </mat-form-field>
             }
-            <div class="evaluation-field">
-              <mat-form-field appearance="outline">
-                <mat-label>Expected results (S3 path)</mat-label>
-                <input
-                  matInput
-                  name="baseline"
-                  aria-describedby="evaluation-help-baseline"
-                  [(ngModel)]="baselinePath"
-                  maxlength="1024"
-                  placeholder="baselines/results.json"
+            @if (!engineerReview) {
+              <div class="evaluation-field">
+                <mat-form-field appearance="outline">
+                  <mat-label>Expected results (S3 path)</mat-label>
+                  <input
+                    matInput
+                    name="baseline"
+                    aria-describedby="evaluation-help-baseline"
+                    [(ngModel)]="baselinePath"
+                    maxlength="1024"
+                    placeholder="baselines/results.json"
+                  />
+                </mat-form-field>
+                <ng-container
+                  *ngTemplateOutlet="
+                    fieldHelp;
+                    context: { $implicit: 'baseline', help: evaluationHelp.baseline }
+                  "
                 />
-              </mat-form-field>
-              <ng-container
-                *ngTemplateOutlet="
-                  fieldHelp;
-                  context: { $implicit: 'baseline', help: evaluationHelp.baseline }
-                "
-              />
-            </div>
-            @if (originalId && baselinePath.trim()) {
-              <mat-form-field appearance="outline">
-                <mat-label>Baseline S3 profile</mat-label>
-                <mat-select
-                  name="baselineProfile"
-                  [(ngModel)]="baselineProfileId"
-                  [canSelectNullableOptions]="true"
-                >
-                  <mat-option [value]="null">Use model profile</mat-option>
-                  @for (profile of profiles(); track profile.id) {
-                    <mat-option [value]="profile.id"
-                      >{{ profile.name }} · {{ profile.bucket }}/{{ profile.prefix }}</mat-option
-                    >
-                  }
-                </mat-select>
-              </mat-form-field>
+              </div>
+              @if (originalId && baselinePath.trim()) {
+                <mat-form-field appearance="outline">
+                  <mat-label>Baseline S3 profile</mat-label>
+                  <mat-select
+                    name="baselineProfile"
+                    [(ngModel)]="baselineProfileId"
+                    [canSelectNullableOptions]="true"
+                  >
+                    <mat-option [value]="null">Use model profile</mat-option>
+                    @for (profile of profiles(); track profile.id) {
+                      <mat-option [value]="profile.id"
+                        >{{ profile.name }} · {{ profile.bucket }}/{{ profile.prefix }}</mat-option
+                      >
+                    }
+                  </mat-select>
+                </mat-form-field>
+              }
             }
           </div>
-          <p class="evaluation-file-note">
-            Triton Control verifies the dataset and baseline files when staging the workspace. The
-            engineer reviews their contents and runs the evaluation.
-          </p>
+          @if (!engineerReview) {
+            <p class="evaluation-file-note">
+              Triton Control verifies the dataset and baseline files when staging the workspace. The
+              engineer reviews their contents and runs the evaluation.
+            </p>
+          }
           <div class="evaluation-field">
             <mat-form-field appearance="outline" class="wide">
               <mat-label>Expected behavior (optional)</mat-label>
@@ -417,26 +425,28 @@
               "
             />
           </div>
-          <div class="evaluation-field">
-            <mat-form-field appearance="outline" class="wide">
-              <mat-label>Passing criterion</mat-label>
-              <textarea
-                matInput
-                name="criteria"
-                aria-describedby="evaluation-help-criteria"
-                [(ngModel)]="criteria"
-                rows="3"
-                maxlength="8000"
-                placeholder="accuracy >= 0.95"
-              ></textarea>
-            </mat-form-field>
-            <ng-container
-              *ngTemplateOutlet="
-                fieldHelp;
-                context: { $implicit: 'criteria', help: evaluationHelp.criteria }
-              "
-            />
-          </div>
+          @if (!engineerReview) {
+            <div class="evaluation-field">
+              <mat-form-field appearance="outline" class="wide">
+                <mat-label>Passing criterion</mat-label>
+                <textarea
+                  matInput
+                  name="criteria"
+                  aria-describedby="evaluation-help-criteria"
+                  [(ngModel)]="criteria"
+                  rows="3"
+                  maxlength="8000"
+                  placeholder="accuracy >= 0.95"
+                ></textarea>
+              </mat-form-field>
+              <ng-container
+                *ngTemplateOutlet="
+                  fieldHelp;
+                  context: { $implicit: 'criteria', help: evaluationHelp.criteria }
+                "
+              />
+            </div>
+          }
           @if (!completingHandoff()) {
             <p class="evaluation-note">
               <span class="material-icons" aria-hidden="true">info_outline</span> You can add these

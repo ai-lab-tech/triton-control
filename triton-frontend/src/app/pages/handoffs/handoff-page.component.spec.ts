@@ -175,7 +175,7 @@ describe("HandoffPageComponent", () => {
     const form = fixture.nativeElement as HTMLElement;
     const fields = [
       ["dataset", "Evaluation dataset", "representative inputs"],
-      ["baseline", "Baseline", "reference outputs or measurements"],
+      ["baseline", "Baseline", "expected outputs in the same order"],
       ["behavior", "Expected behavior", "important edge cases"],
       ["criteria", "Acceptance criteria", "accuracy >= 0.95"],
     ];

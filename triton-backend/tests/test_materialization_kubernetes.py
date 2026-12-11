@@ -27,6 +27,9 @@ PLATFORM = os.getenv("MATERIALIZER_TEST_PLATFORM", "")
 
 @unittest.skipUnless(IMAGE and KUBECONFIG and PLATFORM, "Requires pinned helper, explicit kubeconfig and platform")
 class MaterializerKubernetesFixture(unittest.TestCase):
+    files = FILES
+    handoff_files: dict[str, str] = {}
+
     @classmethod
     def setUpClass(cls):
         config.load_kube_config(config_file=KUBECONFIG)
@@ -42,7 +45,8 @@ class MaterializerKubernetesFixture(unittest.TestCase):
                 "metadata": {"name": "fixture"},
                 "data": {
                     "server.py": Path(__file__).with_name("materializer_s3_server.py").read_text(),
-                    "files.json": json.dumps({key: value.decode() for key, value in FILES.items()}),
+                    "files.json": json.dumps({key: value.decode() for key, value in cls.files.items()}),
+                    "handoff.json": json.dumps(cls.handoff_files),
                 },
             },
         )

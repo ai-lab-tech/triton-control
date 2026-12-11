@@ -13,18 +13,23 @@ from fastapi.testclient import TestClient
 from kubernetes import client, config  # type: ignore[import-untyped]
 
 from app.api.preparation_api import router
+from app.core.canonical import digest
 from app.core.security import get_claims
 from app.db.database import get_session
+from app.db.entities import OperationEntity
+from app.exceptions import ConflictError, ForbiddenError
 from app.repositories.operations import VALIDATION_KIND
 from app.schemas.preparation import TaskCreate, TaskRevision
+from app.schemas.validation import Criterion, ValidationReport
 from app.services import preparation
 from app.services.candidate_validation import execution, workspace
 from app.services.candidate_validation.workspace import Evaluation
 from app.services.candidates.artifacts import S3ArtifactStore
 from app.services.operations import service
+from app.services.validation import artifact_subjects, document_digest
 from tests.test_candidate_import import CandidateFixture, request
 from tests.test_candidate_s3 import MemoryS3
-from tests.test_candidate_validation import bound_manifest
+from tests.test_candidate_validation import bound_manifest, fixture
 
 
 class WorkspaceValidationTests(CandidateFixture, unittest.TestCase):
@@ -33,8 +38,9 @@ class WorkspaceValidationTests(CandidateFixture, unittest.TestCase):
         self.enterContext(patch.dict(service.adapters, {VALIDATION_KIND: execution.ValidationAdapter()}))
         self.enterContext(patch.object(workspace, "validation_namespace", side_effect=ValueError))
         for required, expected in [(True, "Publishing is blocked"), (False, "optional test")]:
-            with self.subTest(required=required), patch.object(
-                workspace, "effective", return_value=SimpleNamespace(require_model_validation=required)
+            with (
+                self.subTest(required=required),
+                patch.object(workspace, "effective", return_value=SimpleNamespace(require_model_validation=required)),
             ):
                 options, messages = workspace.choices(self.session, self.admin, task.id)
                 self.assertEqual(options, {})
@@ -53,9 +59,12 @@ class WorkspaceValidationTests(CandidateFixture, unittest.TestCase):
         older = SimpleNamespace(id="older", payload_hash="a")
         recent = [SimpleNamespace(id=str(i), payload_hash=str(i)) for i in range(25)]
         rows = [older, recent[0]]
-        options = {"sha256:" + row.payload_hash: SimpleNamespace(
-            label="profile", candidate="candidate", manifest=bound_manifest()[0]
-        ) for row in rows}
+        options = {
+            "sha256:" + row.payload_hash: SimpleNamespace(
+                label="profile", candidate="candidate", manifest=bound_manifest()[0]
+            )
+            for row in rows
+        }
         with (
             patch.object(workspace, "choices", return_value=(options, [])),
             patch.object(workspace.attempts, "history", return_value=recent.copy()),
@@ -66,6 +75,69 @@ class WorkspaceValidationTests(CandidateFixture, unittest.TestCase):
             result = workspace.overview(self.session, self.engineer, uuid4())
         self.assertEqual(result["attempts"], [*recent, older])
         self.assertEqual({choice["passingAttempt"] for choice in result["choices"]}, {"older", "0"})
+
+    def test_only_assignee_can_review_current_answers_and_unlock_publishing(self):
+        manifest, inputs = bound_manifest()
+        criterion = Criterion(
+            metric="human-review", category="correctness", unit="decision", operator="eq", threshold="1"
+        )
+        manifest = manifest.model_copy(
+            update={
+                "criteria": (criterion,),
+                "expected_outputs": manifest.expected_outputs.model_copy(update={"uri": "builtin/engineer-review"}),
+            }
+        )
+        identity = document_digest(manifest)
+        option = workspace.Option("Review", "model", manifest, inputs)
+        task = preparation.create_task(self.session, self.admin, TaskCreate(title="Review response"))
+        task = preparation.claim(self.session, self.engineer, task.id, TaskRevision(expected_revision=1))
+        examples = [{"input": {"prompt": ["Hello"]}, "answer": {"text": "Hi"}}]
+        raw = fixture("report-passed")
+        raw.update(
+            manifestDigest=identity,
+            subjects=artifact_subjects(manifest),
+            metrics=[],
+            status="awaiting_review",
+            engineerReview={"responseDigest": digest(examples)},
+        )
+        report = ValidationReport.model_validate(raw)
+        self.enterContext(patch.object(workspace, "choices", return_value=({identity: option}, [])))
+        key = self.root / "key"
+        key.write_text(os.urandom(32).hex())
+        self.enterContext(patch.dict(os.environ, TRITON_VALIDATION_SIGNING_KEY_FILE=str(key)))
+        for passed in (False, True):
+            row = OperationEntity(
+                id=uuid4().hex,
+                actor_id=2,
+                kind=VALIDATION_KIND,
+                target=str(task.id),
+                idempotency_key=uuid4().hex,
+                payload_hash=identity[7:],
+                payload={},
+                state="succeeded",
+                result={
+                    "manifestDigest": identity,
+                    "reportDigest": document_digest(report),
+                    "report": report.model_dump(mode="json", by_alias=True),
+                    "reviewExamples": examples,
+                },
+            )
+            self.session.add(row)
+            self.session.commit()
+            self.session.refresh(row)
+            self.assertFalse(workspace.passing_evidence(option, workspace.dto(row)))
+            decision = workspace.ReviewDecision(identity=identity, response_digest=digest(examples), passed=passed)
+            with self.assertRaises(ForbiddenError):
+                workspace.decide(self.session, self.admin, task.id, row.id, decision)
+            result = workspace.decide(self.session, self.engineer, task.id, row.id, decision)
+            self.assertEqual(workspace.passing_evidence(option, result), passed)
+            self.assertEqual("signature" in result.result, passed)
+            self.assertEqual(result.result["report"]["engineerReview"]["reviewerId"], 2)
+            self.assertEqual(workspace.decide(self.session, self.engineer, task.id, row.id, decision), result)
+            with self.assertRaises(ConflictError):
+                workspace.decide(
+                    self.session, self.engineer, task.id, row.id, decision.model_copy(update={"passed": not passed})
+                )
 
     def test_reopen_duplicate_stale_and_foreign_workspace(self):
         task = preparation.create_task(self.session, self.admin, TaskCreate(title="Validate iris"))
@@ -83,13 +155,12 @@ class WorkspaceValidationTests(CandidateFixture, unittest.TestCase):
             expected=manifest.expected_outputs,
             resources=manifest.startup.resources_per_replica,
             targets=manifest.supported_targets,
-            criteria=manifest.criteria,
+            criteria=manifest.criteria[:1],
         )
         evaluation = Evaluation.model_validate(profile)
         data = {
             "inputs.json": json.dumps(
                 {
-                    "evaluator": inputs.evaluator.model_dump(by_alias=True),
                     "claim": inputs.claim,
                     "policy": inputs.policy.model_dump(),
                     "storage": {"bucket": "training", "prefix": "candidate-imports", "secret_name": "readonly"},
@@ -127,6 +198,7 @@ class WorkspaceValidationTests(CandidateFixture, unittest.TestCase):
             state = http.get(url).json()
             self.assertEqual(state["missing"], [])
             (choice,) = state["choices"]
+            self.assertEqual(choice["manifest"]["evaluator"]["name"], "perf-analyzer")
             self.assertEqual(choice["candidateDigest"], candidate.candidate_digest)
             self.assertEqual(choice["manifest"]["startup"]["models"], [{"name": "iris", "versions": ["7"]}])
             self.assertIsNone(choice["passingAttempt"])

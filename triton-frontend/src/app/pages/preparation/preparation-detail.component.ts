@@ -78,6 +78,7 @@ export class PreparationDetailComponent {
   readonly validation = signal<WorkspaceValidation | null>(null);
   readonly validating = signal(false);
   readonly validationError = signal("");
+  optionalTests = false;
   selectedValidation = "";
   private submissionKey = "";
   private validationTimer?: ReturnType<typeof setTimeout>;
@@ -95,9 +96,9 @@ export class PreparationDetailComponent {
         if (generation !== this.generation) return;
         this.submissionKey = "";
       }
-      const result = await firstValueFrom(this.api.validation(id));
+      const result = await firstValueFrom(this.api.validation(id, this.optionalTests));
       if (generation !== this.generation) return;
-      this.validation.set(result);
+      this.validation.set(this.optionalTests ? { ...result, validationRequired: false } : result);
       if (!result.choices.some((choice) => choice.identity === this.selectedValidation))
         this.selectValidation(result.choices[0]?.identity ?? "");
       if (result.attempts.some((run) => !["succeeded", "failed", "cancelled"].includes(run.state)))
@@ -108,6 +109,48 @@ export class PreparationDetailComponent {
     } finally {
       if (generation === this.generation) this.validating.set(false);
     }
+  }
+  pendingReview() {
+    const state = this.validation();
+    const choice = state?.choices.find((c) => c.identity === this.selectedValidation);
+    const run = state?.attempts.find((r) => r.id === choice?.reviewAttempt);
+    if (!choice || !run) return null;
+    const report = run.result["report"] as { engineerReview: { responseDigest: string } };
+    const examples = run.result["reviewExamples"] as {
+      input: Record<string, unknown>;
+      answer: Record<string, unknown>;
+    }[];
+    return {
+      identity: choice.identity,
+      run: run.id,
+      digest: report.engineerReview.responseDigest,
+      examples,
+    };
+  }
+  reviewText(fields: Record<string, unknown>) {
+    const values = Object.values(fields);
+    if (values.length === 1 && typeof values[0] === "string") return values[0];
+    if (values.length === 1 && Array.isArray(values[0]) && values[0].length === 1)
+      return String(values[0][0]);
+    return JSON.stringify(fields, null, 2);
+  }
+  async decideReview(passed: boolean) {
+    const review = this.pendingReview();
+    if (!review || this.validating()) return;
+    this.validating.set(true);
+    const generation = this.generation;
+    try {
+      await firstValueFrom(
+        this.api.review(this.id, review.run, review.identity, review.digest, passed),
+      );
+    } catch (error) {
+      if (generation === this.generation)
+        this.validationError.set(mapApiErrorMessage(error, "Could not save your decision."));
+      return;
+    } finally {
+      if (generation === this.generation) this.validating.set(false);
+    }
+    if (generation === this.generation) await this.checkValidation();
   }
   selectValidation(value: string) {
     this.selectedValidation = value;
@@ -136,15 +179,17 @@ export class PreparationDetailComponent {
     const runState = state ? run?.state : item.last_test_state;
     const running = ["pending", "running"].includes(runState ?? "");
     const failed = runState === "failed";
-    const testStatus = running
-      ? "In progress"
-      : failed
-        ? "Failed"
-        : runState === "succeeded" && !passed
-          ? "Retest required"
-          : runState === "cancelled"
-            ? "Cancelled"
-            : "Pending";
+    const testStatus = choice?.reviewAttempt
+      ? "Awaiting review"
+      : running
+        ? "In progress"
+        : failed
+          ? "Failed"
+          : runState === "succeeded" && !passed
+            ? "Retest required"
+            : runState === "cancelled"
+              ? "Cancelled"
+              : "Pending";
     const step = (label: string, done: boolean, status = "Pending") => ({
       label,
       done: !!receipt || done,
@@ -178,6 +223,7 @@ export class PreparationDetailComponent {
         next = skipped
           ? "Right-click the model folder under Conversion and choose Publish model."
           : "Right-click the model folder under Conversion and choose Validate Model.";
+      else if (!skipped && choice?.reviewAttempt) next = "Review the model answers below.";
       else if (!skipped && running && !passed) next = "Validation in progress.";
       else if (!skipped && failed && !passed)
         next = "Validation failed. Review the result and run Validate Model again.";
@@ -266,6 +312,7 @@ export class PreparationDetailComponent {
     this.validation.set(null);
     this.validating.set(false);
     this.validationError.set("");
+    this.optionalTests = false;
     this.selectValidation("");
     this.entry.set(null);
     this.snapshot.set(null);

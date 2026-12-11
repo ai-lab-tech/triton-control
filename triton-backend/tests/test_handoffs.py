@@ -12,13 +12,13 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlmodel import select
 
-from app.core.crypto import encrypt_secret
 from app.api.handoffs_api import router
+from app.core.crypto import encrypt_secret
 from app.core.security import get_claims
 from app.db.database import get_session
 from app.db.entities import HandoffEntity, HandoffNotificationEntity, PreparationTaskEntity, S3ProfileEntity
 from app.exceptions import BadGatewayError, BadRequestError, ConflictError, ForbiddenError, NotFoundError
-from app.schemas.handoffs import EvaluationUpdate, HandoffRequest, ResolvedInput, S3Input
+from app.schemas.handoffs import MANUAL_REVIEW, EvaluationUpdate, HandoffRequest, ResolvedInput, S3Input
 from app.schemas.preparation import InformationRequest, ResolveInputsRequest
 from app.schemas.preparation_settings import PreparationLimits
 from app.services import handoff_sources, handoffs, preparation, preparation_settings, teams
@@ -76,6 +76,19 @@ class HandoffTests(HandoffFixture, unittest.TestCase):
     def seed(self):
         super().seed()
         self.allow_untested_handoffs()
+
+    def test_engineer_review_inputs_can_be_supplied_later_without_reference_answers(self):
+        preparation_settings.update(self.session, self.admin, PreparationLimits(require_model_validation=True))
+        receipt = self.submit()
+        data = EvaluationUpdate.model_validate({
+            "expected_revision": receipt.task.revision, "dataset": {"profile_id": 1, "path": "prompts"},
+            "acceptance_criteria": MANUAL_REVIEW, "expected_behavior": "Answer the question",
+        })
+        with patch.object(handoff_sources, "resolve", side_effect=self.resolved):
+            updated = handoffs.update_evaluation(self.session, self.submitter, receipt.id, data)
+        self.assertIsNone(updated.baseline)
+        self.assertEqual(updated.task.missing_inputs, [])
+        self.assertEqual(self.claim(updated.task).state, "claimed")
 
     def test_submitter_can_supply_required_tests_later_on_the_same_task(self):
         preparation_settings.update(self.session, self.admin, PreparationLimits(require_model_validation=True))

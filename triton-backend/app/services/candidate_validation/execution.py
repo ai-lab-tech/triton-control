@@ -1,5 +1,6 @@
 """Durable, UID-fenced validation using a dedicated Kubernetes namespace."""
 
+import json
 import os
 from contextlib import closing
 from datetime import timedelta
@@ -58,7 +59,9 @@ def owned(metadata: Any, uid: str, kind: str) -> bool:
     return any(ref.controller and ref.uid == uid and ref.kind == kind for ref in metadata.owner_references or [])
 
 
-def read_result(core: Any, job: Any, namespace: str, manifest: ValidationManifest) -> ValidationReport:
+def read_result(
+    core: Any, job: Any, namespace: str, manifest: ValidationManifest, review_result: dict[str, Any] | None = None
+) -> ValidationReport:
     pods = core.list_namespaced_pod(
         namespace,
         label_selector=f"batch.kubernetes.io/controller-uid={job.metadata.uid}",
@@ -108,6 +111,25 @@ def read_result(core: Any, job: Any, namespace: str, manifest: ValidationManifes
     current = core.read_namespaced_pod(pod.metadata.name, namespace, _request_timeout=TIMEOUT)
     if current.metadata.uid != pod.metadata.uid or len(raw) > MAX_REPORT:
         raise ValueError("Invalid report source or size")
+    examples = None
+    if manifest.expected_outputs.uri == "builtin/engineer-review":
+        document = json.loads(raw)
+        if not isinstance(document, dict):
+            raise ValueError("Invalid review document")
+        if document.get("status") in {"passed", "failed"}:
+            raise ValueError("Only the assigned engineer can decide this review")
+        if document.get("status") == "awaiting_review":
+            examples = document.pop("reviewExamples", None)
+            if (
+                review_result is None
+                or not isinstance(examples, list)
+                or not 1 <= len(examples) <= 100
+                or not isinstance(document.get("engineerReview"), dict)
+                or document["engineerReview"].get("responseDigest") != digest(examples)
+                or any(not isinstance(case, dict) or set(case) != {"input", "answer"} for case in examples)
+            ):
+                raise ValueError("Invalid review responses")
+        raw = json.dumps(document).encode()
     report = load_validation(raw, format="json").document
     if not isinstance(report, ValidationReport):
         raise ValueError("Expected a validation report")
@@ -122,6 +144,8 @@ def read_result(core: Any, job: Any, namespace: str, manifest: ValidationManifes
     ):
         raise MetadataError("report-outside-runner-lifetime")
     check_report(manifest, report)
+    if review_result is not None and examples is not None:
+        review_result["reviewExamples"] = examples
     return report
 
 
@@ -186,14 +210,17 @@ def reconcile(operation: OperationEntity, context: ExecutionContext, core: Any, 
             return ReconcileResult(result=result, retry_after=1)
         if "Complete" in conditions:
             try:
-                report = read_result(core, job, ns, manifest)
+                report = read_result(core, job, ns, manifest, result)
             except ApiException as exc:
                 if exc.status != 404:
                     raise
                 raise MetadataError("completed-runner-evidence-missing") from exc
             result.update(report=report.model_dump(mode="json", by_alias=True), reportDigest=document_digest(report))
             result.update(attest(report))
-            result.update(finishedState="succeeded" if report.status == "passed" else "failed", outcome=report.status)
+            result.update(
+                finishedState="succeeded" if report.status in {"passed", "awaiting_review"} else "failed",
+                outcome=report.status,
+            )
             return ReconcileResult(result=result, retry_after=1)
         return ReconcileResult(result=result)
     approved = approved_binding(core, UUID(operation.target), ns)

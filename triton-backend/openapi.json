@@ -5396,6 +5396,73 @@
         }
       }
     },
+    "/api/preparation-tasks/{task_id}/workspace-validation/{run_id}/review": {
+      "post": {
+        "tags": [
+          "preparation"
+        ],
+        "summary": "Review Model Answer",
+        "operationId": "review_model_answer_api_preparation_tasks__task_id__workspace_validation__run_id__review_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewDecision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/preparation/handoff-submission-policy": {
       "get": {
         "tags": [
@@ -13282,7 +13349,14 @@
             "$ref": "#/components/schemas/S3Input"
           },
           "baseline": {
-            "$ref": "#/components/schemas/S3Input"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/S3Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "acceptance_criteria": {
             "type": "string",
@@ -13308,7 +13382,6 @@
         "required": [
           "expected_revision",
           "dataset",
-          "baseline",
           "acceptance_criteria"
         ],
         "title": "EvaluationUpdate"
@@ -17340,6 +17413,32 @@
           "gpuCount"
         ],
         "title": "Resources"
+      },
+      "ReviewDecision": {
+        "properties": {
+          "identity": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Identity"
+          },
+          "passed": {
+            "type": "boolean",
+            "title": "Passed"
+          },
+          "response_digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Response Digest"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "identity",
+          "passed",
+          "response_digest"
+        ],
+        "title": "ReviewDecision"
       },
       "Rollout": {
         "properties": {

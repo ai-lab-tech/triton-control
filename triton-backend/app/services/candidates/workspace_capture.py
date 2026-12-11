@@ -12,7 +12,7 @@ from app.core.identity import claims_from_user
 from app.exceptions import ConflictError, ForbiddenError, UnprocessableEntityError
 from app.repositories import candidate_imports, handoffs, preparation, s3_profiles, users
 from app.schemas.candidate_import import PreparedImportRequest
-from app.schemas.handoffs import ResolvedInput
+from app.schemas.handoffs import MANUAL_REVIEW, ResolvedInput
 from app.schemas.lineage import Origin
 from app.services import conversion_exports, handoff_sources
 from app.services.builds.contexts_storage import ContextStore, storage
@@ -97,9 +97,12 @@ def capture(session: Session, namespace: str, name: str, token: str, export_id: 
         existing = candidate_imports.find(session, installation, record)
         if existing:
             return {"candidate_digest": existing.candidate_digest}
-        if handoff and handoff.payload["dataset"] and handoff.payload["baseline"]:
+        if handoff and handoff.payload["dataset"] and (handoff.payload["baseline"] or
+                handoff.payload["request"].get("acceptance_criteria") == MANUAL_REVIEW):
             with tempfile.TemporaryDirectory() as directory:
                 for key in ("dataset", "baseline"):
+                    if not handoff.payload[key]:
+                        continue
                     artifact = ResolvedInput.model_validate(handoff.payload[key])
                     path = Path(directory) / key
                     handoff_sources.download(session, artifact, path)

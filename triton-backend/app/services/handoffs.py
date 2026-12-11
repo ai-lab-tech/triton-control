@@ -12,6 +12,7 @@ from app.repositories import handoffs as repository
 from app.repositories import preparation as tasks
 from app.repositories import teams
 from app.schemas.handoffs import (
+    MANUAL_REVIEW,
     EvaluationUpdate,
     HandoffReceipt,
     HandoffRequest,
@@ -77,27 +78,46 @@ def update_evaluation(
     if effective(session).require_model_validation and not passing_criterion(data.acceptance_criteria):
         raise BadRequestError("Enter a passing criterion such as accuracy >= 0.95.")
     dataset = handoff_sources.resolve(session, data.dataset)
-    baseline = handoff_sources.resolve(session, data.baseline)
+    if data.baseline is None and data.acceptance_criteria != MANUAL_REVIEW:
+        raise BadRequestError("Supply the expected results or choose engineer review.")
+    baseline = handoff_sources.resolve(session, data.baseline) if data.baseline else None
     task = tasks.get(session, row.task_id, lock=True)
     session.refresh(task)
     if task.revision != data.expected_revision or task.state == "cancelled":
         raise ConflictError("The task changed. Reload before updating test data.")
     for item in (dataset, baseline):
+        if item is None:
+            continue
         config, bucket, key = handoff_sources.authorize(session, item.source)
         if (config["s3_endpoint"], bucket, key) != (item.endpoint, item.bucket, item.key):
             raise ConflictError("Test data profile changed. Reload and retry.")
     total = sum(item["file"]["size"] for item in row.payload["source"].get("files", [row.payload["source"]]))
-    if total + dataset.file.size + baseline.file.size > effective(session).max_input_gib * 1024**3:
+    if total + dataset.file.size + (baseline.file.size if baseline else 0) > effective(session).max_input_gib * 1024**3:
         raise BadRequestError("Combined inputs exceed the configured workspace input size limit")
-    supplement: dict[str, Any] = {"request": data.model_dump(mode="json", exclude={"expected_revision"}),
-                  "dataset": dataset.model_dump(mode="json"), "baseline": baseline.model_dump(mode="json")}
+    supplement: dict[str, Any] = {
+        "request": data.model_dump(mode="json", exclude={"expected_revision"}),
+        "dataset": dataset.model_dump(mode="json"),
+        "baseline": baseline.model_dump(mode="json") if baseline else None,
+    }
     supplement["request_digest"] = digest({**row.payload["request"], **supplement["request"]})
     repository.save_evaluation(session, handoff_id, supplement)
-    task.missing_inputs = sorted(set(task.missing_inputs) - {"evaluation_dataset", "baseline", "acceptance_criteria"}
-                                 - ({"expected_behavior"} if data.expected_behavior else set()))
+    task.missing_inputs = sorted(
+        set(task.missing_inputs)
+        - {"evaluation_dataset", "baseline", "acceptance_criteria"}
+        - ({"expected_behavior"} if data.expected_behavior else set())
+    )
     task.revision += 1
-    tasks.add_event(session, task, actor, "test_data_updated", {"dataset": dataset.file.digest,
-                    "expected_results": baseline.file.digest, "criteria": data.acceptance_criteria})
+    tasks.add_event(
+        session,
+        task,
+        actor,
+        "test_data_updated",
+        {
+            "dataset": dataset.file.digest,
+            "expected_results": baseline.file.digest if baseline else None,
+            "criteria": data.acceptance_criteria,
+        },
+    )
     session.add(task)
     repository.notify_ready(session, row.id, teams.eligible_user_ids(session, task.assigned_team_id))
     session.commit()

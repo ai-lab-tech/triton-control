@@ -59,6 +59,9 @@ class HandoffRequest(Request):
         return self
 
 
+MANUAL_REVIEW = "human-review == 1"
+
+
 def missing_evaluation_inputs(
     dataset: object | None, baseline: object | None,
     expected_behavior: str | None, acceptance_criteria: str | None,
@@ -67,7 +70,7 @@ def missing_evaluation_inputs(
         name for name, value in (
             ("evaluation_dataset", dataset), ("baseline", baseline),
             ("expected_behavior", expected_behavior), ("acceptance_criteria", acceptance_criteria),
-        ) if value is None
+        ) if value is None and not (name == "baseline" and acceptance_criteria == MANUAL_REVIEW)
     ]
 
 
@@ -93,7 +96,7 @@ def passing_criterion(value: str | None) -> tuple[str, str, str] | None:
 class EvaluationUpdate(Request):
     expected_revision: int = Field(ge=1)
     dataset: S3Input
-    baseline: S3Input
+    baseline: S3Input | None = None
     acceptance_criteria: str = Field(min_length=1, max_length=8000)
     expected_behavior: str | None = Field(default=None, max_length=8000)
 

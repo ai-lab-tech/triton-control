@@ -256,6 +256,10 @@ function registerServingBuild(context, vscode) {
     }
     const model = models.length === 1 ? models[0] : await vscode.window.showQuickPick(models, {title: "Publish model"});
     if (!model) return;
+    if (model.choice.reviewAttempt) {
+      await vscode.window.showInformationMessage("Open this task in Triton Control and review the model answer before publishing.");
+      return;
+    }
     const evidence = validation.attempts?.find(attempt => attempt.id === model.choice.passingAttempt)?.result;
     if (!untested && (!model.choice.passingAttempt || (evidence && !(Date.parse(evidence.envelope?.validUntil) > Date.now())))) {
       const verified = await vscode.window.withProgress({
@@ -277,6 +281,10 @@ function registerServingBuild(context, vscode) {
           const attempt = latest.attempts.find(a => a.id === runId);
           if (!choice || !attempt || ["succeeded", "failed", "cancelled"].includes(attempt.state)) {
             await context.workspaceState.update(stateKey, undefined);
+            if (choice?.reviewAttempt === runId) {
+              await vscode.window.showInformationMessage("Review the model answer in the task before publishing.");
+              return;
+            }
             if (choice?.passingAttempt === runId && attempt?.result.envelope) return choice;
             throw new Error("Publication stopped. Inspect the validation result and the installation's validation signing key.");
           }
@@ -344,7 +352,7 @@ function registerServingBuild(context, vscode) {
     await context.workspaceState.update(stateKey, key);
     const run = await request(connection, route, {method: "POST", body: {identity: chosen.identity}, key});
     await context.workspaceState.update(stateKey, undefined);
-    output.appendLine(`Validation ${run.id}: ${run.state}. Open Validate Model again to inspect the result.`);
+    output.appendLine(`Validation ${run.id}: ${run.state}. Open the task in Triton Control to see the result and review open answers.`);
   }
   const guard = fn => async (...args) => { try { await fn(...args); } catch (error) { await vscode.window.showErrorMessage(error.message); } };
   context.subscriptions.push(output,

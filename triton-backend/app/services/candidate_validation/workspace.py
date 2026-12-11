@@ -1,20 +1,21 @@
 """Resolve the engineer's selection against retained task records before queueing a job."""
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Annotated, Any
 from uuid import UUID
 
 from kubernetes import client  # type: ignore[import-untyped]
 from kubernetes.client.rest import ApiException  # type: ignore[import-untyped]
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, TypeAdapter, ValidationError
 from sqlmodel import Session
 
 from app.core.canonical import digest, inventory_digest
 from app.core.identity import require_user_entity
-from app.exceptions import ConflictError, ServiceUnavailableError
-from app.repositories import engineering_queue, handoffs, operations
+from app.exceptions import ConflictError, ForbiddenError, ServiceUnavailableError
+from app.repositories import engineering_queue, handoffs, operations, preparation
 from app.schemas.candidate_import import ImportedCandidate
-from app.schemas.handoffs import passing_criterion
+from app.schemas.handoffs import MANUAL_REVIEW, passing_criterion
 from app.schemas.lineage import Digest
 from app.schemas.materialization import MaterializerPolicy, StorageBinding
 from app.schemas.operations import OperationResponse
@@ -22,8 +23,9 @@ from app.schemas.serving_metadata import Image, Name, Reference, Resources
 from app.schemas.validation import Criterion, EvaluatorIdentity, HardwareRuntime, ValidationManifest, ValidationReport
 from app.services.builds.access import task_scope
 from app.services.candidate_validation import attempts
+from app.services.candidate_validation.attestation import attest
 from app.services.candidate_validation.execution import approved_binding, validation_namespace
-from app.services.candidate_validation.workload import Inputs
+from app.services.candidate_validation.workload import Inputs, perf_evaluator
 from app.services.handoffs import evaluation_signature
 from app.services.kubernetes_client import api_client
 from app.services.materialization.imports import from_import
@@ -38,8 +40,8 @@ class Evaluation(BaseModel):
     model_config = ConfigDict(extra="forbid")
     label: str = Field(min_length=1, max_length=120)
     image: Image | None = None  # Omit to use successful registry builds of this task.
-    dataset: Reference
-    expected: Reference
+    dataset: Reference | None = None
+    expected: Reference | None = None
     criteria: tuple[Criterion, ...] = Field(min_length=1, max_length=100)
     resources: Resources
     targets: tuple[HardwareRuntime, ...] = Field(min_length=1, max_length=100)
@@ -47,8 +49,8 @@ class Evaluation(BaseModel):
 
 class SharedInputs(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    evaluator: EvaluatorIdentity
-    claim: Name
+    evaluator: EvaluatorIdentity = Field(default_factory=perf_evaluator)
+    claim: Name | None = None
     policy: MaterializerPolicy
     storage: StorageBinding
 
@@ -132,10 +134,14 @@ def available(session: Session, task: UUID, binding: Any) -> tuple[dict[str, Opt
     rows = engineering_queue.candidates(session, task)
     missing = [] if rows else [SELECT_MODEL]
     handoff = next(iter(handoffs.for_tasks(session, [task])), None)
-    if handoff and (not handoff.payload.get("dataset") or not handoff.payload.get("baseline")):
+    manual = bool(handoff and handoff.payload.get("request", {}).get("acceptance_criteria") == MANUAL_REVIEW)
+    keys = ("dataset",) if manual else ("dataset", "baseline")
+    if handoff and any(not handoff.payload.get(key) for key in keys):
+        if manual:
+            return {}, ["Ask the submitter to add test inputs to this handoff."]
         return {}, ["Ask the submitter to add test data and expected outputs to this handoff."]
     if not binding or not binding.immutable:
-        return {}, [*missing, "The installation needs a validation profile with a runtime, evaluator and test inputs."]
+        return {}, [*missing, "Ask an administrator to configure the validation profile for this installation."]
     data = binding.data or {}
     shared = binding.metadata.name == "validation-defaults"
     options: dict[str, Option] = {}
@@ -160,21 +166,44 @@ def available(session: Session, task: UUID, binding: Any) -> tuple[dict[str, Opt
                 payload = handoff.payload
                 attached = imported.source_receipt.get("evaluation", {})
                 if attached.get("signature") != evaluation_signature(payload) or not all(
-                    attached.get(key) and payload.get(key) for key in ("dataset", "baseline")
+                    attached.get(key) and payload.get(key) for key in keys
                 ):
                     stale_evaluation = True
                     continue
                 current_evaluation = True
-                handoff_bytes = sum(payload[key]["file"]["size"] for key in ("dataset", "baseline"))
+                handoff_bytes = sum(payload[key]["file"]["size"] for key in keys)
                 if handoff_bytes > effective(session).max_input_gib * 1024**3:
                     missing = ["The handoff test data exceed the configured preparation limit."]
                     continue
-                inputs = inputs.model_copy(update={
-                    "handoff_input_bytes": handoff_bytes,
-                    "evaluation_keys": {"dataset": attached["dataset"], "expected": attached["baseline"]},
-                })
+                inputs = inputs.model_copy(
+                    update={
+                        "handoff_input_bytes": handoff_bytes,
+                        "evaluation_keys": {
+                            "dataset": attached["dataset"],
+                            **({} if manual else {"expected": attached["baseline"]}),
+                        },
+                    }
+                )
                 configured = []
                 for evaluation in evaluations:
+                    if manual:
+                        inputs = inputs.model_copy(update={"evaluator": perf_evaluator()})
+                        review_criterion = Criterion(
+                            metric="human-review", category="correctness", unit="decision", operator="eq", threshold="1"
+                        )
+                        configured.append(
+                            evaluation.model_copy(
+                                update={
+                                    "label": "Engineer review",
+                                    "criteria": (review_criterion,),
+                                    "dataset": Reference(
+                                        uri=f"handoffs/{task}/dataset", digest=payload["dataset"]["file"]["digest"]
+                                    ),
+                                    "expected": Reference(uri="builtin/engineer-review", digest=digest(MANUAL_REVIEW)),
+                                }
+                            )
+                        )
+                        continue
                     words = passing_criterion(payload["request"].get("acceptance_criteria"))
                     if words is None:
                         missing = ["Use a measurable passing criterion in the handoff, for example accuracy >= 0.95."]
@@ -204,6 +233,19 @@ def available(session: Session, task: UUID, binding: Any) -> tuple[dict[str, Opt
                         )
                     )
             for evaluation in configured:
+                if not evaluation.dataset or not evaluation.expected:
+                    missing = ["Supply the test inputs and expected results for this model."]
+                    continue
+                if inputs.evaluator.code.uri == "builtin/perf_runner.py":
+                    if sum(len(model.versions) for model in imported.models) != 1:
+                        missing = ["Select one model version for the standard test."]
+                        continue
+                    if not manual and any(
+                        (c.metric, c.category, c.unit) != ("accuracy", "correctness", "ratio")
+                        for c in evaluation.criteria
+                    ):
+                        missing = ["The standard test measures accuracy. Choose an accuracy threshold for this task."]
+                        continue
                 for image in [evaluation.image] if evaluation.image else images:
                     manifest = resolve(imported, inputs, evaluation.model_copy(update={"image": image}))
                     if manifest:
@@ -265,21 +307,34 @@ def overview(session: Session, claims: dict[str, Any], task: UUID, *, manual_tes
         }
         missing = [messages[next_action]] if next_action else []
         return {
-            "validationRequired": False, "nextAction": next_action,
+            "validationRequired": False,
+            "nextAction": next_action,
             "untestedChoices": [item.summary(key) for key, item in candidates.items()],
-            "choices": [], "attempts": attempts.history(session, claims, task, 25, 0), "missing": missing,
+            "choices": [],
+            "attempts": attempts.history(session, claims, task, 25, 0),
+            "missing": missing,
         }
     options, missing = choices(session, claims, task)
     history = attempts.history(session, claims, task, 25, 0, identify_manifest=True)
     # Recent history is paged. A selected candidate may have last run much earlier.
     recent_ids = {attempt.id for attempt in history}
     latest = {}
+    reviews = {}
     for row in operations.latest_validation_results(session, task):
         key = "sha256:" + row.payload_hash
-        if key in options and passing_evidence(options[key], dto(row)):
+        if key in options and (getattr(row, "result", {}) or {}).get("outcome") == "awaiting_review":
+            reviews[key] = row.id
+            if row.id not in recent_ids:
+                history.append(dto(row))
+        elif key in options and passing_evidence(options[key], dto(row)):
             latest[key] = row.id
             if row.id not in recent_ids:
                 history.append(dto(row))
+    can_review = False
+    if reviews and not claims.get("token_use") and not claims.get("build_task_id"):
+        assigned = preparation.get(session, task)
+        actor = require_user_entity(session, claims)
+        can_review = assigned.state == "claimed" and assigned.assignee_user_id == actor.id
     next_action = "select_model" if SELECT_MODEL in missing else None
     if missing == [BUILD_IMAGE]:
         next_action = "build_image"
@@ -293,11 +348,94 @@ def overview(session: Session, claims: dict[str, Any], task: UUID, *, manual_tes
                 "candidateDigest": option.candidate,
                 "manifest": option.manifest.model_dump(mode="json", by_alias=True),
                 "passingAttempt": latest.get(key),
+                **({"reviewAttempt": reviews[key], "canReview": can_review} if key in reviews else {}),
             }
             for key, option in options.items()
         ],
         "attempts": history,
     }
+
+
+class ReviewDecision(Selection):
+    passed: StrictBool
+    response_digest: Digest
+
+
+def decide(
+    session: Session, claims: dict[str, Any], task: UUID, run_id: str, decision: ReviewDecision
+) -> OperationResponse:
+    actor = require_user_entity(session, claims)
+    assigned = preparation.get(session, task, lock=True)
+    if (
+        actor.id is None
+        or claims.get("token_use")
+        or claims.get("build_task_id")
+        or assigned.state != "claimed"
+        or assigned.assignee_user_id != actor.id
+    ):
+        raise ForbiddenError("Only the assigned engineer can review this answer")
+    options, _ = choices(session, claims, task)
+    option = options.get(decision.identity)
+    if not option or option.manifest.expected_outputs.uri != "builtin/engineer-review":
+        raise ConflictError("Test inputs changed. Run the current model again.")
+    row = operations.get(session, run_id, lock=True)
+    if (
+        row.target != str(task)
+        or row.kind != operations.VALIDATION_KIND
+        or row.result.get("manifestDigest") != decision.identity
+    ):
+        raise ConflictError("This review belongs to a different validation attempt")
+    if row.state not in {"succeeded", "failed"} or not row.result.get("report"):
+        raise ConflictError("This attempt has no answers to review")
+    report = ValidationReport.model_validate(row.result["report"])
+    if document_digest(report) != row.result.get("reportDigest"):
+        raise ConflictError("This report changed. Refresh the task.")
+    proof = report.engineer_review
+    if (
+        not proof
+        or proof.response_digest != decision.response_digest
+        or digest(row.result.get("reviewExamples")) != decision.response_digest
+    ):
+        raise ConflictError("The answers changed. Refresh the task.")
+    outcome = "passed" if decision.passed else "failed"
+    if report.status == outcome and proof.reviewer_id == actor.id:
+        return dto(row)
+    if (
+        report.status != "awaiting_review"
+        or row.state != "succeeded"
+        or not any(r.id == run_id for r in operations.latest_validation_results(session, task))
+    ):
+        raise ConflictError("This attempt is no longer waiting for review")
+    check_report(option.manifest, report)
+    reviewed = datetime.now(timezone.utc)
+    (criterion,) = option.manifest.criteria
+    final = ValidationReport.model_validate(
+        {
+            **report.model_dump(by_alias=True),
+            "status": outcome,
+            "engineerReview": {"responseDigest": proof.response_digest, "reviewerId": actor.id, "reviewedAt": reviewed},
+            "metrics": [{"criterion": criterion, "value": "1" if decision.passed else "0", "passed": decision.passed}],
+        }
+    )
+    check_report(option.manifest, final)
+    row.state = "succeeded" if decision.passed else "failed"
+    row.updated_at = reviewed.replace(tzinfo=None)
+    row.message = "Model answer accepted" if decision.passed else "Model answer rejected"
+    row.result = {
+        **row.result,
+        "finishedState": row.state,
+        "outcome": outcome,
+        "reportDigest": document_digest(final),
+        "report": final.model_dump(mode="json", by_alias=True),
+        **attest(final),
+    }
+    assigned.revision += 1
+    session.add(assigned)
+    preparation.add_event(session, assigned, actor.id, "model_answer_reviewed", {"attempt": run_id, "outcome": outcome})
+    session.add(row)
+    session.commit()
+    session.refresh(row)
+    return dto(row)
 
 
 def start(session: Session, claims: dict[str, Any], task: UUID, selection: Selection, key: str) -> OperationResponse:

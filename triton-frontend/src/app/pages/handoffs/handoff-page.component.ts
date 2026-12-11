@@ -60,8 +60,12 @@ export class HandoffPageComponent {
   get editingEvaluation() {
     return !!this.originalId && this.route.snapshot.queryParamMap.get("evaluation") === "1";
   }
+  engineerReview = false;
   get missingTests() {
-    return !this.datasetPath.trim() || !this.baselinePath.trim() || !this.criteria.trim();
+    return (
+      !this.datasetPath.trim() ||
+      (!this.engineerReview && (!this.baselinePath.trim() || !this.criteria.trim()))
+    );
   }
   readonly requireS3Versioning = signal(true);
   readonly receipt = signal<HandoffReceipt | null>(null);
@@ -85,11 +89,11 @@ export class HandoffPageComponent {
   readonly evaluationHelp = {
     dataset: {
       label: "Evaluation dataset",
-      text: "Enter the S3 path to a file containing representative inputs the model will be tested with.",
+      text: 'For the standard test, put representative inputs in a JSON file on S3, e.g. {"data":[{"X":[3]}]}. Use your model\'s input names.',
     },
     baseline: {
       label: "Baseline",
-      text: "Enter the S3 path to a file containing reference outputs or measurements for comparison. These can come from an existing model or from reviewed expected results.",
+      text: 'For the standard test, put expected outputs in the same order in a JSON file on S3, e.g. {"validation_data":[{"Y":[6]}]}. For text, use {"Y":{"contains":"Paris"}}. For numbers, use {"Y":{"values":[6],"absoluteTolerance":0.1}}. Replace Y with your output name.',
     },
     behavior: {
       label: "Expected behavior",
@@ -97,7 +101,7 @@ export class HandoffPageComponent {
     },
     criteria: {
       label: "Acceptance criteria",
-      text: "Enter a metric measured by your evaluator, a comparison and a threshold, for example accuracy >= 0.95.",
+      text: "For example, accuracy >= 0.95 requires 95% of the test cases to match their expected outputs.",
     },
   };
   readonly openHelp = signal<keyof HandoffPageComponent["evaluationHelp"] | null>(null);
@@ -143,6 +147,7 @@ export class HandoffPageComponent {
           this.selectedVersion = "";
           this.original.set(null);
           this.title = this.sourcePath = this.datasetPath = this.baselinePath = "";
+          this.engineerReview = false;
           this.expectedBehavior = this.criteria = this.previousHandoffId = "";
           this.profileId = this.datasetProfileId = this.baselineProfileId = null;
           this.sourceKind = "s3";
@@ -206,7 +211,8 @@ export class HandoffPageComponent {
         this.baselinePath = request.baseline?.path ?? "";
         this.baselineProfileId = request.baseline?.profile_id ?? null;
         this.expectedBehavior = request.expected_behavior ?? "";
-        this.criteria = request.acceptance_criteria ?? "";
+        this.engineerReview = request.acceptance_criteria === "human-review == 1";
+        this.criteria = this.engineerReview ? "" : (request.acceptance_criteria ?? "");
         this.revision = `revision-${this.submissionId}`;
       }
     } catch (error) {
@@ -281,7 +287,7 @@ export class HandoffPageComponent {
     const selected = [
       this.editingEvaluation ? null : this.profileId,
       this.datasetPath.trim() ? this.datasetProfileId : null,
-      this.baselinePath.trim() ? this.baselineProfileId : null,
+      !this.engineerReview && this.baselinePath.trim() ? this.baselineProfileId : null,
     ];
     return selected.some(
       (id) => id !== null && !this.profiles().some((profile) => profile.id === id),
@@ -444,16 +450,17 @@ export class HandoffPageComponent {
             original?.dataset,
           )
         : null,
-      baseline: this.baselinePath.trim()
-        ? this.objectInput(
-            this.baselinePath,
-            this.baselineProfileId ?? profileId,
-            previous?.baseline,
-            original?.baseline,
-          )
-        : null,
+      baseline:
+        !this.engineerReview && this.baselinePath.trim()
+          ? this.objectInput(
+              this.baselinePath,
+              this.baselineProfileId ?? profileId,
+              previous?.baseline,
+              original?.baseline,
+            )
+          : null,
       expected_behavior: this.expectedBehavior.trim() || null,
-      acceptance_criteria: this.criteria.trim() || null,
+      acceptance_criteria: this.engineerReview ? "human-review == 1" : this.criteria.trim() || null,
     };
     this.busy.set(true);
     this.error.set("");

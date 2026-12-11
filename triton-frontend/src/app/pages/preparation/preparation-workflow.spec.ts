@@ -431,6 +431,58 @@ describe("Engineering preparation workflow", () => {
     );
     fixture.destroy();
   });
+  it("shows the captured answer and submits the engineer's decision", async () => {
+    const fixture = TestBed.createComponent(PreparationDetailComponent);
+    await finishDetailLoad({
+      ...entry,
+      actions: { ...entry.actions, read_validation: true, submit_validation: true },
+    });
+    const url = "/api/preparation-tasks/task-1/workspace-validation";
+    const choice = {
+      identity: "selection",
+      candidateDigest: "sha256:model",
+      label: "Engineer review",
+      reviewAttempt: "run",
+      canReview: true,
+      manifest: {
+        image: "image",
+        expectedOutputs: { uri: "builtin/engineer-review" },
+        startup: { models: [] },
+      },
+    };
+    const run = {
+      id: "run",
+      state: "succeeded",
+      result: {
+        outcome: "awaiting_review",
+        manifestDigest: "selection",
+        reviewExamples: [{ input: { prompt: ["Say hello"] }, answer: { text: "Hello!" } }],
+        report: { engineerReview: { responseDigest: "response" } },
+      },
+    };
+    const refresh = fixture.componentInstance.checkValidation();
+    http.expectOne(url).flush({ choices: [choice], attempts: [run], missing: [] });
+    await refresh;
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain("Say hello");
+    expect(fixture.nativeElement.textContent).toContain("Hello!");
+    const buttons: HTMLButtonElement[] = Array.from(
+      fixture.nativeElement.querySelectorAll("button"),
+    );
+    buttons.find((button) => button.textContent?.trim() === "Passed")!.click();
+    const post = http.expectOne(url + "/run/review");
+    expect(post.request.body).toEqual({
+      identity: "selection",
+      response_digest: "response",
+      passed: true,
+    });
+    post.flush({});
+    await Promise.resolve();
+    await Promise.resolve();
+    http.expectOne(url).flush({ choices: [], attempts: [], missing: [] });
+    await fixture.whenStable();
+    fixture.destroy();
+  });
   it("shows why an assigned handoff cannot open its workspace with outstanding task inputs", async () => {
     // Arrange
     const fixture = TestBed.createComponent(PreparationDetailComponent);

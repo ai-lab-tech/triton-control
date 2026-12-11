@@ -142,8 +142,19 @@
           }
           @if (validation(); as state) {
             @if (
+              state.validationRequired === false && !optionalTests && item.actions.submit_validation
+            ) {
+              <button
+                mat-stroked-button
+                type="button"
+                (click)="optionalTests = true; checkValidation()"
+              >
+                Open optional tests
+              </button>
+            }
+            @if (
               (!item.published_release || item.release_current === false) &&
-              state.validationRequired !== false
+              (state.validationRequired !== false || optionalTests)
             ) {
               @if (state.choices.length) {
                 <label>
@@ -172,16 +183,45 @@
                       <p>
                         Runtime image <code>{{ choice.manifest.image }}</code>
                       </p>
-                      <p>
-                        Dataset <code>{{ choice.manifest.dataset.uri }}</code> · Expected outputs
-                        <code>{{ choice.manifest.expectedOutputs.uri }}</code>
-                      </p>
-                      @for (criterion of choice.manifest.criteria; track criterion.metric) {
-                        <p class="criterion-line">
-                          {{ criterion.metric }} {{ criterion.operator }}
-                          {{ criterion.threshold }}
-                          {{ criterion.unit }}
+                      @if (pendingReview(); as review) {
+                        <h3>Review model answers</h3>
+                        @for (example of review.examples; track $index) {
+                          <strong>Test input</strong>
+                          <pre>{{ reviewText(example.input) }}</pre>
+                          <strong>Model answer</strong>
+                          <pre>{{ reviewText(example.answer) }}</pre>
+                        }
+                        @if (choice.canReview) {
+                          <button
+                            mat-flat-button
+                            type="button"
+                            [disabled]="validating()"
+                            (click)="decideReview(true)"
+                          >
+                            Passed
+                          </button>
+                          <button
+                            mat-stroked-button
+                            type="button"
+                            [disabled]="validating()"
+                            (click)="decideReview(false)"
+                          >
+                            Failed
+                          </button>
+                        }
+                      }
+                      @if (choice.manifest.expectedOutputs.uri !== "builtin/engineer-review") {
+                        <p>
+                          Dataset <code>{{ choice.manifest.dataset.uri }}</code> · Expected outputs
+                          <code>{{ choice.manifest.expectedOutputs.uri }}</code>
                         </p>
+                        @for (criterion of choice.manifest.criteria; track criterion.metric) {
+                          <p class="criterion-line">
+                            {{ criterion.metric }} {{ criterion.operator }}
+                            {{ criterion.threshold }}
+                            {{ criterion.unit }}
+                          </p>
+                        }
                       }
                       @if (choice.passingAttempt) {
                         <details>
@@ -196,7 +236,7 @@
                     </div>
                   }
                 }
-                @if (item.actions.submit_validation) {
+                @if (item.actions.submit_validation && !pendingReview()) {
                   <div class="section-actions">
                     <button
                       mat-flat-button
@@ -213,7 +253,12 @@
               @for (run of state.attempts; track run.id) {
                 <details class="attempt-disclosure">
                   <summary class="app-disclosure">
-                    {{ run.state }} · {{ run.id }}
+                    {{
+                      run.result["outcome"] === "awaiting_review"
+                        ? "Awaiting review"
+                        : run.result["outcome"] || run.state
+                    }}
+                    · {{ run.id }}
                     @if (
                       run.result["manifestDigest"] &&
                       run.result["manifestDigest"] !== selectedValidation
