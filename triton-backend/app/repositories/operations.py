@@ -136,6 +136,14 @@ def validation_attempts(session: Session, task_id: UUID, limit: int, offset: int
                              .limit(limit).offset(offset)).all())
 
 
+def latest_candidate_validation(session: Session, task_id: UUID, candidate_digest: str) -> OperationEntity | None:
+    startup_uri = f"candidates/{candidate_digest[7:]}/startup.json"
+    return session.exec(select(OperationEntity).where(
+        OperationEntity.kind == VALIDATION_KIND, OperationEntity.target == str(task_id),
+        OperationEntity.payload["startup"]["configuration"]["uri"].as_string() == startup_uri,
+    ).order_by(col(OperationEntity.created_at).desc(), col(OperationEntity.id).desc()).limit(1)).first()
+
+
 def latest_validation_results(session: Session, task_id: UUID) -> list[OperationEntity]:
     """Return at most one successful row per manifest, only when its newest attempt passed."""
     ranked = select(OperationEntity.id, func.row_number().over(

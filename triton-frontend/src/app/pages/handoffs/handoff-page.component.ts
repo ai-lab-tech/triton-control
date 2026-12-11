@@ -1,3 +1,4 @@
+import { waitingForTestData } from "../preparation/preparation-api.service";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { Component, DestroyRef, inject, signal } from "@angular/core";
@@ -53,7 +54,15 @@ export class HandoffPageComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly document = inject(DOCUMENT);
   readonly canSubmit = inject(AuthStore).canWriteInstances;
+  readonly waitingForTestData = waitingForTestData;
   readonly profiles = signal<SourceProfile[]>([]);
+  readonly validationRequired = signal(false);
+  get editingEvaluation() {
+    return !!this.originalId && this.route.snapshot.queryParamMap.get("evaluation") === "1";
+  }
+  get missingTests() {
+    return !this.datasetPath.trim() || !this.baselinePath.trim() || !this.criteria.trim();
+  }
   readonly requireS3Versioning = signal(true);
   readonly receipt = signal<HandoffReceipt | null>(null);
   readonly busy = signal(false);
@@ -88,7 +97,7 @@ export class HandoffPageComponent {
     },
     criteria: {
       label: "Acceptance criteria",
-      text: "Define what counts as passing. Include measurable thresholds or allowed differences where relevant.",
+      text: "Enter a metric measured by your evaluator, a comparison and a threshold, for example accuracy >= 0.95.",
     },
   };
   readonly openHelp = signal<keyof HandoffPageComponent["evaluationHelp"] | null>(null);
@@ -173,6 +182,7 @@ export class HandoffPageComponent {
         }),
       );
       if (this.destroyed || generation !== this.draftGeneration) return;
+      this.validationRequired.set(policy.require_model_validation);
       this.requireS3Versioning.set(policy.require_s3_versioning);
       this.profiles.set(profiles);
       if (serving) {
@@ -269,7 +279,7 @@ export class HandoffPageComponent {
   unavailableRevisionProfile(): boolean {
     if (!this.original()) return false;
     const selected = [
-      this.profileId,
+      this.editingEvaluation ? null : this.profileId,
       this.datasetPath.trim() ? this.datasetProfileId : null,
       this.baselinePath.trim() ? this.baselineProfileId : null,
     ];
@@ -285,7 +295,11 @@ export class HandoffPageComponent {
     captured: ResolvedInput | null | undefined,
   ): SourceInput {
     const input: SourceInput = { kind: "s3", profile_id: profileId, path: path.trim() };
-    if (previous?.profile_id === profileId && previous.path === input.path) {
+    if (
+      !this.editingEvaluation &&
+      previous?.profile_id === profileId &&
+      previous.path === input.path
+    ) {
       input.version_id = captured?.version_id ?? previous.version_id;
       input.expected_digest = captured?.file.digest ?? previous.expected_digest;
     }
@@ -444,6 +458,15 @@ export class HandoffPageComponent {
     this.busy.set(true);
     this.error.set("");
     try {
+      if (this.editingEvaluation && original) {
+        if (original.task.revision === undefined)
+          throw new Error("Reload the handoff before updating test data.");
+        const updated = await firstValueFrom(
+          this.api.updateEvaluation(original.id, original.task.revision, draft),
+        );
+        await this.router.navigate(["/preparation/handoffs", updated.id]);
+        return;
+      }
       const operation = await firstValueFrom(this.api.submit(draft, this.submissionId));
       this.capture.set(operation);
       await this.router.navigate([], {

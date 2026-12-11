@@ -40,10 +40,13 @@ describe("HandoffPageComponent", () => {
     requireS3Versioning = true,
     previous = "",
     instance = "",
+    evaluation = false,
   ) {
     params = new BehaviorSubject(convertToParamMap(id ? { handoffId: id } : {}));
     query = new BehaviorSubject(
-      convertToParamMap(previous ? { previous } : instance ? { instance } : {}),
+      convertToParamMap(
+        previous ? { previous, evaluation: evaluation ? "1" : "" } : instance ? { instance } : {},
+      ),
     );
     await TestBed.configureTestingModule({
       imports: [HandoffPageComponent],
@@ -58,7 +61,11 @@ describe("HandoffPageComponent", () => {
             paramMap: params.asObservable(),
             snapshot: {
               queryParamMap: convertToParamMap(
-                previous ? { previous } : instance ? { instance } : {},
+                previous
+                  ? { previous, evaluation: evaluation ? "1" : "" }
+                  : instance
+                    ? { instance }
+                    : {},
               ),
             },
           },
@@ -170,7 +177,7 @@ describe("HandoffPageComponent", () => {
       ["dataset", "Evaluation dataset", "representative inputs"],
       ["baseline", "Baseline", "reference outputs or measurements"],
       ["behavior", "Expected behavior", "important edge cases"],
-      ["criteria", "Acceptance criteria", "measurable thresholds"],
+      ["criteria", "Acceptance criteria", "accuracy >= 0.95"],
     ];
 
     for (const [name, label, expected] of fields) {
@@ -272,6 +279,34 @@ describe("HandoffPageComponent", () => {
     expect(navigate).toHaveBeenCalledWith(["/preparation/handoffs", "receipt-new"]);
   });
 
+  it("adds test data to the existing handoff and keeps the model source fixed", async () => {
+    const fixture = await setup(null, "member", true, receipt.id, "", true);
+    http
+      .expectOne("/api/s3-profiles")
+      .flush([{ id: 1, name: "Models", bucket: "models", prefix: "" }]);
+    http.expectOne("/api/preparation/handoffs/receipt-1").flush({
+      ...receipt,
+      task: { ...receipt.task, revision: 3 },
+      request: { ...receipt.request, source: { kind: "s3", profile_id: 1, path: "iris.onnx" } },
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[name="source"]')).toBeNull();
+    const page = fixture.componentInstance;
+    page.datasetPath = "inputs.json";
+    page.baselinePath = "outputs.json";
+    page.criteria = "accuracy >= 0.95";
+    const navigate = spyOn(TestBed.inject(Router), "navigate").and.resolveTo(true);
+    const saved = page.submit();
+    const put = http.expectOne("/api/preparation/handoffs/receipt-1/evaluation");
+    expect(put.request.method).toBe("PUT");
+    expect(put.request.body.expected_revision).toBe(3);
+    expect(put.request.body.dataset.path).toBe("inputs.json");
+    put.flush(receipt);
+    await saved;
+    expect(navigate).toHaveBeenCalledWith(["/preparation/handoffs", receipt.id]);
+  });
+
   it("blocks submission and offers retry if the linked handoff cannot be loaded", async () => {
     // Arrange
     const fixture = await setup(null, "member", true, receipt.id);
@@ -313,7 +348,7 @@ describe("HandoffPageComponent", () => {
     await fixture.whenStable();
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain("Submit model for preparation");
-    expect(fixture.nativeElement.textContent).toContain("installation’s engineering group");
+    expect(fixture.nativeElement.textContent).toContain("Submit to engineering");
     expect(fixture.nativeElement.querySelector('[name="team"]')).toBeNull();
   });
   it("submits one capture from the rendered handoff form", async () => {

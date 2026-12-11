@@ -1,9 +1,11 @@
 """A task publication consumes a retained validation result and returns a pinned release."""
 
+import hashlib
 import json
 import os
 import unittest
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
@@ -61,6 +63,139 @@ class PublicationSourceTests(unittest.TestCase):
 
 @unittest.skipUnless(ENDPOINT, "requires disposable versioned S3")
 class WorkspacePublication(CandidateFixture, unittest.TestCase):
+    def test_late_handoff_data_is_bound_to_the_selected_workspace_folder(self):
+        from app.schemas.handoffs import EvaluationUpdate, HandoffRequest
+        from app.services import conversion_exports, handoffs
+        from app.services.candidate_validation.workspace import available
+        from app.services.candidates.workspace_capture import capture
+
+        self.enterContext(patch.dict(os.environ, S3_SECRET_ENCRYPTION_KEY="workspace-test"))
+        client = boto3.client(
+            "s3",
+            endpoint_url=ENDPOINT,
+            region_name="us-east-1",
+            aws_access_key_id="candidate_test",
+            aws_secret_access_key="candidate_test_password",
+        )
+        self.addCleanup(client.close)
+        bucket = "workspace-" + uuid4().hex
+        client.create_bucket(Bucket=bucket)
+        client.put_bucket_versioning(Bucket=bucket, VersioningConfiguration={"Status": "Enabled"})
+        profile = S3ProfileEntity(
+            name="workspace",
+            owner_user_id=1,
+            endpoint=ENDPOINT,
+            bucket=bucket,
+            force_path_style=True,
+            access_key="candidate_test",
+            secret_key_enc=encrypt_secret("candidate_test_password"),
+        )
+        self.session.add(profile)
+        self.session.commit()
+        for key in ("model", "tests", "answers"):
+            client.put_object(Bucket=bucket, Key=key, Body=key.encode())
+        receipt = handoffs.submit(
+            self.session,
+            self.other,
+            HandoffRequest.model_validate(
+                {
+                    "origin": {"installation_id": "dev", "record_id": "iris"},
+                    "revision": "1",
+                    "title": "Iris",
+                    "source": {"profile_id": profile.id, "path": "model"},
+                }
+            ),
+        )
+        reference, defaults = bound_manifest()
+        metric = next(c.metric for c in reference.criteria if c.category == "correctness")
+
+        def update():
+            task = preparation.get_task(self.session, self.other, receipt.task.id)
+            return handoffs.update_evaluation(
+                self.session,
+                self.other,
+                receipt.id,
+                EvaluationUpdate.model_validate(
+                    {
+                        "expected_revision": task.revision,
+                        "dataset": {"profile_id": profile.id, "path": "tests"},
+                        "baseline": {"profile_id": profile.id, "path": "answers"},
+                        "acceptance_criteria": metric + " >= 0.9",
+                    }
+                ),
+            )
+
+        updated = update()
+        task = preparation.claim(
+            self.session, self.engineer, receipt.task.id, TaskRevision(expected_revision=updated.task.revision)
+        )
+        prefix = "task-conversions/" + str(task.id) + "/" + uuid4().hex
+        objects = []
+        for path in self.source.rglob("*"):
+            if path.is_file():
+                data = path.read_bytes()
+                key = prefix + "/" + path.relative_to(self.source).as_posix()
+                version = client.put_object(Bucket=bucket, Key=key, Body=data)["VersionId"]
+                objects.append(
+                    {"key": key, "version_id": version, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+                )
+        saved = {
+            "workspace": "ws",
+            "namespace": "dev",
+            "directory": "iris",
+            "profile_id": profile.id,
+            "prefix": prefix,
+            "endpoint": ENDPOINT,
+            "bucket": bucket,
+            "objects": objects,
+        }
+        self.enterContext(
+            patch.object(
+                conversion_exports,
+                "_workspace_task",
+                return_value=(SimpleNamespace(owner_user_id=2, image="registry/triton:26.06-py3"), task.id),
+            )
+        )
+        self.enterContext(patch.object(conversion_exports, "saved_receipt", return_value=saved))
+        store = defaults.storage.model_copy(
+            update={"bucket": bucket, "prefix": "", "endpoint": ENDPOINT, "allow_http": True}
+        )
+        shared = SharedInputs(evaluator=defaults.evaluator, claim=defaults.claim, policy=defaults.policy, storage=store)
+        evaluation = Evaluation(
+            label="iris",
+            image=reference.image,
+            dataset=reference.dataset,
+            expected=reference.expected_outputs,
+            criteria=reference.criteria,
+            resources=reference.startup.resources_per_replica,
+            targets=reference.supported_targets,
+        )
+        binding = SimpleNamespace(
+            immutable=True,
+            metadata=SimpleNamespace(name="validation-defaults"),
+            data={
+                "inputs.json": shared.model_dump_json(by_alias=True),
+                "evaluations.json": "[" + evaluation.model_dump_json(by_alias=True) + "]",
+            },
+        )
+        export_id = uuid4()
+        first = capture(self.session, "dev", "ws", "token", export_id)
+        self.assertEqual(first, capture(self.session, "dev", "ws", "token", export_id))
+        options, missing = available(self.session, task.id, binding)
+        self.assertFalse(missing)
+        selected = next(iter(options.values()))
+        self.assertEqual(selected.candidate, first["candidate_digest"])
+        self.assertEqual(selected.manifest.dataset.digest, updated.dataset.file.digest)
+        self.assertEqual(
+            client.get_object(Bucket=bucket, Key=selected.inputs.evaluation_keys["expected"])["Body"].read(), b"answers"
+        )
+        client.put_object(Bucket=bucket, Key="answers", Body=b"changed answers")
+        update()
+        self.assertFalse(available(self.session, task.id, binding)[0])
+        second = capture(self.session, "dev", "ws", "token", export_id)
+        self.assertNotEqual(first, second)
+        self.assertTrue(set(options).isdisjoint(available(self.session, task.id, binding)[0]))
+
     def test_publishes_tested_bytes_and_reopens_same_receipt(self):
         self.check_publication(require_versions=True)
 

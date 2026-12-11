@@ -9,7 +9,13 @@ from sqlmodel import Session
 from app.api.errors import translate_app_errors
 from app.core.security import get_claims
 from app.db.database import get_session
-from app.schemas.handoffs import HandoffReceipt, HandoffRequest, HandoffSubmissionPolicy, NotificationDTO
+from app.schemas.handoffs import (
+    EvaluationUpdate,
+    HandoffReceipt,
+    HandoffRequest,
+    HandoffSubmissionPolicy,
+    NotificationDTO,
+)
 from app.schemas.operations import OperationResponse
 from app.services import handoff_capture, handoffs
 
@@ -44,6 +50,13 @@ def get(
     handoff_id: UUID, session: Session = Depends(get_session), claims: dict[str, Any] = Depends(get_claims)
 ) -> HandoffReceipt:
     return handoffs.get(session, claims, handoff_id)
+
+
+@router.put("/handoffs/{handoff_id}/evaluation", response_model=HandoffReceipt)
+@translate_app_errors
+def update_evaluation(handoff_id: UUID, request: EvaluationUpdate, session: Session = Depends(get_session),
+                      claims: dict[str, Any] = Depends(get_claims)) -> HandoffReceipt:
+    return handoffs.update_evaluation(session, claims, handoff_id, request)
 
 
 @router.get("/notifications", response_model=list[NotificationDTO])

@@ -2,7 +2,7 @@
   "name": "triton-control-deploy",
   "displayName": "Triton Control Deploy",
   "description": "Browse S3 profiles and upload workspace files and folders with drag and drop; deploy Triton model repositories.",
-  "version": "0.4.18",
+  "version": "0.4.19",
   "publisher": "triton-control",
   "engines": {
     "vscode": "^1.92.0"
@@ -276,6 +276,11 @@
         }
       ],
       "explorer/context": [
+        {
+          "command": "tritonControl.validateModel",
+          "when": "tritonControl.taskWorkspace && explorerResourceIsFolder && (resourceScheme == file || resourceScheme == vscode-remote) && resourcePath =~ /^\\/workspace\\/conversion\\/[^\\/]+$/",
+          "group": "navigation@91"
+        },
         {
           "command": "tritonControl.publishModel",
           "when": "tritonControl.taskWorkspace && explorerResourceIsFolder && (resourceScheme == file || resourceScheme == vscode-remote) && resourcePath =~ /^\\/workspace\\/conversion\\/[^\\/]+$/",

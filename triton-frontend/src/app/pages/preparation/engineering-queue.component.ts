@@ -3,7 +3,7 @@ import { DatePipe } from "@angular/common";
 import { RouterLink } from "@angular/router";
 import { MatButtonModule } from "@angular/material/button";
 import { firstValueFrom } from "rxjs";
-import { PreparationApiService, QueueEntry } from "./preparation-api.service";
+import { PreparationApiService, QueueEntry, waitingForTestData } from "./preparation-api.service";
 import { AuthStore } from "../../shared/auth/auth.store";
 import { mapApiErrorMessage } from "../../shared/api-error-message";
 
@@ -240,6 +240,7 @@ export class EngineeringQueueComponent {
     );
   }
   status(entry: QueueEntry) {
+    if (entry.source.handoff_id && waitingForTestData(entry.task)) return "Waiting for test data";
     return (
       (
         {

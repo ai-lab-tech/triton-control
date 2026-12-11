@@ -12,8 +12,9 @@ from sqlmodel import Session
 from app.core.canonical import digest, inventory_digest
 from app.core.identity import require_user_entity
 from app.exceptions import ConflictError, ServiceUnavailableError
-from app.repositories import builds, engineering_queue, operations
+from app.repositories import builds, engineering_queue, handoffs, operations
 from app.schemas.candidate_import import ImportedCandidate
+from app.schemas.handoffs import passing_criterion
 from app.schemas.lineage import Digest
 from app.schemas.materialization import MaterializerPolicy, StorageBinding
 from app.schemas.operations import OperationResponse
@@ -23,6 +24,7 @@ from app.services.builds.access import task_scope
 from app.services.candidate_validation import attempts
 from app.services.candidate_validation.execution import approved_binding, validation_namespace
 from app.services.candidate_validation.workload import Inputs
+from app.services.handoffs import evaluation_signature
 from app.services.kubernetes_client import api_client
 from app.services.materialization.imports import from_import
 from app.services.operations import dto, service
@@ -123,7 +125,8 @@ def resolve(imported: ImportedCandidate, inputs: Inputs, evaluation: Evaluation)
 
 def available(session: Session, task: UUID, binding: Any) -> tuple[dict[str, Option], list[str]]:
     rows = engineering_queue.candidates(session, task)
-    missing = [] if rows else ["Testing this folder is not available yet."]
+    missing = [] if rows else ["Right-click the model folder under Conversion and choose Validate Model."]
+    handoff = next(iter(handoffs.for_tasks(session, [task])), None)
     if not binding or not binding.immutable:
         return {}, [*missing, "The installation needs a validation profile with a runtime, evaluator and test inputs."]
     data = binding.data or {}
@@ -143,7 +146,49 @@ def available(session: Session, task: UUID, binding: Any) -> tuple[dict[str, Opt
             inputs = defaults.for_candidate(imported) if defaults else scoped
             if inputs is None:
                 continue
-            for evaluation in evaluations:
+            configured = evaluations
+            if handoff:
+                payload = handoff.payload
+                attached = imported.source_receipt.get("evaluation", {})
+                if attached.get("signature") != evaluation_signature(payload) or not all(
+                    attached.get(key) and payload.get(key) for key in ("dataset", "baseline")
+                ):
+                    missing = ["Right-click the folder and choose Validate Model to use the current handoff test data."]
+                    continue
+                inputs = inputs.model_copy(
+                    update={"evaluation_keys": {"dataset": attached["dataset"], "expected": attached["baseline"]}}
+                )
+                configured = []
+                for evaluation in evaluations:
+                    words = passing_criterion(payload["request"].get("acceptance_criteria"))
+                    if words is None:
+                        missing = ["Use a measurable passing criterion in the handoff, for example accuracy >= 0.95."]
+                        continue
+                    criterion = next(
+                        (c for c in evaluation.criteria if c.metric == words[0] and c.category == "correctness"), None
+                    )
+                    if criterion is None:
+                        missing = ["The configured evaluator does not measure the handoff's requested metric."]
+                        continue
+                    threshold = Criterion.model_validate(
+                        {**criterion.model_dump(by_alias=True), "operator": words[1], "threshold": words[2]}
+                    )
+                    configured.append(
+                        evaluation.model_copy(
+                            update={
+                                "dataset": Reference(
+                                    uri=f"handoffs/{task}/dataset", digest=payload["dataset"]["file"]["digest"]
+                                ),
+                                "expected": Reference(
+                                    uri=f"handoffs/{task}/expected", digest=payload["baseline"]["file"]["digest"]
+                                ),
+                                "criteria": tuple(
+                                    threshold if c.metric == criterion.metric else c for c in evaluation.criteria
+                                ),
+                            }
+                        )
+                    )
+            for evaluation in configured:
                 for image in [evaluation.image] if evaluation.image else images:
                     manifest = resolve(imported, inputs, evaluation.model_copy(update={"image": image}))
                     if manifest:
@@ -156,9 +201,9 @@ def available(session: Session, task: UUID, binding: Any) -> tuple[dict[str, Opt
         missing.append("The validation profile needs a dataset, expected outputs and correctness criteria.")
     elif not images and all(e.image is None for e in evaluations):
         missing.append("Build a serving image and push it to the configured registry for this task.")
-    elif rows and not options:
+    elif rows and not options and not missing:
         missing.append("Save the candidate in the versioned S3 repository configured for validation.")
-    return options, missing
+    return options, [] if options else missing
 
 
 def choices(session: Session, claims: dict[str, Any], task: UUID) -> tuple[dict[str, Option], list[str]]:
@@ -202,7 +247,7 @@ def overview(session: Session, claims: dict[str, Any], task: UUID, *, manual_tes
             "choices": [], "attempts": attempts.history(session, claims, task, 25, 0), "missing": missing,
         }
     options, missing = choices(session, claims, task)
-    history = attempts.history(session, claims, task, 25, 0)
+    history = attempts.history(session, claims, task, 25, 0, identify_manifest=True)
     # Recent history is paged. A selected candidate may have last run much earlier.
     recent_ids = {attempt.id for attempt in history}
     latest = {}

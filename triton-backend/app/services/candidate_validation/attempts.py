@@ -28,7 +28,13 @@ def submit(
 
 
 def history(
-    session: Session, claims: dict[str, Any], task_id: UUID, limit: int, offset: int
+    session: Session, claims: dict[str, Any], task_id: UUID, limit: int, offset: int, *, identify_manifest: bool = False
 ) -> list[OperationResponse]:
     service.authorize(session, require_user_entity(session, claims), operations.VALIDATION_KIND, str(task_id), "read")
-    return [dto(row) for row in operations.validation_attempts(session, task_id, limit, offset)]
+    result = []
+    for row in operations.validation_attempts(session, task_id, limit, offset):
+        attempt = dto(row)
+        if identify_manifest:
+            attempt.result = {"manifestDigest": "sha256:" + row.payload_hash, **attempt.result}
+        result.append(attempt)
+    return result

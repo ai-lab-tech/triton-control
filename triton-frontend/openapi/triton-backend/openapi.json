@@ -5573,6 +5573,64 @@
         }
       }
     },
+    "/api/preparation/handoffs/{handoff_id}/evaluation": {
+      "put": {
+        "tags": [
+          "handoffs"
+        ],
+        "summary": "Update Evaluation",
+        "operationId": "update_evaluation_api_preparation_handoffs__handoff_id__evaluation_put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "handoff_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Handoff Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluationUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HandoffReceipt"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/preparation/notifications": {
       "get": {
         "tags": [
@@ -13202,6 +13260,48 @@
         ],
         "title": "ErrorEventDTO"
       },
+      "EvaluationUpdate": {
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Revision"
+          },
+          "dataset": {
+            "$ref": "#/components/schemas/S3Input"
+          },
+          "baseline": {
+            "$ref": "#/components/schemas/S3Input"
+          },
+          "acceptance_criteria": {
+            "type": "string",
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Acceptance Criteria"
+          },
+          "expected_behavior": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 8000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Behavior"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_revision",
+          "dataset",
+          "baseline",
+          "acceptance_criteria"
+        ],
+        "title": "EvaluationUpdate"
+      },
       "EvaluatorIdentity": {
         "properties": {
           "name": {
@@ -13841,6 +13941,11 @@
       },
       "HandoffReceipt": {
         "properties": {
+          "can_update_test_data": {
+            "type": "boolean",
+            "title": "Can Update Test Data",
+            "default": false
+          },
           "schema_version": {
             "type": "integer",
             "const": 1,
@@ -14033,6 +14138,11 @@
       },
       "HandoffSubmissionPolicy": {
         "properties": {
+          "require_model_validation": {
+            "type": "boolean",
+            "title": "Require Model Validation",
+            "default": true
+          },
           "require_s3_versioning": {
             "type": "boolean",
             "title": "Require S3 Versioning"
@@ -18825,6 +18935,38 @@
           },
           "actions": {
             "$ref": "#/components/schemas/TaskActions"
+          },
+          "last_test_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Test State"
+          },
+          "test_valid_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Test Valid Until"
+          },
+          "release_current": {
+            "type": "boolean",
+            "title": "Release Current",
+            "default": true
+          },
+          "validation_required": {
+            "type": "boolean",
+            "title": "Validation Required",
+            "default": true
           },
           "published_release": {
             "anyOf": [

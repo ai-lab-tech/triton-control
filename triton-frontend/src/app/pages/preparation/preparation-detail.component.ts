@@ -1,6 +1,14 @@
 import { ClipboardModule } from "@angular/cdk/clipboard";
 import { PublishDestinationsComponent } from "../publication/publish-destinations.component";
-import { Component, DestroyRef, ElementRef, ViewChild, inject, signal } from "@angular/core";
+import {
+  Component,
+  DestroyRef,
+  ElementRef,
+  NgZone,
+  ViewChild,
+  inject,
+  signal,
+} from "@angular/core";
 import { DatePipe, JsonPipe, NgTemplateOutlet } from "@angular/common";
 import { FormsModule } from "@angular/forms";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
@@ -14,6 +22,7 @@ import {
   TaskEvent,
   SnapshotReceipt,
   WorkspaceValidation,
+  waitingForTestData,
 } from "./preparation-api.service";
 import {
   HandoffsApiService,
@@ -106,38 +115,79 @@ export class PreparationDetailComponent {
   }
   releaseProgress(item: Overview) {
     const state = this.validation();
-    const receipt = item.published_release;
+    const receipt = item.release_current === false ? null : item.published_release;
     const choice = state?.choices.find((option) => option.identity === this.selectedValidation);
     const attempt = state?.attempts.find((run) => run.id === choice?.passingAttempt);
     const envelope = attempt?.result["envelope"] as { validUntil?: string } | undefined;
-    const passed = !!choice?.passingAttempt && Date.parse(envelope?.validUntil ?? "") > Date.now();
+    const passed = state
+      ? !!choice?.passingAttempt && Date.parse(envelope?.validUntil ?? "") > Date.now()
+      : item.last_test_state === "succeeded" &&
+        Date.parse(item.test_valid_until ?? "") > Date.now();
     const skipped = receipt
       ? receipt.validation === "not_tested"
-      : state?.validationRequired === false;
-    const steps = [
-      { label: "Model import", done: !!receipt || !!item.candidates.length },
-      { label: "Destination", done: !!receipt || !!item.publish_destination },
-    ];
-    if (!skipped) steps.push({ label: "Validation", done: !!receipt || passed });
-    steps.push({ label: "Publication", done: !!receipt });
+      : (state?.validationRequired ?? item.validation_required) === false;
+    const handoff = !!item.source.handoff_id;
+    const waiting = handoff && !skipped && waitingForTestData(item.task);
+    const assigned = !!item.task.assignee_user_id;
+    const model = item.candidates.length > 0;
+    const destination = !!item.publish_destination;
+    const run =
+      choice && state?.attempts.find((row) => row.result["manifestDigest"] === choice.identity);
+    const runState = state ? run?.state : item.last_test_state;
+    const running = ["pending", "running"].includes(runState ?? "");
+    const failed = runState === "failed";
+    const testStatus = running
+      ? "In progress"
+      : failed
+        ? "Failed"
+        : runState === "succeeded" && !passed
+          ? "Retest required"
+          : runState === "cancelled"
+            ? "Cancelled"
+            : "Pending";
+    const step = (label: string, done: boolean, status = "Pending") => ({
+      label,
+      done: !!receipt || done,
+      status: receipt || done ? "Complete" : status,
+    });
+    const steps = [step("Model submitted", true)];
+    if (handoff && !skipped) steps.push(step("Test data", !waiting, "Missing"));
+    steps.push(
+      step("Engineering assignment", assigned),
+      step("Prepared model", model),
+      step("Publish destination", destination),
+    );
+    if (!skipped) steps.push(step("Validation", passed, testStatus));
+    steps.push(step("Publication", false));
     let next = "";
     if (!receipt) {
       if (item.task.state === "cancelled") next = "Task cancelled.";
-      else if (!steps[0].done && !item.actions.open_workspace && item.task.missing_inputs.length)
+      else if (waiting)
+        next =
+          "Waiting for the submitter to add test inputs, expected results and a passing criterion.";
+      else if (
+        !model &&
+        !item.actions.open_workspace &&
+        item.task.blocked_reasons.some((reason) => reason.startsWith("missing_input:"))
+      )
         next = "Provide the missing inputs listed under Input readiness.";
-      else if (!steps[0].done)
+      else if (item.task.blocked_reasons.includes("no_eligible_engineers"))
+        next = "An administrator must assign an engineer to the team.";
+      else if (!assigned) next = "An engineer can now claim this task.";
+      else if (!model)
         next = skipped
-          ? "Publishing this folder is not available yet."
-          : "Testing this folder is not available yet.";
-      else if (!steps[1].done) next = "Choose a publish destination.";
+          ? "Right-click the model folder under Conversion and choose Publish model."
+          : "Right-click the model folder under Conversion and choose Validate Model.";
+      else if (!skipped && running && !passed) next = "Validation in progress.";
+      else if (!skipped && failed && !passed)
+        next = "Validation failed. Review the result and run Validate Model again.";
+      else if (!destination) next = "Choose a publish destination.";
       else if (state?.missing.length) next = state.missing.join(" ");
-      else if (state && (skipped ? state.untestedChoices?.length : passed))
-        next = "Choose Publish model in the task workspace.";
-      else if (state?.attempts.some((run) => ["pending", "running"].includes(run.state)))
-        next = "Validation in progress.";
-      else if (state?.choices.length) next = "Validate the model before publishing.";
+      else if (skipped || passed) next = "Choose Publish model in the task workspace.";
+      else if (!state && item.actions.read_validation) next = "";
+      else next = "The assigned engineer validates the model in the task workspace.";
     }
-    return { steps, completed: steps.filter((step) => step.done).length, skipped, next };
+    return { steps, waiting, completed: steps.filter((step) => step.done).length, skipped, next };
   }
   readonly sizing = signal<WorkspaceSizing | null>(null);
   reason = "";
@@ -147,8 +197,38 @@ export class PreparationDetailComponent {
   readonly workspaceError = signal("");
   readonly sourceError = signal("");
   readonly buildLabel = buildLabel;
+  private refreshingProgress = false;
+  private async refreshProgress() {
+    const current = this.entry();
+    const generation = this.generation;
+    if (!current || this.busy() || this.refreshingProgress || document.hidden) return;
+    this.refreshingProgress = true;
+    try {
+      const updated = await firstValueFrom(this.api.overview(current.task.id));
+      if (this.generation !== generation || this.entry() !== current) return;
+      this.entry.set(updated);
+      if (
+        updated.actions.read_validation &&
+        (!updated.published_release || updated.release_current === false)
+      )
+        await this.checkValidation();
+      else this.validation.set(null);
+    } catch (error) {
+      if (this.generation === generation && this.entry() === current)
+        this.error.set(mapApiErrorMessage(error, "Could not refresh task progress."));
+    } finally {
+      this.refreshingProgress = false;
+    }
+  }
+
   constructor() {
+    const zone = inject(NgZone);
+    const refresh = () => void this.refreshProgress();
+    const timer = zone.runOutsideAngular(() => setInterval(refresh, 30000));
+    window.addEventListener("focus", refresh);
     inject(DestroyRef).onDestroy(() => {
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
       ++this.generation;
       clearTimeout(this.validationTimer);
     });
@@ -203,7 +283,11 @@ export class PreparationDetailComponent {
       const entry = await firstValueFrom(this.api.overview(id));
       if (generation !== this.generation) return;
       this.entry.set(entry);
-      if (entry.actions.read_validation && !entry.published_release) void this.checkValidation();
+      if (
+        entry.actions.read_validation &&
+        (!entry.published_release || entry.release_current === false)
+      )
+        void this.checkValidation();
       const [attempts, events] = await Promise.all([
         firstValueFrom(this.api.attempts(id)),
         firstValueFrom(this.api.events(id)),

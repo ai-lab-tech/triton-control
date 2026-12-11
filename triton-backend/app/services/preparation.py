@@ -31,6 +31,10 @@ from app.schemas.preparation import (
     TaskEventDTO,
     TaskRevision,
 )
+from app.services.preparation_settings import effective
+
+REQUIRED_EVALUATION_BLOCKERS = {"missing_input:evaluation_dataset", "missing_input:baseline",
+                                "missing_input:acceptance_criteria"}
 
 
 def _actor(session: Session, claims: dict[str, Any]) -> tuple[int, bool, str]:
@@ -61,7 +65,7 @@ def _dto(session: Session, task_id: UUID) -> TaskDTO:
     task = repository.get(session, task_id)
     eligible = set(teams.eligible_user_ids(session, task.assigned_team_id))
     handoff = next(iter(handoff_repository.for_tasks(session, [task_id])), None)
-    return _task_dto(task, eligible, handoff)
+    return _task_dto(task, eligible, handoff, effective(session).require_model_validation)
 
 
 def _handoff_missing(handoff: HandoffEntity | None) -> list[str]:
@@ -74,10 +78,14 @@ def _handoff_missing(handoff: HandoffEntity | None) -> list[str]:
     )
 
 
-def _task_dto(task: PreparationTaskEntity, eligible: set[int], handoff: HandoffEntity | None) -> TaskDTO:
+def _task_dto(
+    task: PreparationTaskEntity, eligible: set[int], handoff: HandoffEntity | None, validate: bool
+) -> TaskDTO:
     optional_inputs = set(_handoff_missing(handoff))
     missing = sorted(set(task.missing_inputs) | optional_inputs)
     blocked = _blocked(task, eligible, optional_inputs)
+    if validate:
+        blocked.extend("missing_input:" + key for key in sorted(optional_inputs - {"expected_behavior"}))
     return task_to_dto(task, blocked).model_copy(update={"missing_inputs": missing})
 
 
@@ -109,7 +117,8 @@ def list_tasks(session: Session, claims: dict[str, Any], limit: int = 100, offse
     rows = repository.queue(session, actor, team_ids, admin=admin, limit=limit, offset=offset, view=view, search=search)
     eligible = repository.eligible_members(session, {row.assigned_team_id for row in rows})
     handoffs = {row.task_id: row for row in handoff_repository.for_tasks(session, [row.id for row in rows])}
-    return [_task_dto(row, eligible.get(row.assigned_team_id, set()), handoffs.get(row.id)) for row in rows]
+    validate = bool(handoffs) and effective(session).require_model_validation
+    return [_task_dto(row, eligible.get(row.assigned_team_id, set()), handoffs.get(row.id), validate) for row in rows]
 
 
 def get_task(session: Session, claims: dict[str, Any], task_id: UUID) -> TaskDTO:
@@ -213,6 +222,10 @@ def claim(session: Session, claims: dict[str, Any], task_id: UUID, request: Task
         raise ForbiddenError("Current engineering membership required to claim")
     if task.assignee_user_id is not None:
         raise ConflictError("Preparation task is already assigned")
+    handoff = next(iter(handoff_repository.for_tasks(session, [task_id])), None)
+    if (handoff and effective(session).require_model_validation
+            and set(_handoff_missing(handoff)) - {"expected_behavior"}):
+        raise ConflictError("Waiting for the submitter to add test data, expected results and a passing criterion.")
     before = _values(session, task_id)
     task.assignee_user_id = actor
     if task.state != "awaiting_information":
@@ -246,7 +259,7 @@ def request_information(
     _engineer_or_admin(admin, eligible, task.assignee_user_id, actor)
     handoff = next(iter(handoff_repository.for_tasks(session, [task_id])), None)
     if set(request.missing_inputs).intersection(_handoff_missing(handoff)):
-        raise ConflictError("Submit a new handoff revision with the missing evaluation inputs")
+        raise ConflictError("Ask the submitter to add test data on this handoff.")
     before = _values(session, task_id)
     missing = sorted(set(task.missing_inputs) | set(request.missing_inputs))
     if len(missing) > 50:
@@ -263,7 +276,7 @@ def resolve_inputs(session: Session, claims: dict[str, Any], task_id: UUID, requ
     handoff = next(iter(handoff_repository.for_tasks(session, [task_id])), None)
     optional_inputs = set(_handoff_missing(handoff))
     if set(request.resolved_inputs) & optional_inputs:
-        raise ConflictError("Handoff evaluation inputs are still absent; submit a new revision with the missing inputs")
+        raise ConflictError("Handoff evaluation inputs are still absent. Ask the submitter to add test data.")
     if not set(request.resolved_inputs) <= set(task.missing_inputs):
         raise ConflictError("Resolved inputs must name currently missing inputs")
     before = _values(session, task_id)

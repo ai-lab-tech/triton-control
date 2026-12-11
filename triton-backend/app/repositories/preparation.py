@@ -86,14 +86,20 @@ def add_event(
     )
 
 
-def publication_receipt(session: Session, task_id: UUID, request_id: str | None = None) -> dict[str, Any] | None:
+def latest_publication(
+    session: Session, task_id: UUID, request_id: str | None = None
+) -> PreparationTaskEventEntity | None:
     query = select(PreparationTaskEventEntity).where(
         PreparationTaskEventEntity.task_id == task_id,
         PreparationTaskEventEntity.action == "published",
     )
     if request_id is not None:
         query = query.where(col(PreparationTaskEventEntity.changes)["request"].as_string() == request_id)
-    event = session.exec(query.order_by(col(PreparationTaskEventEntity.revision).desc()).limit(1)).first()
+    return session.exec(query.order_by(col(PreparationTaskEventEntity.revision).desc()).limit(1)).first()
+
+
+def publication_receipt(session: Session, task_id: UUID, request_id: str | None = None) -> dict[str, Any] | None:
+    event = latest_publication(session, task_id, request_id)
     return event.changes if event else None
 
 

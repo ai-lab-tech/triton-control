@@ -88,151 +88,148 @@
 
     <div class="task-grid">
       <div class="task-body card">
-        @if (item.actions.read_validation || item.published_release) {
-          @let progress = releaseProgress(item);
-          <section class="detail-section release-status" aria-label="Release status">
-            <div class="section-heading">
-              <h2>Release status</h2>
-              @if (validation() || item.published_release) {
-                <span>{{ progress.completed }} of {{ progress.steps.length }} complete</span>
-              }
-            </div>
-            @if (validation() || item.published_release) {
-              <ol class="release-steps" aria-label="Release progress">
-                @for (step of progress.steps; track step.label) {
-                  <li [class.done]="step.done">
-                    <span aria-hidden="true">{{ step.done ? "✓" : "○" }}</span>
-                    {{ step.label
-                    }}<span class="cdk-visually-hidden">{{
-                      step.done ? " complete" : " pending"
-                    }}</span>
-                  </li>
-                }
-              </ol>
+        @let progress = releaseProgress(item);
+        <section class="detail-section release-status" aria-label="Release status">
+          <div class="section-heading">
+            <h2>Release status</h2>
+            <span>{{ progress.completed }} of {{ progress.steps.length }} complete</span>
+          </div>
+          <ol class="release-steps" aria-label="Release progress">
+            @for (step of progress.steps; track step.label) {
+              <li [class.done]="step.done" [attr.data-status]="step.status">
+                <span aria-hidden="true">{{ step.done ? "✓" : "○" }}</span>
+                {{ step.label }}<small>{{ step.status }}</small>
+              </li>
             }
-            @if (item.published_release; as release) {
-              <strong>Published to {{ release.destination }}</strong>
-              @if (progress.skipped) {
-                <span> · Not tested</span>
-              }
-              <div class="release-link">
-                @if (release.release_link.startsWith("https://")) {
-                  <a [href]="release.release_link" target="_blank" rel="noopener noreferrer"
-                    >Open release</a
-                  >
-                } @else {
-                  <code>{{ release.release_link }}</code>
-                }
-                <button
-                  mat-stroked-button
-                  type="button"
-                  [cdkCopyToClipboard]="release.release_link"
+          </ol>
+          @if (item.published_release; as release) {
+            <strong
+              >{{ item.release_current === false ? "Previous release" : "Published" }} to
+              {{ release.destination }}</strong
+            >
+            @if (release.validation === "not_tested") {
+              <span> · Not tested</span>
+            }
+            <div class="release-link">
+              @if (release.release_link.startsWith("https://")) {
+                <a [href]="release.release_link" target="_blank" rel="noopener noreferrer"
+                  >Open release</a
                 >
-                  Copy release link
-                </button>
-              </div>
-            } @else {
-              @if (progress.next) {
-                <p>{{ progress.next }}</p>
+              } @else {
+                <code>{{ release.release_link }}</code>
               }
-              @if (progress.skipped) {
-                <p class="muted-note">Validation is off.</p>
-              }
-              @if (!validation() && validating()) {
-                <p role="status">Loading release status…</p>
-              }
+              <button mat-stroked-button type="button" [cdkCopyToClipboard]="release.release_link">
+                Copy release link
+              </button>
+            </div>
+          }
+          @if (!item.published_release || item.release_current === false) {
+            @if (progress.next) {
+              <p>{{ progress.next }}</p>
             }
-            @if (validationError()) {
-              <p class="task-alert" role="alert">{{ validationError() }}</p>
+            @if (progress.waiting && item.source.handoff_id) {
+              <a [routerLink]="['/preparation/handoffs', item.source.handoff_id]">Open handoff</a>
             }
-            @if (validation(); as state) {
-              @if (!item.published_release && state.validationRequired !== false) {
-                @if (state.choices.length) {
-                  <label>
-                    Model and evaluation
-                    <select
-                      [ngModel]="selectedValidation"
-                      (ngModelChange)="selectValidation($event)"
-                      [disabled]="validating()"
-                    >
-                      @for (choice of state.choices; track choice.identity) {
-                        <option [value]="choice.identity">
-                          {{ choice.label }} · {{ choice.candidateDigest.slice(7, 19) }}
-                        </option>
-                      }
-                    </select>
-                  </label>
-                  @for (choice of state.choices; track choice.identity) {
-                    @if (choice.identity === selectedValidation) {
-                      <div class="validation-summary">
-                        @for (model of choice.manifest.startup.models; track model.name) {
-                          <p>
-                            <strong>{{ model.name }}</strong> · Triton versions
-                            {{ model.versions.join(", ") }}
-                          </p>
-                        }
-                        <p>
-                          Runtime image <code>{{ choice.manifest.image }}</code>
-                        </p>
-                        <p>
-                          Dataset <code>{{ choice.manifest.dataset.uri }}</code> · Expected outputs
-                          <code>{{ choice.manifest.expectedOutputs.uri }}</code>
-                        </p>
-                        @for (criterion of choice.manifest.criteria; track criterion.metric) {
-                          <p class="criterion-line">
-                            {{ criterion.metric }} {{ criterion.operator }}
-                            {{ criterion.threshold }}
-                            {{ criterion.unit }}
-                          </p>
-                        }
-                        @if (choice.passingAttempt) {
-                          <details>
-                            <summary class="app-disclosure">Open passing report</summary>
-                            @for (run of state.attempts; track run.id) {
-                              @if (run.id === choice.passingAttempt) {
-                                <pre class="code-panel">{{ run.result["report"] | json }}</pre>
-                              }
-                            }
-                          </details>
-                        }
-                      </div>
+            @if (progress.skipped) {
+              <p class="muted-note">Validation is off.</p>
+            }
+            @if (!validation() && validating()) {
+              <p role="status">Loading release status…</p>
+            }
+          }
+          @if (validationError()) {
+            <p class="task-alert" role="alert">{{ validationError() }}</p>
+          }
+          @if (validation(); as state) {
+            @if (
+              (!item.published_release || item.release_current === false) &&
+              state.validationRequired !== false
+            ) {
+              @if (state.choices.length) {
+                <label>
+                  Model and evaluation
+                  <select
+                    [ngModel]="selectedValidation"
+                    (ngModelChange)="selectValidation($event)"
+                    [disabled]="validating()"
+                  >
+                    @for (choice of state.choices; track choice.identity) {
+                      <option [value]="choice.identity">
+                        {{ choice.label }} · {{ choice.candidateDigest.slice(7, 19) }}
+                      </option>
                     }
-                  }
-                  @if (item.actions.submit_validation) {
-                    <div class="section-actions">
-                      <button
-                        mat-flat-button
-                        color="primary"
-                        type="button"
-                        [disabled]="validating()"
-                        (click)="checkValidation(true)"
-                      >
-                        Validate model
-                      </button>
+                  </select>
+                </label>
+                @for (choice of state.choices; track choice.identity) {
+                  @if (choice.identity === selectedValidation) {
+                    <div class="validation-summary">
+                      @for (model of choice.manifest.startup.models; track model.name) {
+                        <p>
+                          <strong>{{ model.name }}</strong> · Triton versions
+                          {{ model.versions.join(", ") }}
+                        </p>
+                      }
+                      <p>
+                        Runtime image <code>{{ choice.manifest.image }}</code>
+                      </p>
+                      <p>
+                        Dataset <code>{{ choice.manifest.dataset.uri }}</code> · Expected outputs
+                        <code>{{ choice.manifest.expectedOutputs.uri }}</code>
+                      </p>
+                      @for (criterion of choice.manifest.criteria; track criterion.metric) {
+                        <p class="criterion-line">
+                          {{ criterion.metric }} {{ criterion.operator }}
+                          {{ criterion.threshold }}
+                          {{ criterion.unit }}
+                        </p>
+                      }
+                      @if (choice.passingAttempt) {
+                        <details>
+                          <summary class="app-disclosure">Open passing report</summary>
+                          @for (run of state.attempts; track run.id) {
+                            @if (run.id === choice.passingAttempt) {
+                              <pre class="code-panel">{{ run.result["report"] | json }}</pre>
+                            }
+                          }
+                        </details>
+                      }
                     </div>
                   }
                 }
-                @for (run of state.attempts; track run.id) {
-                  <details class="attempt-disclosure">
-                    <summary class="app-disclosure">
-                      {{ run.state }} · {{ run.id }}
-                      @if (
-                        run.result["manifestDigest"] &&
-                        run.result["manifestDigest"] !== selectedValidation
-                      ) {
-                        · Different inputs
-                      }
-                    </summary>
-                    <p>{{ run.message }}</p>
-                    @if (run.result["report"]; as report) {
-                      <pre class="code-panel">{{ report | json }}</pre>
-                    }
-                  </details>
+                @if (item.actions.submit_validation) {
+                  <div class="section-actions">
+                    <button
+                      mat-flat-button
+                      color="primary"
+                      type="button"
+                      [disabled]="validating()"
+                      (click)="checkValidation(true)"
+                    >
+                      Validate model
+                    </button>
+                  </div>
                 }
               }
+              @for (run of state.attempts; track run.id) {
+                <details class="attempt-disclosure">
+                  <summary class="app-disclosure">
+                    {{ run.state }} · {{ run.id }}
+                    @if (
+                      run.result["manifestDigest"] &&
+                      run.result["manifestDigest"] !== selectedValidation
+                    ) {
+                      · Different inputs
+                    }
+                  </summary>
+                  <p>{{ run.message }}</p>
+                  @if (run.result["report"]; as report) {
+                    <pre class="code-panel">{{ report | json }}</pre>
+                  }
+                </details>
+              }
             }
-          </section>
-        }
+          }
+        </section>
 
         <section class="review detail-section">
           <h2>Input readiness</h2>

@@ -42,7 +42,7 @@ function registerConversionExports(command, { getProfile, listProfiles }) {
     }
     vscode.window.showInformationMessage("Restored verified conversion to " + root);
   });
-  command("tritonControl.saveConvertedModel", async (uri) => {
+  command("tritonControl.saveConvertedModel", async (uri, captureCandidate = false) => {
     if (!vscode.workspace.isTrusted) throw new Error("Trust the assigned task workspace first.");
     if (!uri) {
       const selection = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false,
@@ -51,11 +51,13 @@ function registerConversionExports(command, { getProfile, listProfiles }) {
       uri = selection[0];
     }
     const task = JSON.parse(await fs.readFile("/inputs/verified/task.json", "utf8"));
-    if (uri?.scheme !== "file" || !task.task_id) throw new Error("Select a model folder in an assigned task workspace.");
+    if (!["file", "vscode-remote"].includes(uri?.scheme) || !task.task_id) throw new Error("Select a model folder in an assigned task workspace.");
     const profiles = await listProfiles();
-    const choice = await vscode.window.showQuickPick(profiles.filter(p => p.bucket).map(profile => ({
+    const choices = profiles.filter(p => p.bucket && !p.publication_only).map(profile => ({
       label: profile.name, description: profile.bucket, profile,
-    })), { title: "Save converted model to a versioned S3 profile" });
+    }));
+    if (!choices.length) throw new Error("Configure an S3 profile for workspace model files first.");
+    const choice = choices.length === 1 ? choices[0] : await vscode.window.showQuickPick(choices, { title: "Select storage for the model snapshot" });
     if (!choice) return;
     const { profile } = choice;
     const exportId = randomUUID();
@@ -74,7 +76,7 @@ function registerConversionExports(command, { getProfile, listProfiles }) {
     if (!configs.length || configs.some(key => !versioned.has(key.slice(0, -"config.pbtxt".length)))) {
       throw new Error("Select a Triton model or repository containing configs and version directories.");
     }
-    await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification,
+    return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification,
       title: "Saving converted model" }, async progress => {
       const connection = workspaceConnection();
       const route = "/api/preparation/conversion-exports/" + connection.workload;
@@ -95,6 +97,10 @@ function registerConversionExports(command, { getProfile, listProfiles }) {
       } catch (error) {
         await send("/interrupted", selection).catch(() => {});
         throw error;
+      }
+      if (captureCandidate === true) {
+        const captured = await send("/" + exportId + "/candidate", {});
+        return captured.candidate_digest;
       }
       vscode.window.showInformationMessage("Saved conversion verified and recorded in task history.");
     });

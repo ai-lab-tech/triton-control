@@ -364,6 +364,17 @@ summary {
     flex: 1 1 7rem;
     border-top: 3px solid var(--mist-200);
   }
+  small {
+    display: block;
+    font-weight: normal;
+  }
+  li[data-status="Missing"],
+  li[data-status="Failed"] {
+    border-color: #aa4523;
+  }
+  li[data-status="In progress"] {
+    border-color: #3276a8;
+  }
   .done {
     border-color: var(--teal-700, #00695c);
     font-weight: 600;

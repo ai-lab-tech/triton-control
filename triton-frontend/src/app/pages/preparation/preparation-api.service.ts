@@ -16,6 +16,17 @@ export interface Task {
   created_at: string;
   updated_at: string;
 }
+export function waitingForTestData(task: Pick<Task, "state" | "blocked_reasons">): boolean {
+  const required = [
+    "missing_input:evaluation_dataset",
+    "missing_input:baseline",
+    "missing_input:acceptance_criteria",
+  ];
+  return (
+    task.state !== "cancelled" && task.blocked_reasons.some((reason) => required.includes(reason))
+  );
+}
+
 export interface QueueEntry {
   task: Task;
   source: {
@@ -40,6 +51,10 @@ export interface QueueEntry {
   };
 }
 export interface Overview extends QueueEntry {
+  validation_required?: boolean;
+  release_current?: boolean;
+  last_test_state?: string | null;
+  test_valid_until?: string | null;
   published_release?: {
     release_link: string;
     destination: string;

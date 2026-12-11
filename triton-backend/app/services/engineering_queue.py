@@ -5,7 +5,7 @@ from uuid import UUID
 from sqlmodel import Session
 
 from app.core import installation_policy
-from app.repositories import conversion_exports, handoffs, publish_destinations
+from app.repositories import conversion_exports, handoffs, operations, publish_destinations
 from app.repositories import engineering_queue as repository
 from app.repositories import preparation as tasks
 from app.schemas.engineering_queue import (
@@ -19,6 +19,8 @@ from app.schemas.engineering_queue import (
 )
 from app.schemas.preparation import TaskDTO
 from app.services import preparation
+from app.services.handoffs import evaluation_signature
+from app.services.preparation_settings import effective
 
 
 def _entries(session: Session, claims: dict[str, Any], rows: list[TaskDTO]) -> list[QueueEntry]:
@@ -50,7 +52,9 @@ def _entries(session: Session, claims: dict[str, Any], rows: list[TaskDTO]) -> l
             submitter_name=users.get(task.submitter_user_id, str(task.submitter_user_id)),
             assignee_name=(users.get(task.assignee_user_id, str(task.assignee_user_id))
                            if task.assignee_user_id else None),
-            actions=TaskActions(claim=mutable and member and task.assignee_user_id is None,
+            actions=TaskActions(claim=mutable and member and task.assignee_user_id is None
+                                and not (handoff and
+                                         preparation.REQUIRED_EVALUATION_BLOCKERS.intersection(task.blocked_reasons)),
                                 release=mutable and task.assignee_user_id is not None and (assigned or admin),
                                 request_information=mutable and (assigned or admin),
                                 select_destination=bool(team and team.is_active) and preparation.can_select_destination(
@@ -74,12 +78,31 @@ def overview(session: Session, claims: dict[str, Any], task_id: UUID) -> TaskOve
     installation_policy.require("development_jobs")
     task = preparation.get_task(session, claims, task_id)
     entry = _entries(session, claims, [task])[0]
+    rows = repository.candidates(session, task_id)
     candidates = [CandidateSummary(installation_id=row.installation_id, record_id=row.record_id,
                                    candidate_digest=row.candidate_digest, created_at=row.created_at)
-                  for row in repository.candidates(session, task_id)]
+                  for row in rows]
     conversions = [ConversionSummary.model_validate(row) for row in conversion_exports.statuses(session, task_id)]
-    destination = publish_destinations.selected_name(session, task_id) if entry.actions.select_destination else None
-    receipt = tasks.publication_receipt(session, task_id)
-    return TaskOverview(published_release=PublishedRelease.model_validate(receipt) if receipt else None,
+    destination = publish_destinations.selected_name(session, task_id)
+    publication = tasks.latest_publication(session, task_id)
+    receipt = publication.changes if publication else None
+    required = effective(session).require_model_validation
+    latest = rows[-1] if rows else None
+    current_inputs = True
+    if latest and entry.source.handoff_id:
+        handoff = handoffs.get(session, entry.source.handoff_id)
+        captured = latest.result.get("source_receipt", {}).get("evaluation", {})
+        current_inputs = captured.get("signature") == evaluation_signature(handoff.payload)
+    current = not publication or (
+        (not latest or latest.created_at <= publication.created_at)
+        and (not required or current_inputs)
+        and (destination is None or publication.changes.get("destination") == destination)
+    )
+    run = (operations.latest_candidate_validation(session, task_id, latest.candidate_digest)
+           if latest and current_inputs else None)
+    envelope = ((run.result or {}).get("envelope") or {}) if run else {}
+    return TaskOverview(validation_required=required, release_current=current,
+                        last_test_state=run.state if run else None, test_valid_until=envelope.get("validUntil"),
+                        published_release=PublishedRelease.model_validate(receipt) if receipt else None,
                         **entry.model_dump(), candidates=candidates, conversions=conversions,
                         publish_destination=destination)

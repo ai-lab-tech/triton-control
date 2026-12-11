@@ -181,6 +181,8 @@ function registerServingBuild(context, vscode) {
     const { connection, taskId } = await scope();
     const base = `/api/publish-destinations/tasks/${taskId}`;
     const route = `/api/preparation-tasks/${taskId}/workspace-validation`;
+    const captured = resource?.path ? await vscode.commands.executeCommand("tritonControl.saveConvertedModel", resource, true) : undefined;
+    if (resource?.path && !captured) return;
     const validation = await request(connection, route);
     const untested = validation.validationRequired === false;
     const available = untested ? validation.untestedChoices.map(choice => ({
@@ -188,7 +190,7 @@ function registerServingBuild(context, vscode) {
     })) : validation.choices;
     const folder = resource?.path ? path.posix.basename(resource.path) : undefined;
     const choices = folder
-      ? available.filter(choice => choice.manifest.startup.models.some(model => model.name === folder))
+      ? available.filter(choice => choice.candidateDigest === captured && choice.manifest.startup.models.some(model => model.name === folder))
       : available;
     if (folder && available.length && !choices.length) {
       await vscode.window.showInformationMessage(`No saved model candidate for "${folder}" in this task.`);
@@ -266,23 +268,29 @@ function registerServingBuild(context, vscode) {
       return;
     }
   }
-  async function validateModel() {
+  async function validateModel(resource) {
     const { connection, taskId } = await scope();
     const route = `/api/preparation-tasks/${taskId}/workspace-validation`;
+    const captured = resource?.path ? await vscode.commands.executeCommand("tritonControl.saveConvertedModel", resource, true) : undefined;
+    if (resource?.path && !captured) return;
     let state = await request(connection, route);
     if (state.validationRequired === false) state = await request(connection, route + "?manual_test=true");
-    const options = state.choices.map(({ label, manifest, identity, passingAttempt }) => ({
+    const choices = captured ? state.choices.filter(choice => choice.candidateDigest === captured) : state.choices;
+    const options = choices.map(({ label, manifest, identity, passingAttempt }) => ({
       label, identity, description: (passingAttempt ? "Passed · " : "") + manifest.startup.models.map(m => m.name + " v" + m.versions.join(", ")).join(" · "),
       detail: [manifest.image, manifest.dataset.uri, manifest.expectedOutputs.uri,
         ...manifest.criteria.map(c => [c.metric, c.operator, c.threshold, c.unit].join(" "))].join(" · "),
     }));
-    for (const run of state.attempts) {
+    for (const run of captured ? [] : state.attempts) {
       const passing = state.choices.find(choice => choice.passingAttempt === run.id);
       const changed = run.result.manifestDigest && !state.choices.some(choice => choice.identity === run.result.manifestDigest);
       options.push({label: run.state + " · " + run.id, description: passing ? "Passing report · " + passing.label : changed ? "Previous inputs" : "", run});
     }
     if (state.missing.length) await vscode.window.showInformationMessage(state.missing.join(" "));
-    if (!options.length) return;
+    if (!options.length) {
+      if (!state.missing.length) await vscode.window.showInformationMessage("No evaluation is configured for this model.");
+      return;
+    }
     const chosen = await vscode.window.showQuickPick(options, {title: "Validate a model or inspect an attempt"});
     if (!chosen) return;
     output.show(true);

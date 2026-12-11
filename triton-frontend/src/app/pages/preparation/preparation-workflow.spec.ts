@@ -269,10 +269,36 @@ describe("Engineering preparation workflow", () => {
     http.expectOne("/api/preparation-tasks/task-1/events?limit=50&offset=0").flush([]);
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
   }
+  it("shows a pending handoff with no tests and updates the same task after tests arrive", async () => {
+    const fixture = TestBed.createComponent(PreparationDetailComponent);
+    const pending = {
+      ...entry,
+      validation_required: true,
+      task: {
+        ...entry.task,
+        missing_inputs: ["evaluation_dataset", "baseline", "acceptance_criteria"],
+        blocked_reasons: ["missing_input:baseline"],
+      },
+    };
+    await finishDetailLoad(pending);
+    fixture.detectChanges();
+    const status = fixture.nativeElement.querySelector(".release-status") as HTMLElement;
+    expect(status.textContent).toContain("1 of 7 complete");
+    expect(status.textContent).toContain("Waiting for the submitter");
+    fixture.componentInstance.entry.set({
+      ...pending,
+      task: { ...pending.task, missing_inputs: [], blocked_reasons: [] },
+    });
+    fixture.detectChanges();
+    expect(status.textContent).toContain("2 of 7 complete");
+    expect(status.textContent).toContain("An engineer can now claim");
+    fixture.destroy();
+  });
   it("skips disabled validation and shows the release link after publication", async () => {
     const fixture = TestBed.createComponent(PreparationDetailComponent);
     const task = {
       ...entry,
+      task: { ...entry.task, state: "claimed", assignee_user_id: 2 },
       publish_destination: "Dev",
       candidates: [
         {
@@ -295,9 +321,9 @@ describe("Engineering preparation workflow", () => {
     });
     fixture.detectChanges();
     const status = fixture.nativeElement.querySelector(".release-status") as HTMLElement;
-    expect(status.textContent).toContain("2 of 3 complete");
+    expect(status.textContent).toContain("4 of 5 complete");
     expect(status.textContent).toContain("Choose Publish model");
-    expect(status.querySelectorAll("li").length).toBe(3);
+    expect(status.querySelectorAll("li").length).toBe(5);
     component.entry.set({
       ...task,
       published_release: {
@@ -307,7 +333,7 @@ describe("Engineering preparation workflow", () => {
       },
     });
     fixture.detectChanges();
-    expect(status.textContent).toContain("3 of 3 complete");
+    expect(status.textContent).toContain("5 of 5 complete");
     expect(status.textContent).toContain("Not tested");
     expect(status.textContent).toContain("s3://dev/releases/iris.json");
     fixture.destroy();
@@ -388,11 +414,21 @@ describe("Engineering preparation workflow", () => {
     await Promise.resolve();
     http.expectOne(url).flush({
       ...state,
-      attempts: [{ id: "run-7", state: "failed", result: {}, message: "Wrong prediction" }],
+      attempts: [
+        {
+          id: "run-7",
+          state: "failed",
+          result: { manifestDigest: choice.identity },
+          message: "Wrong prediction",
+        },
+      ],
     });
     await fixture.whenStable();
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain("Wrong prediction");
+    expect(fixture.nativeElement.querySelector('li[data-status="Failed"]').textContent).toContain(
+      "Validation",
+    );
     fixture.destroy();
   });
   it("shows why an assigned handoff cannot open its workspace with outstanding task inputs", async () => {

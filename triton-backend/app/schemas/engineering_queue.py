@@ -53,6 +53,10 @@ class PublishedRelease(BaseModel):
 
 
 class TaskOverview(QueueEntry):
+    last_test_state: str | None = None
+    test_valid_until: str | None = None
+    release_current: bool = True
+    validation_required: bool = True
     published_release: PublishedRelease | None = None
     publish_destination: str | None = None
     conversions: list[ConversionSummary] = Field(default_factory=list)

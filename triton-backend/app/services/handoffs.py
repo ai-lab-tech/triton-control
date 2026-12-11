@@ -9,8 +9,10 @@ from app.core import installation_policy
 from app.db.entities import HandoffEntity, HandoffNotificationEntity
 from app.exceptions import BadRequestError, ConflictError, ForbiddenError
 from app.repositories import handoffs as repository
+from app.repositories import preparation as tasks
 from app.repositories import teams
 from app.schemas.handoffs import (
+    EvaluationUpdate,
     HandoffReceipt,
     HandoffRequest,
     HandoffSubmissionPolicy,
@@ -20,6 +22,7 @@ from app.schemas.handoffs import (
     S3Input,
     S3RepositoryInput,
     missing_evaluation_inputs,
+    passing_criterion,
 )
 from app.schemas.lineage import InventoryV1, Origin, Snapshot
 from app.schemas.preparation import TaskCreate
@@ -40,7 +43,8 @@ def _actor(session: Session, claims: dict[str, Any]) -> int:
 def _receipt(session: Session, claims: dict[str, Any], row: HandoffEntity) -> HandoffReceipt:
     task = preparation.get_task(session, claims, row.task_id)
     payload = row.payload
-    return HandoffReceipt(id=row.id, task=task, created_at=row.created_at, **payload)
+    can_update = task.state != "cancelled" and task.submitter_user_id == _actor(session, claims)
+    return HandoffReceipt(id=row.id, task=task, created_at=row.created_at, can_update_test_data=can_update, **payload)
 
 
 def get(session: Session, claims: dict[str, Any], handoff_id: UUID) -> HandoffReceipt:
@@ -51,7 +55,53 @@ def get(session: Session, claims: dict[str, Any], handoff_id: UUID) -> HandoffRe
 def submission_policy(session: Session, claims: dict[str, Any]) -> HandoffSubmissionPolicy:
     installation_policy.require("development_jobs")
     _actor(session, claims)
-    return HandoffSubmissionPolicy(require_s3_versioning=effective(session).require_s3_versioning)
+    limits = effective(session)
+    return HandoffSubmissionPolicy(require_s3_versioning=limits.require_s3_versioning,
+                                   require_model_validation=limits.require_model_validation)
+
+
+def evaluation_signature(payload: dict[str, Any]) -> str:
+    return digest([payload[key]["file"]["digest"] if payload.get(key) else None for key in ("dataset", "baseline")]
+                  + [payload["request"].get("acceptance_criteria")])
+
+
+def update_evaluation(
+    session: Session, claims: dict[str, Any], handoff_id: UUID, data: EvaluationUpdate
+) -> HandoffReceipt:
+    installation_policy.require("development_jobs")
+    actor = _actor(session, claims)
+    row = repository.get(session, handoff_id)
+    task = tasks.get(session, row.task_id)
+    if task.submitter_user_id != actor:
+        raise ForbiddenError("Only the submitter can update the handoff test data")
+    if effective(session).require_model_validation and not passing_criterion(data.acceptance_criteria):
+        raise BadRequestError("Enter a passing criterion such as accuracy >= 0.95.")
+    dataset = handoff_sources.resolve(session, data.dataset)
+    baseline = handoff_sources.resolve(session, data.baseline)
+    task = tasks.get(session, row.task_id, lock=True)
+    session.refresh(task)
+    if task.revision != data.expected_revision or task.state == "cancelled":
+        raise ConflictError("The task changed. Reload before updating test data.")
+    for item in (dataset, baseline):
+        config, bucket, key = handoff_sources.authorize(session, item.source)
+        if (config["s3_endpoint"], bucket, key) != (item.endpoint, item.bucket, item.key):
+            raise ConflictError("Test data profile changed. Reload and retry.")
+    total = sum(item["file"]["size"] for item in row.payload["source"].get("files", [row.payload["source"]]))
+    if total + dataset.file.size + baseline.file.size > effective(session).max_input_gib * 1024**3:
+        raise BadRequestError("Combined inputs exceed the configured workspace input size limit")
+    supplement: dict[str, Any] = {"request": data.model_dump(mode="json", exclude={"expected_revision"}),
+                  "dataset": dataset.model_dump(mode="json"), "baseline": baseline.model_dump(mode="json")}
+    supplement["request_digest"] = digest({**row.payload["request"], **supplement["request"]})
+    repository.save_evaluation(session, handoff_id, supplement)
+    task.missing_inputs = sorted(set(task.missing_inputs) - {"evaluation_dataset", "baseline", "acceptance_criteria"}
+                                 - ({"expected_behavior"} if data.expected_behavior else set()))
+    task.revision += 1
+    tasks.add_event(session, task, actor, "test_data_updated", {"dataset": dataset.file.digest,
+                    "expected_results": baseline.file.digest, "criteria": data.acceptance_criteria})
+    session.add(task)
+    repository.notify_ready(session, row.id, teams.eligible_user_ids(session, task.assigned_team_id))
+    session.commit()
+    return get(session, claims, handoff_id)
 
 
 def _selection(source: S3Input | S3RepositoryInput, endpoint: str | None, bucket: str, key: str) -> dict[str, Any]:
@@ -131,6 +181,9 @@ def submit(session: Session, claims: dict[str, Any], request: HandoffRequest, *,
         if existing is not None:
             return _reuse(session, claims, existing, selectors)
         # Capture checksums without holding a database write lock across provider reads.
+        if (request.acceptance_criteria and effective(session).require_model_validation
+                and not passing_criterion(request.acceptance_criteria)):
+            raise BadRequestError("Enter a passing criterion such as accuracy >= 0.95.")
         options: dict[str, Any] = {"checkpoint": checkpoint} if checkpoint else {}
         source = (
             handoff_repositories.resolve(session, request.source, **options)
@@ -217,7 +270,9 @@ def submit(session: Session, claims: dict[str, Any], request: HandoffRequest, *,
                 "baseline": value(baseline),
             },
         )
-        repository.add(session, row, teams.eligible_user_ids(session, teams.INSTALLATION_TEAM_ID))
+        waiting = effective(session).require_model_validation and set(missing) - {"expected_behavior"}
+        recipients = [] if waiting else teams.eligible_user_ids(session, teams.INSTALLATION_TEAM_ID)
+        repository.add(session, row, recipients)
         if publish:
             publish(session, row.id)
         session.commit()

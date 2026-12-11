@@ -421,7 +421,7 @@ for (const optional of [false, true]) test("Validate Model submits the chosen ta
     if (req.method === "GET") {
       const manifest = { startup: { models: [{ name: "iris", versions: ["7"] }] },
         image: "image@" + identity, dataset: {uri: "data"}, expectedOutputs: {uri: "expected"}, criteria: [] };
-      res.end(JSON.stringify({choices: [{label: "CPU inference", identity, manifest}], attempts: [], missing: []}));
+      res.end(JSON.stringify({choices: [{label: "Old folder", candidateDigest: "old", identity: "old", manifest}, {label: "CPU inference", candidateDigest: "current", identity, manifest}], attempts: [], missing: []}));
     } else {
       let body = "";
       for await (const chunk of req) body += chunk;
@@ -436,13 +436,16 @@ for (const optional of [false, true]) test("Validate Model submits the chosen ta
   t.mock.method(fs, "readFile", async () => JSON.stringify({task_id: task}));
   const commands = new Map(), lines = [];
   const context = {subscriptions: [], workspaceState: {get: () => undefined, update: async () => {}}};
-  const vscode = {commands: {registerCommand(name, fn) { commands.set(name, fn); return {dispose() {}}; }},
+  const folder = {path: "/workspace/conversion/iris"};
+  const vscode = {commands: {executeCommand: async (name, resource, capture) => {
+    assert.equal(name, "tritonControl.saveConvertedModel"); assert.equal(resource, folder); assert.equal(capture, true); return "current";
+  }, registerCommand(name, fn) { commands.set(name, fn); return {dispose() {}}; }},
     window: {createOutputChannel: () => ({show() {}, dispose() {}, appendLine: text => lines.push(text)}),
-      showQuickPick: async options => { assert.match(options[0].description, /iris v7/); return options[0]; },
+      showQuickPick: async options => { assert.equal(options.length, 1); assert.match(options[0].description, /iris v7/); return options[0]; },
       showErrorMessage: message => assert.fail(message)}};
   require("../serving-build").registerServingBuild(context, vscode);
   t.after(() => context.subscriptions.forEach(item => item.dispose()));
-  await commands.get("tritonControl.validateModel")();
+  await commands.get("tritonControl.validateModel")(folder);
   assert.deepEqual(calls, optional ? ["GET", "GET", "POST"] : ["GET", "POST"]);
   assert.match(lines[0], /attempt-7: pending/);
 });
@@ -519,7 +522,7 @@ for (const action of ["Saved destination", "Change destination", "Validate first
       const needsValidation = ["Validate first", "Resume validation"].includes(action) && calls.length === 1;
       const responses = {
         "workspace-validation": req.method === "POST" ? {id: "report"} : {
-          attempts: needsValidation ? [] : [{id: "report", state: "succeeded", result: {envelope: {validUntil: "2099-01-01T00:00:00Z"}}}], choices: [{identity: "manifest", passingAttempt: needsValidation ? null : "report", label: "Iris",
+          attempts: needsValidation ? [] : [{id: "report", state: "succeeded", result: {envelope: {validUntil: "2099-01-01T00:00:00Z"}}}], choices: [{identity: "manifest", candidateDigest: "current", passingAttempt: needsValidation ? null : "report", label: "Iris",
           manifest: {image: "runtime", startup: {models: [{name: "iris", versions: ["7"]}]}}}]},
         choices: {selected: ["Saved destination", "Validate first"].includes(action) ? destination : null, destinations: [{id: destination, name: "Production"}]},
         [destination]: {destination_revision: "revision", model_location: "s3://models/iris", metadata_location: "s3://releases"},
@@ -541,7 +544,7 @@ for (const action of ["Saved destination", "Change destination", "Validate first
     t.after(() => new Promise(resolve => server.close(resolve)));
     workspaceEnvironment(t, `http://127.0.0.1:${server.address().port}/api/development/workspace-s3-profiles/dev/task`);
     t.mock.method(fs, "readFile", async () => JSON.stringify({task_id: task}));
-    const vscode = {commands: {registerCommand(name, fn) { commands.set(name, fn); return {dispose() {}}; }},
+    const vscode = {commands: {async executeCommand(command) { assert.equal(command, "tritonControl.saveConvertedModel"); return "current"; }, registerCommand(name, fn) { commands.set(name, fn); return {dispose() {}}; }},
       ProgressLocation: {Notification: 1}, env: {clipboard: {writeText: text => copied.push(text)}},
       window: {createOutputChannel: () => ({dispose() {}, appendLine() {}}), showErrorMessage: assert.fail,
         showQuickPick: async choices => choices.find(choice => choice.id === otherDestination),

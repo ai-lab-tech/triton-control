@@ -28,7 +28,8 @@ class UntestedChoice:
     def summary(self, identity: str) -> dict[str, Any]:
         models = [model.model_dump(include={"name", "versions"}) for model in self.imported.models]
         return {
-            "identity": identity, "label": "Not tested", "image": self.image, "models": models,
+            "identity": identity, "candidateDigest": self.imported.candidate_digest,
+            "label": "Not tested", "image": self.image, "models": models,
         }
 
 

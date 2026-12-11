@@ -1,7 +1,7 @@
 """Render one bounded, pod-local candidate and evaluator from approved inputs."""
 
 import re
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -18,6 +18,7 @@ class Inputs(BaseModel):
     """Operator-controlled, task-specific source bindings; never accepted in the operation payload."""
 
     model_config = ConfigDict(extra="forbid")
+    evaluation_keys: dict[Literal["dataset", "expected"], str] | None = None
     evaluator: EvaluatorIdentity
     claim: Name
     plan: MaterializationPlan
@@ -28,14 +29,23 @@ class Inputs(BaseModel):
 # Runs only in the qualified helper image. Copy verified bytes to a private
 # volume so later writes to the source PVC cannot change evaluator inputs.
 STAGE = """
-import hashlib, json, sys
+import hashlib, json, sys, os
+from contextlib import closing
 from pathlib import Path
 total = 0
 for argument in sys.argv[1:]:
     name, expected = argument.split("=", 1)
     checksum = hashlib.sha256()
     dest = Path("/verified") / name
-    with open("/source/" + name, "rb") as src, dest.open("wb") as out:
+    keys = json.loads(os.environ.get("HANDOFF_KEYS", "{}"))
+    if name in keys:
+        import boto3
+        storage = boto3.client("s3", endpoint_url=os.environ.get("HANDOFF_ENDPOINT"),
+                               verify=os.environ.get("HANDOFF_CA") or True)
+        src = storage.get_object(Bucket=os.environ["HANDOFF_BUCKET"], Key=keys[name])["Body"]
+    else:
+        src = open("/source/" + name, "rb")
+    with closing(src), dest.open("wb") as out:
         while chunk := src.read(1024 * 1024):
             total += len(chunk)
             if total > 10 * 1024**3:
@@ -107,7 +117,7 @@ def render(
         artifacts["source"] = manifest.source_code
     mounts = [
         {"name": "inputs", "mountPath": "/source/" + key, "subPath": ref.digest.split(":")[1], "readOnly": True}
-        for key, ref in artifacts.items()
+        for key, ref in artifacts.items() if key not in (inputs.evaluation_keys or {})
     ]
     resources = {"requests": {"cpu": "100m", "memory": "128Mi"}, "limits": {"cpu": "1", "memory": "1Gi"}}
     stage: dict[str, Any] = {
@@ -123,6 +133,16 @@ def render(
         "securityContext": readiness["securityContext"],
         "resources": resources,
     }
+    if inputs.evaluation_keys:
+        helper = spec["initContainers"][0]
+        stage["env"] = [*helper["env"],
+                        {"name": "HANDOFF_KEYS", "value": canonical_bytes(inputs.evaluation_keys).decode()},
+                        {"name": "HANDOFF_BUCKET", "value": inputs.storage.bucket}]
+        if inputs.storage.endpoint:
+            stage["env"].append({"name": "HANDOFF_ENDPOINT", "value": inputs.storage.endpoint})
+        if inputs.storage.ca_secret_name:
+            stage["env"].append({"name": "HANDOFF_CA", "value": "/storage-ca/ca.crt"})
+            stage["volumeMounts"].extend(m for m in helper["volumeMounts"] if m["name"] == "storage-ca")
     spec["initContainers"].extend([stage, server, readiness])
     spec["volumes"].extend(
         [
