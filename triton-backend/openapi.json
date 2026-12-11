@@ -10269,6 +10269,17 @@
       },
       "BuildOptions": {
         "properties": {
+          "workspace_image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Image"
+          },
           "task_id": {
             "type": "string",
             "format": "uuid",

@@ -508,6 +508,72 @@ test("task workspace selects an authorized destination without requesting writer
   assert.match(output[0], /model-control-mode=none/);
 });
 
+for (const outcome of ["succeeded", "failed", "cancelled"]) {
+  test("Publish runs the missing registry build inline: " + outcome, async t => {
+    const commands = new Map(), executed = [], calls = [], errors = [];
+    const digest = "sha256:" + "2".repeat(64), image = "registry/model@" + digest;
+    const task = crypto.randomUUID(), destination = crypto.randomUUID();
+    let reads = 0;
+    const server = http.createServer(async (req, res) => {
+      let raw = "";
+      for await (const chunk of req) raw += chunk;
+      calls.push(req.url);
+      let body;
+      if (req.url.endsWith("/workspace-validation")) {
+        const nextAction = ["select_model", "build_image", null][reads++];
+        body = {validationRequired: false, nextAction, attempts: [], choices: [], missing: [],
+          untestedChoices: nextAction ? [] : ["registry/other@" + digest, image].map(runtime =>
+            ({identity: runtime, image: runtime, models: [{name: "iris", versions: ["1"]}], candidateDigest: "captured"}))};
+      } else if (req.url.startsWith("/api/builds/options")) {
+        body = {repositories: ["registry/model"], max_context_bytes: 4096, workspace_image: "registry/triton:26.06"};
+      } else if (req.url === "/api/build-contexts") {
+        assert.equal(JSON.parse(raw).dockerfile_only, true);
+        body = {id: "context", ready: false, operation: {state: "pending"}};
+      } else if (req.url.endsWith("/archive")) {
+        assert.ok(raw.includes("FROM registry/triton:26.06\n"));
+        body = {id: "context", ready: true};
+      } else if (req.url === "/api/builds") {
+        assert.equal(JSON.parse(raw).task_id, task);
+        body = {id: "build"};
+      } else if (req.url === "/api/builds/build") {
+        body = {operation: {state: outcome}, attempts: [{number: 1, state: outcome, destination: "registry/model:tag", final_digest: digest}]};
+      } else if (req.url.endsWith("/choices")) body = {selected: destination, destinations: [{id: destination, name: "Team"}]};
+      else if (req.url.includes("/preview/")) body = {destination_revision: "revision"};
+      else if (req.url.endsWith("/publish")) {
+        assert.deepEqual(JSON.parse(raw), {identity: image, attempt: null, destination_revision: "revision"});
+        body = {release_link: "s3://bucket/release.json"};
+      } else assert.fail(req.url);
+      res.end(JSON.stringify(body));
+    });
+    await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+    t.after(() => new Promise(resolve => server.close(resolve)));
+    workspaceEnvironment(t, `http://127.0.0.1:${server.address().port}/api/development/workspace-s3-profiles/dev/task`);
+    t.mock.method(fs, "readFile", async () => JSON.stringify({task_id: task}));
+    const folder = {path: "/workspace/conversion/iris", fsPath: "/workspace/conversion/iris"};
+    t.mock.method(fs, "readdir", async dir => dir === "/workspace/conversion" ? [] : ["config.pbtxt", "1"]);
+    const context = {subscriptions: [], workspaceState: {get() {}, async update() {}}};
+    const vscode = { Uri: {file: path => ({path})}, ProgressLocation: {Notification: 1},
+      commands: {
+        registerCommand(name, fn) { commands.set(name, fn); return {dispose() {}}; },
+        async executeCommand(...args) { executed.push(args); return "captured"; },
+      },
+      window: {
+        createOutputChannel: () => ({dispose() {}, show() {}, appendLine() {}}),
+        showOpenDialog: async () => [folder], showErrorMessage: async message => errors.push(message),
+        showInformationMessage: async message => { assert.match(message, /^Published iris/); },
+        withProgress: (_, fn) => fn({report() {}}, {isCancellationRequested: false}),
+      },
+    };
+    require("../serving-build").registerServingBuild(context, vscode);
+    t.after(() => context.subscriptions.forEach(item => item.dispose()));
+    await commands.get("tritonControl.publishModel")();
+    assert.deepEqual(executed, [["tritonControl.saveConvertedModel", folder, true]]);
+    assert.equal(calls.filter(route => route.endsWith("/publish")).length, outcome === "succeeded" ? 1 : 0);
+    if (outcome === "succeeded") assert.deepEqual(errors, []);
+    else assert.match(errors[0], new RegExp("build " + outcome));
+  });
+}
+
 for (const action of ["Saved destination", "Change destination", "Validate first", "Resume validation", "Untested", "Publish", "Other folder", undefined]) {
   test("Publish model " + (action || "cancel"), async t => {
     const task = crypto.randomUUID(), destination = crypto.randomUUID();
@@ -529,7 +595,7 @@ for (const action of ["Saved destination", "Change destination", "Validate first
         selection: {}, publish: {release_link: release},
       };
       if (action === "Change destination") {
-        responses.choices.selected = destination;
+        responses.choices.selected = null;
         responses.choices.destinations.push({id: otherDestination, name: "Other"});
         responses[otherDestination] = responses[destination];
       }
@@ -547,21 +613,13 @@ for (const action of ["Saved destination", "Change destination", "Validate first
     const vscode = {commands: {async executeCommand(command) { assert.equal(command, "tritonControl.saveConvertedModel"); return "current"; }, registerCommand(name, fn) { commands.set(name, fn); return {dispose() {}}; }},
       ProgressLocation: {Notification: 1}, env: {clipboard: {writeText: text => copied.push(text)}},
       window: {createOutputChannel: () => ({dispose() {}, appendLine() {}}), showErrorMessage: assert.fail,
-        showQuickPick: async choices => choices.find(choice => choice.id === otherDestination),
-        withProgress: (_, fn) => fn({}, {isCancellationRequested: false}), showInformationMessage: async (message, options) => {
+        showQuickPick: async choices => !action ? undefined : choices.find(choice => choice.id === otherDestination) || choices[0],
+        withProgress: (_, fn) => fn({}, {isCancellationRequested: false}), showInformationMessage: async (message, option) => {
           if (action === "Other folder") { assert.match(message, /No saved model candidate for "other"/); return; }
-          if (options === "Validate and continue") return options;
-          if (!options.modal) return "Copy release link";
-
-          if (action === "Change destination") {
-            if (message.includes("Production")) return "Change destination";
-            assert.match(message, /iris v7 to Other/);
-            return "Publish";
-          }
-          assert.match(message, /iris v7 to Production/);
-          assert.match(options.detail, /s3:\/\/releases/);
-          if (action === "Untested") { assert.match(options.detail, /Not tested/); return "Publish"; }
-          return ["Saved destination", "Validate first", "Resume validation"].includes(action) ? "Publish" : action;
+          assert.match(message, /Published iris v7/);
+          if (action === "Untested") assert.match(message, /Not tested/);
+          assert.equal(option, "Copy release link");
+          return option;
         }}};
     require("../serving-build").registerServingBuild({subscriptions, workspaceState: {get() { return action === "Resume validation" ? {runId: "report"} : undefined; }, async update() {}}}, vscode);
     t.after(() => subscriptions.forEach(item => item.dispose()));

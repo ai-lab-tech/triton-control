@@ -123,9 +123,13 @@ def resolve(imported: ImportedCandidate, inputs: Inputs, evaluation: Evaluation)
     )
 
 
+SELECT_MODEL = "Right-click the model folder under Conversion and choose Validate Model."
+BUILD_IMAGE = "Build a serving image and push it to the configured registry for this task."
+
+
 def available(session: Session, task: UUID, binding: Any) -> tuple[dict[str, Option], list[str]]:
     rows = engineering_queue.candidates(session, task)
-    missing = [] if rows else ["Right-click the model folder under Conversion and choose Validate Model."]
+    missing = [] if rows else [SELECT_MODEL]
     handoff = next(iter(handoffs.for_tasks(session, [task])), None)
     if not binding or not binding.immutable:
         return {}, [*missing, "The installation needs a validation profile with a runtime, evaluator and test inputs."]
@@ -200,7 +204,7 @@ def available(session: Session, task: UUID, binding: Any) -> tuple[dict[str, Opt
     if not evaluations:
         missing.append("The validation profile needs a dataset, expected outputs and correctness criteria.")
     elif not images and all(e.image is None for e in evaluations):
-        missing.append("Build a serving image and push it to the configured registry for this task.")
+        missing.append(BUILD_IMAGE)
     elif rows and not options and not missing:
         missing.append("Save the candidate in the versioned S3 repository configured for validation.")
     return options, [] if options else missing
@@ -241,9 +245,15 @@ def overview(session: Session, claims: dict[str, Any], task: UUID, *, manual_tes
     if not manual_test and not effective(session).require_model_validation:
         task_scope(claims, task)
         service.authorize(session, require_user_entity(session, claims), operations.VALIDATION_KIND, str(task), "read")
-        candidates, missing = untested.choices(session, task)
+        candidates, next_action = untested.choices(session, task)
+        messages = {
+            "select_model": "Choose the prepared model folder under Conversion in the task workspace.",
+            "build_image": "This task needs a serving image in the registry. Choose Build serving image.",
+        }
+        missing = [messages[next_action]] if next_action else []
         return {
-            "validationRequired": False, "untestedChoices": [item.summary(key) for key, item in candidates.items()],
+            "validationRequired": False, "nextAction": next_action,
+            "untestedChoices": [item.summary(key) for key, item in candidates.items()],
             "choices": [], "attempts": attempts.history(session, claims, task, 25, 0), "missing": missing,
         }
     options, missing = choices(session, claims, task)
@@ -257,8 +267,12 @@ def overview(session: Session, claims: dict[str, Any], task: UUID, *, manual_tes
             latest[key] = row.id
             if row.id not in recent_ids:
                 history.append(dto(row))
+    next_action = "select_model" if SELECT_MODEL in missing else None
+    if missing == [BUILD_IMAGE]:
+        next_action = "build_image"
     return {
         "missing": missing,
+        "nextAction": next_action,
         "choices": [
             {
                 "identity": key,

@@ -2,7 +2,7 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const { snapshot } = require("./build-snapshot");
+const { snapshot, runtimeSnapshot } = require("./build-snapshot");
 const { workspaceConnection, request, buildState, exactImage } = require("./build-client");
 const keyFor = value => crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
@@ -30,6 +30,7 @@ async function setValidationContext(vscode) {
 function registerServingBuild(context, vscode) {
   const output = vscode.window.createOutputChannel("Triton Control Builds");
   let disposed = false;
+  let publishing = false;
   const monitors = new Map();
   function monitor(connection, id) {
     if (monitors.has(id) || disposed) return;
@@ -93,11 +94,15 @@ function registerServingBuild(context, vscode) {
       : profiles[0];
     if (profiles.length && !profile) return;
     const frozen = await snapshot(folder, dockerfile, options.max_context_bytes, [], [], fromFile);
-    frozen.request.task_id = taskId;
     if (fromFile) frozen.request.dockerfile_only = true;
     if (profile) frozen.request.staging_profile = profile;
+    const build = await queueBuild(connection, taskId, frozen, image);
+    if (build) monitor(connection, build.id);
+  }
+  async function queueBuild(connection, taskId, frozen, image, waitForPublication = false) {
+    frozen.request.task_id = taskId;
     output.show(true);
-    await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "Preparing serving image build", cancellable: true }, async (progress, cancellation) => {
+    return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "Preparing serving image build", cancellable: true }, async (progress, cancellation) => {
       const fingerprint = keyFor(frozen.request);
       const stateKey = `build.contextKey.${fingerprint}`;
       let contextKey = context.workspaceState.get(stateKey) || fingerprint;
@@ -114,7 +119,7 @@ function registerServingBuild(context, vscode) {
         try { staged = await request(connection, `/api/build-contexts/${staged.id}/archive`, { method: "PUT", body: frozen.archive }); }
         catch (error) { if (error.status !== 409) throw error; }
       }
-      for (let count = 0; !staged.ready && count < 90; count++) {
+      for (let count = 0; !staged.ready && (waitForPublication || count < 90); count++) {
         if (disposed || cancellation.isCancellationRequested) return;
         if (["failed", "cancelled"].includes(staged.operation.state)) throw new Error("Context verification failed. Check Dockerfile digests and selected inputs; capture a corrected context.");
         if (staged.operation.state === "succeeded" || Date.parse(staged.expires_at) <= Date.now()) throw new Error("Context expired. Repeat Build serving image to upload a new snapshot.");
@@ -128,7 +133,7 @@ function registerServingBuild(context, vscode) {
       const body = { task_id: taskId, context_id: staged.id, ...image };
       const build = await request(connection, "/api/builds", { method: "POST", body, key: keyFor(body) });
       output.appendLine(`Task ${taskId}: build ${build.id} queued. Use “Inspect serving builds” for logs, cancellation and retry.`);
-      monitor(connection, build.id);
+      return build;
     });
   }
   async function inspect() {
@@ -177,21 +182,100 @@ function registerServingBuild(context, vscode) {
     output.show(true);
     output.appendLine([plan.model_location, plan.metadata_location, plan.ref, ...plan.startup_args].filter(Boolean).join("\n"));
   }
+  async function buildForPublication(connection, taskId, resource) {
+    const options = await request(connection, `/api/builds/options?task_id=${taskId}`);
+    if (options.local_archive || !options.repositories.length)
+      throw new Error("Publishing requires a registry. Ask an administrator to configure a build destination.");
+    const repository = options.repositories.length === 1 ? options.repositories[0]
+      : await vscode.window.showQuickPick(options.repositories, {title: "Registry repository for the serving image"});
+    if (!repository) return;
+    let frozen;
+    if (resource?.fsPath) {
+      const names = await fs.readdir(resource.fsPath);
+      const dockerfile = ["Dockerfile", "dockerfile"].find(name => names.includes(name));
+      if (dockerfile) frozen = await snapshot(resource.fsPath, dockerfile, options.max_context_bytes);
+    }
+    frozen ||= runtimeSnapshot(options.workspace_image, options.max_context_bytes);
+    if (!frozen.request.dockerfile_only && options.staging_profiles?.length) {
+      const profiles = options.staging_profiles;
+      const profile = profiles.length === 1 ? profiles[0] : await vscode.window.showQuickPick(profiles, {title: "Storage for the build context"});
+      if (!profile) return;
+      frozen.request.staging_profile = profile;
+    }
+    const build = await queueBuild(connection, taskId, frozen, {repository, tag: "task-" + taskId}, true);
+    if (!build) return;
+    return vscode.window.withProgress({location: vscode.ProgressLocation.Notification,
+      title: "Publishing model: building and pushing the serving image", cancellable: true}, async (progress, cancel) => {
+      while (!disposed && !cancel.isCancellationRequested) {
+        const current = await request(connection, `/api/builds/${build.id}`);
+        const state = current.operation.state;
+        if (state === "succeeded") {
+          const image = exactImage(current, current.attempts.at(-1)?.number);
+          if (!image) throw new Error("The build finished without a registry image. Inspect the serving build logs.");
+          return image;
+        }
+        if (state === "failed" || state === "cancelled") throw new Error(`Serving image build ${state}. Open Inspect serving builds for details.`);
+        progress.report({message: buildState(current)});
+        await new Promise(resolve => setTimeout(resolve, 3000));
+      }
+    });
+  }
+  async function workspaceModelFolder() {
+    const root = "/workspace/conversion";
+    let entries;
+    try { entries = await fs.readdir(root, {withFileTypes: true}); }
+    catch (error) { if (error.code === "ENOENT") return; throw error; }
+    const models = [];
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const folder = path.join(root, entry.name);
+      const config = await fs.lstat(path.join(folder, "config.pbtxt")).catch(error => {
+        if (error.code !== "ENOENT") throw error;
+      });
+      if (config?.isFile()) models.push({label: entry.name, uri: vscode.Uri.file(folder)});
+    }
+    if (models.length === 1) return models[0].uri;
+    if (models.length > 1) return (await vscode.window.showQuickPick(models, {title: "Model to publish"}))?.uri ?? null;
+  }
   async function publishModel(resource) {
     const { connection, taskId } = await scope();
     const base = `/api/publish-destinations/tasks/${taskId}`;
     const route = `/api/preparation-tasks/${taskId}/workspace-validation`;
-    const captured = resource?.path ? await vscode.commands.executeCommand("tritonControl.saveConvertedModel", resource, true) : undefined;
-    if (resource?.path && !captured) return;
-    const validation = await request(connection, route);
+    if (!resource?.path) {
+      resource = await workspaceModelFolder();
+      if (resource === null) return;
+    }
+    let folder = resource?.path ? path.posix.basename(resource.path) : undefined;
+    let captured;
+    if (folder) {
+      captured = await vscode.commands.executeCommand("tritonControl.saveConvertedModel", resource, true);
+      if (!captured) return;
+    }
+    let validation = await request(connection, route);
+    if (!folder && validation.nextAction === "select_model") {
+      const selected = await vscode.window.showOpenDialog({canSelectFolders: true, canSelectFiles: false, canSelectMany: false,
+        defaultUri: vscode.Uri.file("/workspace/conversion"), openLabel: "Publish this model"});
+      if (!selected?.length) return;
+      resource = selected[0];
+      folder = path.posix.basename(resource.path);
+      captured = await vscode.commands.executeCommand("tritonControl.saveConvertedModel", resource, true);
+      if (!captured) return;
+      validation = await request(connection, route);
+    }
+    let builtImage;
+    if (validation.nextAction === "build_image") {
+      builtImage = await buildForPublication(connection, taskId, resource);
+      if (!builtImage || disposed) return;
+      validation = await request(connection, route);
+    }
     const untested = validation.validationRequired === false;
     const available = untested ? validation.untestedChoices.map(choice => ({
       ...choice, manifest: {image: choice.image, startup: {models: choice.models}},
     })) : validation.choices;
-    const folder = resource?.path ? path.posix.basename(resource.path) : undefined;
-    const choices = folder
-      ? available.filter(choice => choice.candidateDigest === captured && choice.manifest.startup.models.some(model => model.name === folder))
+    const matching = captured
+      ? available.filter(choice => choice.candidateDigest === captured && (!folder || choice.manifest.startup.models.some(model => model.name === folder)))
       : available;
+    const choices = builtImage ? matching.filter(choice => choice.manifest.image === builtImage) : matching;
     if (folder && available.length && !choices.length) {
       await vscode.window.showInformationMessage(`No saved model candidate for "${folder}" in this task.`);
       return;
@@ -208,8 +292,6 @@ function registerServingBuild(context, vscode) {
     if (!model) return;
     const evidence = validation.attempts?.find(attempt => attempt.id === model.choice.passingAttempt)?.result;
     if (!untested && (!model.choice.passingAttempt || (evidence && !(Date.parse(evidence.envelope?.validUntil) > Date.now())))) {
-      const action = await vscode.window.showInformationMessage(`${model.label} needs a current validation before publication.`, "Validate and continue");
-      if (!action) return;
       const verified = await vscode.window.withProgress({
         location: vscode.ProgressLocation.Notification, title: "Waiting for validation of " + model.label + " (Cancel stops waiting)", cancellable: true,
       }, async (_, cancellation) => {
@@ -245,27 +327,19 @@ function registerServingBuild(context, vscode) {
       await vscode.window.showInformationMessage("Ask your administrator to add a publish destination for this team.");
       return;
     }
-    let destination = destinations.find(d => d.id === state.selected) || (destinations.length === 1 && destinations[0]);
-    while (true) {
-      destination ||= await vscode.window.showQuickPick(destinations, {title: "Publish to"});
-      if (!destination) return;
-      const preview = await request(connection, base + "/preview/" + destination.id);
-      const action = await vscode.window.showInformationMessage(`Publish ${model.label} to ${destination.label}?`, {
-        modal: true, detail: [untested && "This release will be marked Not tested.", model.detail, preview.model_location, preview.metadata_location, preview.ref].filter(Boolean).join("\n"),
-      }, "Publish", ...(destinations.length > 1 ? ["Change destination"] : []));
-      if (action === "Change destination") { destination = undefined; continue; }
-      if (action !== "Publish") return;
-      if (destination.id !== state.selected) await request(connection, base + "/selection", {method: "PUT", body: {destination_id: destination.id}});
-      const result = await vscode.window.withProgress({
-        location: vscode.ProgressLocation.Notification, title: "Publishing " + model.label,
-      }, () => request(connection, base + "/publish", {method: "POST", body: {
-        identity: model.choice.identity, attempt: model.choice.passingAttempt ?? null, destination_revision: preview.destination_revision,
-      }}));
-      output.appendLine(`Published ${model.label}: ${result.release_link}`);
-      if (await vscode.window.showInformationMessage(`Published ${model.label} to ${destination.label}.${untested ? " Not tested." : ""}`, "Copy release link")) {
-        await vscode.env.clipboard.writeText(result.release_link);
-      }
-      return;
+    const destination = destinations.find(d => d.id === state.selected)
+      || await vscode.window.showQuickPick(destinations, {title: "Publish to"});
+    if (!destination) return;
+    if (destination.id !== state.selected) await request(connection, base + "/selection", {method: "PUT", body: {destination_id: destination.id}});
+    const preview = await request(connection, base + "/preview/" + destination.id);
+    const result = await vscode.window.withProgress({
+      location: vscode.ProgressLocation.Notification, title: "Publishing " + model.label,
+    }, () => request(connection, base + "/publish", {method: "POST", body: {
+      identity: model.choice.identity, attempt: model.choice.passingAttempt ?? null, destination_revision: preview.destination_revision,
+    }}));
+    output.appendLine(`Published ${model.label}: ${result.release_link}`);
+    if (await vscode.window.showInformationMessage(`Published ${model.label} to ${destination.label}.${untested ? " Not tested." : ""}`, "Copy release link")) {
+      await vscode.env.clipboard.writeText(result.release_link);
     }
   }
   async function validateModel(resource) {
@@ -309,7 +383,11 @@ function registerServingBuild(context, vscode) {
   const guard = fn => async (...args) => { try { await fn(...args); } catch (error) { await vscode.window.showErrorMessage(error.message); } };
   context.subscriptions.push(output,
     vscode.commands.registerCommand("tritonControl.buildServingImage", guard(start)),
-    vscode.commands.registerCommand("tritonControl.publishModel", guard(publishModel)),
+    vscode.commands.registerCommand("tritonControl.publishModel", guard(async resource => {
+      if (publishing) return;
+      publishing = true;
+      try { await publishModel(resource); } finally { publishing = false; }
+    })),
     vscode.commands.registerCommand("tritonControl.choosePublishDestination", guard(chooseDestination)),
     vscode.commands.registerCommand("tritonControl.validateModel", guard(validateModel)),
     vscode.commands.registerCommand("tritonControl.inspectServingBuilds", guard(inspect)),

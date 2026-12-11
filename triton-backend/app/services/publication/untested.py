@@ -1,7 +1,7 @@
 """Publication choices derived from saved task artifacts without running a model test."""
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from sqlmodel import Session
@@ -33,7 +33,9 @@ class UntestedChoice:
         }
 
 
-def choices(session: Session, task: UUID) -> tuple[dict[str, UntestedChoice], list[str]]:
+def choices(
+    session: Session, task: UUID
+) -> tuple[dict[str, UntestedChoice], Literal["select_model", "build_image"] | None]:
     images = builds.validation_images(session, str(task))
     rows = engineering_queue.candidates(session, task)
     choices = {}
@@ -44,12 +46,11 @@ def choices(session: Session, task: UUID) -> tuple[dict[str, UntestedChoice], li
         for image in images:
             identity = digest([str(task), imported.candidate_digest, image])
             choices[identity] = UntestedChoice(imported, image)
-    missing = []
     if not any(row.result.get("artifacts", {}).get("kind") == "s3" for row in rows):
-        missing.append("Save a model candidate in S3 for this task.")
+        return choices, "select_model"
     if not images:
-        missing.append("Build and push a serving image for this task.")
-    return choices, missing
+        return choices, "build_image"
+    return choices, None
 
 
 def source_location(session: Session, claims: dict[str, Any], imported: ImportedCandidate) -> SourceLocation:

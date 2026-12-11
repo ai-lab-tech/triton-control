@@ -49,6 +49,7 @@ class BuildLogsResponse(BaseModel):
 
 
 class BuildOptions(BaseModel):
+    workspace_image: str | None = None
     task_id: UUID
     repositories: tuple[str, ...]
     max_context_bytes: int

@@ -179,7 +179,9 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
             },
         )
         export_id = uuid4()
+        self.assertEqual(untested.choices(self.session, task.id), ({}, "select_model"))
         first = capture(self.session, "dev", "ws", "token", export_id)
+        self.assertEqual(untested.choices(self.session, task.id), ({}, "build_image"))
         self.assertEqual(first, capture(self.session, "dev", "ws", "token", export_id))
         options, missing = available(self.session, task.id, binding)
         self.assertFalse(missing)

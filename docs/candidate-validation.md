@@ -5,3 +5,5 @@
 3. **Publish** — After the test passes, choose a publish destination. Right-click the same folder and choose **Publish model**. The release link appears under **Release status**.
 
 Admins can turn off **Validate model before publishing** under **Settings → Model preparation**. Engineering can then claim the task without test data and publish without a test. The progress display skips the test steps.
+
+**Publish model** saves the selected folder, builds and pushes a missing serving image, runs any required validation and publishes to the task’s destination. If no destination is selected, choose one during publication. A failed build or test stops publication.
