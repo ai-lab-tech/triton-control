@@ -28,6 +28,20 @@ from tests.test_candidate_validation import bound_manifest
 
 
 class WorkspaceValidationTests(CandidateFixture, unittest.TestCase):
+    def test_missing_namespace_explains_whether_publishing_is_blocked(self):
+        task = preparation.create_task(self.session, self.admin, TaskCreate(title="Publish iris"))
+        self.enterContext(patch.dict(service.adapters, {VALIDATION_KIND: execution.ValidationAdapter()}))
+        self.enterContext(patch.object(workspace, "validation_namespace", side_effect=ValueError))
+        for required, expected in [(True, "Publishing is blocked"), (False, "optional test")]:
+            with self.subTest(required=required), patch.object(
+                workspace, "effective", return_value=SimpleNamespace(require_model_validation=required)
+            ):
+                options, messages = workspace.choices(self.session, self.admin, task.id)
+                self.assertEqual(options, {})
+                self.assertIn(expected, messages[0])
+                if required:
+                    self.assertIn("Settings → Model preparation", messages[0])
+
     def test_current_passing_report_outside_recent_history_is_included_once(self):
         older = SimpleNamespace(id="older", payload_hash="a")
         recent = [SimpleNamespace(id=str(i), payload_hash=str(i)) for i in range(25)]
