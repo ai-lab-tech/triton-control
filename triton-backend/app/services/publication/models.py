@@ -53,7 +53,10 @@ def _upload(client: Any, location: dict[str, str], path: Path, deadline: float) 
             except BaseException:
                 client.abort_multipart_upload(**location, UploadId=upload)
                 raise
-    return result.get("VersionId")
+    version = result.get("VersionId")
+    if version is not None and not isinstance(version, str):
+        raise ValueError("Invalid S3 version ID in upload response")
+    return version
 
 
 def promote_models(
