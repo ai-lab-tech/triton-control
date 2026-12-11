@@ -1,5 +1,6 @@
 import { Component, inject, input, OnInit, output, signal } from "@angular/core";
 import { MatButtonModule } from "@angular/material/button";
+import { MatCheckboxModule } from "@angular/material/checkbox";
 import { MatIconModule } from "@angular/material/icon";
 import { MatMenuModule } from "@angular/material/menu";
 import { RouterLink } from "@angular/router";
@@ -24,6 +25,7 @@ import { ConnectionEditorComponent } from "./connection-editor.component";
   standalone: true,
   imports: [
     MatButtonModule,
+    MatCheckboxModule,
     MatIconModule,
     MatMenuModule,
     FormsModule,

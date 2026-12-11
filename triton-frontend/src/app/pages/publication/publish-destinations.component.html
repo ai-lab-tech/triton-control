@@ -205,6 +205,15 @@
       }
       <a routerLink="/s3-profiles">Manage S3 profiles</a>
     </p>
+    <mat-checkbox [(ngModel)]="form.require_s3_versioning" [disabled]="busy()">
+      Require bucket versioning
+    </mat-checkbox>
+    @if (!form.require_s3_versioning) {
+      <p>
+        Unversioned buckets are allowed. Keep published files available so releases can be loaded
+        again.
+      </p>
+    }
     <label
       >Release metadata
       <select
@@ -251,16 +260,6 @@
           <option [value]="branch"></option>
         }
       </datalist>
-    }
-    <label>
-      <input type="checkbox" [(ngModel)]="form.require_s3_versioning" />
-      Require bucket versioning
-    </label>
-    @if (!form.require_s3_versioning) {
-      <p>
-        Unversioned buckets are allowed. Keep published files available so releases can be loaded
-        again.
-      </p>
     }
     <details [open]="storageOptionsOpen">
       <summary>Storage folders</summary>
