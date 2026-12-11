@@ -257,6 +257,19 @@ class DeploymentOperationTests(unittest.TestCase):
         self.assertEqual(self.provider.writes, writes)
         self.assertEqual(sum(r.get("kind") == "Deployment" for r in self.provider.resources.values()), 1)
 
+    def test_pending_gpu_message_follows_current_scheduler_observation(self):
+        with patch.object(deploy, "api_client"), patch.object(deploy, "gpu_runtime_class_name", return_value=None):
+            result = self.submit(request=self.request.model_copy(update={"gpu_count": 2}))
+        pod = {"spec": {"containers": [{"resources": {"limits": {"nvidia.com/gpu": "2"}}}]},
+               "status": {"phase": "Pending", "conditions": [{"type": "PodScheduled", "status": "False",
+                          "reason": "Unschedulable", "message": "Insufficient nvidia.com/gpu"}]}}
+        with patch.object(self.provider, "pods", return_value=[pod]):
+            self.assertIn("needs 2 GPUs", self.step(result.operation_id).message)
+            pod["status"]["conditions"][0]["message"] = "Insufficient cpu"
+            self.assertNotIn("GPU", self.step(result.operation_id).message)
+            self.provider.available = True
+            self.assertEqual(self.step(result.operation_id).state, "succeeded")
+
     def test_rejection_retry_and_readiness_deadline(self):
         result = self.submit()
         self.provider.reject = True

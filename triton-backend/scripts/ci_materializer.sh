@@ -17,7 +17,7 @@ if [[ ! "$PYTHON_BASE_IMAGE" =~ @sha256:[0-9a-f]{64}$ ]]; then
   echo 'Python base image must be pinned by registry digest' >&2
   exit 1
 fi
-docker run -d --restart=no -p 127.0.0.1:5001:5000 --name "$registry" registry:2
+docker run -d --restart=no -p 127.0.0.1:5001:5000 --name "$registry" mirror.gcr.io/library/registry:2
 cat > "$work/kind.yaml" <<YAML
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4

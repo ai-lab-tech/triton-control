@@ -65,7 +65,7 @@ jobs:
       - name: Verify security admission against real scanner reports
         working-directory: triton-backend
         env:
-          SECURITY_TEST_IMAGE: docker.io/library/alpine@sha256:9db2934886712d877c932e07249c75a59e6ca27adfbccc05261987a17bef2d63
+          SECURITY_TEST_IMAGE: mirror.gcr.io/library/alpine@sha256:9db2934886712d877c932e07249c75a59e6ca27adfbccc05261987a17bef2d63
         run: python -m unittest tests.test_gate_evidence tests.test_security_scan -v
 
   materializer-kubernetes:
@@ -85,7 +85,7 @@ jobs:
         run: pip install -e './triton-backend[dev]'
       - name: Qualify the actual pinned helper and read-only Kubernetes mount
         env:
-          PYTHON_BASE_IMAGE: python@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+          PYTHON_BASE_IMAGE: mirror.gcr.io/library/python@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
           MATERIALIZER_EVIDENCE_DIR: ${{ runner.temp }}/materializer-evidence
         run: bash triton-backend/scripts/ci_materializer.sh
       - uses: actions/upload-artifact@v4
@@ -157,7 +157,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16-alpine
+        image: mirror.gcr.io/library/postgres:16-alpine
         env:
           POSTGRES_USER: teams_test
           POSTGRES_PASSWORD: teams_test
@@ -199,7 +199,7 @@ jobs:
         run: |
           docker run -d --name conversion-s3 -p 127.0.0.1:19000:9000 \
             -e RUSTFS_ACCESS_KEY=conversion-test -e RUSTFS_SECRET_KEY=conversion-test-secret \
-            docker.io/rustfs/rustfs@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a /data
+            mirror.gcr.io/rustfs/rustfs@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a /data
           trap 'docker rm -f conversion-s3' EXIT
           curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 1 --max-time 3 \
             "$CONVERSION_EXPORT_TEST_S3/health" || { docker logs conversion-s3; exit 1; }
@@ -273,7 +273,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:16-alpine
+        image: mirror.gcr.io/library/postgres:16-alpine
         env:
           POSTGRES_USER: candidate_test
           POSTGRES_PASSWORD: candidate_test

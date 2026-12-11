@@ -18,6 +18,7 @@ from app.repositories import preparation, teams
 from app.schemas.operations import ReconcileResult
 from app.schemas.serving_metadata import Name
 from app.schemas.validation import ValidationManifest, ValidationReport
+from app.services import gpu_capacity
 from app.services.candidate_validation.workload import Inputs, render
 from app.services.contract_io import MetadataError
 from app.services.kubernetes_client import api_client
@@ -193,6 +194,15 @@ def reconcile(operation: OperationEntity, context: ExecutionContext, core: Any, 
             result.update(report=report.model_dump(mode="json", by_alias=True), reportDigest=document_digest(report))
             result.update(finishedState="succeeded" if report.status == "passed" else "failed", outcome=report.status)
             return ReconcileResult(result=result, retry_after=1)
+        if manifest.startup.resources_per_replica.gpu_count:
+            pods = core.list_namespaced_pod(
+                ns, label_selector=f"batch.kubernetes.io/controller-uid={job.metadata.uid}", _request_timeout=TIMEOUT,
+            )
+            for pod in pods.items:
+                if owned(pod.metadata, job.metadata.uid, "Job"):
+                    message = gpu_capacity.waiting_message(core.api_client.sanitize_for_serialization(pod))
+                    if message:
+                        return ReconcileResult(result=result, message=message)
         return ReconcileResult(result=result)
     approved = approved_binding(core, UUID(operation.target), ns)
     if not approved or not approved.immutable:
@@ -222,7 +232,12 @@ def reconcile(operation: OperationEntity, context: ExecutionContext, core: Any, 
         raise ValueError("Authorized inputs changed before launch")
     context.checkpoint()
     if not job:
-        created = batch.create_namespaced_job(ns, definition, _request_timeout=TIMEOUT)
+        try:
+            created = batch.create_namespaced_job(ns, definition, _request_timeout=TIMEOUT)
+        except ApiException as exc:
+            if gpu_capacity.capacity_rejection(exc):
+                return ReconcileResult(state="failed", result=result, message=gpu_capacity.REJECTED)
+            raise
         result["jobUID"] = created.metadata.uid
         return ReconcileResult(result=result, retry_after=1)
     if any((job.metadata.annotations or {}).get(k) != v for k, v in definition["metadata"]["annotations"].items()):
