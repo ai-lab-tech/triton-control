@@ -63,7 +63,7 @@ MOCK_PID=$!
 wait_http http://127.0.0.1:19000/v2/health/ready
 mail="$PREFIX-mail"
 CONTAINERS+=("$mail")
-docker run -d --name "$mail" -p 127.0.0.1:18025:8025 -p 127.0.0.1:11025:1025 axllent/mailpit:v1.31.1 >/dev/null
+docker run -d --name "$mail" -p 127.0.0.1:18025:8025 -p 127.0.0.1:11025:1025 mirror.gcr.io/axllent/mailpit:v1.31.1 >/dev/null
 wait_http "$AUTH_SMOKE_MAIL_URL/api/v1/messages"
 if [[ " $MODES " == *" oidc "* ]]; then
   oidc="$PREFIX-oidc"
@@ -88,7 +88,7 @@ for mode in $MODES; do
   app="$PREFIX-$mode-app"
   CONTAINERS+=("$db" "$app")
   docker run -d --name "$db" --env POSTGRES_PASSWORD --env POSTGRES_USER --env POSTGRES_DB \
-    -p 127.0.0.1:15432:5432 postgres:16.6-alpine >/dev/null
+    -p 127.0.0.1:15432:5432 mirror.gcr.io/library/postgres:16.6-alpine >/dev/null
   export OIDC_ENABLED=false EMAIL_DELIVERY_MODE=$mode
   if [[ $mode == oidc ]]; then
     export OIDC_ENABLED=true EMAIL_DELIVERY_MODE=disabled

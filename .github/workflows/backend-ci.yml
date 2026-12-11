@@ -65,7 +65,7 @@ jobs:
       - name: Verify security admission against real scanner reports
         working-directory: triton-backend
         env:
-          SECURITY_TEST_IMAGE: docker.io/library/alpine@sha256:9db2934886712d877c932e07249c75a59e6ca27adfbccc05261987a17bef2d63
+          SECURITY_TEST_IMAGE: mirror.gcr.io/library/alpine@sha256:9db2934886712d877c932e07249c75a59e6ca27adfbccc05261987a17bef2d63
         run: python -m unittest tests.test_gate_evidence tests.test_security_scan -v
 
   materializer-kubernetes:
