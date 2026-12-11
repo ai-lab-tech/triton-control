@@ -1,5 +1,11 @@
 # Execute an exact-candidate validation
 
+**Validating a workspace folder:** The current workspace has no action to import a
+folder from **Conversion (writable)** into the task for testing. Saving files or
+uploading them to S3 does not register them for validation. **F1 → Triton Control:
+Validate Model** offers tests for models already imported for the task.
+
+
 An assigned ML engineer or administrator can run a single-replica validation for a preparation task in a development installation. The operation starts the digest-pinned candidate and the supplied evaluator in one Kubernetes Job. The evaluator connects to the candidate over pod loopback. A passing report is available for subsequent evidence review. Production approval and authenticated evidence admission belong to separate workflows.
 
 ## Installation and inputs

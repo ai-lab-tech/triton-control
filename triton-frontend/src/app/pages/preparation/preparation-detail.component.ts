@@ -115,7 +115,7 @@ export class PreparationDetailComponent {
       ? receipt.validation === "not_tested"
       : state?.validationRequired === false;
     const steps = [
-      { label: "Model", done: !!receipt || !!item.candidates.length },
+      { label: "Model import", done: !!receipt || !!item.candidates.length },
       { label: "Destination", done: !!receipt || !!item.publish_destination },
     ];
     if (!skipped) steps.push({ label: "Validation", done: !!receipt || passed });
@@ -125,7 +125,10 @@ export class PreparationDetailComponent {
       if (item.task.state === "cancelled") next = "Task cancelled.";
       else if (!steps[0].done && !item.actions.open_workspace && item.task.missing_inputs.length)
         next = "Provide the missing inputs listed under Input readiness.";
-      else if (!steps[0].done) next = "Save the model in the task workspace.";
+      else if (!steps[0].done)
+        next = skipped
+          ? "Publishing this folder is not available yet."
+          : "Testing this folder is not available yet.";
       else if (!steps[1].done) next = "Choose a publish destination.";
       else if (state?.missing.length) next = state.missing.join(" ");
       else if (state && (skipped ? state.untestedChoices?.length : passed))

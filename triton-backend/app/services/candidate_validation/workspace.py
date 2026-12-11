@@ -123,7 +123,7 @@ def resolve(imported: ImportedCandidate, inputs: Inputs, evaluation: Evaluation)
 
 def available(session: Session, task: UUID, binding: Any) -> tuple[dict[str, Option], list[str]]:
     rows = engineering_queue.candidates(session, task)
-    missing = [] if rows else ["Save a model candidate to this task first."]
+    missing = [] if rows else ["Testing this folder is not available yet."]
     if not binding or not binding.immutable:
         return {}, [*missing, "The installation needs a validation profile with a runtime, evaluator and test inputs."]
     data = binding.data or {}

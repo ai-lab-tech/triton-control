@@ -408,14 +408,16 @@ test("Dockerfile menus match the workspace filename regardless of case", () => {
   }
 });
 
-test("Validate Model submits the chosen task inputs and shows the attempt", async t => {
+for (const optional of [false, true]) test("Validate Model submits the chosen task inputs (optional: " + optional + ")", async t => {
   const task = crypto.randomUUID();
   const identity = "sha256:" + "a".repeat(64);
   const calls = [];
   const server = http.createServer(async (req, res) => {
-    assert.equal(req.url, `/api/preparation-tasks/${task}/workspace-validation`);
+    const manual = optional && calls.length === 1;
+    assert.equal(req.url, `/api/preparation-tasks/${task}/workspace-validation` + (manual ? "?manual_test=true" : ""));
     assert.equal(req.headers["x-triton-build-workspace"], "dev/task");
     calls.push(req.method);
+    if (optional && calls.length === 1) return res.end(JSON.stringify({validationRequired: false}));
     if (req.method === "GET") {
       const manifest = { startup: { models: [{ name: "iris", versions: ["7"] }] },
         image: "image@" + identity, dataset: {uri: "data"}, expectedOutputs: {uri: "expected"}, criteria: [] };
@@ -441,7 +443,7 @@ test("Validate Model submits the chosen task inputs and shows the attempt", asyn
   require("../serving-build").registerServingBuild(context, vscode);
   t.after(() => context.subscriptions.forEach(item => item.dispose()));
   await commands.get("tritonControl.validateModel")();
-  assert.deepEqual(calls, ["GET", "POST"]);
+  assert.deepEqual(calls, optional ? ["GET", "GET", "POST"] : ["GET", "POST"]);
   assert.match(lines[0], /attempt-7: pending/);
 });
 

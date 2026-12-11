@@ -36,7 +36,7 @@ function buildErrorMessage(status, chunks) {
   return `Build request failed (HTTP ${status}). Refresh before retrying; the request may already exist.`;
 }
 function request(connection, route, { method = "GET", body, key } = {}) {
-  const validation = /^\/api\/preparation-tasks\/[a-f0-9-]{36}\/workspace-validation$/.test(route);
+  const validation = /^\/api\/preparation-tasks\/[a-f0-9-]{36}\/workspace-validation(?:\?manual_test=true)?$/.test(route);
   const destination = /^\/api\/publish-destinations\/tasks\/[a-f0-9-]{36}\/(choices|selection|publish|preview\/[a-f0-9-]{36})$/.test(route);
   if (!destination && !validation && !/^\/api\/(builds|build-contexts)([/?]|$)/.test(route)) throw new Error("Invalid build API route.");
   const url = new URL(connection.endpoint + route);
