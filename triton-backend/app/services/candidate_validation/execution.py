@@ -75,12 +75,15 @@ def read_result(
         raise ValueError("Unverified runner")
     spec = pod.spec
     images = {c.name: c.image for c in spec.init_containers or []}
+    materializer = manifest.repository.materializer_image
+    expected_images = {
+        "materialize-models": materializer, "verify-inputs": materializer,
+        "triton": manifest.image, "release-readiness": materializer,
+    }
+    if manifest.evaluator.code.uri == "builtin/perf_runner.py" and manifest.startup.resources_per_replica.gpu_count:
+        expected_images["measure-gpu"] = manifest.evaluator.image
     if (
-        not manifest.repository.materializer_image
-        or images.get("verify-inputs") != manifest.repository.materializer_image
-        or images.get("triton") != manifest.image
-        or images.get("release-readiness") != manifest.repository.materializer_image
-        or images.get("materialize-models") != manifest.repository.materializer_image
+        not materializer or images != expected_images
         or len(spec.containers) != 1
         or spec.containers[0].image != manifest.evaluator.image
     ):

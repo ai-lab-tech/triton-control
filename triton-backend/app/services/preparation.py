@@ -74,7 +74,7 @@ def _handoff_missing(handoff: HandoffEntity | None) -> list[str]:
     payload = handoff.payload
     request = payload["request"]
     return missing_evaluation_inputs(
-        payload["dataset"], payload["baseline"], request["expected_behavior"], request["acceptance_criteria"],
+        payload["dataset"], payload["baseline"], request["acceptance_criteria"],
     )
 
 
@@ -82,10 +82,11 @@ def _task_dto(
     task: PreparationTaskEntity, eligible: set[int], handoff: HandoffEntity | None, validate: bool
 ) -> TaskDTO:
     optional_inputs = set(_handoff_missing(handoff))
-    missing = sorted(set(task.missing_inputs) | optional_inputs)
-    blocked = _blocked(task, eligible, optional_inputs)
+    legacy_optional = {"expected_behavior"} if handoff else set()
+    missing = sorted((set(task.missing_inputs) | optional_inputs) - legacy_optional)
+    blocked = _blocked(task, eligible, optional_inputs | legacy_optional)
     if validate:
-        blocked.extend("missing_input:" + key for key in sorted(optional_inputs - {"expected_behavior"}))
+        blocked.extend("missing_input:" + key for key in sorted(optional_inputs))
     return task_to_dto(task, blocked).model_copy(update={"missing_inputs": missing})
 
 
@@ -224,7 +225,7 @@ def claim(session: Session, claims: dict[str, Any], task_id: UUID, request: Task
         raise ConflictError("Preparation task is already assigned")
     handoff = next(iter(handoff_repository.for_tasks(session, [task_id])), None)
     if (handoff and effective(session).require_model_validation
-            and set(_handoff_missing(handoff)) - {"expected_behavior"}):
+            and _handoff_missing(handoff)):
         raise ConflictError("Waiting for the submitter to add test data, expected results and a passing criterion.")
     before = _values(session, task_id)
     task.assignee_user_id = actor

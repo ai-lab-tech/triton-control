@@ -101,8 +101,11 @@ def overview(session: Session, claims: dict[str, Any], task_id: UUID) -> TaskOve
     run = (operations.latest_candidate_validation(session, task_id, latest.candidate_digest)
            if latest and current_inputs else None)
     envelope = ((run.result or {}).get("envelope") or {}) if run else {}
+    last_test_state = run.state if run else None
+    if run and run.state == "succeeded" and run.result.get("outcome") == "awaiting_review":
+        last_test_state = "awaiting_review"
     return TaskOverview(validation_required=required, release_current=current,
-                        last_test_state=run.state if run else None, test_valid_until=envelope.get("validUntil"),
+                        last_test_state=last_test_state, test_valid_until=envelope.get("validUntil"),
                         published_release=PublishedRelease.model_validate(receipt) if receipt else None,
                         **entry.model_dump(), candidates=candidates, conversions=conversions,
                         publish_destination=destination)

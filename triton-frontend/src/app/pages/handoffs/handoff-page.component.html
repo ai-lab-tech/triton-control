@@ -37,7 +37,7 @@
         @if (canSubmit()) {
           <a mat-stroked-button routerLink="/preparation/handoffs/new">Submit model</a>
           @if (receipt(); as item) {
-            @if (!item.task.missing_inputs.length) {
+            @if (!waitingForTestData(item.task)) {
               @if (item.can_update_test_data) {
                 <a
                   mat-stroked-button

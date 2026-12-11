@@ -179,7 +179,8 @@ export class PreparationDetailComponent {
     const runState = state ? run?.state : item.last_test_state;
     const running = ["pending", "running"].includes(runState ?? "");
     const failed = runState === "failed";
-    const testStatus = choice?.reviewAttempt
+    const awaitingReview = !!choice?.reviewAttempt || runState === "awaiting_review";
+    const testStatus = awaitingReview
       ? "Awaiting review"
       : running
         ? "In progress"
@@ -223,7 +224,10 @@ export class PreparationDetailComponent {
         next = skipped
           ? "Right-click the model folder under Conversion and choose Publish model."
           : "Right-click the model folder under Conversion and choose Validate Model.";
-      else if (!skipped && choice?.reviewAttempt) next = "Review the model answers below.";
+      else if (!skipped && awaitingReview)
+        next = choice?.canReview
+          ? "Review the model answers below."
+          : "Waiting for the assigned engineer to review the answers.";
       else if (!skipped && running && !passed) next = "Validation in progress.";
       else if (!skipped && failed && !passed)
         next = "Validation failed. Review the result and run Validate Model again.";

@@ -332,7 +332,8 @@ function registerServingBuild(context, vscode) {
     for (const run of captured ? [] : state.attempts) {
       const passing = state.choices.find(choice => choice.passingAttempt === run.id);
       const changed = run.result.manifestDigest && !state.choices.some(choice => choice.identity === run.result.manifestDigest);
-      options.push({label: run.state + " · " + run.id, description: passing ? "Passing report · " + passing.label : changed ? "Previous inputs" : "", run});
+      const status = run.result.outcome === "awaiting_review" ? "Awaiting review" : run.state;
+      options.push({label: status + " · " + run.id, description: passing ? "Passing report · " + passing.label : changed ? "Previous inputs" : "", run});
     }
     if (state.missing.length) await vscode.window.showInformationMessage(state.missing.join(" "));
     if (!options.length) {
@@ -344,7 +345,7 @@ function registerServingBuild(context, vscode) {
     output.show(true);
     if (chosen.run) {
       output.appendLine(JSON.stringify({id: chosen.run.id, state: chosen.run.state,
-        message: chosen.run.message, report: chosen.run.result.report}, null, 2));
+        message: chosen.run.message, report: chosen.run.result.report, reviewExamples: chosen.run.result.reviewExamples}, null, 2));
       return;
     }
     const stateKey = "validation.request." + taskId + "." + chosen.identity;

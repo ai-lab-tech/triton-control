@@ -181,14 +181,12 @@ def accuracy(manifest: dict[str, Any], directory: Path, work: Path, review: list
         metrics.unlink(missing_ok=True)
         cmd = json.loads(Path("/plan", "grpc.json" if decoupled else "http.json").read_bytes())
         cmd[cmd.index("--input-data") + 1] = str(input_file)
-        index = cmd.index("--concurrency-range")
-        cmd[index : index + 2] = ["--request-rate-range", "2"]
         cmd.extend(["--max-trials", "8", "--stability-percentage", "999", "-f", str(metrics)])
         trace = work / "responses.json"
         if compare_trace:
             trace.unlink(missing_ok=True)
             cmd.extend(["--profile-export-file", str(trace)])
-        run = subprocess.run(cmd, cwd=work, capture_output=True, timeout=180, check=False)  # nosec B603
+        run = subprocess.run(cmd, cwd=work, capture_output=True, timeout=3600, check=False)  # nosec B603
         log = run.stdout + run.stderr
         if review is None and b"Output doesn't match expected output" in log:
             continue

@@ -82,7 +82,7 @@ class HandoffTests(HandoffFixture, unittest.TestCase):
         receipt = self.submit()
         data = EvaluationUpdate.model_validate({
             "expected_revision": receipt.task.revision, "dataset": {"profile_id": 1, "path": "prompts"},
-            "acceptance_criteria": MANUAL_REVIEW, "expected_behavior": "Answer the question",
+            "acceptance_criteria": MANUAL_REVIEW,
         })
         with patch.object(handoff_sources, "resolve", side_effect=self.resolved):
             updated = handoffs.update_evaluation(self.session, self.submitter, receipt.id, data)
@@ -311,7 +311,7 @@ class HandoffTests(HandoffFixture, unittest.TestCase):
         receipt = self.submit()
         self.assertEqual(
             set(receipt.task.missing_inputs),
-            {"evaluation_dataset", "baseline", "expected_behavior", "acceptance_criteria"},
+            {"evaluation_dataset", "baseline", "acceptance_criteria"},
         )
         self.assertNotIn("missing_input:evaluation_dataset", receipt.task.blocked_reasons)
 

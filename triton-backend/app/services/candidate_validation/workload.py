@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.core.canonical import canonical_bytes
 from app.schemas.materialization import MaterializationPlan, MaterializerPolicy, StorageBinding
 from app.schemas.serving_metadata import Name
-from app.schemas.validation import EvaluatorIdentity, ValidationManifest
+from app.schemas.validation import Criterion, EvaluatorIdentity, ValidationManifest
 from app.services.candidates.artifacts import CaptureLimits
 from app.services.materialization.kubernetes import serving_manifests
 from app.services.perf_analyzer.commands import inference_command
@@ -20,6 +20,10 @@ from app.services.validation import document_digest
 PERF_RUNNER = Path(__file__).with_name("perf_runner.py")
 SDK_TAG = "nvcr.io/nvidia/tritonserver:26.06-py3-sdk"
 SDK_PIN = "nvcr.io/nvidia/tritonserver@sha256:425cdeb34b99ade253a0c85c7200dc46bc9fa1517910d50e32245fc03b033883"
+
+
+REVIEW_CRITERIA = (Criterion(metric="human-review", category="correctness", unit="decision",
+                            operator="eq", threshold="1"),)
 
 
 def perf_evaluator() -> EvaluatorIdentity:
@@ -136,8 +140,11 @@ def render(
         "dataset": manifest.dataset,
         "expected": manifest.expected_outputs,
     }
-    if builtin and manifest.expected_outputs.uri == "builtin/engineer-review":
-        del artifacts["expected"]
+    if manifest.expected_outputs.uri == "builtin/engineer-review":
+        if manifest.criteria != REVIEW_CRITERIA:
+            raise ValueError("Engineer review requires a single human-review criterion")
+        if builtin:
+            del artifacts["expected"]
     if builtin:
         if manifest.evaluator != perf_evaluator():
             raise ValueError("Invalid built-in Perf Analyzer identity")
@@ -189,7 +196,7 @@ def render(
                 "name": "measure-gpu",
                 "image": manifest.evaluator.image,
                 "command": ["python3", "-I", "-B", "/plan/perf_runner.py", "gpu"],
-                "resources": {"limits": {"nvidia.com/gpu": str(gpu_count)}},
+                "resources": {key: {**values, "nvidia.com/gpu": str(gpu_count)} for key, values in resources.items()},
                 "securityContext": readiness["securityContext"],
                 "volumeMounts": [
                     {"name": "verified", "mountPath": "/verified"},
@@ -241,7 +248,7 @@ def render(
                     "1",
                     1,
                     mode == "grpc",
-                    "/tmp/case.json",
+                    "/tmp/case.json",  # nosec B108 - private emptyDir in the evaluator pod
                 )
             ).decode()
         runner = spec["containers"][0]
@@ -249,7 +256,7 @@ def render(
         runner["volumeMounts"] = [
             {"name": "verified", "mountPath": "/verified", "readOnly": True},
             {"name": "materialization-plan", "mountPath": "/plan", "readOnly": True},
-            {"name": "perf-temp", "mountPath": "/tmp"},
+            {"name": "perf-temp", "mountPath": "/tmp"},  # nosec B108 - pod-local emptyDir
         ]
         spec["volumes"].append({"name": "perf-temp", "emptyDir": {"sizeLimit": "512Mi"}})
     if sum(len(value.encode()) for value in config["data"].values()) > 950 * 1024:

@@ -103,8 +103,7 @@ def update_evaluation(
     repository.save_evaluation(session, handoff_id, supplement)
     task.missing_inputs = sorted(
         set(task.missing_inputs)
-        - {"evaluation_dataset", "baseline", "acceptance_criteria"}
-        - ({"expected_behavior"} if data.expected_behavior else set())
+        - {"evaluation_dataset", "baseline", "acceptance_criteria", "expected_behavior"}
     )
     task.revision += 1
     tasks.add_event(
@@ -258,7 +257,7 @@ def submit(session: Session, claims: dict[str, Any], request: HandoffRequest, *,
             "version_id": source.version_id if isinstance(source, ResolvedInput) else None,
             **({"model": selected.get("model")} if isinstance(request.source, S3RepositoryInput) else {}),
         })
-        missing = missing_evaluation_inputs(dataset, baseline, request.expected_behavior, request.acceptance_criteria)
+        missing = missing_evaluation_inputs(dataset, baseline, request.acceptance_criteria)
         snapshot_id = uuid4()
         task = preparation.create_task(
             session,

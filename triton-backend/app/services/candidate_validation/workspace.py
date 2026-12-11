@@ -25,7 +25,7 @@ from app.services.builds.access import task_scope
 from app.services.candidate_validation import attempts
 from app.services.candidate_validation.attestation import attest
 from app.services.candidate_validation.execution import approved_binding, validation_namespace
-from app.services.candidate_validation.workload import Inputs, perf_evaluator
+from app.services.candidate_validation.workload import REVIEW_CRITERIA, Inputs, perf_evaluator
 from app.services.handoffs import evaluation_signature
 from app.services.kubernetes_client import api_client
 from app.services.materialization.imports import from_import
@@ -188,14 +188,11 @@ def available(session: Session, task: UUID, binding: Any) -> tuple[dict[str, Opt
                 for evaluation in evaluations:
                     if manual:
                         inputs = inputs.model_copy(update={"evaluator": perf_evaluator()})
-                        review_criterion = Criterion(
-                            metric="human-review", category="correctness", unit="decision", operator="eq", threshold="1"
-                        )
                         configured.append(
                             evaluation.model_copy(
                                 update={
                                     "label": "Engineer review",
-                                    "criteria": (review_criterion,),
+                                    "criteria": REVIEW_CRITERIA,
                                     "dataset": Reference(
                                         uri=f"handoffs/{task}/dataset", digest=payload["dataset"]["file"]["digest"]
                                     ),
@@ -236,11 +233,15 @@ def available(session: Session, task: UUID, binding: Any) -> tuple[dict[str, Opt
                 if not evaluation.dataset or not evaluation.expected:
                     missing = ["Supply the test inputs and expected results for this model."]
                     continue
+                review = evaluation.expected.uri == "builtin/engineer-review"
+                if review and evaluation.criteria != REVIEW_CRITERIA:
+                    missing = ["Engineer review requires a single human-review criterion."]
+                    continue
                 if inputs.evaluator.code.uri == "builtin/perf_runner.py":
                     if sum(len(model.versions) for model in imported.models) != 1:
                         missing = ["Select one model version for the standard test."]
                         continue
-                    if not manual and any(
+                    if not review and any(
                         (c.metric, c.category, c.unit) != ("accuracy", "correctness", "ratio")
                         for c in evaluation.criteria
                     ):
@@ -361,6 +362,16 @@ class ReviewDecision(Selection):
     response_digest: Digest
 
 
+def review_attestation(report: ValidationReport) -> dict[str, Any]:
+    try:
+        evidence = attest(report)
+    except (OSError, ValueError):
+        evidence = {}
+    if not evidence:
+        raise ConflictError("Ask an administrator to configure the validation signing key, then choose Passed again.")
+    return evidence
+
+
 def decide(
     session: Session, claims: dict[str, Any], task: UUID, run_id: str, decision: ReviewDecision
 ) -> OperationResponse:
@@ -398,7 +409,15 @@ def decide(
     ):
         raise ConflictError("The answers changed. Refresh the task.")
     outcome = "passed" if decision.passed else "failed"
+    if option.manifest.criteria != REVIEW_CRITERIA:
+        raise ConflictError("Engineer review requires a single human-review criterion.")
+    check_report(option.manifest, report)
     if report.status == outcome and proof.reviewer_id == actor.id:
+        if decision.passed and not (row.result.get("envelope") and row.result.get("signature")):
+            row.result = {**row.result, **review_attestation(report)}
+            session.add(row)
+            session.commit()
+            session.refresh(row)
         return dto(row)
     if (
         report.status != "awaiting_review"
@@ -406,7 +425,6 @@ def decide(
         or not any(r.id == run_id for r in operations.latest_validation_results(session, task))
     ):
         raise ConflictError("This attempt is no longer waiting for review")
-    check_report(option.manifest, report)
     reviewed = datetime.now(timezone.utc)
     (criterion,) = option.manifest.criteria
     final = ValidationReport.model_validate(
@@ -418,6 +436,7 @@ def decide(
         }
     )
     check_report(option.manifest, final)
+    evidence = review_attestation(final) if decision.passed else {}
     row.state = "succeeded" if decision.passed else "failed"
     row.updated_at = reviewed.replace(tzinfo=None)
     row.message = "Model answer accepted" if decision.passed else "Model answer rejected"
@@ -427,7 +446,7 @@ def decide(
         "outcome": outcome,
         "reportDigest": document_digest(final),
         "report": final.model_dump(mode="json", by_alias=True),
-        **attest(final),
+        **evidence,
     }
     assigned.revision += 1
     session.add(assigned)

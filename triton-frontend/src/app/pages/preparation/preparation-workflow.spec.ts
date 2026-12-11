@@ -294,6 +294,16 @@ describe("Engineering preparation workflow", () => {
     expect(status.textContent).toContain("An engineer can now claim");
     fixture.destroy();
   });
+  it("shows a pending engineer review to a submitter without validation access", async () => {
+    const fixture = TestBed.createComponent(PreparationDetailComponent);
+    const item = { ...entry, last_test_state: "awaiting_review" };
+    await finishDetailLoad(item);
+    const progress = fixture.componentInstance.releaseProgress(item);
+    expect(progress.steps.find((step) => step.label === "Validation")?.status).toBe(
+      "Awaiting review",
+    );
+    fixture.destroy();
+  });
   it("skips disabled validation and shows the release link after publication", async () => {
     const fixture = TestBed.createComponent(PreparationDetailComponent);
     const task = {

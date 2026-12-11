@@ -129,10 +129,21 @@ class WorkspaceValidationTests(CandidateFixture, unittest.TestCase):
             decision = workspace.ReviewDecision(identity=identity, response_digest=digest(examples), passed=passed)
             with self.assertRaises(ForbiddenError):
                 workspace.decide(self.session, self.admin, task.id, row.id, decision)
+            if passed:
+                with patch.dict(os.environ, TRITON_VALIDATION_SIGNING_KEY_FILE=""), self.assertRaisesRegex(
+                    ConflictError, "signing key"
+                ):
+                    workspace.decide(self.session, self.engineer, task.id, row.id, decision)
+                self.session.refresh(row)
+                self.assertEqual(row.result["report"]["status"], "awaiting_review")
             result = workspace.decide(self.session, self.engineer, task.id, row.id, decision)
             self.assertEqual(workspace.passing_evidence(option, result), passed)
             self.assertEqual("signature" in result.result, passed)
             self.assertEqual(result.result["report"]["engineerReview"]["reviewerId"], 2)
+            if passed:
+                row.result = {k: v for k, v in row.result.items() if k not in {"envelope", "signature"}}
+                self.session.add(row)
+                self.session.commit()
             self.assertEqual(workspace.decide(self.session, self.engineer, task.id, row.id, decision), result)
             with self.assertRaises(ConflictError):
                 workspace.decide(
