@@ -32,7 +32,7 @@
     }
     @if (preview(); as plan) {
       <section aria-label="Publish preview">
-        <h3>Publish preview</h3>
+        <h3>Where your model will be published</h3>
         <p>
           Model files <code>{{ plan.model_location }}</code>
         </p>
@@ -41,12 +41,17 @@
         </p>
         @if (plan.ref) {
           <p>
-            Git reference <code>{{ plan.ref }}</code>
+            Git branch <code>{{ plan.ref.replace("refs/heads/", "") }}</code>
           </p>
         }
-        <p>Verified startup arguments</p>
-        <code>{{ plan.startup_args.join(" ") }}</code>
-        <p>The frozen model configuration and version policy are preserved.</p>
+        <p>
+          Close this dialog and open the task workspace. Choose <strong>Publish model</strong> when
+          the model is ready.
+        </p>
+        <details>
+          <summary>Triton startup options</summary>
+          <code>{{ plan.startup_args.join(" ") }}</code>
+        </details>
       </section>
     }
   } @else {

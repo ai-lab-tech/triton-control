@@ -165,7 +165,10 @@ def choices(session: Session, claims: dict[str, Any], task: UUID) -> tuple[dict[
     try:
         namespace = validation_namespace()
     except ValueError:
-        return {}, ["The development installation needs a dedicated validation namespace."]
+        return {}, [
+            "Model validation cannot start. Ask your cluster administrator to configure a separate "
+            "Kubernetes namespace for model tests, then refresh validation."
+        ]
     try:
         with api_client() as api:
             binding = approved_binding(client.CoreV1Api(api), task, namespace)

@@ -117,10 +117,13 @@ for (const provider of ["GitHub", "GitLab"]) {
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
 
     // Assert
-    await expect(dialog.getByText("Publish preview", { exact: true })).toBeVisible();
+    await expect(
+      dialog.getByRole("heading", { name: "Where your model will be published" }),
+    ).toBeVisible();
+    await dialog.getByText("Triton startup options", { exact: true }).click();
     await expect(dialog).toContainText("--model-control-mode=none");
     await expect(dialog).toContainText("--exit-on-error=true");
-    await expect(dialog).toContainText("refs/heads/");
+    await expect(dialog).toContainText("Git branch");
     await expect(dialog.getByText("Read binding", { exact: true })).toHaveCount(0);
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
     await expect(page.getByText("Publish destination: " + name, { exact: true })).toBeVisible();
