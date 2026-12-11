@@ -27,9 +27,10 @@ describe("PreparationSettingsComponent", () => {
 
   it("shows the expanded settings as soon as the first request finishes", async () => {
     const fixture = TestBed.createComponent(PreparationSettingsComponent);
-    fixture.detectChanges();
+    fixture.autoDetectChanges();
     expect(fixture.nativeElement.textContent).toContain("Loading settings");
     http.expectOne(url).flush({ limits, defaults: limits, source: "deployment" });
+    await Promise.resolve();
     await fixture.whenStable();
     const details = fixture.nativeElement.querySelector("details") as HTMLDetailsElement;
     expect(details.open).toBeTrue();
