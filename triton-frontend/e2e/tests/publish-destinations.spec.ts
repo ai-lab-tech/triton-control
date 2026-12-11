@@ -110,10 +110,9 @@ for (const provider of ["GitHub", "GitLab"]) {
     await s3Profile.click();
     await expect(page.locator(".profile-usage")).toContainText(name);
     await page.goto(frontend + "/preparation/tasks/" + task);
-    await page.getByRole("button", { name: "Choose publish destination", exact: true }).click();
+    await page.getByRole("button", { name: /^(Choose|Change) publish destination$/ }).click();
     const dialog = page.getByRole("dialog", { name: "Choose publish destination" });
     await dialog.getByLabel("Publish destination", { exact: true }).selectOption({ label: name });
-    await dialog.getByRole("button", { name: "Use destination and preview" }).click();
 
     // Assert
     await expect(dialog.getByText("Publish preview", { exact: true })).toBeVisible();
@@ -123,7 +122,9 @@ for (const provider of ["GitHub", "GitLab"]) {
     await expect(dialog.getByText("Read binding", { exact: true })).toHaveCount(0);
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
     await expect(page.getByText("Publish destination: " + name, { exact: true })).toBeVisible();
+    await expect(page.locator(".assignment").getByText(name, { exact: true })).toBeVisible();
     await page.reload();
+    await expect(page.locator(".assignment").getByText(name, { exact: true })).toBeVisible();
     await expect(page.getByText("Publish destination: " + name, { exact: true })).toBeVisible();
   });
 }
@@ -134,7 +135,7 @@ test("configures a private S3 destination inline and previews the versioned meta
   // Arrange
   const name = "S3 publication " + randomUUID();
   await page.goto(frontend + "/preparation/tasks/" + task);
-  await page.getByRole("button", { name: "Choose publish destination", exact: true }).click();
+  await page.getByRole("button", { name: /^(Choose|Change) publish destination$/ }).click();
   const dialog = page.getByRole("dialog", { name: "Choose publish destination" });
   // Act
   await dialog.getByRole("button", { name: "Add destination" }).click();
@@ -173,7 +174,7 @@ test("keeps a workspace source error visible when choosing a publish destination
   await page.getByRole("button", { name: "Open task workspace" }).click();
   const assignment = page.locator("section.assignment");
   await expect(assignment.getByRole("alert")).toContainText("S3 profile");
-  await page.getByRole("button", { name: "Choose publish destination" }).click();
+  await page.getByRole("button", { name: /^(Choose|Change) publish destination$/ }).click();
 
   // Assert
   const dialog = page.getByRole("dialog", { name: "Choose publish destination" });

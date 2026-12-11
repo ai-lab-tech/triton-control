@@ -244,20 +244,25 @@ export class PublishDestinationsComponent implements OnInit {
       this.message.set("Destination deleted.");
     });
   }
-  async choose() {
+  async choose(id: string) {
     const task = this.task();
-    if (!task || !this.selected) return;
+    if (!task || !id || this.busy()) return;
+    this.selected = id;
+    this.preview.set(null);
     await this.run(async () => {
       this.preview.set(
         await firstValueFrom(
           this.api.selectDestinationApiPublishDestinationsTasksTaskIdSelectionPut(
-            { destination_id: this.selected },
+            { destination_id: id },
             task,
           ),
         ),
       );
       const choice = this.entries().find((item) => item.id === this.selected);
-      if (choice) this.destinationChosen.emit(choice.name);
+      if (choice) {
+        this.destinationChosen.emit(choice.name);
+        this.message.set(`Task destination saved: ${choice.name}.`);
+      }
     });
   }
   private async run(action: () => Promise<void>) {

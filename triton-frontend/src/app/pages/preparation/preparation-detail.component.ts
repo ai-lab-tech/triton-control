@@ -41,6 +41,7 @@ import { TaskWorkspaceOptionsComponent } from "../handoffs/task-workspace-option
 })
 export class PreparationDetailComponent {
   publishOpen = false;
+  @ViewChild(PublishDestinationsComponent) publishPicker?: PublishDestinationsComponent;
   @ViewChild("publishDialog") private publishDialog?: ElementRef<HTMLDialogElement>;
 
   openPublishDestinationDialog() {

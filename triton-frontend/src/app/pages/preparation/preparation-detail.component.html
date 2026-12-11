@@ -60,11 +60,19 @@
           class="destination-dialog"
           #publishDialog
           aria-label="Choose publish destination"
+          (cancel)="publishPicker?.busy() && $event.preventDefault()"
           (close)="publishOpen = false"
         >
           <div class="dialog-heading">
             <h2>Choose publish destination</h2>
-            <button type="button" mat-stroked-button (click)="publishDialog.close()">Close</button>
+            <button
+              type="button"
+              mat-stroked-button
+              [disabled]="publishPicker?.busy()"
+              (click)="publishDialog.close()"
+            >
+              Close
+            </button>
           </div>
           @if (publishOpen) {
             <ng-container [ngTemplateOutlet]="workspaceAlert" />
@@ -448,9 +456,9 @@
           <dd>{{ item.assignee_name || "Unassigned" }}</dd>
           <dt>Team</dt>
           <dd>{{ item.team_name }}</dd>
-          @if (item.publish_destination) {
-            <dt>Destination</dt>
-            <dd>{{ item.publish_destination }}</dd>
+          @if (item.actions.select_destination || item.publish_destination) {
+            <dt>Publish destination</dt>
+            <dd>{{ item.publish_destination || "None selected" }}</dd>
           }
         </dl>
         <div class="task-actions">
@@ -493,7 +501,11 @@
           }
           @if (item.actions.select_destination) {
             <button type="button" mat-stroked-button (click)="openPublishDestinationDialog()">
-              Choose publish destination
+              {{
+                item.publish_destination
+                  ? "Change publish destination"
+                  : "Choose publish destination"
+              }}
             </button>
           }
           <a mat-stroked-button [routerLink]="['/preparation/tasks', item.task.id, 'builds']">

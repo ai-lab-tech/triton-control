@@ -107,6 +107,32 @@ describe("PublishDestinationsComponent", () => {
     );
     expect(root.textContent).toContain("Destination saved.");
   });
+  it("saves the chosen dropdown destination and reports its name after confirmation", async () => {
+    const response = new Subject();
+    const select = jasmine.createSpy().and.returnValue(response);
+    Object.assign(TestBed.inject(PublishDestinationsService), {
+      workspaceChoicesApiPublishDestinationsTasksTaskIdChoicesGet: () =>
+        of({ destinations: [{ id: "dest", name: "Production" }], selected: null, can_manage: false }),
+      selectDestinationApiPublishDestinationsTasksTaskIdSelectionPut: select,
+    });
+    const fixture = TestBed.createComponent(PublishDestinationsComponent);
+    fixture.componentRef.setInput("task", "task");
+    const chosen = jasmine.createSpy();
+    fixture.componentInstance.destinationChosen.subscribe(chosen);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const dropdown = fixture.nativeElement.querySelector("select") as HTMLSelectElement;
+    dropdown.value = "dest";
+    dropdown.dispatchEvent(new Event("change"));
+    expect(select).toHaveBeenCalledOnceWith({ destination_id: "dest" }, "task");
+    expect(chosen).not.toHaveBeenCalled();
+    response.next({ model_location: "s3://models", metadata_location: "Git", startup_args: [] });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(chosen).toHaveBeenCalledOnceWith("Production");
+    expect(fixture.nativeElement.textContent).toContain("Task destination saved: Production.");
+  });
   it("uses the selected profile bucket and prefix for both locations", () => {
     picker.profiles.set([
       {

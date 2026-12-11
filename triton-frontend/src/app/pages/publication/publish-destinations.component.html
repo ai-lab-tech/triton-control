@@ -10,19 +10,21 @@
       >Publish destination
       <select
         aria-label="Publish destination"
-        [(ngModel)]="selected"
-        (ngModelChange)="preview.set(null)"
+        [ngModel]="selected"
+        (ngModelChange)="choose($event)"
         [disabled]="busy()"
       >
-        <option value="">Choose destination</option>
+        <option value="" disabled>Choose destination</option>
         @for (item of entries(); track item.id) {
           <option [value]="item.id">{{ item.name }}</option>
         }
       </select>
     </label>
-    <button mat-flat-button type="button" [disabled]="!selected || busy()" (click)="choose()">
-      Use destination and preview
-    </button>
+    @if (selected && !preview()) {
+      <button mat-flat-button type="button" [disabled]="busy()" (click)="choose(selected)">
+        Use destination and preview
+      </button>
+    }
     @if (preview(); as plan) {
       <section aria-label="Publish preview">
         <h3>Publish preview</h3>
