@@ -16,7 +16,7 @@ The development Helm installation creates a persistent validation signing key wh
 
 ## Publisher requirements
 
-- Enable versioning on destination buckets. Grant version-specific source reads and destination prefix writes. Allow deletion of disposable `.connection-test-*` versions in the metadata folder and model files' `models/` folder. Retain release versions for their deployment lifetime.
+- By default, enable versioning on destination buckets. To allow an unversioned destination, clear **Require bucket versioning** in its settings. Keep published objects available for the lifetime of the release. The reader verifies model files against their recorded checksums. Grant version-specific source reads and destination prefix writes. Allow deletion of disposable `.connection-test-*` versions in the metadata folder and model files' `models/` folder. Retain release versions for their deployment lifetime.
 - The metadata probe checks reading and conditionally updating a temporary S3 object. Grant access to the release files and `target-<target-name>.json` separately when using object-specific policies.
 - For Git, configure the publisher identity and allow temporary probe refs. The publication branch must permit direct updates and prevent deletion and force pushes. On GitHub, use repository rulesets for these restrictions. Classic branch protection is unsupported. If a ruleset-protected branch is missing from the suggestions, enter its name in **Publication branch**.
 - Give Production read-only storage access and access to the digest-pinned runtime and materializer images.

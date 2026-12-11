@@ -44,7 +44,7 @@ class Normalization(Contract):
 
 class ObjectVersion(Contract):
     path: Path
-    version_id: Annotated[str, Field(min_length=1, max_length=1024, pattern=r"^[^\x00-\x1f]+$")]
+    version_id: Annotated[str, Field(min_length=1, max_length=1024, pattern=r"^[^\x00-\x1f]+$")] | None
 
     @model_validator(mode="after")
     def immutable(self) -> Self:

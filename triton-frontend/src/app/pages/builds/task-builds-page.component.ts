@@ -1,7 +1,7 @@
 import { MatButtonModule } from "@angular/material/button";
 import { Component, DestroyRef, inject, signal } from "@angular/core";
-import { DatePipe, Location } from "@angular/common";
-import { ActivatedRoute, Router } from "@angular/router";
+import { DatePipe } from "@angular/common";
+import { ActivatedRoute, RouterLink } from "@angular/router";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { firstValueFrom } from "rxjs";
 import {
@@ -17,56 +17,141 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
 @Component({
   selector: "app-task-builds-page",
   standalone: true,
-  imports: [DatePipe, MatButtonModule],
+  imports: [DatePipe, MatButtonModule, RouterLink],
   templateUrl: "./task-builds-page.component.html",
   styles: [
     `
       :host {
         display: block;
-        max-width: 1100px;
-        margin: auto;
-        padding: var(--card-padding);
       }
-      article {
-        padding: var(--card-padding);
-        margin: 16px 0;
-        background: white;
-        box-shadow: var(--shadow-card);
-        border-radius: var(--radius-lg);
+      .builds-page {
+        display: flex;
+        flex-direction: column;
+        gap: var(--page-gap);
       }
-      button {
-        margin: 4px;
-        padding: 8px 12px;
+      .header-actions,
+      .build-actions,
+      .pagination-bar {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0.65rem;
+      }
+      .builds-header .page-subtitle {
+        max-width: 760px;
+      }
+      .notice {
+        margin: 0;
+        padding: 0.85rem 1rem;
+        border: 1px solid #e8d7a5;
+        border-radius: 10px;
+        background: #fffbeb;
+        color: #78350f;
+      }
+      .alert-banner {
+        margin: 0;
+        padding: 0.8rem 1rem;
+        border-inline-start: 4px solid #b42318;
+        border-radius: 0.4rem;
+        background: #fff1ef;
+        color: #78251e;
+      }
+      .build-card,
+      .log-panel,
+      .empty {
+        padding: var(--card-padding);
+        border: 1px solid #dbe4ed;
+      }
+      .build-heading,
+      .attempt-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 0.75rem 1rem;
+      }
+      .build-heading h2 {
+        margin: 0;
+        font-size: 1.125rem;
+        overflow-wrap: anywhere;
+      }
+      .build-id,
+      .attempt-meta,
+      .muted-note {
+        margin: 0.25rem 0 0;
+        color: var(--ink-500);
+        font-size: 0.875rem;
+      }
+      .build-message {
+        margin: 0.75rem 0;
+        color: var(--ink-700);
+      }
+      .build-state {
+        display: inline-flex;
+        align-items: center;
+        padding: 0.25rem 0.65rem;
+        border-radius: 999px;
+        font-size: 0.78rem;
+        font-weight: 600;
+        background: var(--mist-100);
+        color: var(--ink-700);
+      }
+      .build-state[data-state="succeeded"] {
+        background: #ccfbf1;
+        color: #115e59;
+      }
+      .build-state[data-state="failed"] {
+        background: #fee2e2;
+        color: #991b1b;
+      }
+      .attempts-list {
+        display: grid;
+        gap: 0.75rem;
+        margin-top: 1rem;
+      }
+      .attempt-item {
+        padding: 0.9rem 1rem;
+        border: 1px solid var(--mist-200);
+        border-radius: 10px;
+        background: #f8fafc;
+      }
+      .attempt-item h3 {
+        margin: 0;
+        font-size: 0.95rem;
+      }
+      .candidate-image {
+        margin: 0.6rem 0 0;
+        font-size: 0.9rem;
+      }
+      .empty {
+        text-align: center;
+        color: var(--ink-500);
+      }
+      .empty p {
+        margin: 0;
+      }
+      .log-panel h2 {
+        margin: 0 0 0.75rem;
+        font-size: 1.1rem;
       }
       code {
         overflow-wrap: anywhere;
       }
       pre {
+        margin: 0.5rem 0 0;
+        padding: 0.9rem 1rem;
+        border-radius: 10px;
+        background: #0f172a;
+        color: #e2e8f0;
+        font-size: 0.82rem;
         white-space: pre-wrap;
         max-height: 400px;
         overflow: auto;
-      }
-      .error {
-        color: #b91c1c;
       }
     `,
   ],
 })
 export class TaskBuildsPageComponent {
-  private readonly location = inject(Location);
-  private readonly router = inject(Router);
-  taskUrl() {
-    return this.location.prepareExternalUrl(
-      "/preparation/tasks/" + encodeURIComponent(this.taskId()),
-    );
-  }
-  goBack(event: MouseEvent) {
-    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0)
-      return;
-    event.preventDefault();
-    if (this.router.lastSuccessfulNavigation()?.previousNavigation) this.location.back();
-    else void this.router.navigate(["/preparation/tasks", this.taskId()]);
-  }
   private readonly api = inject(BuildsApiService);
   readonly taskId = signal("");
   readonly builds = signal<TaskBuild[]>([]);

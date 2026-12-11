@@ -31,7 +31,7 @@ def _check_deadline(deadline: float) -> None:
         raise TimeoutError("Model publication timed out")
 
 
-def _upload(client: Any, location: dict[str, str], path: Path, deadline: float) -> str:
+def _upload(client: Any, location: dict[str, str], path: Path, deadline: float) -> str | None:
     _check_deadline(deadline)
     with path.open("rb") as stream:
         if path.stat().st_size <= MULTIPART_BYTES:
@@ -53,12 +53,12 @@ def _upload(client: Any, location: dict[str, str], path: Path, deadline: float) 
             except BaseException:
                 client.abort_multipart_upload(**location, UploadId=upload)
                 raise
-    return str(result["VersionId"])
+    return result.get("VersionId")
 
 
 def promote_models(
     client: Any, origin: str, bucket: str, prefix: str, plan: MaterializationPlan, limits: CaptureLimits,
-    *, source_client: Any = None,
+    *, source_client: Any = None, require_versions: bool = True,
 ) -> tuple[str, MaterializationPlan]:
     started = time.monotonic()
     deadline = started + limits.deadline_seconds
@@ -66,7 +66,8 @@ def promote_models(
     if source.scheme != "s3":
         raise ValueError("A versioned S3 model repository is required")
     check_plan(plan, limits)
-    require_versioning(client, bucket)
+    if require_versions:
+        require_versioning(client, bucket)
     destination = "/".join(filter(None, (prefix, "models", inventory_digest(plan.source_inventory)[7:])))
     versions = []
     with TemporaryDirectory() as staging:
@@ -85,16 +86,20 @@ def promote_models(
             _check_deadline(deadline)
             location = dict(Bucket=bucket, Key=destination + "/" + entry.path)
             try:
-                version = client.head_object(**location)["VersionId"]
+                version = client.head_object(**location).get("VersionId")
             except ClientError as error:
                 if not missing(error):
                     raise
                 version = _upload(client, location, root / entry.path, deadline)
+            if version in (None, "null"):
+                if require_versions:
+                    raise ValueError("Published file has no immutable version")
+                version = None
             reference = ObjectVersion(path=entry.path, version_id=version)
             _check_deadline(deadline)
-            copied = client.get_object(**location, VersionId=reference.version_id)
+            copied = client.get_object(**location, **({"VersionId": version} if version else {}))
             with copied["Body"] as body:
-                if copied["ContentLength"] != entry.size or copied.get("VersionId") != version:
+                if copied["ContentLength"] != entry.size or (version and copied.get("VersionId") != version):
                     raise ValueError("Copied object size or version differs")
                 checksum = hashlib.sha256()
                 while chunk := body.read(1024**2):

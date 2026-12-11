@@ -34,6 +34,12 @@ ENDPOINT = os.getenv("CANDIDATE_IMPORT_TEST_S3_ENDPOINT")
 @unittest.skipUnless(ENDPOINT, "requires disposable versioned S3")
 class WorkspacePublication(CandidateFixture, unittest.TestCase):
     def test_publishes_tested_bytes_and_reopens_same_receipt(self):
+        self.check_publication(require_versions=True)
+
+    def test_publishes_to_unversioned_destination_and_reopens_same_receipt(self):
+        self.check_publication(require_versions=False)
+
+    def check_publication(self, *, require_versions):
         client = boto3.client(
             "s3",
             endpoint_url=ENDPOINT,
@@ -45,6 +51,10 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
         bucket = "workspace-" + uuid4().hex
         client.create_bucket(Bucket=bucket)
         client.put_bucket_versioning(Bucket=bucket, VersioningConfiguration={"Status": "Enabled"})
+        destination_bucket = "destination-" + uuid4().hex
+        client.create_bucket(Bucket=destination_bucket)
+        if require_versions:
+            client.put_bucket_versioning(Bucket=destination_bucket, VersioningConfiguration={"Status": "Enabled"})
         task = preparation.create_task(self.session, self.admin, TaskCreate(title="Publish iris"))
         task = preparation.claim(self.session, self.engineer, task.id, TaskRevision(expected_revision=1))
         claims = {**self.engineer, "build_task_id": str(task.id)}
@@ -135,8 +145,9 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
                         "team_id": task.assigned_team_id,
                         "model_connection": writer.id,
                         "metadata_connection": writer.id,
-                        "models": {"bucket": bucket, "prefix": "production"},
-                        "metadata": {"bucket": bucket, "prefix": "metadata"},
+                        "require_s3_versioning": require_versions,
+                        "models": {"bucket": destination_bucket, "prefix": "production"},
+                        "metadata": {"bucket": destination_bucket, "prefix": "metadata"},
                     }
                 ),
             )
@@ -158,12 +169,13 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
 
         self.assertEqual(result, retry)
         link = urlsplit(result["release_link"])
-        with client.get_object(
-            Bucket=link.netloc, Key=link.path.lstrip("/"), VersionId=parse_qs(link.query)["versionId"][0]
-        )["Body"] as body:
+        self.assertEqual(link.netloc, destination_bucket)
+        self.assertEqual(bool(link.query), require_versions)
+        options = {"VersionId": parse_qs(link.query)["versionId"][0]} if require_versions else {}
+        with client.get_object(Bucket=link.netloc, Key=link.path.lstrip("/"), **options)["Body"] as body:
             release = load_metadata(body.read()).document
         self.assertEqual(release.spec.image, manifest.image)
         self.assertEqual(release.spec.models, manifest.startup.models)
-        self.assertTrue(release.spec.repository.uri.startswith(f"s3://{bucket}/production/models/"))
+        self.assertTrue(release.spec.repository.uri.startswith(f"s3://{destination_bucket}/production/models/"))
         events = task_records.events(self.session, task.id, 10, 0)
         self.assertEqual([e.changes for e in events if e.action == "published"], [result])

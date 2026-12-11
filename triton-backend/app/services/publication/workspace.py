@@ -127,8 +127,9 @@ def export(
     if destination.metadata:
         location = destination.metadata
         client = s3_writer(stack, config, keys)
-        require_versioning(client, location.bucket)
-        store = S3Store(client, location.bucket, location.prefix)
+        if destination.require_s3_versioning:
+            require_versioning(client, location.bucket)
+        store = S3Store(client, location.bucket, location.prefix, require_versions=destination.require_s3_versioning)
         try:
             response = client.get_object(Bucket=store.bucket, Key=store.prefix + pointer)
         except ClientError as error:
@@ -157,11 +158,17 @@ def export(
         previous,
         target_name=destination.target_name,
         source_client=source,
+        require_versions=destination.require_s3_versioning,
     )
     if destination.metadata:
         key = "/".join(filter(None, (destination.metadata.prefix, filename)))
-        version = client.head_object(Bucket=destination.metadata.bucket, Key=key)["VersionId"]
-        return f"s3://{destination.metadata.bucket}/{key}?versionId={quote(version, safe='')}"
+        version = client.head_object(Bucket=destination.metadata.bucket, Key=key).get("VersionId")
+        link = f"s3://{destination.metadata.bucket}/{key}"
+        if not version or version == "null":
+            if destination.require_s3_versioning:
+                raise ValueError("Published release has no immutable S3 version")
+            return link
+        return f"{link}?versionId={quote(version, safe='')}"
     run_git("push", "origin", f"HEAD:refs/heads/{destination.branch}", cwd=repo, environment=env)
     commit = run_git("rev-parse", "HEAD", cwd=repo).decode().strip()
     separator = "/-/blob/" if config.kind == "gitlab" else "/blob/"

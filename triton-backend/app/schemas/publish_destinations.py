@@ -78,6 +78,7 @@ class StorageFolder(Contract):
 
 
 class DestinationInput(Contract):
+    require_s3_versioning: bool = True
     target_name: Name | None = None
     name: Label
     team_id: UUID

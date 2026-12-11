@@ -6,13 +6,18 @@ import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatInputModule } from "@angular/material/input";
 import { MatSelectModule } from "@angular/material/select";
 import { firstValueFrom } from "rxjs";
-import { ReleaseSourcesService } from "../../api/generated";
+import { LocalBindingsService, ReleaseSourcesService } from "../../api/generated";
 import { mapApiErrorMessage } from "../../shared/api-error-message";
 import { InstallationService } from "../../shared/installation/installation.service";
 
 type Location =
   | { type: "git"; repository: string; ref: string; path: string }
   | { type: "s3"; bucket: string; key: string };
+interface SourceGrant {
+  location: Location;
+  read_binding: string;
+}
+
 type ApprovalMode = "manual" | "independently-approved";
 
 interface Registration {
@@ -40,7 +45,7 @@ class SourceDraft {
   bucket = "";
   path = "";
   binding = "";
-  targets = "";
+  targets: string[] = [];
   interval = 86400;
   approval: ApprovalMode = "manual";
   enabled = false;
@@ -52,17 +57,22 @@ class SourceDraft {
     this.name = metadata.name;
     this.type = spec.location.type;
     this.binding = spec.readCredential;
-    this.targets = spec.allowedTargets.join(", ");
+    this.targets = [...spec.allowedTargets];
     this.interval = spec.intervalSeconds;
     this.approval = spec.approval.mode;
     this.enabled = spec.enabled;
-    if (spec.location.type === "git") {
-      this.repository = spec.location.repository;
-      this.ref = spec.location.ref;
-      this.path = spec.location.path;
+    this.setLocation(spec.location);
+  }
+
+  setLocation(location: Location): void {
+    this.type = location.type;
+    if (location.type === "git") {
+      this.repository = location.repository;
+      this.ref = location.ref;
+      this.path = location.path;
     } else {
-      this.bucket = spec.location.bucket;
-      this.path = spec.location.key;
+      this.bucket = location.bucket;
+      this.path = location.key;
     }
   }
 
@@ -79,10 +89,7 @@ class SourceDraft {
       spec: {
         location,
         readCredential: this.binding.trim(),
-        allowedTargets: this.targets
-          .split(",")
-          .map((target) => target.trim())
-          .filter(Boolean),
+        allowedTargets: this.targets,
         intervalSeconds: this.interval,
         approval: { mode: this.approval },
         enabled: this.enabled,
@@ -108,6 +115,9 @@ class SourceDraft {
 })
 export class ReleaseSourceSettingsComponent {
   private readonly api = inject(ReleaseSourcesService);
+  private readonly bindings = inject(LocalBindingsService);
+  sourceOptions: { name: string; grant: SourceGrant }[] = [];
+  private targetGrants: Record<string, { source_ids: string[] }> = {};
   private readonly installation = inject(InstallationService);
   readonly canWrite = computed(() => this.installation.allows("trust_admin"));
   readonly sources = signal<Registration[] | null>(null);
@@ -133,11 +143,35 @@ export class ReleaseSourceSettingsComponent {
     }, "Could not load release sources.");
   }
 
-  edit(source?: Registration): void {
+  async edit(source?: Registration): Promise<void> {
     if (!this.canWrite() || this.busy() || this.sources() === null || (source && !source.editable))
       return;
     this.removal.set(null);
-    this.draft.set(new SourceDraft(source));
+    await this.run(async () => {
+      const { policy } = await firstValueFrom(this.bindings.getPolicyApiLocalBindingsPolicyGet());
+      const grants: Record<string, SourceGrant> = policy.sources ?? {};
+      this.sourceOptions = Object.entries(grants)
+        .filter(([name]) => !this.sources()?.some((item) => item.source.metadata.name === name))
+        .map(([name, grant]) => ({ name, grant }));
+      this.targetGrants = policy.targets ?? {};
+      this.draft.set(new SourceDraft(source));
+    }, "Could not load deployment targets.");
+  }
+
+  selectSource(draft: SourceDraft, name: string): void {
+    const option = this.sourceOptions.find((item) => item.name === name);
+    if (!option) return;
+    draft.name = name;
+    draft.binding = option.grant.read_binding;
+    draft.setLocation(option.grant.location);
+    draft.targets = [];
+  }
+
+  targetOptions(draft: SourceDraft): string[] {
+    const allowed = Object.keys(this.targetGrants).filter((name) =>
+      this.targetGrants[name].source_ids.includes(draft.name.trim()),
+    );
+    return [...new Set([...allowed, ...(draft.original?.source.spec.allowedTargets ?? [])])].sort();
   }
 
   async save(draft: SourceDraft): Promise<void> {

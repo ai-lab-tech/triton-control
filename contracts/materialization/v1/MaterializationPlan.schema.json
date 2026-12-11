@@ -100,11 +100,18 @@
           "type": "string"
         },
         "version_id": {
-          "maxLength": 1024,
-          "minLength": 1,
-          "pattern": "^[^\\x00-\\x1f]+$",
-          "title": "Version Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "maxLength": 1024,
+              "minLength": 1,
+              "pattern": "^[^\\x00-\\x1f]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Version Id"
         }
       },
       "required": [

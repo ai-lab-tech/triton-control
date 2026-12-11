@@ -72,7 +72,7 @@ describe("PreparationSettingsComponent", () => {
 
     // Assert
     expect(put.request.body.require_s3_versioning).toBeFalse();
-    expect(fixture.nativeElement.textContent).toContain("Unversioned files can be overwritten");
+    expect(fixture.nativeElement.textContent).toContain("Engineers can receive unversioned files");
   });
 
   it("rejects inconsistent or fractional sizes before sending requests", async () => {

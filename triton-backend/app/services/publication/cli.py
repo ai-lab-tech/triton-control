@@ -77,6 +77,7 @@ def main() -> int:
     if args.previous_target:
         TypeAdapter(Digest).validate_python(args.previous_target)
     with ExitStack() as resources:
+        require_versions = True
         target_name = None
         git_trust: tuple[str, ...] = ()
         if args.provider == "task":
@@ -84,6 +85,7 @@ def main() -> int:
                 parser.error("Task publication uses the selected model bucket and prefix")
             plan = load_task_plan(args.task_id)
             destination = plan.destination
+            require_versions = destination.require_s3_versioning
             target_name = destination.target_name
             bucket, prefix = destination.models.bucket, destination.models.prefix
             client = writer_client(plan.model_writer, args.model_profile, resources)
@@ -118,10 +120,12 @@ def main() -> int:
                 repository, branch = args.repository, args.branch
 
         if branch is None:
-            require_versioning(metadata_client, metadata_bucket)
-            store = S3Store(metadata_client, metadata_bucket, metadata_prefix)
+            if require_versions:
+                require_versioning(metadata_client, metadata_bucket)
+            store = S3Store(metadata_client, metadata_bucket, metadata_prefix, require_versions=require_versions)
             result = publish(
-                args.bundle, store, client, bucket, prefix, limits, args.previous_target, target_name=target_name,
+                args.bundle, store, client, bucket, prefix, limits, args.previous_target,
+                target_name=target_name, require_versions=require_versions,
             )
         else:
             run_git("check-ref-format", "--branch", branch)
@@ -130,7 +134,7 @@ def main() -> int:
             run_git(*git_trust, "clone", "--single-branch", "--branch", branch, "--", repository, temporary)
             result = publish(
                 args.bundle, GitStore(root), client, bucket, prefix, limits, args.previous_target,
-                target_name=target_name,
+                target_name=target_name, require_versions=require_versions,
             )
             run_git(*git_trust, "push", "origin", f"HEAD:refs/heads/{branch}", cwd=root)
     print(result)

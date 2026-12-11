@@ -70,7 +70,7 @@ for (const provider of ["GitHub", "GitLab"]) {
     await expect(page.getByRole("heading", { name: profileName })).toBeVisible();
     await page.goto(frontend + "/settings");
     await page.getByRole("tab", { name: "Publish destinations" }).click();
-    await expect(page.getByRole("tab", { name: "Release sources", exact: true })).toBeVisible();
+    await expect(page.getByRole("tab", { name: /^(Model|Release) sources$/ })).toHaveCount(0);
     await page.getByRole("button", { name: "Add destination", exact: true }).click();
     await page.getByLabel("Destination name").fill(name);
     const teams = page.getByRole("combobox", { name: "Team", exact: true });
