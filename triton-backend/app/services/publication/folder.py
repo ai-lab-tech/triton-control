@@ -7,7 +7,6 @@ from tempfile import TemporaryDirectory
 from typing import Any
 from uuid import UUID
 
-from botocore.exceptions import BotoCoreError, ClientError
 from pydantic import ValidationError
 from sqlmodel import Session
 
@@ -24,25 +23,16 @@ from app.services.candidates.importer import capture_candidate_record
 from app.services.candidates.validation import partition, workspace_models
 from app.services.preparation_settings import effective
 from app.services.publication import workspace
+from app.services.publication.errors import publication_errors
 from app.services.publication.images import task_images
 from app.services.publication.models import destination_files, model_prefix, require_versioning
 from app.services.publication.workspace_bundle import write_bundle
 from app.services.triton.config import _map_triton_version_to_release_branch
 
 
+@publication_errors()
 def publish_folder(
     session: Session, claims: dict[str, Any], task: UUID, request: FolderPublish, *, prepare: bool
-) -> dict[str, Any]:
-    try:
-        return _publish_folder(session, claims, task, request, prepare)
-    except (BotoCoreError, ClientError, OSError, ValueError) as error:
-        raise BadRequestError(
-            "Publication failed. Check destination access, versioning and model verification before retrying."
-        ) from error
-
-
-def _publish_folder(
-    session: Session, claims: dict[str, Any], task: UUID, request: FolderPublish, prepare: bool
 ) -> dict[str, Any]:
     plan = publish_destinations.publication_plan(session, claims, task)
     destination = plan.destination

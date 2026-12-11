@@ -101,6 +101,21 @@ for (const status of [401, 403]) {
     await assert.rejects(result, error => error.status === status && !error.message.includes("sensitive"));
   });
 }
+test("publish displays the backend cause for each publication route", async t => {
+  const routes = ["folder-uploads", "publish-folder", "publish"];
+  const detail = "Git push failed (the branch is protected).";
+  const server = http.createServer((_, res) => {
+    res.writeHead(502, {"content-type": "application/json"});
+    res.end(JSON.stringify({detail}));
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const connection = {endpoint: `http://127.0.0.1:${server.address().port}`, workload: "dev/code", token: "fixture"};
+  for (const route of routes) {
+    await assert.rejects(request(connection, `/api/publish-destinations/tasks/${crypto.randomUUID()}/${route}`,
+      {method: "POST", body: {}}), error => error.message === detail);
+  }
+});
 test("missing staging policy identifies the administrator action", async t => {
   // Arrange
   const server = http.createServer((req, res) => {

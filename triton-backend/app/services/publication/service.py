@@ -12,6 +12,7 @@ from app.schemas.serving_metadata import NotTested, ServingRelease, ServingTarge
 from app.services.candidates.artifacts import CaptureLimits
 from app.services.contract_io import parse_json_document
 from app.services.gate_evidence import MAX_ARCHIVE_BYTES
+from app.services.publication.errors import PublicationError
 from app.services.publication.models import promote_models, published_objects
 from app.services.publication.storage import MetadataStore, checksum, target_document_name
 from app.services.serving_metadata import load_metadata
@@ -22,7 +23,7 @@ def read_file(path: Path, limit: int = MAX_ARCHIVE_BYTES) -> bytes:
     with path.open("rb") as stream:
         data = stream.read(limit + 1)
     if len(data) > limit:
-        raise ValueError(f"Publication input too large: {path.name}")
+        raise PublicationError(f"Publication input too large: {path.name}")
     return data
 
 
@@ -36,11 +37,11 @@ def publish(
     target_input = load_metadata(read_file(bundle / "target.json"))
     release, target = original.document, target_input.document
     if not isinstance(release, ServingRelease) or not isinstance(target, ServingTarget):
-        raise ValueError("Expected ServingRelease and ServingTarget")
+        raise PublicationError("Expected ServingRelease and ServingTarget")
     if target_name is not None and target.metadata.name != target_name:
-        raise ValueError("The frozen target name differs from the selected task destination")
+        raise PublicationError("The frozen target name differs from the selected task destination")
     if target.spec.release.digest != original.digest:
-        raise ValueError("Target does not select the input release")
+        raise PublicationError("Target does not select the input release")
     spec = release.spec
     plan = MaterializationPlan.model_validate_json(read_file(bundle / "plan.json"))
     candidate = ServingCandidateV1.model_validate_json(read_file(bundle / "candidate.json"))
@@ -51,23 +52,23 @@ def publish(
             or spec.repository.inventory_digest != candidate.output_inventory
             or spec.repository.prepared_inventory_digest != inventory_digest(plan.prepared_inventory)
             or spec.repository.materializer_image != plan.materializer_image):
-        raise ValueError("Candidate, plan and release inputs differ")
+        raise PublicationError("Candidate, plan and release inputs differ")
     archive_bytes = None
     archive = None
     if isinstance(spec.validation, NotTested):
         if spec.resources_per_replica is None:
-            raise ValueError("An untested release requires serving resources")
+            raise PublicationError("An untested release requires serving resources")
         if not allow_untested:
-            raise ValueError("This publication requires a tested release")
+            raise PublicationError("This publication requires a tested release")
     else:
         archive_bytes = read_file(bundle / "validation-archive.json")
         archive = EvidenceArchive.model_validate(parse_json_document(archive_bytes))
         if archive.manifest.repository != spec.repository:
-            raise ValueError("Source repository differs from validation input")
+            raise PublicationError("Source repository differs from validation input")
         check_release_binding(release, archive.manifest, archive.envelope)
         check_report(archive.manifest, archive.report)
         if archive.report.status != "passed" or archive.envelope.report.digest != document_digest(archive.report):
-            raise ValueError("Archived validation report does not match passing evidence")
+            raise PublicationError("Archived validation report does not match passing evidence")
 
     artifacts: dict[str, bytes] = {}
 
@@ -81,7 +82,7 @@ def publish(
     lineage_bytes = read_file(bundle / "lineage.json")
     if (checksum(lineage_bytes) != spec.lineage_manifest.digest
             or ReleaseLineageV1.model_validate(parse_json_document(lineage_bytes)) != lineage):
-        raise ValueError("Lineage manifest digest mismatch")
+        raise PublicationError("Lineage manifest digest mismatch")
     if prior_release is not None:
         prior = prior_release.spec.lineage
         predecessor = prior.replaces_release if prior.origin == lineage.origin else prior.origin
@@ -96,7 +97,7 @@ def publish(
     if spec.security:
         security = read_file(bundle / "security.json")
         if digest(parse_json_document(security)) != spec.security.digest:
-            raise ValueError("Security evidence digest mismatch")
+            raise PublicationError("Security evidence digest mismatch")
         output["security"]["uri"] = retain(security)
 
     inventories = [plan.source_inventory, plan.prepared_inventory]
@@ -107,7 +108,7 @@ def publish(
     for attempt in candidate.attempts:
         needed.update((attempt.input_inventory, attempt.output_inventory))
     if not needed <= index.keys():
-        raise ValueError("Missing attempt inventory")
+        raise PublicationError("Missing attempt inventory")
 
     if metadata_only:
         destination, promoted = published_objects(client, bucket, prefix, plan, limits, require_versions)

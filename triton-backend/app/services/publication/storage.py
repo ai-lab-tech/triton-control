@@ -10,17 +10,21 @@ from typing import Any
 
 from botocore.exceptions import ClientError
 
+from app.exceptions import ServiceUnavailableError
+from app.services.publication.errors import PublicationError
 from app.services.serving_metadata import load_metadata
 
 
 def run_git(*args: str, cwd: Path | None = None, environment: dict[str, str] | None = None) -> bytes:
     executable = shutil.which("git", path=os.defpath)
     if executable is None:
-        raise FileNotFoundError("Git is required for release publication")
+        raise ServiceUnavailableError(
+            "The backend image is missing Git. Install the updated backend image to publish to Git."
+        )
     # Only built-in publication transports are allowed. All arguments stay separate.
     env = {**os.environ, "GIT_ALLOW_PROTOCOL": "file:https:ssh", **(environment or {})}
     return subprocess.run(  # nosec B603 - system executable, fixed subcommands, no shell.
-        [executable, *args], cwd=cwd, env=env, check=True, stdout=subprocess.PIPE,
+        [executable, *args], cwd=cwd, env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
     ).stdout
 
 
@@ -51,7 +55,7 @@ def _requires_write(key: str, current: bytes | None, data: bytes, previous: str 
             return True
     elif previous is not None and load_metadata(current).digest == previous:
         return True
-    raise ValueError(f"Publication conflict at {key}")
+    raise PublicationError(f"Publication conflict at {key}")
 
 
 class GitStore(MetadataStore):
@@ -63,7 +67,7 @@ class GitStore(MetadataStore):
     def _write(self, key: str, data: bytes, previous: str | None) -> None:
         path = self.root / key
         if any(p.is_symlink() for p in (path, *path.parents) if p.is_relative_to(self.root)):
-            raise ValueError("Symlink in publication path")
+            raise PublicationError("Symlink in publication path")
         current = path.read_bytes() if path.exists() else None
         if not _requires_write(key, current, data, previous):
             return
@@ -73,7 +77,7 @@ class GitStore(MetadataStore):
         run_git("commit", "--no-gpg-sign", "-m", f"Publish {key}", cwd=self.root)
         blob = run_git("show", f"HEAD:{key}", cwd=self.root)
         if blob != data:
-            raise ValueError("Committed bytes differ from publication input")
+            raise PublicationError("Committed bytes differ from publication input")
 
 
 def missing(error: ClientError) -> bool:
@@ -104,7 +108,7 @@ class S3Store(MetadataStore):
         written = self.client.put_object(**location, Body=data, **condition)
         version = written.get("VersionId")
         if self.require_versions and (not version or version == "null"):
-            raise ValueError("Publication requires S3 versioning")
+            raise PublicationError("Publication requires S3 versioning")
         with self.client.get_object(**location, **({"VersionId": version} if version else {}))["Body"] as stream:
             if stream.read(len(data) + 1) != data:
-                raise ValueError("Published metadata verification failed")
+                raise PublicationError("Published metadata verification failed")

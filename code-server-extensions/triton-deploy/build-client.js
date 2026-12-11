@@ -58,22 +58,10 @@ function request(connection, route, { method = "GET", body, key } = {}) {
           if (destination) {
             let detail;
             try { detail = JSON.parse(Buffer.concat(chunks).toString("utf8")).detail; } catch {}
-            const messages = new Set([
-              "A passing model test is required before publication.",
-              "The selected candidate or serving image is no longer available.",
-              "The tested candidate is unavailable.",
-              "The saved candidate lineage is unavailable.",
-              "The saved candidate needs an unambiguous S3 read profile for its bucket and folder.",
-              "Choose a publish destination on the task first",
-              "Set the materializer image and serving resources in the publish destination.",
-              "Validate this model again before publishing.", "The destination changed. Review it again.",
-              "Configure the validation signing key and validate this model again.",
-              "Validation evidence expired. Validate this model again.",
-              "Configure a development S3 profile for the tested repository.",
-              "Publication failed. Check destination access, versioning and model verification before retrying.",
-            ]);
-            const fileError = typeof detail === "string" && /^(Production file has a missing or different checksum or size|Missing production file|Production file is missing its version|Direct upload exceeds 5 GiB for file): [^\x00-\x1f\x7f]{1,1024}$/u.test(detail);
-            publicationMessage = (messages.has(detail) || fileError) ? detail : `Publication request failed (HTTP ${res.statusCode}). Check your task assignment and destination.`;
+            // The API translates provider failures into user-facing detail. Proxies may send HTML instead.
+            publicationMessage = typeof detail === "string" && detail.length > 0 && detail.length <= 2048 &&
+              !/[\x00-\x1f\x7f<>]/u.test(detail)
+              ? detail : `Publication request failed (HTTP ${res.statusCode}).`;
           }
           if (validation && method === "PUT" && res.statusCode === 409) {
             let detail;

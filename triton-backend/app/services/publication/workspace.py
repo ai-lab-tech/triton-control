@@ -18,7 +18,7 @@ from sqlmodel import Session
 from app.core.canonical import digest
 from app.core.crypto import decrypt_secret
 from app.core.identity import require_user_entity
-from app.exceptions import AppError, BadRequestError, ConflictError
+from app.exceptions import ConflictError
 from app.repositories import preparation
 from app.schemas.materialization import MaterializationPlan
 from app.schemas.publish_destinations import PublicationPlan, PublishCredentials, WorkspacePublish, WriterConnection
@@ -27,6 +27,7 @@ from app.services import publish_destinations as destinations
 from app.services.candidates.artifacts import CaptureLimits
 from app.services.preparation_settings import effective
 from app.services.publication.connections import s3_credentials, trust_bundle
+from app.services.publication.errors import PublicationError, publication_errors
 from app.services.publication.models import destination_files, model_prefix, require_versioning
 from app.services.publication.service import publish, read_file
 from app.services.publication.storage import GitStore, MetadataStore, S3Store, missing, run_git, target_document_name
@@ -124,30 +125,30 @@ def export(
                 prior_target = load_metadata(stream.read(4 * 1024**2 + 1))
     else:
         if not destination.branch:
-            raise ValueError("Missing publication branch")
+            raise PublicationError("Missing publication branch")
         repo, env = git_checkout(stack, config, keys, destination.branch)
         store = GitStore(repo)
         path = repo / pointer
         if path.is_symlink():
-            raise ValueError("Invalid target path")
+            raise PublicationError("Invalid target path")
         if path.exists():
             prior_target = load_metadata(read_file(path))
     if prior_target is not None:
         if not isinstance(prior_target.document, ServingTarget):
-            raise ValueError("Invalid previous target")
+            raise PublicationError("Invalid previous target")
         ref = prior_target.document.spec.release
         if not re.fullmatch(r"release-[a-z0-9-]+[.][a-z0-9-]+[.]json", ref.uri):
-            raise ValueError("Invalid previous release reference")
+            raise PublicationError("Invalid previous release reference")
         if isinstance(store, S3Store):
             with store.client.get_object(Bucket=store.bucket, Key=store.prefix + ref.uri)["Body"] as body:
                 prior = load_metadata(body.read(4 * 1024**2 + 1))
         else:
             previous_file = repo / ref.uri
             if previous_file.is_symlink():
-                raise ValueError("Invalid previous release path")
+                raise PublicationError("Invalid previous release path")
             prior = load_metadata(read_file(previous_file))
         if not isinstance(prior.document, ServingRelease) or prior.digest != ref.digest:
-            raise ValueError("Previous release digest mismatch")
+            raise PublicationError("Previous release digest mismatch")
         prior_release = prior.document
     publish(
         root,
@@ -169,7 +170,7 @@ def export(
         link = f"s3://{destination.metadata.bucket}/{key}"
         if not version or version == "null":
             if destination.require_s3_versioning:
-                raise ValueError("Published release has no immutable S3 version")
+                raise PublicationError("Published release has no immutable S3 version")
             return link
         return f"{link}?versionId={quote(version, safe='')}"
     run_git("push", "origin", f"HEAD:refs/heads/{destination.branch}", cwd=repo, environment=env)
@@ -178,6 +179,7 @@ def export(
     return config.endpoint.rstrip("/").removesuffix(".git") + separator + commit + "/" + filename
 
 
+@publication_errors()
 def publish_task(session: Session, claims: dict[str, Any], task_id: UUID, request: WorkspacePublish) -> dict[str, Any]:
     plan = destinations.publication_plan(session, claims, task_id)
     revision = digest(plan.model_dump(mode="json"))
@@ -198,27 +200,20 @@ def publish_task(session: Session, claims: dict[str, Any], task_id: UUID, reques
             root, session, claims, task_id, request.identity, request.attempt, revision, plan.destination,
             request.serving_resources,
         )
-        try:
-            materialization = MaterializationPlan.model_validate_json(read_file(root / "plan.json"))
-            folder = plan.destination.models
-            model = s3_writer(stack, *writer(session, plan.destination.model_connection))
-            if plan.destination.require_s3_versioning:
-                require_versioning(model, folder.bucket)
-            uploads, _ = destination_files(
-                model, folder.bucket, model_prefix(folder.prefix, materialization), materialization.source_inventory,
-                time.monotonic() + limits.deadline_seconds, prepare=True,
-                require_versions=plan.destination.require_s3_versioning)
-            if uploads:
-                return {"uploads": uploads, "ca_pem": plan.model_writer.ca_pem}
-            if existing is not None:
-                return existing
-            link = export(stack, root, session, plan, filename, limits=limits, allow_untested=request.attempt is None)
-        except AppError:
-            raise
-        except Exception:
-            raise BadRequestError(
-                "Publication failed. Check destination access, versioning and model verification before retrying."
-            ) from None
+        materialization = MaterializationPlan.model_validate_json(read_file(root / "plan.json"))
+        folder = plan.destination.models
+        model = s3_writer(stack, *writer(session, plan.destination.model_connection))
+        if plan.destination.require_s3_versioning:
+            require_versioning(model, folder.bucket)
+        uploads, _ = destination_files(
+            model, folder.bucket, model_prefix(folder.prefix, materialization), materialization.source_inventory,
+            time.monotonic() + limits.deadline_seconds, prepare=True,
+            require_versions=plan.destination.require_s3_versioning)
+        if uploads:
+            return {"uploads": uploads, "ca_pem": plan.model_writer.ca_pem}
+        if existing is not None:
+            return existing
+        link = export(stack, root, session, plan, filename, limits=limits, allow_untested=request.attempt is None)
     return record_release(session, claims, task_id, request_id, link, filename, plan, request.attempt)
 
 

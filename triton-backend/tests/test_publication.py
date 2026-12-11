@@ -17,6 +17,7 @@ from botocore.exceptions import ClientError
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from app.core.canonical import canonical_bytes
+from app.exceptions import AppError
 from app.schemas.materialization import MaterializationPlan, StorageBinding
 from app.schemas.publication import PublicationReceipt
 from app.schemas.validation import EvidenceEnvelope, ValidationManifest, ValidationReport
@@ -25,9 +26,10 @@ from app.services.materialization.kubernetes import manifests
 from app.services.materialization.normalization import MaterializationError
 from app.services.materialization.s3 import VersionedS3
 from app.services.publication.cli import main
+from app.services.publication.errors import publication_errors
 from app.services.publication.models import _upload, model_prefix, promote_models
 from app.services.publication.service import publish
-from app.services.publication.storage import S3Store, checksum
+from app.services.publication.storage import S3Store, checksum, run_git
 from app.services.serving_metadata import load_metadata
 from app.services.validation import artifact_subjects, document_digest
 from tests.materialization_fixtures import IMAGE, LIMITS, policy
@@ -41,6 +43,27 @@ class ReceiptSchemaTest(unittest.TestCase):
     def test_export_matches_schema(self):
         schema = ROOT / "contracts/publication/v1/PublicationReceipt.schema.json"
         self.assertEqual(json.loads(schema.read_bytes()), PublicationReceipt.model_json_schema())
+
+
+class PublicationErrorsTest(unittest.TestCase):
+    def test_missing_git_reaches_the_publisher(self):
+        with patch("shutil.which", return_value=None), self.assertRaisesRegex(AppError, "backend image is missing Git"):
+            with publication_errors():
+                run_git("clone", "repository")
+
+    def test_provider_errors_identify_the_operation_without_echoing_credentials(self):
+        failures = (
+            (ClientError({"Error": {"Code": "AccessDenied", "Message": "private-token"}}, "PutObject"),
+             "S3 PutObject failed (AccessDenied)."),
+            (subprocess.CalledProcessError(128, ["git", "-c", "hooks", "clone", "repository"],
+                                           stderr=b"fatal: Authentication failed for https://private-token@host"),
+             "Git clone failed (authentication failed)."),
+        )
+        for failure, message in failures:
+            with self.subTest(message=message), self.assertRaises(AppError) as exc:
+                with publication_errors():
+                    raise failure
+            self.assertEqual(exc.exception.detail, message)
 
 
 class TransferDeadlineTest(unittest.TestCase):
