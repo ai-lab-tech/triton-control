@@ -12,8 +12,10 @@ import { SettingsEffects } from "../../state/settings/settings.effects";
 import { SETTINGS_FEATURE_KEY, settingsReducer } from "../../state/settings/settings.reducer";
 import { UsersService, DeploymentsService } from "../../api/generated";
 import { of, Subject, throwError } from "rxjs";
+import { ActivatedRoute, convertToParamMap } from "@angular/router";
 
 describe("SettingsPageComponent", () => {
+  let settingsQuery: Subject<ReturnType<typeof convertToParamMap>>;
   let emailSettingsResponse: Record<string, unknown>;
   let getEmailSettingsSpy: jasmine.Spy;
   let updateEmailSettingsSpy: jasmine.Spy;
@@ -22,6 +24,22 @@ describe("SettingsPageComponent", () => {
     getOidcSettings: jasmine.Spy;
     saveOidcSettings: jasmine.Spy;
   };
+
+  it("resolves the Registries deep link when optional settings tabs are hidden", () => {
+    const fixture = TestBed.createComponent(SettingsPageComponent);
+    const installation = TestBed.inject(InstallationService);
+    settingsQuery.next(convertToParamMap({ tab: "registries" }));
+    expect(fixture.componentInstance.initialTabIndex()).toBe(6);
+
+    installation.snapshot.set({
+      mode: "production",
+      explanation: "Production",
+      capabilities: { trust_admin: true, credential_admin: true },
+    });
+    expect(fixture.componentInstance.initialTabIndex()).toBe(4);
+    installation.snapshot.set(null);
+    expect(fixture.componentInstance.initialTabIndex()).toBe(0);
+  });
 
   async function openEmailTab(fixture: ComponentFixture<SettingsPageComponent>): Promise<void> {
     fixture.detectChanges();
@@ -130,9 +148,11 @@ describe("SettingsPageComponent", () => {
   });
 
   beforeEach(async () => {
+    settingsQuery = new Subject();
     await TestBed.configureTestingModule({
       imports: [SettingsPageComponent, NoopAnimationsModule],
       providers: [
+        { provide: ActivatedRoute, useValue: { queryParamMap: settingsQuery } },
         {
           provide: DeploymentsService,
           useValue: {

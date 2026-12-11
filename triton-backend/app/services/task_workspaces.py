@@ -131,7 +131,7 @@ def _provision_workspace(
 ) -> None:
     """Record complete apply independently of the observed Kubernetes pod status."""
     installation_policy.require("development_tools")
-    if not workspace.applied_resources or workspace.status not in {"ready", "creating"}:
+    if not workspace.applied_resources or workspace.status not in {"ready", *k8s.WORKSPACE_STARTUP_STATUSES}:
         configured = apply_registry_settings(request.workspace, session)
         workspace.applied_resources = []
         try:

@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import unittest
 import zipfile
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -999,6 +1000,56 @@ class CodeServerTests(unittest.TestCase):
 
         self.assertEqual(status, "missing")
         self.assertIn("not found", message)
+
+    def test_read_status_reports_registry_authentication_failure_without_raw_details(self) -> None:
+        waiting = SimpleNamespace(reason="ErrImagePull", message="401 Unauthorized: sensitive request")
+        pod = SimpleNamespace(status=SimpleNamespace(
+            container_statuses=[SimpleNamespace(name="code-server", state=SimpleNamespace(waiting=waiting))],
+        ))
+        core_api = SimpleNamespace(
+            list_namespaced_pod=lambda **_kwargs: SimpleNamespace(items=[pod]),
+        )
+        apps_api = SimpleNamespace(read_namespaced_stateful_set=lambda **_kwargs: None)
+        with patch.object(k8s, "api_client", return_value=object()), patch(
+            "kubernetes.client.AppsV1Api", return_value=apps_api,
+        ), patch("kubernetes.client.CoreV1Api", return_value=core_api):
+            status, message = k8s.read_status("triton-control", "code-7-dev-workspace")
+
+        self.assertEqual(status, "image_pull_auth_failed")
+        self.assertNotIn("sensitive request", message)
+
+    def test_read_status_only_reports_an_active_pull_for_the_editor_container(self) -> None:
+        def event(reason, second, container="code-server"):
+            return SimpleNamespace(
+                reason=reason,
+                involved_object=SimpleNamespace(field_path=f"spec.containers{{{container}}}"),
+                last_timestamp=datetime(2026, 12, 11, 12, 0, second, tzinfo=timezone.utc),
+            )
+
+        pod = SimpleNamespace(metadata=SimpleNamespace(name="code-0", uid="workspace-pod"), status=SimpleNamespace(
+            phase="Pending",
+        ))
+        self.enterContext(patch.object(k8s, "api_client"))
+        self.enterContext(patch("kubernetes.client.AppsV1Api"))
+        core = self.enterContext(patch("kubernetes.client.CoreV1Api")).return_value
+        core.list_namespaced_pod.return_value.items = [pod]
+        pulling = event("Pulling", 1)
+        sidecar = event("Pulling", 3, "sidecar")
+        for events, expected in [
+            ([], "creating"),
+            ([sidecar, pulling], "pulling_image"),
+            ([event("Pulled", 2), pulling, sidecar], "starting_editor"),
+        ]:
+            with self.subTest(expected=expected):
+                core.list_namespaced_event.return_value.items = events
+                status, details = k8s.read_status("triton-control", "code-7-dev-workspace")
+                self.assertEqual(status, expected)
+                self.assertIn("code-0: Pending", details)
+        core.list_namespaced_event.assert_called_with(
+            namespace="triton-control", field_selector="involvedObject.uid=workspace-pod",
+        )
+        core.list_namespaced_event.side_effect = ApiException(status=403)
+        self.assertEqual(k8s.read_status("triton-control", "code-7-dev-workspace")[0], "creating")
 
     def test_read_status_shows_changed_unversioned_input_during_stager_backoff(self) -> None:
         # Arrange

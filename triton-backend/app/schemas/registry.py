@@ -5,6 +5,11 @@ import json
 from pydantic import BaseModel, Field, field_validator
 
 
+class RegistryStatus(BaseModel):
+    configured: bool
+    registry_addresses: list[str] | None
+
+
 class RegistryUpdate(BaseModel):
     dockerconfigjson: str = Field(max_length=500_000, repr=False)
 

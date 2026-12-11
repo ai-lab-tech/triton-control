@@ -259,6 +259,12 @@ describe("MlflowPageComponent", () => {
     const installPromise = component.install();
     await flushMicrotasks();
 
+    fixture.detectChanges();
+    const ring = fixture.nativeElement.querySelector("button .loading-ring") as HTMLElement;
+    expect(ring.getBoundingClientRect().width).toBeGreaterThan(0);
+    expect(getComputedStyle(ring).animationName).toContain("mlflow-spin");
+    expect(ring.closest("button")?.disabled).toBeTrue();
+    expect(ring.closest("button")?.textContent).toContain("Installing MLflow");
     const installReq = http.expectOne("/api/mlflow");
     installReq.flush({
       namespace: "triton-control",
@@ -291,7 +297,7 @@ describe("MlflowPageComponent", () => {
     expect(installReq.request.body.installation_name).toBe("mlflow");
     expect(installReq.request.body.image).toBeUndefined();
     expect(installReq.request.body.s3_profile_id).toBe(3);
-    expect(component.messageTone()).toBe("success");
+    expect(component.message()).toBe("");
     expect(component.frameUrl()).not.toBeNull();
   });
 
@@ -334,8 +340,8 @@ describe("MlflowPageComponent", () => {
     await installPromise;
 
     expect(component.status()?.installed).toBeTrue();
-    expect(component.messageTone()).toBe("info");
-    expect(component.message()).toContain("Installation exists");
+    expect(component.connectionInterrupted()).toBeFalse();
+    expect(component.message()).toBe("");
   });
 
   it("polls status while installed but not ready", fakeAsync(() => {
@@ -345,6 +351,11 @@ describe("MlflowPageComponent", () => {
     http.expectOne("/api/mlflow").flush(creatingStatus);
     tick();
 
+    tick(5000);
+    http.expectOne("/api/mlflow").error(new ProgressEvent("error"));
+    tick();
+    expect(component.status()?.installed).toBeTrue();
+    expect(component.connectionInterrupted()).toBeTrue();
     tick(5000);
     const pollReq = http.expectOne("/api/mlflow");
     expect(pollReq.request.method).toBe("GET");
@@ -401,7 +412,8 @@ describe("MlflowPageComponent", () => {
 
   it("uninstalls when confirmed by an admin", async () => {
     isAdmin.and.returnValue(true);
-    const component = TestBed.createComponent(MlflowPageComponent).componentInstance;
+    const fixture = TestBed.createComponent(MlflowPageComponent);
+    const component = fixture.componentInstance;
     await flushMicrotasks();
     http.expectOne("/api/mlflow").flush({
       installed: true,
@@ -424,9 +436,12 @@ describe("MlflowPageComponent", () => {
     await flushMicrotasks();
     const uninstallReq = http.expectOne("/api/mlflow");
     expect(uninstallReq.request.method).toBe("DELETE");
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain("Uninstalling MLflow…");
+    expect(fixture.nativeElement.querySelector(".create-view")).toBeNull();
     uninstallReq.flush({
       status: "deleted",
-      message: "MLflow uninstalled",
+      message: "Deployment/mlflow, Service/mlflow-service",
       namespace: "triton-control",
     });
     await flushMicrotasks();
@@ -437,6 +452,9 @@ describe("MlflowPageComponent", () => {
 
     expect(component.status()?.installed).toBeFalse();
     expect(component.frameUrl()).toBeNull();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain("MLflow uninstalled.");
+    expect(fixture.nativeElement.textContent).not.toContain("Deployment/mlflow");
     expect(component.messageTone()).toBe("success");
   });
 });

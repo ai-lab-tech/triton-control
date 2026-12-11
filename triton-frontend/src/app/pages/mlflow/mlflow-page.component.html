@@ -1,10 +1,18 @@
 <div class="mlflow-page">
-  @if (loading()) {
+  @if (connectionInterrupted()) {
+    <div class="message" role="status">Connection interrupted. Checking MLflow status…</div>
+  }
+  @if (uninstalling() || status()?.status === "deleting") {
     <div class="state-panel" role="status">
-      <span class="material-icons spin">progress_activity</span>
+      <span class="loading-ring" aria-hidden="true"></span>
+      <span>Uninstalling MLflow…</span>
+    </div>
+  } @else if (loading()) {
+    <div class="state-panel" role="status">
+      <span class="loading-ring" aria-hidden="true"></span>
       <span>Checking MLflow status…</span>
     </div>
-  } @else if (!status()?.installed) {
+  } @else if (status()?.installed === false) {
     <div class="create-view">
       <div class="header-row">
         <div>
@@ -86,10 +94,13 @@
             (click)="install()"
             [disabled]="!canInstall()"
           >
-            <span class="material-icons" [class.spin]="installing()">{{
-              installing() ? "progress_activity" : "rocket_launch"
-            }}</span>
-            {{ installing() ? "Waiting for pod..." : "Install" }}
+            @if (installing()) {
+              <span class="loading-ring" aria-hidden="true"></span>
+              Installing MLflow…
+            } @else {
+              <span class="material-icons" aria-hidden="true">rocket_launch</span>
+              Install
+            }
           </button>
         </div>
       </mat-card>
@@ -166,7 +177,7 @@
               color="warn"
             >
               <span class="material-icons">delete</span>
-              {{ uninstalling() ? "Uninstalling..." : "Uninstall" }}
+              Uninstall
             </button>
           }
         </div>
@@ -177,7 +188,7 @@
           <section class="frame-shell">
             @if (frameLoading()) {
               <div class="frame-loading" role="status">
-                <span class="material-icons spin">progress_activity</span>
+                <span class="loading-ring" aria-hidden="true"></span>
                 <span>Loading MLflow…</span>
               </div>
             }
@@ -189,15 +200,21 @@
             ></iframe>
           </section>
         } @else {
-          <div class="state-card">
-            <span class="material-icons state-icon">insights</span>
-            <div class="state-title">MLflow is not ready yet</div>
-            <div class="state-message">
-              {{
-                current.status_message ||
-                  "Refresh in a few seconds until the MLflow pod is running."
-              }}
-            </div>
+          <div class="state-card" role="status">
+            @if (current.status === "failed") {
+              <div class="state-title">MLflow could not start</div>
+              <div class="state-message">{{ current.status_message }}</div>
+            } @else {
+              <div class="state-title">
+                {{ current.status === "upgrading" ? "Updating MLflow…" : "MLflow is starting…" }}
+              </div>
+              @if (current.status_message) {
+                <details>
+                  <summary>Startup details</summary>
+                  {{ current.status_message }}
+                </details>
+              }
+            }
           </div>
         }
       </div>
@@ -206,6 +223,7 @@
 
   @if (message()) {
     <div
+      role="status"
       class="message"
       [class.success]="messageTone() === 'success'"
       [class.error]="messageTone() === 'error'"

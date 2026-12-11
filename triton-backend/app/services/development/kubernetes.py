@@ -182,6 +182,41 @@ def delete_code_server_resources(
     return ", ".join(deleted) if deleted else "No Development resources found to delete."
 
 
+WORKSPACE_STARTUP_STATUSES = frozenset({
+    "creating", "pulling_image", "starting_editor", "image_pull_failed", "image_pull_auth_failed",
+})
+
+
+def _latest_editor_event_reason(core: Any, namespace: str, pod_uid: str) -> str | None:
+    from kubernetes.client.rest import ApiException
+
+    try:
+        events = core.list_namespaced_event(
+            namespace=namespace,
+            field_selector=f"involvedObject.uid={pod_uid}",
+        ).items
+    except ApiException:
+        return None
+    latest = None
+    latest_order = (float("-inf"), False)
+    for event in events:
+        if event.involved_object.field_path != "spec.containers{code-server}":
+            continue
+        if event.reason not in {"Pulling", "Pulled", "Failed", "BackOff", "Created", "Started"}:
+            continue
+        timestamp = (
+            getattr(getattr(event, "series", None), "last_observed_time", None)
+            or event.last_timestamp or event.event_time or event.metadata.creation_timestamp
+        )
+        if timestamp is None:
+            continue
+        # Core events may share a one-second timestamp. Prefer completion on a tie.
+        order = (timestamp.timestamp(), event.reason != "Pulling")
+        if order > latest_order:
+            latest, latest_order = event, order
+    return latest.reason if latest is not None else None
+
+
 def read_status(namespace: str, statefulset_name: str) -> tuple[str, str]:
     from kubernetes import client
     from kubernetes.client.rest import ApiException
@@ -197,7 +232,8 @@ def read_status(namespace: str, statefulset_name: str) -> tuple[str, str]:
         if exc.status == 404:
             return "missing", f"StatefulSet '{statefulset_name}' was not found in namespace '{namespace}'."
         raise
-    pods = client.CoreV1Api(api).list_namespaced_pod(
+    core = client.CoreV1Api(api)
+    pods = core.list_namespaced_pod(
         namespace=namespace,
         label_selector=selector,
     ).items
@@ -205,6 +241,10 @@ def read_status(namespace: str, statefulset_name: str) -> tuple[str, str]:
         return "creating", "Waiting for pod scheduling."
     messages = []
     ready_seen = False
+    registry_auth_failed = False
+    image_pull_failed = False
+    editor_started = False
+    pending_image_pods = []
     for pod in pods:
         pod_name = getattr(getattr(pod, "metadata", None), "name", "") or "unknown"
         phase = getattr(getattr(pod, "status", None), "phase", "") or "Unknown"
@@ -234,8 +274,42 @@ def read_status(namespace: str, statefulset_name: str) -> tuple[str, str]:
             for c in conditions
         )
         ready_seen = ready_seen or ready
+        editor = next(
+            (container for container in getattr(pod.status, "container_statuses", None) or []
+             if container.name == "code-server"),
+            None,
+        )
+        editor_state = getattr(editor, "state", None)
+        waiting = getattr(editor_state, "waiting", None)
+        editor_started |= getattr(editor_state, "running", None) is not None
+        if getattr(waiting, "reason", "") in {"ErrImagePull", "ImagePullBackOff"}:
+            image_pull_failed = True
+            message = (getattr(waiting, "message", None) or "").lower()
+            registry_auth_failed |= any(
+                marker in message
+                for marker in ("unauthorized", "authentication required", "insufficient_scope")
+            )
+        elif phase == "Pending" and (editor is None or waiting is not None):
+            pod_uid = getattr(getattr(pod, "metadata", None), "uid", None)
+            if pod_uid:
+                pending_image_pods.append(pod_uid)
         messages.append(f"{pod_name}: {phase} ({'Ready' if ready else 'Not Ready'})")
-    return ("ready" if ready_seen else "creating", "; ".join(messages))
+    details = "; ".join(messages)
+    if ready_seen:
+        return "ready", details
+    if registry_auth_failed:
+        return "image_pull_auth_failed", details
+    if image_pull_failed:
+        return "image_pull_failed", details
+    if editor_started:
+        return "starting_editor", details
+    for uid in pending_image_pods:
+        reason = _latest_editor_event_reason(core, namespace, uid)
+        if reason == "Pulling":
+            return "pulling_image", details
+        if reason in {"Pulled", "Created", "Started"}:
+            return "starting_editor", details
+    return "creating", details
 
 
 def workspace_url(

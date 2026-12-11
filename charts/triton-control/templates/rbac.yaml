@@ -39,6 +39,9 @@ rules:
     verbs: ["get"]
   {{- else }}
   - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["list"]
+  - apiGroups: [""]
     resources: ["serviceaccounts"]
     verbs: ["list"]
   - apiGroups: ["argoproj.io"]

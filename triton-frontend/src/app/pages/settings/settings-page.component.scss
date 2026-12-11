@@ -12,6 +12,11 @@
   padding-top: 1.5rem;
 }
 
+.registry-cards {
+  display: grid;
+  gap: var(--page-gap);
+}
+
 :host ::ng-deep .settings-tabs .mat-mdc-tab-header {
   width: fit-content;
   max-width: 100%;

@@ -1,11 +1,14 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { TestBed } from "@angular/core/testing";
-import { NavigationEnd, Router } from "@angular/router";
+import { TestBed, fakeAsync, flushMicrotasks, tick } from "@angular/core/testing";
+import { ActivatedRoute, NavigationEnd, Router, UrlTree } from "@angular/router";
 import { of, Subject, throwError } from "rxjs";
 
 import { BASE_PATH, CodeServerDTO, DevelopmentService } from "../../api/generated/index";
 import { AuthService } from "../../shared/auth/auth.service";
 import { WorkspaceDirectory } from "../../shared/workspace-directory.service";
+import { RegistrySettingsService } from "../../shared/registry-settings.service";
+import { AuthStore } from "../../shared/auth/auth.store";
+import { InstallationService } from "../../shared/installation/installation.service";
 import { WorkspacesPageComponent } from "./workspaces-page.component";
 
 describe("WorkspacesPageComponent", () => {
@@ -31,6 +34,8 @@ describe("WorkspacesPageComponent", () => {
   let authService: jasmine.SpyObj<AuthService>;
   let router: jasmine.SpyObj<Router>;
   let navigation: Subject<NavigationEnd>;
+  let getRegistryStatus: jasmine.Spy;
+  let checkImageAccess: jasmine.Spy;
 
   beforeEach(async () => {
     window.sessionStorage.clear();
@@ -57,9 +62,21 @@ describe("WorkspacesPageComponent", () => {
     authService.refreshSession.and.resolveTo();
     authService.getAccessToken.and.returnValue("token-1");
     navigation = new Subject<NavigationEnd>();
-    router = jasmine.createSpyObj<Router>("Router", ["navigateByUrl"], {
-      events: navigation.asObservable(),
-    });
+    router = jasmine.createSpyObj<Router>(
+      "Router",
+      ["navigateByUrl", "createUrlTree", "serializeUrl"],
+      {
+        events: navigation.asObservable(),
+      },
+    );
+    router.createUrlTree.and.returnValue(new UrlTree());
+    router.serializeUrl.and.returnValue("/settings?tab=registries");
+    getRegistryStatus = jasmine
+      .createSpy()
+      .and.returnValue(
+        of({ configured: true, registry_addresses: ["registry.example.com", "index.docker.io"] }),
+      );
+    checkImageAccess = jasmine.createSpy().and.returnValue(of("credentials_required"));
     Object.defineProperty(router, "url", { value: "/workspaces", configurable: true });
 
     await TestBed.configureTestingModule({
@@ -67,11 +84,67 @@ describe("WorkspacesPageComponent", () => {
       providers: [
         { provide: DevelopmentService, useValue: codeServersApi },
         { provide: AuthService, useValue: authService },
+        {
+          provide: RegistrySettingsService,
+          useValue: { getStatus: getRegistryStatus, checkImageAccess },
+        },
+        { provide: ActivatedRoute, useValue: {} },
         { provide: BASE_PATH, useValue: "" },
         { provide: Router, useValue: router },
       ],
     }).compileComponents();
   });
+
+  it("shows registry settings when credentials are saved or required for the image", fakeAsync(() => {
+    const fixture = TestBed.createComponent(WorkspacesPageComponent);
+    const component = fixture.componentInstance;
+    const page: HTMLElement = fixture.nativeElement;
+    flushMicrotasks();
+    fixture.detectChanges();
+    tick(350);
+    expect(checkImageAccess).not.toHaveBeenCalled();
+    expect(page.querySelector(".registry-help")).toBeNull();
+
+    TestBed.inject(AuthStore).setAuthenticatedUser({ name: "admin", role: "admin" });
+    TestBed.inject(InstallationService).snapshot.set({
+      mode: "development",
+      explanation: "Development",
+      capabilities: { trust_admin: true },
+    });
+    fixture.detectChanges();
+    tick(350);
+    fixture.detectChanges();
+    expect(checkImageAccess).toHaveBeenCalledOnceWith(component.image());
+    expect(page.querySelector(".registry-help")?.textContent).toContain(
+      "Pull credentials required for nvcr.io.",
+    );
+    expect(page.querySelector(".registry-help a")?.getAttribute("href")).toBe(
+      "/settings?tab=registries",
+    );
+
+    for (const [image, access] of [
+      ["nvcr.io/nvidia/tritonserver:public", "anonymous"],
+      ["nvcr.io/nvidia/tritonserver:missing", "unknown"],
+    ]) {
+      checkImageAccess.and.returnValue(of(access));
+      component.image.set(image);
+      fixture.detectChanges();
+      expect(page.querySelector(".registry-help")).toBeNull();
+      tick(350);
+      fixture.detectChanges();
+      expect(page.querySelector(".registry-help")).toBeNull();
+    }
+    checkImageAccess.calls.reset();
+    component.image.set("registry.example.com/nvidia/tritonserver:26.06-py3");
+    fixture.detectChanges();
+    tick(350);
+    expect(checkImageAccess).not.toHaveBeenCalled();
+    expect(page.querySelector(".registry-help")?.textContent).toContain(
+      "Pull credentials saved for registry.example.com.",
+    );
+    expect(getRegistryStatus).toHaveBeenCalledTimes(1);
+    fixture.destroy();
+  }));
 
   it("CreateComponent_TestBedInitialized_CreatesComponentInstance", () => {
     // Arrange
@@ -83,6 +156,45 @@ describe("WorkspacesPageComponent", () => {
     // Assert
     expect(component).toBeTruthy();
     expect(codeServersApi.listCodeServersApiDevelopmentGet).toHaveBeenCalled();
+  });
+
+  it("uses a spinner while starting or pulling and switches to a registry error when the pull fails", async () => {
+    codeServersApi.listCodeServersApiDevelopmentGet.and.returnValue(of([creatingWorkspace]) as any);
+    const fixture = TestBed.createComponent(WorkspacesPageComponent);
+    const component = fixture.componentInstance;
+    await component.load();
+    fixture.detectChanges();
+
+    const frame: HTMLElement = fixture.nativeElement.querySelector(".frame-placeholder");
+    const title = () => frame.querySelector(".placeholder-title")?.textContent?.trim();
+    expect(title()).toBe("Workspace is starting");
+    expect(frame.querySelector(".placeholder-status")?.textContent).toContain(
+      "Waiting for the pod to become ready.",
+    );
+    expect(frame.querySelector(".workspace-spinner")).not.toBeNull();
+    expect(frame.querySelector("details")?.open).toBeFalse();
+    expect(frame.querySelector("summary")?.textContent).toContain("Technical details");
+
+    component.directory.upsert({ ...creatingWorkspace, status: "pulling_image" });
+    fixture.detectChanges();
+    expect(title()).toBe("Downloading workspace image");
+    expect(frame.querySelector(".placeholder-status code")?.textContent).toBe(
+      creatingWorkspace.image,
+    );
+    expect(frame.querySelector(".workspace-spinner")).not.toBeNull();
+
+    component.directory.upsert({ ...creatingWorkspace, status: "starting_editor" });
+    fixture.detectChanges();
+    expect(title()).toBe("Workspace is starting");
+    expect(frame.querySelector(".placeholder-status")?.textContent).toContain(
+      "Waiting for the editor to become ready.",
+    );
+
+    component.directory.upsert({ ...creatingWorkspace, status: "image_pull_auth_failed" });
+    fixture.detectChanges();
+    expect(title()).toBe("Image pull failed");
+    expect(frame.querySelector(".workspace-spinner")).toBeNull();
+    expect(frame.textContent).toContain("Ask an admin to check the pull credentials");
   });
 
   it("OpenInNewTab_ReadyWorkspace_OpensProxiedUrlInNewTab", () => {

@@ -1034,6 +1034,61 @@
         }
       }
     },
+    "/api/settings/registry/image-access": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Get Image Access",
+        "operationId": "get_image_access_api_settings_registry_image_access_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "image",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "title": "Image"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "enum": [
+                    "anonymous",
+                    "credentials_required",
+                    "unknown"
+                  ],
+                  "type": "string",
+                  "title": "Response Get Image Access Api Settings Registry Image Access Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/settings/registry": {
       "get": {
         "tags": [
@@ -1047,11 +1102,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "type": "object",
-                  "title": "Response Get Registry Settings Api Settings Registry Get"
+                  "$ref": "#/components/schemas/RegistryStatus"
                 }
               }
             }
@@ -1085,11 +1136,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "type": "object",
-                  "title": "Response Put Registry Settings Api Settings Registry Put"
+                  "$ref": "#/components/schemas/RegistryStatus"
                 }
               }
             }
@@ -16529,6 +16576,34 @@
           "permission"
         ],
         "title": "RegistryCredential"
+      },
+      "RegistryStatus": {
+        "properties": {
+          "configured": {
+            "type": "boolean",
+            "title": "Configured"
+          },
+          "registry_addresses": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registry Addresses"
+          }
+        },
+        "type": "object",
+        "required": [
+          "configured",
+          "registry_addresses"
+        ],
+        "title": "RegistryStatus"
       },
       "RegistryUpdate": {
         "properties": {

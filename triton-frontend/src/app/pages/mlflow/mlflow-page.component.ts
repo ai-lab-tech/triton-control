@@ -90,6 +90,8 @@ export class MlflowPageComponent implements OnDestroy {
   readonly frameRawUrl = signal<string | null>(null);
   readonly message = signal("");
   readonly messageTone = signal<"info" | "success" | "error">("info");
+  readonly connectionInterrupted = signal(false);
+  private statusRequestPending = false;
   private reloadNonce = 0;
 
   constructor() {
@@ -99,7 +101,11 @@ export class MlflowPageComponent implements OnDestroy {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => {
         const current = this.status();
-        if (current?.installed && !current.ready) {
+        if (
+          !this.installing() &&
+          !this.uninstalling() &&
+          ((current?.installed && !current.ready) || this.connectionInterrupted())
+        ) {
           void this.load(true);
         }
       });
@@ -110,6 +116,8 @@ export class MlflowPageComponent implements OnDestroy {
   }
 
   async load(silent = false): Promise<void> {
+    if (this.statusRequestPending) return;
+    this.statusRequestPending = true;
     if (!silent) {
       this.loading.set(true);
     }
@@ -119,6 +127,7 @@ export class MlflowPageComponent implements OnDestroy {
         this.http.get<MlflowStatusResponse>(`${this.basePath}/api/mlflow`),
       );
       this.status.set(status);
+      this.connectionInterrupted.set(false);
       if (!status.installed) {
         await this.loadS3Profiles();
       }
@@ -130,14 +139,13 @@ export class MlflowPageComponent implements OnDestroy {
         this.frameLoading.set(false);
       }
     } catch (error) {
-      this.status.set(null);
-      this.frameUrl.set(null);
-      this.frameRawUrl.set(null);
-      this.frameLoading.set(false);
-      if (!silent) {
+      if (this.isTransportError(error)) {
+        this.connectionInterrupted.set(true);
+      } else {
         this.setMessage(mapApiErrorMessage(error, "Failed to load MLflow status."), "error");
       }
     } finally {
+      this.statusRequestPending = false;
       if (!silent) {
         this.loading.set(false);
       }
@@ -174,7 +182,8 @@ export class MlflowPageComponent implements OnDestroy {
   canInstall(): boolean {
     return (
       !this.installing() &&
-      !this.status()?.installed &&
+      this.status()?.installed === false &&
+      !this.connectionInterrupted() &&
       this.installationName.trim().length > 0 &&
       this.s3Profiles().some((profile) => profile.id === this.s3ProfileId)
     );
@@ -186,7 +195,7 @@ export class MlflowPageComponent implements OnDestroy {
     }
 
     this.installing.set(true);
-    this.setMessage("Installing MLflow and waiting for pod readiness.", "info");
+    this.message.set("");
     try {
       const payload: InstallMlflowRequest = {
         s3_profile_id: this.s3ProfileId!,
@@ -196,11 +205,10 @@ export class MlflowPageComponent implements OnDestroy {
         this.http.post<MlflowInstallResponse>(`${this.basePath}/api/mlflow`, payload),
       );
       this.status.set(this.creatingStatus(installation));
-      await this.load();
-      this.setMessage("MLflow installation started.", "success");
+      await this.load(true);
     } catch (error) {
       if (this.isTransportError(error)) {
-        this.setMessage("Connection lost while waiting. Checking MLflow status...", "info");
+        this.connectionInterrupted.set(true);
         const recovered = await this.recoverInstallStatus();
         if (recovered) {
           return;
@@ -226,13 +234,9 @@ export class MlflowPageComponent implements OnDestroy {
     }
 
     this.uninstalling.set(true);
-    this.setMessage("Uninstalling MLflow.", "info");
+    this.message.set("");
     try {
-      const response = await firstValueFrom(
-        this.http.delete<{ status: string; message: string; namespace: string }>(
-          `${this.basePath}/api/mlflow`,
-        ),
-      );
+      await firstValueFrom(this.http.delete(`${this.basePath}/api/mlflow`));
       this.status.set({
         installed: false,
         configured_version: current.configured_version,
@@ -246,12 +250,18 @@ export class MlflowPageComponent implements OnDestroy {
       this.frameUrl.set(null);
       this.frameRawUrl.set(null);
       this.frameLoading.set(false);
-      await this.loadS3Profiles();
-      this.setMessage(response.message, "success");
+      this.connectionInterrupted.set(false);
+      this.setMessage("MLflow uninstalled.", "success");
     } catch (error) {
       this.setMessage(mapApiErrorMessage(error, "Failed to uninstall MLflow."), "error");
+      return;
     } finally {
       this.uninstalling.set(false);
+    }
+    try {
+      await this.loadS3Profiles();
+    } catch (error) {
+      this.setMessage(mapApiErrorMessage(error, "Failed to load S3 profiles."), "error");
     }
   }
 
@@ -288,7 +298,7 @@ export class MlflowPageComponent implements OnDestroy {
       configured_version: this.status()?.configured_version ?? "",
       status: "creating",
       ready: false,
-      status_message: "Installation exists. Waiting for MLflow pod to reach Running state.",
+      status_message: "",
       base_path: "/api/mlflow/proxy/",
       service_url: "",
       installation,
@@ -307,12 +317,6 @@ export class MlflowPageComponent implements OnDestroy {
       await this.load(true);
       const current = this.status();
       if (current?.installed) {
-        this.setMessage(
-          current.ready
-            ? "MLflow installed."
-            : "Installation exists. Waiting for MLflow pod to reach Running state.",
-          current.ready ? "success" : "info",
-        );
         return true;
       }
     }

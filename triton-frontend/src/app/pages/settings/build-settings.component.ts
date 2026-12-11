@@ -118,8 +118,8 @@ interface Settings {
               Use installation defaults
             </button>
           }
-          <button mat-flat-button type="submit" [disabled]="busy() || form.invalid">
-            Save destination
+          <button mat-flat-button color="primary" type="submit" [disabled]="busy() || form.invalid">
+            Save changes
           </button>
         </div>
       </form>

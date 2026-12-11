@@ -4,7 +4,8 @@ import { PreparationSettingsComponent } from "./preparation-settings.component";
 import { InstallationService } from "../../shared/installation/installation.service";
 import { RegistrySettingsComponent } from "./registry-settings.component";
 import { ReleaseSourceSettingsComponent } from "./release-source-settings.component";
-import { Component, inject, signal } from "@angular/core";
+import { Component, computed, inject, signal } from "@angular/core";
+import { ActivatedRoute } from "@angular/router";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 
 import { FormsModule } from "@angular/forms";
@@ -81,6 +82,18 @@ type EmailValidationField = (typeof EMAIL_VALIDATION_FIELDS)[number];
 })
 export class SettingsPageComponent {
   readonly installation = inject(InstallationService);
+  private readonly queryParams = toSignal(inject(ActivatedRoute).queryParamMap);
+  readonly initialTabIndex = computed(() => {
+    if (
+      this.queryParams()?.get("tab") !== "registries" ||
+      !this.installation.allows("trust_admin")
+    ) {
+      return 0;
+    }
+    const development = this.installation.allows("development_jobs");
+    const credentials = this.installation.allows("credential_admin");
+    return 3 + Number(development) + Number(credentials) + Number(development && credentials);
+  });
   private readonly store = inject(Store);
   private readonly usersApi = inject(UsersService);
   private readonly deploymentsApi = inject(DeploymentsService);

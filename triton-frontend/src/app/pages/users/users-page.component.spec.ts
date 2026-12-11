@@ -389,6 +389,51 @@ describe("UsersPageComponent", () => {
     );
   });
 
+  it("keeps a role change as a draft until confirmed and allows retry or discard", () => {
+    const user = {
+      id: 7,
+      name: "G",
+      email: "g@example.com",
+      role: "member",
+      isActive: true,
+      auth: "local" as const,
+      instances: [],
+    };
+    const closed = new Subject<void>();
+    mockStore.overrideSelector(selectUsers, [user]);
+    const fixture = TestBed.createComponent(UsersPageComponent);
+    const component = fixture.componentInstance;
+    const dialog = fixture.debugElement.injector.get(MatDialog);
+    const open = jasmine.isSpy(dialog.open)
+      ? (dialog as jasmine.SpyObj<MatDialog>).open
+      : spyOn(dialog, "open");
+    open.and.returnValue({ afterClosed: () => closed } as any);
+    fixture.detectChanges();
+    fixture.nativeElement.querySelector(".name-link").click();
+    const dispatch = spyOn(mockStore, "dispatch");
+
+    component.selectRole(user, "admin");
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(component.roleDraft()).toBe("admin");
+
+    component.updateRole(user, component.roleDraft());
+    component.updateRole(user, component.roleDraft());
+    expect(dispatch).toHaveBeenCalledOnceWith(
+      updateUserRoleRequested({ userId: 7, role: "admin", prevRole: "member" }),
+    );
+    actionsSubject.next(updateUserRoleFailed({ userId: 7, prevRole: "member", message: "error" }));
+    expect(component.roleDraft()).toBe("admin");
+    expect(component.roleChangeError()).toBe("error");
+
+    component.clearRoleDraft();
+    expect(component.roleDraft()).toBe("");
+    component.selectRole(user, "viewer");
+    closed.next();
+    expect(component.roleDraft()).toBe("");
+    expect(component.roleChangeError()).toBe("");
+    expect(dispatch).toHaveBeenCalledTimes(1);
+  });
+
   it("UpdateRole_ActionFailed_RestoresPendingRoleViaActionSubscription", () => {
     // Arrange
     const fixture = TestBed.createComponent(UsersPageComponent);

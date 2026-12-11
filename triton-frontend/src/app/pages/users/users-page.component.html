@@ -202,9 +202,9 @@
                         <mat-form-field appearance="outline" subscriptSizing="dynamic">
                           <mat-select
                             [aria-label]="'Role for ' + row.name"
-                            [disabled]="lastActiveAdminId() === row.id"
-                            [(ngModel)]="pendingRoleByUserId[row.id]"
-                            (ngModelChange)="updateRole(row, $event)"
+                            [disabled]="lastActiveAdminId() === row.id || savingRoleFor() !== null"
+                            [ngModel]="roleDraft() || row.role"
+                            (ngModelChange)="selectRole(row, $event)"
                           >
                             @for (role of roles; track role) {
                               <mat-option [value]="role">{{ role }}</mat-option>
@@ -233,6 +233,42 @@
                         >ML engineer</mat-checkbox
                       >
                     </div>
+                    @if (roleDraft() && roleDraft() !== row.role) {
+                      <div class="role-review">
+                        <p aria-live="polite">
+                          Change role from <strong>{{ row.role }}</strong> to
+                          <strong>{{ roleDraft() }}</strong
+                          >.
+                          @if (roleDraft() === "admin") {
+                            This grants administrative access.
+                          } @else if (row.role === "admin") {
+                            This removes administrative access.
+                          }
+                        </p>
+                        @if (roleChangeError()) {
+                          <p role="alert">{{ roleChangeError() }}</p>
+                        }
+                        <div class="actions form-actions">
+                          <button
+                            mat-button
+                            type="button"
+                            (click)="clearRoleDraft()"
+                            [disabled]="savingRoleFor() === row.id"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            mat-flat-button
+                            color="primary"
+                            type="button"
+                            (click)="updateRole(row, roleDraft())"
+                            [disabled]="savingRoleFor() !== null || lastActiveAdminId() === row.id"
+                          >
+                            {{ savingRoleFor() === row.id ? "Changing role…" : "Change role" }}
+                          </button>
+                        </div>
+                      </div>
+                    }
                     <h3>Direct instance assignments</h3>
                     @if (showAccessGroups() && row.role.trim().toLowerCase() === "viewer") {
                       <button mat-button type="button" (click)="openAccessSources(row)">

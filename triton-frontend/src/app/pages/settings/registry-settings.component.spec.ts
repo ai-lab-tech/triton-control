@@ -27,14 +27,49 @@ describe("RegistrySettingsComponent", () => {
 
   it("loads status without populating the credential editor", async () => {
     // Arrange
-    const component = TestBed.createComponent(RegistrySettingsComponent).componentInstance;
+    const fixture = TestBed.createComponent(RegistrySettingsComponent);
+    const component = fixture.componentInstance;
     const http = TestBed.inject(HttpTestingController);
     // Act
-    http.expectOne("/api/settings/registry").flush({ configured: true });
-    await Promise.resolve();
+    http.expectOne("/api/settings/registry").flush({
+      configured: true,
+      registry_addresses: ["ghcr.io", "localhost:5000"],
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
     // Assert
     expect(component.configured()).toBeTrue();
     expect(component.draft).toBe("");
+    const card: HTMLElement = fixture.nativeElement;
+    expect(
+      Array.from(card.querySelectorAll(".registry-addresses li"), (item) => item.textContent),
+    ).toEqual(["ghcr.io", "localhost:5000"]);
+    expect(card.querySelector("textarea")).toBeNull();
+  });
+
+  it("shows an unavailable status after a load failure and updates the badge on retry", async () => {
+    const fixture = TestBed.createComponent(RegistrySettingsComponent);
+    const http = TestBed.inject(HttpTestingController);
+    const card: HTMLElement = fixture.nativeElement;
+    fixture.detectChanges();
+    expect(card.querySelector(".chip")?.textContent).toContain("Loading status");
+
+    http.expectOne("/api/settings/registry").flush(null, {
+      status: 503,
+      statusText: "Service Unavailable",
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(card.querySelector(".chip")?.textContent).toContain("Status unavailable");
+    const retry = card.querySelector("button");
+    expect(retry?.textContent).toContain("Retry");
+
+    retry?.click();
+    http.expectOne("/api/settings/registry").flush({ configured: false });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(card.querySelector(".chip")?.textContent).toContain("No credentials saved");
+    expect(card.querySelector("button")?.textContent).toContain("Add pull credentials");
   });
 
   it("saves credentials and clears the editor after success", async () => {

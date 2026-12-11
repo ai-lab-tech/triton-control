@@ -2,8 +2,10 @@
 
 import base64
 import hashlib
+import json
 import os
 from typing import Any, TypeVar
+from urllib.parse import urlsplit
 
 from cryptography.fernet import Fernet, InvalidToken
 from sqlmodel import Session, SQLModel
@@ -12,7 +14,7 @@ from app.core import installation_policy
 from app.core.access_control import require_admin
 from app.exceptions import BadRequestError
 from app.repositories import registry_config
-from app.schemas.registry import RegistryUpdate
+from app.schemas.registry import RegistryStatus, RegistryUpdate
 
 RequestT = TypeVar("RequestT", bound=SQLModel)
 
@@ -45,14 +47,39 @@ def decrypt_registry_secret(value: str) -> str:
         raise BadRequestError("Registry credentials cannot be decrypted; save them again in admin Settings") from None
 
 
-def get_settings(session: Session, claims: dict[str, Any]) -> dict[str, bool]:
+def _registry_addresses(config: str) -> list[str]:
+    addresses = set()
+    for key in json.loads(config)["auths"]:
+        try:
+            endpoint = urlsplit(key if "://" in key else f"//{key}")
+            host, port = endpoint.hostname, endpoint.port
+        except ValueError:
+            continue
+        if host and not any(character.isspace() for character in host):
+            address = f"[{host}]" if ":" in host else host
+            addresses.add(f"{address}:{port}" if port is not None else address)
+    return sorted(addresses)
+
+
+def get_settings(session: Session, claims: dict[str, Any]) -> RegistryStatus:
     require_admin(claims)
     row = registry_config.get(session)
-    return {"configured": bool(row and row.dockerconfigjson_enc)}
+    if not row or not row.dockerconfigjson_enc:
+        return RegistryStatus(configured=False, registry_addresses=[])
+    try:
+        config = decrypt_registry_secret(row.dockerconfigjson_enc)
+        addresses = _registry_addresses(config)
+    except (BadRequestError, ValueError, KeyError, TypeError):
+        # Keep the saved status and allow replacement if existing metadata cannot be read.
+        return RegistryStatus(configured=True, registry_addresses=None)
+    return RegistryStatus(configured=True, registry_addresses=addresses)
 
 
-def update_settings(request: RegistryUpdate, session: Session, claims: dict[str, Any]) -> dict[str, bool]:
+def update_settings(request: RegistryUpdate, session: Session, claims: dict[str, Any]) -> RegistryStatus:
     installation_policy.require("trust_admin")
     require_admin(claims)
     registry_config.save(session, encrypt_registry_secret(request.dockerconfigjson))
-    return {"configured": bool(request.dockerconfigjson)}
+    return RegistryStatus(
+        configured=bool(request.dockerconfigjson),
+        registry_addresses=_registry_addresses(request.dockerconfigjson) if request.dockerconfigjson else [],
+    )

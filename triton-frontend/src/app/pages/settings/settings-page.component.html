@@ -7,7 +7,11 @@
     </p>
   </header>
 
-  <mat-tab-group class="settings-tabs" animationDuration="200ms">
+  <mat-tab-group
+    class="settings-tabs"
+    animationDuration="200ms"
+    [selectedIndex]="initialTabIndex()"
+  >
     <mat-tab label="OIDC">
       <div class="tab-content">
         <mat-card class="card">
@@ -805,7 +809,7 @@
     @if (installation.allows("trust_admin")) {
       <mat-tab label="Registries">
         <ng-template matTabContent>
-          <div class="tab-content">
+          <div class="tab-content registry-cards">
             <mat-card class="card"><app-registry-settings /></mat-card>
             @if (installation.allows("development_jobs")) {
               <mat-card class="card"><app-build-settings /></mat-card>

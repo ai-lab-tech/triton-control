@@ -4,7 +4,7 @@
       <span class="material-icons spin">progress_activity</span>
       <span>Loading workspaces…</span>
     </div>
-  } @else if (workspaces().length === 0 || (creatingPersonal() && !hasPersonalWorkspace())) {
+  } @else if (showCreateForm()) {
     <!-- CREATE VIEW: only the create workspace form -->
     <div class="view-scroll create-view">
       <div class="header-row">
@@ -23,9 +23,6 @@
         <div class="section">
           <div>
             <div class="section-title">Workspace</div>
-            <div class="section-subtitle">
-              Name the workspace and choose the Triton development image.
-            </div>
           </div>
 
           <div class="form-grid">
@@ -38,7 +35,7 @@
 
             <div class="form-row">
               <label class="field-label" for="code-server-image">Triton development image</label>
-              <mat-form-field appearance="outline">
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
                 <input
                   id="code-server-image"
                   matInput
@@ -46,6 +43,26 @@
                   placeholder="nvcr.io/nvidia/tritonserver:26.06-py3"
                 />
               </mat-form-field>
+              @if (registryCredentialsNotice(); as notice) {
+                <div class="registry-help">
+                  <span>
+                    @if (notice.saved) {
+                      Pull credentials saved for <strong>{{ notice.registry }}</strong
+                      >.
+                    } @else {
+                      Pull credentials required for <strong>{{ notice.registry }}</strong
+                      >.
+                    }
+                  </span>
+                  <a
+                    mat-stroked-button
+                    routerLink="/settings"
+                    [queryParams]="{ tab: 'registries' }"
+                  >
+                    Manage registry credentials
+                  </a>
+                </div>
+              }
             </div>
 
             <div class="form-row wide workspace-options" role="group" aria-label="Workspace tools">
@@ -221,8 +238,6 @@
                 </div>
               </div>
             </mat-expansion-panel>
-
-            <p>Image pull credentials are managed centrally in admin Settings.</p>
           </mat-accordion>
         </div>
 
@@ -257,9 +272,9 @@
         <div class="workspace-heading">
           <div class="workspace-title-row">
             <div class="workspace-title">{{ directory.label(workspace) }}</div>
-            <span class="status-chip" [attr.data-status]="workspace.status">{{
-              workspace.status === "cleanup_only" ? "Cleanup only" : workspace.status
-            }}</span>
+            <span class="status-chip" [attr.data-status]="workspace.status">
+              {{ workspaceStatusLabel(workspace.status) }}
+            </span>
           </div>
           <div class="workspace-subtitle">
             {{ workspace.namespace }} / {{ workspace.statefulset_name }}
@@ -320,7 +335,7 @@
           @if (embeddedWorkspaceUrl()) {
             @if (frameLoading()) {
               <div class="frame-loading" role="status" aria-live="polite">
-                <span class="deployment-spinner" aria-hidden="true"></span>
+                <span class="workspace-spinner" aria-hidden="true"></span>
                 <span class="frame-loading-text">Loading workspace…</span>
               </div>
             }
@@ -333,29 +348,78 @@
               sandbox="allow-downloads allow-forms allow-modals allow-pointer-lock allow-popups allow-popups-to-escape-sandbox allow-same-origin allow-scripts allow-top-navigation-by-user-activation"
             ></iframe>
           } @else {
+            @let starting =
+              workspace.status === "creating" ||
+              workspace.status === "pulling_image" ||
+              workspace.status === "starting_editor" ||
+              workspace.status === "ready";
             <div class="frame-placeholder">
-              <span class="material-icons">terminal</span>
-              <div class="placeholder-title">
-                {{
-                  workspace.status === "cleanup_only"
-                    ? "Editor access ended"
-                    : workspace.status === "blocked"
-                      ? "Workspace blocked"
-                      : "Workspace is starting"
-                }}
-              </div>
-              <div class="placeholder-copy">
-                {{
-                  workspace.status_message ||
-                    "The workspace will open automatically once the pod is ready."
-                }}
-                @if (workspace.status === "blocked") {
-                  <p>
-                    Resolve the input problem and reopen the task workspace from its handoff to
-                    retry.
-                  </p>
+              @if (starting) {
+                <span class="workspace-spinner" aria-hidden="true"></span>
+              } @else {
+                <span class="material-icons" aria-hidden="true">terminal</span>
+              }
+              <div class="placeholder-status" role="status">
+                @switch (workspace.status) {
+                  @case ("pulling_image") {
+                    <div class="placeholder-title">Downloading workspace image</div>
+                    <div class="placeholder-copy">
+                      <code>{{ workspace.image }}</code>
+                    </div>
+                  }
+                  @case ("starting_editor") {
+                    <div class="placeholder-title">Workspace is starting</div>
+                    <div class="placeholder-copy">Waiting for the editor to become ready.</div>
+                  }
+                  @case ("image_pull_auth_failed") {
+                    <div class="placeholder-title">Image pull failed</div>
+                    <div class="placeholder-copy">
+                      The registry rejected the image pull. Ask an admin to check the pull
+                      credentials in Settings → Registries.
+                    </div>
+                  }
+                  @case ("image_pull_failed") {
+                    <div class="placeholder-title">Image pull failed</div>
+                    <div class="placeholder-copy">
+                      Check the image name and tag. Kubernetes will retry automatically.
+                    </div>
+                  }
+                  @case ("blocked") {
+                    <div class="placeholder-title">Workspace blocked</div>
+                    <div class="placeholder-copy">
+                      {{ workspace.status_message }}
+                      <p>
+                        Resolve the input problem and reopen the task workspace from its handoff to
+                        retry.
+                      </p>
+                    </div>
+                  }
+                  @case ("cleanup_only") {
+                    <div class="placeholder-title">Editor access ended</div>
+                    <div class="placeholder-copy">{{ workspace.status_message }}</div>
+                  }
+                  @default {
+                    @if (starting) {
+                      <div class="placeholder-title">Workspace is starting</div>
+                      <div class="placeholder-copy">Waiting for the pod to become ready.</div>
+                    } @else {
+                      <div class="placeholder-title">Workspace unavailable</div>
+                      <div class="placeholder-copy">{{ workspace.status_message }}</div>
+                    }
+                  }
                 }
               </div>
+              @if (
+                workspace.status_message &&
+                (starting ||
+                  workspace.status === "image_pull_failed" ||
+                  workspace.status === "image_pull_auth_failed")
+              ) {
+                <details class="placeholder-copy">
+                  <summary>Technical details</summary>
+                  <p>{{ workspace.status_message }}</p>
+                </details>
+              }
             </div>
           }
         </section>
