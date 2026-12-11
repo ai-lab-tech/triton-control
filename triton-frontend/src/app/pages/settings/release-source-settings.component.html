@@ -1,6 +1,6 @@
-<h2 class="card-title">Release sources</h2>
+<h2 class="card-title">Model sources</h2>
 @if (!canWrite()) {
-  <p>Production source changes require independent review.</p>
+  <p>In production, changing where releases come from requires independent review.</p>
 }
 @if (!draft()) {
   <div class="actions">
@@ -30,10 +30,15 @@
           <p>S3 · {{ spec.location.bucket }}/{{ spec.location.key }}</p>
         }
         <p>
-          {{ spec.enabled ? "Enabled" : "Disabled" }} · Poll every
-          {{ spec.intervalSeconds }} seconds
+          {{ spec.enabled ? "Enabled" : "Disabled" }} ·
+          {{
+            spec.intervalSeconds === 86400
+              ? "Check daily"
+              : "Check every " + spec.intervalSeconds + " seconds"
+          }}
         </p>
-        <p>Read binding {{ spec.readCredential }} · Targets {{ spec.allowedTargets.join(", ") }}</p>
+
+        <p>Can update these deployments: {{ spec.allowedTargets.join(", ") }}</p>
         <p>
           {{ origins[item.provenance] }} ·
           {{ spec.approval.mode === "manual" ? "Manual approval" : "Independent approval" }}
@@ -51,7 +56,9 @@
         }
       </section>
     } @empty {
-      <p>No release sources registered.</p>
+      <p>
+        No release files are configured here. Triton Control has nothing to check for new releases.
+      </p>
     }
   }
   @if (removal(); as source) {
@@ -71,72 +78,68 @@
 }
 @if (draft(); as values) {
   <form #form="ngForm" (ngSubmit)="save(values)">
-    <h3>{{ values.original ? "Edit release source" : "Register release source" }}</h3>
+    <h3>{{ values.original ? "Edit release source" : "Add a release file to watch" }}</h3>
     <div class="limits-grid">
-      <mat-form-field appearance="outline">
-        <mat-label>Source ID</mat-label>
-        <input
-          matInput
-          name="sourceId"
-          [(ngModel)]="values.name"
-          [readonly]="!!values.original"
-          required
-          maxlength="63"
-          pattern="[a-z0-9]([a-z0-9-]*[a-z0-9])?"
-          [disabled]="busy()"
-        />
-      </mat-form-field>
-      <mat-form-field appearance="outline">
-        <mat-label>Provider</mat-label>
-        <mat-select name="provider" [(ngModel)]="values.type" [disabled]="busy()">
-          <mat-option value="git">Git</mat-option>
-          <mat-option value="s3">S3</mat-option>
-        </mat-select>
-      </mat-form-field>
-      @if (values.type === "git") {
-        <mat-form-field appearance="outline">
-          <mat-label>Repository URL (HTTPS)</mat-label>
-          <input
-            matInput
-            name="repository"
-            [(ngModel)]="values.repository"
-            required
-            [disabled]="busy()"
-          />
-        </mat-form-field>
+      @if (values.original) {
+        <p>
+          Release file: {{ values.type === "git" ? values.repository : values.bucket }}/{{
+            values.path
+          }}
+        </p>
       } @else {
         <mat-form-field appearance="outline">
-          <mat-label>S3 bucket</mat-label>
-          <input matInput name="bucket" [(ngModel)]="values.bucket" required [disabled]="busy()" />
+          <mat-label>Which release file should Triton Control watch?</mat-label>
+          <mat-select
+            name="releaseFile"
+            [ngModel]="values.name"
+            (ngModelChange)="selectSource(values, $event)"
+            required
+          >
+            @for (option of sourceOptions; track option.name) {
+              @let file = option.grant.location;
+              <mat-option [value]="option.name"
+                >{{ option.name }} ·
+                {{
+                  file.type === "git"
+                    ? file.repository + " · " + file.ref + " · " + file.path
+                    : file.bucket + "/" + file.key
+                }}</mat-option
+              >
+            } @empty {
+              <mat-option disabled
+                >No more release files are available. An administrator can configure access to
+                another file.</mat-option
+              >
+            }
+          </mat-select>
         </mat-form-field>
       }
       <mat-form-field appearance="outline">
-        <mat-label>{{
-          values.type === "git" ? "Release file path" : "Release file path in bucket"
-        }}</mat-label>
-        <input matInput name="path" [(ngModel)]="values.path" required [disabled]="busy()" />
-      </mat-form-field>
-      <mat-form-field appearance="outline">
-        <mat-label>Read credential name</mat-label>
-        <input matInput name="binding" [(ngModel)]="values.binding" required [disabled]="busy()" />
-      </mat-form-field>
-      <mat-form-field appearance="outline">
-        <mat-label>Allowed deployment target IDs</mat-label>
-        <input matInput name="targets" [(ngModel)]="values.targets" required [disabled]="busy()" />
-        <mat-hint>Separate target IDs with commas</mat-hint>
+        <mat-label>Which deployments can this file update?</mat-label>
+        <mat-select
+          name="targets"
+          [(ngModel)]="values.targets"
+          multiple
+          required
+          [disabled]="busy()"
+        >
+          @for (target of targetOptions(values); track target) {
+            <mat-option [value]="target">{{ target }}</mat-option>
+          } @empty {
+            <mat-option disabled>{{
+              values.name.trim()
+                ? "No deployments allow updates from this file"
+                : "Choose a release file first"
+            }}</mat-option>
+          }
+        </mat-select>
       </mat-form-field>
     </div>
     <details>
       <summary>Advanced settings</summary>
       <div class="limits-grid advanced-fields">
-        @if (values.type === "git") {
-          <mat-form-field appearance="outline">
-            <mat-label>Git reference</mat-label>
-            <input matInput name="ref" [(ngModel)]="values.ref" required [disabled]="busy()" />
-          </mat-form-field>
-        }
         <mat-form-field appearance="outline">
-          <mat-label>Polling interval in seconds</mat-label>
+          <mat-label>Seconds between checks for a new release</mat-label>
           <input
             matInput
             name="interval"
@@ -159,7 +162,7 @@
       </div>
     </details>
     <mat-checkbox name="enabled" [(ngModel)]="values.enabled" [disabled]="busy()"
-      >Enable source</mat-checkbox
+      >Check this file for new releases</mat-checkbox
     >
     <div class="actions">
       <button mat-stroked-button type="button" (click)="draft.set(null)" [disabled]="busy()">

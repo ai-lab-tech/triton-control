@@ -5,7 +5,7 @@ import { MatSelectHarness } from "@angular/material/select/testing";
 import { TestBed } from "@angular/core/testing";
 import { By } from "@angular/platform-browser";
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from "@angular/router";
-import { BehaviorSubject, of } from "rxjs";
+import { BehaviorSubject } from "rxjs";
 import { AuthStore } from "../../shared/auth/auth.store";
 import { HandoffPageComponent } from "./handoff-page.component";
 import { TaskWorkspaceOptionsComponent } from "./task-workspace-options.component";
@@ -31,6 +31,7 @@ const receipt = {
 };
 
 describe("HandoffPageComponent", () => {
+  let params: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
   let query: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
   let http: HttpTestingController;
   async function setup(
@@ -40,6 +41,7 @@ describe("HandoffPageComponent", () => {
     previous = "",
     instance = "",
   ) {
+    params = new BehaviorSubject(convertToParamMap(id ? { handoffId: id } : {}));
     query = new BehaviorSubject(
       convertToParamMap(previous ? { previous } : instance ? { instance } : {}),
     );
@@ -53,7 +55,7 @@ describe("HandoffPageComponent", () => {
           provide: ActivatedRoute,
           useValue: {
             queryParamMap: query.asObservable(),
-            paramMap: of(convertToParamMap(id ? { handoffId: id } : {})),
+            paramMap: params.asObservable(),
             snapshot: {
               queryParamMap: convertToParamMap(
                 previous ? { previous } : instance ? { instance } : {},
@@ -452,20 +454,82 @@ describe("HandoffPageComponent", () => {
     await pending;
   });
 
-  it("renders missing inputs and the exact pinned object version", async () => {
+  it("renders missing inputs, pinned object version, and consistent navigation actions", async () => {
+    // Arrange
     const fixture = await setup("receipt-1");
     http.expectOne("/api/preparation/handoffs/receipt-1").flush(receipt);
+
+    // Act
     await fixture.whenStable();
     fixture.detectChanges();
-    const text = fixture.nativeElement.textContent;
+
+    // Assert
+    const host = fixture.nativeElement as HTMLElement;
+    const text = host.textContent ?? "";
+    const breadcrumbs = host.querySelector('nav[aria-label="Breadcrumb"]');
     expect(text).toContain("Information not provided");
     expect(text).toContain("Evaluation dataset");
     expect(text).toContain("v1");
     expect(text).toContain("task-1");
+    expect(breadcrumbs?.querySelector('a[href="/preparation"]')?.textContent?.trim()).toBe(
+      "Engineering queue",
+    );
     expect(
-      fixture.nativeElement.querySelector('a[href="/preparation/handoffs/previous-receipt"]'),
-    ).not.toBeNull();
+      breadcrumbs?.querySelector('a[href="/preparation/tasks/task-1"]')?.textContent?.trim(),
+    ).toBe("Iris");
+    expect(
+      host
+        .querySelector('.header-actions a[href="/preparation/handoffs/new"]')
+        ?.textContent?.trim(),
+    ).toBe("Submit model");
+    expect(
+      host.querySelector('.actions a[href="/preparation/tasks/task-1"]')?.textContent?.trim(),
+    ).toBe("Open task");
+    expect(
+      host
+        .querySelector('.actions a[href="/preparation/tasks/task-1/builds"]')
+        ?.textContent?.trim(),
+    ).toBe("Build serving image");
+    expect(host.querySelector('a[href="/preparation/handoffs/previous-receipt"]')).not.toBeNull();
   });
+  it("hides submission and revision links on a read-only receipt", async () => {
+    const fixture = await setup(receipt.id, "viewer");
+    http.expectOne("/api/preparation/handoffs/" + receipt.id).flush({
+      ...receipt,
+      task: { ...receipt.task, missing_inputs: [] },
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector(".header-actions a")).toBeNull();
+  });
+
+  for (const staleResult of ["success", "failure"]) {
+    it(`ignores stale refresh ${staleResult} after navigation to another receipt`, async () => {
+      const fixture = await setup(receipt.id);
+      const page = fixture.componentInstance;
+      const endpoint = "/api/preparation/handoffs/";
+      http.expectOne(endpoint + receipt.id).flush(receipt);
+      await fixture.whenStable();
+      page.reloadReceipt();
+      const refresh = http.expectOne(endpoint + receipt.id);
+      params.next(convertToParamMap({ handoffId: "next" }));
+      const next = http.expectOne(endpoint + "next");
+      if (staleResult === "success") {
+        next.flush({ ...receipt, id: "next" });
+        await Promise.resolve();
+        refresh.flush(receipt);
+      } else {
+        refresh.flush({}, { status: 500, statusText: "Failed" });
+        await Promise.resolve();
+        expect(page.busy()).toBeTrue();
+        next.flush({ ...receipt, id: "next" });
+      }
+      await fixture.whenStable();
+      expect(page.receipt()?.id).toBe("next");
+      expect(page.error()).toBe("");
+      expect(page.busy()).toBeFalse();
+    });
+  }
   it("does not load source profiles or submit for viewers", async () => {
     const fixture = await setup(null, "viewer");
     await fixture.componentInstance.submit();

@@ -1,4 +1,54 @@
 <section class="handoff-page">
+  <div class="page-top-bar">
+    <nav class="page-breadcrumbs" aria-label="Breadcrumb">
+      @if (servingInstance; as instance) {
+        <a routerLink="/instances">Triton Instances</a>
+        <span class="breadcrumb-separator">/</span>
+        <a [routerLink]="['/instances', instance.id]">{{ instance.name }}</a>
+        <span class="breadcrumb-separator">/</span>
+        <span aria-current="page">Submit model for preparation</span>
+      } @else if (detail()) {
+        <a routerLink="/preparation">Engineering queue</a>
+        @if (receipt(); as item) {
+          <span class="breadcrumb-separator">/</span>
+          <a [routerLink]="['/preparation/tasks', item.task.id]">{{ item.request.title }}</a>
+        }
+        <span class="breadcrumb-separator">/</span>
+        <span aria-current="page">Handoff receipt</span>
+      } @else {
+        <a routerLink="/preparation">Engineering queue</a>
+        <span class="breadcrumb-separator">/</span>
+        <span aria-current="page">{{
+          originalId
+            ? completingHandoff()
+              ? "Add missing information"
+              : "Revise handoff"
+            : "Submit model for preparation"
+        }}</span>
+      }
+    </nav>
+    @if (detail()) {
+      <div class="header-actions">
+        <button mat-stroked-button type="button" (click)="reloadReceipt()" [disabled]="busy()">
+          <span class="material-icons action-glyph" aria-hidden="true">refresh</span> Refresh
+        </button>
+        @if (canSubmit()) {
+          <a mat-stroked-button routerLink="/preparation/handoffs/new">Submit model</a>
+          @if (receipt(); as item) {
+            @if (!item.task.missing_inputs.length) {
+              <a
+                mat-stroked-button
+                routerLink="/preparation/handoffs/new"
+                [queryParams]="{ previous: item.id }"
+                >New revision</a
+              >
+            }
+          }
+        }
+      </div>
+    }
+  </div>
+
   <header class="page-heading">
     <div>
       <p class="eyebrow">MODEL PREPARATION</p>
@@ -23,19 +73,6 @@
         }}
       </p>
     </div>
-    @if (detail()) {
-      <a mat-stroked-button routerLink="/preparation/handoffs/new">New handoff</a>
-      @if (receipt(); as item) {
-        @if (!item.task.missing_inputs.length) {
-          <a
-            mat-stroked-button
-            routerLink="/preparation/handoffs/new"
-            [queryParams]="{ previous: item.id }"
-            >New revision</a
-          >
-        }
-      }
-    }
   </header>
   @if (error()) {
     <div class="notice error" role="alert">{{ error() }}</div>
@@ -426,7 +463,9 @@
     <article class="panel">
       <div class="receipt-heading">
         <h2>{{ item.request.title }}</h2>
-        <span class="status">{{ item.task.state }}</span>
+        <span class="status" [attr.data-state]="item.task.state">{{
+          taskStateLabel(item.task.state)
+        }}</span>
       </div>
       <dl>
         <dt>Submitted</dt>
@@ -438,14 +477,13 @@
         <dt>Engineering task</dt>
         <dd>
           <code>{{ item.task.id }}</code>
-          <a [routerLink]="['/preparation/tasks', item.task.id, 'builds']"
-            >Build serving image and inspect attempts</a
-          >
         </dd>
         @if (item.request.previous_handoff_id; as previous) {
           <dt>Previous handoff</dt>
           <dd>
-            <a [routerLink]="['/preparation/handoffs', previous]">{{ previous }}</a>
+            <a class="inline-link" [routerLink]="['/preparation/handoffs', previous]">{{
+              previous
+            }}</a>
           </dd>
         }
         <dt>Submission revision</dt>
@@ -454,16 +492,23 @@
       @if (canSubmit() && item.task.state !== "cancelled") {
         <div class="actions">
           @if (!item.task.assignee_user_id) {
-            <button mat-stroked-button (click)="claimTask()" [disabled]="busy()">Claim task</button>
+            <button mat-stroked-button type="button" (click)="claimTask()" [disabled]="busy()">
+              Claim task
+            </button>
           }
           <button
             mat-flat-button
+            type="button"
             (click)="prepareWorkspace()"
             [disabled]="busy() || !item.task.assignee_user_id || hasBlockingInputs(item)"
             color="primary"
           >
             Open task workspace
           </button>
+          <a mat-stroked-button [routerLink]="['/preparation/tasks', item.task.id]">Open task</a>
+          <a mat-stroked-button [routerLink]="['/preparation/tasks', item.task.id, 'builds']"
+            >Build serving image</a
+          >
         </div>
         @if (workspaceSizing(); as sizing) {
           <p>Actual task inputs: {{ sizing.input_bytes / 1073741824 | number: "1.0-2" }} GiB.</p>
@@ -473,13 +518,14 @@
             (confirmOptions)="openWorkspace($event)"
           />
         }
-        <a mat-stroked-button [routerLink]="['/preparation/tasks', item.task.id]"
-          >Open preparation detail</a
-        >
-        <p>
+        <p class="workspace-note">
           Only the current assignee can open the workspace. Inputs are verified and read-only; use
           /workspace/conversion for your changes. Reopening reuses the existing workspace.
         </p>
+      } @else {
+        <div class="actions">
+          <a mat-stroked-button [routerLink]="['/preparation/tasks', item.task.id]">Open task</a>
+        </div>
       }
       @if (item.task.missing_inputs.length) {
         <div class="notice">

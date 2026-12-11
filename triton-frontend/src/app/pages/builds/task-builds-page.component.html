@@ -1,79 +1,137 @@
-<a [href]="taskUrl()" (click)="goBack($event)">← Back</a>
-<h1 class="page-title">Build serving image</h1>
-<p>
-  Engineering task: <code>{{ taskId() }}</code>
-</p>
-<p>
-  To build your current files, right-click the Dockerfile in code-server and choose
-  <strong>Build serving image</strong>.
-</p>
-@if (accessMessage()) {
-  <p role="note">{{ accessMessage() }}</p>
-}
-@if (error()) {
-  <p class="error" role="alert">{{ error() }}</p>
-}
-<button mat-stroked-button type="button" (click)="refresh()" [disabled]="busy()">
-  <span class="material-icons action-glyph" aria-hidden="true">refresh</span> Refresh builds
-</button>
-@for (build of builds(); track build.id) {
-  <article>
-    <h2>{{ build.attempts.at(-1)?.destination || "Image build" }} · {{ label(build) }}</h2>
-    <p>
-      Build <code>{{ build.id }}</code>
-    </p>
-    <p>{{ build.operation.message }}</p>
-    @if (!["succeeded", "failed", "cancelled"].includes(build.operation.state)) {
-      <button
-        mat-stroked-button
-        type="button"
-        (click)="action(build, 'cancel')"
-        [disabled]="busy() || build.operation.cancel_requested"
+<div class="builds-page">
+  <div class="page-top-bar">
+    <nav class="page-breadcrumbs" aria-label="Breadcrumb">
+      <a routerLink="/preparation">Engineering queue</a>
+      <span class="breadcrumb-separator">/</span>
+      <a class="task-breadcrumb-link" [routerLink]="['/preparation/tasks', taskId()]"
+        >Task {{ taskId() }}</a
       >
-        Cancel build
+      <span class="breadcrumb-separator">/</span>
+      <span aria-current="page">Build serving image</span>
+    </nav>
+    <div class="header-actions">
+      <a mat-stroked-button [routerLink]="['/preparation/tasks', taskId()]">Open task</a>
+      <button mat-stroked-button type="button" (click)="refresh()" [disabled]="busy()">
+        <span class="material-icons action-glyph" aria-hidden="true">refresh</span> Refresh
       </button>
-    }
-    @if (build.operation.state === "failed" && build.attempts.at(-1)?.cleaned && options()) {
-      <button mat-button type="button" (click)="action(build, 'retry')" [disabled]="busy()">
-        Retry build
-      </button>
-    }
-    @for (attempt of build.attempts; track attempt.number) {
-      <section>
-        <h3>Attempt {{ attempt.number }} · {{ attempt.state }}</h3>
-        <p>
-          <code>{{ attempt.destination }}</code> · {{ attempt.created_at | date: "medium" }}
-        </p>
-        @if (image(attempt); as exact) {
-          <p>
-            Candidate runtime image: <code>{{ exact }}</code
-            >. Validate this image with the model before release.
+    </div>
+  </div>
+
+  <header class="builds-header">
+    <div>
+      <h1 class="page-title">Build serving image</h1>
+      <p class="page-subtitle">
+        Engineering task <code>{{ taskId() }}</code> · To build your current files, right-click the
+        Dockerfile in code-server and choose <strong>Build serving image</strong>.
+      </p>
+    </div>
+  </header>
+
+  @if (accessMessage()) {
+    <p class="notice" role="note">{{ accessMessage() }}</p>
+  }
+  @if (error()) {
+    <p class="alert-banner" role="alert">{{ error() }}</p>
+  }
+
+  @for (build of builds(); track build.id) {
+    <article class="build-card card">
+      <div class="build-heading">
+        <div>
+          <h2>{{ build.attempts.at(-1)?.destination || "Image build" }}</h2>
+          <p class="build-id">
+            Build <code>{{ build.id }}</code>
           </p>
+        </div>
+        <span class="build-state" [attr.data-state]="build.operation.state">{{
+          label(build)
+        }}</span>
+      </div>
+      @if (build.operation.message) {
+        <p class="build-message">{{ build.operation.message }}</p>
+      }
+      <div class="build-actions">
+        @if (!["succeeded", "failed", "cancelled"].includes(build.operation.state)) {
+          <button
+            mat-stroked-button
+            type="button"
+            (click)="action(build, 'cancel')"
+            [disabled]="busy() || build.operation.cancel_requested"
+          >
+            Cancel build
+          </button>
         }
-        <button mat-button type="button" (click)="showLogs(build, attempt.number)">
-          View attempt {{ attempt.number }} logs
-        </button>
-      </section>
-    }
-  </article>
-} @empty {
-  <p>No accessible builds on this page.</p>
-}
-<button mat-button type="button" [disabled]="offset() === 0 || busy()" (click)="page(-50)">
-  Previous
-</button>
-<button mat-button type="button" [disabled]="builds().length < 50 || busy()" (click)="page(50)">
-  Next
-</button>
-@if (log(); as item) {
-  <section aria-live="polite">
-    <h2>Logs: {{ logTitle() }}</h2>
-    @if (item.expired) {
-      <p>Log retention expired. Build digest and attempt history remain available.</p>
-    }
-    @if (item.truncated) {
-      <p>Output truncated.</p>
-    }
-    <pre>{{ item.output }}</pre>
-  </section>
-}
+        @if (build.operation.state === "failed" && build.attempts.at(-1)?.cleaned && options()) {
+          <button
+            mat-stroked-button
+            type="button"
+            (click)="action(build, 'retry')"
+            [disabled]="busy()"
+          >
+            Retry build
+          </button>
+        }
+      </div>
+
+      <div class="attempts-list">
+        @for (attempt of build.attempts; track attempt.number) {
+          <section class="attempt-item">
+            <div class="attempt-head">
+              <h3>Attempt {{ attempt.number }} · {{ attempt.state }}</h3>
+              <button mat-stroked-button type="button" (click)="showLogs(build, attempt.number)">
+                View attempt {{ attempt.number }} logs
+              </button>
+            </div>
+            <p class="attempt-meta">
+              <code>{{ attempt.destination }}</code> · {{ attempt.created_at | date: "medium" }}
+            </p>
+            @if (image(attempt); as exact) {
+              <p class="candidate-image">
+                Candidate runtime image: <code>{{ exact }}</code
+                >. Validate this image with the model before release.
+              </p>
+            }
+          </section>
+        }
+      </div>
+    </article>
+  } @empty {
+    <div class="empty card">
+      <p>No accessible builds on this page.</p>
+    </div>
+  }
+
+  <div class="pagination-bar">
+    <button
+      mat-stroked-button
+      type="button"
+      [disabled]="offset() === 0 || busy()"
+      (click)="page(-50)"
+    >
+      Previous
+    </button>
+    <button
+      mat-stroked-button
+      type="button"
+      [disabled]="builds().length < 50 || busy()"
+      (click)="page(50)"
+    >
+      Next
+    </button>
+  </div>
+
+  @if (log(); as item) {
+    <section class="log-panel card" aria-live="polite">
+      <h2>Logs: {{ logTitle() }}</h2>
+      @if (item.expired) {
+        <p class="muted-note">
+          Log retention expired. Build digest and attempt history remain available.
+        </p>
+      }
+      @if (item.truncated) {
+        <p class="muted-note">Output truncated.</p>
+      }
+      <pre>{{ item.output }}</pre>
+    </section>
+  }
+</div>

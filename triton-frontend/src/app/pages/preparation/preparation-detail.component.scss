@@ -1,87 +1,96 @@
 @use "./task-status";
-.detail-nav,
-.task-actions {
+
+.preparation-detail-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.header-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 0.65rem;
 }
 
-.detail-nav {
+.loading-status {
+  margin: 0;
+  color: var(--ink-500);
+}
+
+.detail-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
+  gap: 1rem 1.5rem;
+  padding: 1.15rem 1.35rem;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 1px solid #dbe4ed;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
 }
 
-.task-header {
-  padding: 28px 0 20px;
+.hero-main {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+  flex: 1 1 360px;
+}
 
-  h1 {
-    margin: 10px 0 4px;
+.hero-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+
+  .page-title {
+    margin: 0;
+    font-size: 1.375rem;
+    line-height: 1.25;
     overflow-wrap: anywhere;
   }
+}
 
-  p {
-    margin: 0;
-    color: var(--ink-500);
-  }
+.hero-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.6rem;
+  color: #475569;
+  font-size: 0.875rem;
+}
+
+.hero-meta-sep {
+  color: #94a3b8;
+}
+
+.destination-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  background: #f0fdfa;
+  border: 1px solid #99f6e4;
+  color: #0f766e;
+  font-size: 0.78rem;
+  font-weight: 600;
 }
 
 .task-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(245px, 30%);
-  gap: 16px;
-
+  grid-template-columns: minmax(0, 1fr) minmax(270px, 340px);
+  gap: 1rem;
   align-items: start;
+
   > section {
     margin: 0;
   }
 }
 
-section > h2 {
-  margin: 0 0 12px;
-  font-size: 1.125rem;
-}
-
-.assignment {
-  border: 0;
-}
-
-.assignment dl {
-  grid-template-columns: auto minmax(0, 1fr);
-}
-
-.assignment dd {
-  font-weight: 600;
-}
-
-.blockers {
-  margin: 0;
-  padding-inline-start: 20px;
-
-  li + li {
-    margin-top: 6px;
-  }
-}
-
-.request {
-  margin-top: 16px;
-
-  form {
-    margin-top: 12px;
-  }
-}
-
-summary {
-  cursor: pointer;
-}
-
-@media (max-width: 700px) {
-  .task-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .assignment {
-    grid-row: 1;
-  }
+.task-body {
+  border: 1px solid #dbe4ed;
+  overflow: hidden;
 }
 
 .task-body > section,
@@ -90,48 +99,199 @@ summary {
   border: 0;
   border-bottom: 1px solid var(--mist-200);
   border-radius: 0;
-  padding: 20px 24px;
+  padding: 1.25rem 1.5rem;
 }
+
 .records:last-child {
   border-bottom: 0;
 }
+
 .records > summary {
   font-weight: 600;
 }
-.task-body a,
-.detail-nav a {
-  color: #0f766e;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+
+.section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.65rem 1rem;
+  margin-bottom: 0.85rem;
+
+  h2 {
+    margin: 0;
+  }
 }
-.task-body a {
-  display: inline-block;
+
+section > h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.125rem;
 }
-.assignment dl {
-  margin-block: 18px;
+
+.section-actions,
+.source-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
 }
+
+.section-actions {
+  margin-top: 0.85rem;
+}
+
+.validation-summary,
+.snapshot-panel {
+  margin-top: 0.85rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--mist-200);
+  border-radius: 10px;
+  background: #f8fafc;
+
+  p {
+    margin: 0.4rem 0;
+  }
+
+  p:first-child {
+    margin-top: 0;
+  }
+}
+
+.criterion-line {
+  font-size: 0.875rem;
+  color: var(--ink-700);
+}
+
+.code-panel {
+  margin: 0.65rem 0 0;
+  padding: 0.75rem 0.9rem;
+  border-radius: 8px;
+  background: #0f172a;
+  color: #e2e8f0;
+  font-size: 0.8rem;
+  max-height: 320px;
+  overflow: auto;
+}
+
+.attempt-disclosure,
+.event-disclosure {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--mist-200);
+}
+
+.attempt-card {
+  margin: 0.75rem 0;
+  padding: 0.9rem 1rem;
+  background: #f8fafc;
+
+  h3 {
+    margin: 0 0 0.35rem;
+    font-size: 0.95rem;
+  }
+
+  p {
+    margin: 0.3rem 0;
+  }
+}
+
+.record-entry {
+  margin-top: 0.85rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--mist-200);
+
+  h3 {
+    margin: 0 0 0.35rem;
+    font-size: 0.95rem;
+  }
+}
+
+.muted-note {
+  color: var(--ink-500);
+  font-size: 0.9rem;
+}
+
+.ready-note {
+  margin: 0;
+  color: var(--ink-700);
+}
+
+.gap-note {
+  color: #b45309;
+  font-weight: 500;
+}
+
+.assignment {
+  border: 1px solid #dbe4ed;
+  padding: 1.25rem 1.35rem;
+}
+
+.assignment-meta {
+  grid-template-columns: auto minmax(0, 1fr);
+  margin-block: 0.85rem 1.15rem;
+
+  dd {
+    font-weight: 600;
+  }
+}
+
 dt {
   color: var(--ink-500);
 }
+
 .task-actions {
+  display: flex;
   align-items: stretch;
   flex-direction: column;
+  gap: 0.65rem;
+
+  > * {
+    margin: 0;
+  }
+
+  a[mat-stroked-button] {
+    justify-content: center;
+  }
+
+  input {
+    width: 100%;
+  }
 }
-.task-actions > * {
-  margin: 0;
+
+.blocked-hint {
+  font-size: 0.825rem;
+  line-height: 1.45;
+  color: var(--ink-500);
 }
-.task-actions input {
-  width: 100%;
-}
+
 .blockers {
+  margin: 0;
   border-inline-start: 3px solid var(--amber-500);
+  border-radius: 0 8px 8px 0;
   background: #fffbeb;
   padding: 12px 12px 12px 32px;
+
+  li + li {
+    margin-top: 6px;
+  }
+}
+
+.request {
+  margin-top: 1rem;
+
+  form {
+    margin-top: 0.75rem;
+  }
+}
+
+summary {
+  cursor: pointer;
 }
 
 .task-alert {
   display: grid;
   gap: 0.3rem;
+  margin: 0;
   padding: 0.8rem 1rem;
   border-inline-start: 4px solid #b42318;
   border-radius: 0.4rem;
@@ -139,6 +299,7 @@ dt {
   color: #78251e;
   overflow-wrap: anywhere;
 }
+
 .destination-dialog {
   box-sizing: border-box;
   width: min(32rem, calc(100% - 2rem));
@@ -149,9 +310,11 @@ dt {
   box-shadow: 0 16px 48px #10182833;
   color: inherit;
 }
+
 .destination-dialog::backdrop {
   background: rgb(15 23 42 / 40%);
 }
+
 .dialog-heading {
   display: flex;
   align-items: center;
@@ -159,13 +322,26 @@ dt {
   gap: 0.75rem;
   margin-bottom: 1rem;
 }
+
 .dialog-heading h2,
 .dialog-heading button {
   margin: 0;
 }
+
 .dialog-heading h2 {
   font-size: 1.25rem;
 }
+
 .destination-dialog .task-alert {
   margin-bottom: 1rem;
+}
+
+@media (max-width: 820px) {
+  .task-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .assignment {
+    grid-row: 1;
+  }
 }

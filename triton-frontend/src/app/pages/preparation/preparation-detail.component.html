@@ -6,403 +6,516 @@
     </div>
   }
 </ng-template>
-<nav class="detail-nav" aria-label="Task navigation">
-  <a routerLink="/preparation"
-    ><span class="material-icons action-glyph" aria-hidden="true">chevron_left</span> Engineering
-    queue</a
-  >
-  <button mat-stroked-button (click)="load()" [disabled]="busy()">
-    <span class="material-icons action-glyph" aria-hidden="true">refresh</span> Refresh task
-  </button>
-</nav>
-@if (error()) {
-  <p class="task-alert" role="alert">{{ error() }}</p>
-}
-@if (busy()) {
-  <p role="status">Loading…</p>
-}
-@if (entry(); as item) {
-  <header class="task-header">
-    <span class="task-status" [attr.data-state]="item.task.state">{{
-      label(item.task.state)
-    }}</span>
-    <h1 class="page-title">{{ item.task.title }}</h1>
-    @if (item.publish_destination) {
-      <p>Publish destination: {{ item.publish_destination }}</p>
-    }
-    @if (item.actions.select_destination) {
-      <button
-        type="button"
-        mat-stroked-button
-        (click)="publishOpen = true; publishDialog.showModal()"
-      >
-        Choose publish destination
+
+<div class="preparation-detail-page">
+  <div class="page-top-bar">
+    <nav class="page-breadcrumbs" aria-label="Breadcrumb">
+      <a routerLink="/preparation">Engineering queue</a>
+      <span class="breadcrumb-separator">/</span>
+      <span aria-current="page">{{ entry()?.task?.title || "Preparation task" }}</span>
+    </nav>
+    <div class="header-actions">
+      <button mat-stroked-button type="button" (click)="load()" [disabled]="busy()">
+        <span class="material-icons action-glyph" aria-hidden="true">refresh</span> Refresh
       </button>
-      <dialog
-        class="destination-dialog"
-        #publishDialog
-        aria-label="Choose publish destination"
-        (close)="publishOpen = false"
-      >
-        <div class="dialog-heading">
-          <h2>Choose publish destination</h2>
-          <button type="button" mat-stroked-button (click)="publishDialog.close()">Close</button>
+    </div>
+  </div>
+
+  @if (error()) {
+    <p class="task-alert" role="alert">{{ error() }}</p>
+  }
+  @if (busy() && !entry()) {
+    <p class="loading-status" role="status">Loading…</p>
+  }
+
+  @if (entry(); as item) {
+    <header class="detail-hero">
+      <div class="hero-main">
+        <div class="hero-title-row">
+          <span class="task-status" [attr.data-state]="item.task.state">{{
+            label(item.task.state)
+          }}</span>
+          <h1 class="page-title">{{ item.task.title }}</h1>
         </div>
-        @if (publishOpen) {
-          <ng-container [ngTemplateOutlet]="workspaceAlert" />
-          <app-publish-destinations
-            [task]="item.task.id"
-            [team]="item.task.assigned_team_id"
-            (destinationChosen)="updatePublishDestination(item, $event)"
-          />
-        }
-      </dialog>
-    }
-    <p>Submitted by {{ item.submitter_name }} · {{ item.task.created_at | date: "mediumDate" }}</p>
-  </header>
-  <div class="task-grid">
-    <div class="task-body card">
-      @if (item.actions.read_validation) {
-        <section>
-          <h2>Validate model</h2>
-          @if (validationError()) {
-            <p role="alert">{{ validationError() }}</p>
+        <div class="hero-meta">
+          <span
+            >Submitted by {{ item.submitter_name }} ·
+            {{ item.task.created_at | date: "mediumDate" }}</span
+          >
+          <span class="hero-meta-sep" aria-hidden="true">·</span>
+          <span>Team: {{ item.team_name }}</span>
+          <span class="hero-meta-sep" aria-hidden="true">·</span>
+          <span>Source: {{ sourceLabel(item.source.kind) }}</span>
+          @if (item.publish_destination) {
+            <span class="hero-meta-sep" aria-hidden="true">·</span>
+            <span class="destination-pill"
+              >Publish destination: {{ item.publish_destination }}</span
+            >
           }
-          @if (validation(); as state) {
-            @for (message of state.missing; track message) {
-              <p>{{ message }}</p>
+        </div>
+      </div>
+
+      @if (item.actions.select_destination) {
+        <dialog
+          class="destination-dialog"
+          #publishDialog
+          aria-label="Choose publish destination"
+          (close)="publishOpen = false"
+        >
+          <div class="dialog-heading">
+            <h2>Choose publish destination</h2>
+            <button type="button" mat-stroked-button (click)="publishDialog.close()">Close</button>
+          </div>
+          @if (publishOpen) {
+            <ng-container [ngTemplateOutlet]="workspaceAlert" />
+            <app-publish-destinations
+              [task]="item.task.id"
+              [team]="item.task.assigned_team_id"
+              (destinationChosen)="updatePublishDestination(item, $event)"
+            />
+          }
+        </dialog>
+      }
+    </header>
+
+    <div class="task-grid">
+      <div class="task-body card">
+        @if (item.actions.read_validation) {
+          <section class="detail-section">
+            <div class="section-heading">
+              <h2>Validate model</h2>
+              <button
+                mat-stroked-button
+                type="button"
+                [disabled]="validating()"
+                (click)="checkValidation()"
+              >
+                Refresh validation
+              </button>
+            </div>
+            @if (validationError()) {
+              <p class="task-alert" role="alert">{{ validationError() }}</p>
             }
-            @if (state.choices.length) {
-              <label
-                >Model and evaluation
-                <select
-                  [ngModel]="selectedValidation"
-                  (ngModelChange)="selectValidation($event)"
-                  [disabled]="validating()"
-                >
-                  @for (choice of state.choices; track choice.identity) {
-                    <option [value]="choice.identity">
-                      {{ choice.label }} · {{ choice.candidateDigest.slice(7, 19) }}
-                    </option>
-                  }
-                </select>
-              </label>
-              @for (choice of state.choices; track choice.identity) {
-                @if (choice.identity === selectedValidation) {
-                  @for (model of choice.manifest.startup.models; track model.name) {
-                    <p>{{ model.name }} · Triton versions {{ model.versions.join(", ") }}</p>
-                  }
-                  @if (choice.passingAttempt) {
-                    <details>
-                      <summary>Open passing report</summary>
-                      @for (run of state.attempts; track run.id) {
-                        @if (run.id === choice.passingAttempt) {
-                          <pre>{{ run.result["report"] | json }}</pre>
-                        }
+            @if (validation(); as state) {
+              @for (message of state.missing; track message) {
+                <p class="muted-note">{{ message }}</p>
+              }
+              @if (state.choices.length) {
+                <label>
+                  Model and evaluation
+                  <select
+                    [ngModel]="selectedValidation"
+                    (ngModelChange)="selectValidation($event)"
+                    [disabled]="validating()"
+                  >
+                    @for (choice of state.choices; track choice.identity) {
+                      <option [value]="choice.identity">
+                        {{ choice.label }} · {{ choice.candidateDigest.slice(7, 19) }}
+                      </option>
+                    }
+                  </select>
+                </label>
+                @for (choice of state.choices; track choice.identity) {
+                  @if (choice.identity === selectedValidation) {
+                    <div class="validation-summary">
+                      @for (model of choice.manifest.startup.models; track model.name) {
+                        <p>
+                          <strong>{{ model.name }}</strong> · Triton versions
+                          {{ model.versions.join(", ") }}
+                        </p>
                       }
-                    </details>
-                  }
-                  <p>
-                    Runtime image <code>{{ choice.manifest.image }}</code>
-                  </p>
-                  <p>
-                    Dataset {{ choice.manifest.dataset.uri }} · Expected outputs
-                    {{ choice.manifest.expectedOutputs.uri }}
-                  </p>
-                  @for (criterion of choice.manifest.criteria; track criterion.metric) {
-                    <p>
-                      {{ criterion.metric }} {{ criterion.operator }} {{ criterion.threshold }}
-                      {{ criterion.unit }}
-                    </p>
+                      <p>
+                        Runtime image <code>{{ choice.manifest.image }}</code>
+                      </p>
+                      <p>
+                        Dataset <code>{{ choice.manifest.dataset.uri }}</code> · Expected outputs
+                        <code>{{ choice.manifest.expectedOutputs.uri }}</code>
+                      </p>
+                      @for (criterion of choice.manifest.criteria; track criterion.metric) {
+                        <p class="criterion-line">
+                          {{ criterion.metric }} {{ criterion.operator }} {{ criterion.threshold }}
+                          {{ criterion.unit }}
+                        </p>
+                      }
+                      @if (choice.passingAttempt) {
+                        <details>
+                          <summary class="app-disclosure">Open passing report</summary>
+                          @for (run of state.attempts; track run.id) {
+                            @if (run.id === choice.passingAttempt) {
+                              <pre class="code-panel">{{ run.result["report"] | json }}</pre>
+                            }
+                          }
+                        </details>
+                      }
+                    </div>
                   }
                 }
+                @if (item.actions.submit_validation) {
+                  <div class="section-actions">
+                    <button
+                      mat-flat-button
+                      color="primary"
+                      type="button"
+                      [disabled]="validating()"
+                      (click)="checkValidation(true)"
+                    >
+                      Validate model
+                    </button>
+                  </div>
+                }
               }
-              @if (item.actions.submit_validation) {
-                <button mat-flat-button [disabled]="validating()" (click)="checkValidation(true)">
-                  Validate model
-                </button>
+              @for (run of state.attempts; track run.id) {
+                <details class="attempt-disclosure">
+                  <summary class="app-disclosure">
+                    {{ run.state }} · {{ run.id }}
+                    @if (run.message) {
+                      · {{ run.message }}
+                    }
+                    @if (
+                      run.result["manifestDigest"] &&
+                      run.result["manifestDigest"] !== selectedValidation
+                    ) {
+                      · Different inputs
+                    }
+                  </summary>
+                  @if (run.result["report"]; as report) {
+                    <pre class="code-panel">{{ report | json }}</pre>
+                  }
+                </details>
               }
             }
-            @for (run of state.attempts; track run.id) {
+          </section>
+        }
+
+        <section class="review detail-section">
+          <h2>Input readiness</h2>
+          @if (item.task.blocked_reasons.length) {
+            <ul class="blockers">
+              @for (reason of item.task.blocked_reasons; track reason) {
+                <li>{{ label(reason) }}</li>
+              }
+            </ul>
+          } @else {
+            <p class="ready-note">No recorded task blockers.</p>
+          }
+          @if (item.actions.request_information) {
+            <details class="request">
+              <summary class="app-disclosure">Request information</summary>
+              <form (ngSubmit)="action('request-information')">
+                <label>
+                  Missing inputs (comma-separated identifiers)
+                  <input
+                    name="missing"
+                    [(ngModel)]="missing"
+                    placeholder="test_data, expected_results"
+                    required
+                  />
+                </label>
+                <label>
+                  Information needed
+                  <textarea
+                    name="reason"
+                    [(ngModel)]="reason"
+                    maxlength="2000"
+                    rows="3"
+                    required
+                  ></textarea>
+                </label>
+                <div class="form-actions">
+                  <button
+                    mat-stroked-button
+                    type="submit"
+                    [disabled]="busy() || !validInformation()"
+                  >
+                    Request information
+                  </button>
+                </div>
+              </form>
+            </details>
+          }
+        </section>
+
+        <section class="detail-section">
+          <div class="section-heading">
+            <h2>Model source</h2>
+            <div class="source-links">
+              @if (item.source.handoff_id) {
+                <a
+                  mat-stroked-button
+                  [routerLink]="['/preparation/handoffs', item.source.handoff_id]"
+                  >Open handoff receipt</a
+                >
+              }
+              @if (item.source.instance_id) {
+                <a mat-stroked-button [routerLink]="['/instances', item.source.instance_id]"
+                  >Open source instance</a
+                >
+              }
+            </div>
+          </div>
+          <dl class="source-meta">
+            <dt>Source</dt>
+            <dd>{{ sourceLabel(item.source.kind) }}</dd>
+            @if (item.source.revision) {
+              <dt>Revision</dt>
+              <dd>{{ item.source.revision }}</dd>
+            }
+            @if (item.source.models.length) {
+              <dt>Models</dt>
+              <dd>{{ item.source.models.join(", ") }}</dd>
+            }
+          </dl>
+          @if (sourceError()) {
+            <p class="task-alert" role="alert">{{ sourceError() }}</p>
+          }
+          @if (snapshot(); as captured) {
+            <div class="snapshot-panel">
+              <p>
+                Snapshot <code>{{ captured.id }}</code> ·
+                {{ captured.manifest.captured_at | date: "medium" }}
+              </p>
+              <p>
+                Manifest digest: <code>{{ captured.manifest_digest }}</code>
+              </p>
+              @if (captured.manifest.previous_snapshot_id) {
+                <p>
+                  Previous snapshot: <code>{{ captured.manifest.previous_snapshot_id }}</code>
+                </p>
+              }
+              <p>
+                Expected behavior: {{ captured.manifest.request.expected_behavior || "Missing" }}
+              </p>
+              <p>
+                Acceptance criteria:
+                {{ captured.manifest.request.acceptance_criteria || "Missing" }}
+              </p>
+              @for (gap of captured.manifest.gaps; track gap) {
+                <p class="gap-note">Capture gap: {{ gap }}</p>
+              }
               <details>
-                <summary>
-                  {{ run.state }} · {{ run.id }}
-                  @if (run.message) {
-                    · {{ run.message }}
-                  }
-                  @if (
-                    run.result["manifestDigest"] &&
-                    run.result["manifestDigest"] !== selectedValidation
-                  ) {
-                    · Different inputs
-                  }
+                <summary class="app-disclosure">
+                  Repository inventory ({{ captured.manifest.inventory.files.length }} files)
                 </summary>
-                @if (run.result["report"]; as report) {
-                  <pre>{{ report | json }}</pre>
+                @for (file of captured.manifest.inventory.files; track file.path) {
+                  <p>
+                    {{ file.path }} · {{ file.size }} bytes<br /><code>{{ file.digest }}</code>
+                  </p>
                 }
               </details>
-            }
+              <details>
+                <summary class="app-disclosure">Selected workspace files</summary>
+                @for (file of captured.manifest.workspace_inventory.files; track file.path) {
+                  <p>
+                    {{ file.path }} · {{ file.size }} bytes<br /><code>{{ file.digest }}</code>
+                  </p>
+                }
+              </details>
+            </div>
           }
-          <button mat-stroked-button [disabled]="validating()" (click)="checkValidation()">
-            Refresh validation
-          </button>
         </section>
-      }
-      <section class="review">
-        <h2>Input readiness</h2>
-        @if (item.task.blocked_reasons.length) {
-          <ul class="blockers">
-            @for (reason of item.task.blocked_reasons; track reason) {
-              <li>{{ label(reason) }}</li>
+
+        @if (item.conversions?.length) {
+          <section class="records">
+            <h3>Workspace conversions</h3>
+            @for (conversion of item.conversions; track conversion.export_id) {
+              <p>
+                <strong>{{ conversion.directory }}</strong> · {{ label(conversion.status) }}
+                @if (conversion.bucket) {
+                  <br /><code>s3://{{ conversion.bucket }}/{{ conversion.prefix }}/</code>
+                }
+              </p>
             }
-          </ul>
-        } @else {
-          <p>No recorded task blockers.</p>
+          </section>
         }
-        @if (item.actions.request_information) {
-          <details class="request">
-            <summary class="app-disclosure">Request information</summary>
-            <form (ngSubmit)="action('request-information')">
-              <label
-                >Missing inputs (comma-separated identifiers)<input
-                  name="missing"
-                  [(ngModel)]="missing"
-                  placeholder="test_data, expected_results"
-                  required
-              /></label>
-              <label
-                >Information needed<textarea
-                  name="reason"
-                  [(ngModel)]="reason"
-                  maxlength="2000"
-                  required
-                ></textarea>
-              </label>
-              <div class="form-actions">
-                <button mat-stroked-button type="submit" [disabled]="busy() || !validInformation()">
-                  Request information
-                </button>
-              </div>
-            </form>
-          </details>
-        }
-      </section>
-      <section>
-        <h2>Model source</h2>
-        <dl class="source-meta">
-          <dt>Source</dt>
-          <dd>{{ sourceLabel(item.source.kind) }}</dd>
-          @if (item.source.revision) {
-            <dt>Revision</dt>
-            <dd>{{ item.source.revision }}</dd>
+
+        <details class="records">
+          <summary class="app-disclosure">Build history</summary>
+          <p class="muted-note">
+            Build status is independent of task status, validation and deployment.
+          </p>
+          <div class="section-actions">
+            <a mat-stroked-button [routerLink]="['/preparation/tasks', item.task.id, 'builds']"
+              >Build serving image</a
+            >
+            @if (!builds().length || moreBuilds()) {
+              <button
+                mat-stroked-button
+                type="button"
+                (click)="loadBuilds()"
+                [disabled]="buildsBusy()"
+              >
+                Load build history
+              </button>
+            }
+          </div>
+          @if (buildsError()) {
+            <p class="task-alert" role="alert">{{ buildsError() }}</p>
           }
-          @if (item.source.models.length) {
-            <dt>Models</dt>
-            <dd>{{ item.source.models.join(", ") }}</dd>
+          @for (build of builds(); track build.id) {
+            <div class="record-entry">
+              <h3>{{ build.id }} · {{ buildLabel(build) }}</h3>
+              @for (attempt of build.attempts; track attempt.number) {
+                <p>
+                  Attempt {{ attempt.number }}: {{ attempt.state }} ·
+                  {{ attempt.final_digest || "No image digest" }}
+                </p>
+              }
+            </div>
+          }
+        </details>
+
+        <details class="records">
+          <summary class="app-disclosure">Preparation and validation attempts</summary>
+          @for (record of attempts(); track record.id) {
+            <article class="attempt-card">
+              <h3>
+                {{ record.attempt.operation }} · {{ record.attempt.tool || "Tool not recorded" }}
+              </h3>
+              <p class="muted-note">
+                {{ record.created_at | date: "medium" }} · {{ record.attempt.origin.record_id }}
+              </p>
+              <p>
+                Input inventory: <code>{{ record.attempt.input_inventory }}</code>
+              </p>
+              <p>
+                Output inventory: <code>{{ record.attempt.output_inventory }}</code>
+              </p>
+            </article>
+          } @empty {
+            <p class="muted-note">No recorded preparation attempts.</p>
+          }
+          @if (moreAttempts()) {
+            <button mat-stroked-button type="button" (click)="more('attempts')" [disabled]="busy()">
+              Load older attempts
+            </button>
+          }
+          <p class="muted-note">
+            These records do not establish production validation or deployment approval.
+          </p>
+          <h3>Retained candidates</h3>
+          @for (
+            candidate of item.candidates;
+            track candidate.installation_id + candidate.record_id
+          ) {
+            <p>
+              {{ candidate.installation_id }} / {{ candidate.record_id }} ·
+              {{ candidate.created_at | date: "medium" }}<br /><code>{{
+                candidate.candidate_digest
+              }}</code>
+            </p>
+          } @empty {
+            <p class="muted-note">No candidates linked to this task.</p>
+          }
+        </details>
+
+        <details class="records">
+          <summary class="app-disclosure">Task history</summary>
+          @for (event of events(); track event.id) {
+            <details class="event-disclosure">
+              <summary class="app-disclosure">
+                {{
+                  event.action === "conversion_export_verified"
+                    ? "Saved conversion verified"
+                    : event.action
+                }}
+                · {{ event.created_at | date: "medium" }} · revision
+                {{ event.revision }}
+              </summary>
+              @if (event.action === "conversion_export_verified") {
+                <p>
+                  <strong>{{ event.changes["directory"] }}</strong>
+                </p>
+                <code>s3://{{ event.changes["bucket"] }}/{{ event.changes["prefix"] }}/</code>
+                <details>
+                  <summary class="app-disclosure">Verified object versions</summary>
+                  <pre class="code-panel">{{ event.changes["objects"] | json }}</pre>
+                </details>
+              } @else {
+                <pre class="code-panel">{{ event.changes | json }}</pre>
+              }
+            </details>
+          }
+          @if (moreEvents()) {
+            <button mat-stroked-button type="button" (click)="more('events')" [disabled]="busy()">
+              Load older events
+            </button>
+          }
+        </details>
+      </div>
+
+      <section class="assignment card">
+        <h2>Assignment</h2>
+        <dl class="assignment-meta">
+          <dt>Assigned to</dt>
+          <dd>{{ item.assignee_name || "Unassigned" }}</dd>
+          <dt>Team</dt>
+          <dd>{{ item.team_name }}</dd>
+          @if (item.publish_destination) {
+            <dt>Destination</dt>
+            <dd>{{ item.publish_destination }}</dd>
           }
         </dl>
-        @if (item.source.instance_id) {
-          <a [routerLink]="['/instances', item.source.instance_id]"
-            ><span class="material-icons action-glyph" aria-hidden="true">chevron_left</span> Back
-            to original development experiment</a
-          >
-        }
-        @if (item.source.handoff_id) {
-          <a [routerLink]="['/preparation/handoffs', item.source.handoff_id]"
-            >Inspect handoff inputs and revision</a
-          >
-        }
-        @if (sourceError()) {
-          <p role="alert">{{ sourceError() }}</p>
-        }
-        @if (snapshot(); as captured) {
-          <p>Snapshot {{ captured.id }} · {{ captured.manifest.captured_at | date: "medium" }}</p>
-          <p>
-            Manifest digest: <code>{{ captured.manifest_digest }}</code>
-          </p>
-          @if (captured.manifest.previous_snapshot_id) {
-            <p>Previous snapshot: {{ captured.manifest.previous_snapshot_id }}</p>
+        <div class="task-actions">
+          @if (item.actions.claim) {
+            <button
+              mat-flat-button
+              type="button"
+              (click)="action('claim')"
+              [disabled]="busy()"
+              color="primary"
+            >
+              Claim task
+            </button>
           }
-          <p>Expected behavior: {{ captured.manifest.request.expected_behavior || "Missing" }}</p>
-          <p>
-            Acceptance criteria: {{ captured.manifest.request.acceptance_criteria || "Missing" }}
-          </p>
-          @for (gap of captured.manifest.gaps; track gap) {
-            <p>Capture gap: {{ gap }}</p>
-          }
-          <details>
-            <summary class="app-disclosure">
-              Repository inventory ({{ captured.manifest.inventory.files.length }} files)
-            </summary>
-            @for (file of captured.manifest.inventory.files; track file.path) {
-              <p>
-                {{ file.path }} · {{ file.size }} bytes<br /><code>{{ file.digest }}</code>
+          @if (item.actions.open_workspace || item.actions.release) {
+            <button
+              mat-flat-button
+              type="button"
+              (click)="prepareWorkspace()"
+              [disabled]="busy() || !item.actions.open_workspace"
+              [attr.aria-describedby]="
+                item.actions.open_workspace ? null : 'workspace-blocked-reason'
+              "
+              color="primary"
+            >
+              Open task workspace
+            </button>
+            @if (!item.actions.open_workspace) {
+              <p id="workspace-blocked-reason" class="blocked-hint">
+                The assigned engineer can open the workspace once the required inputs are available.
               </p>
             }
-          </details>
-          <details>
-            <summary class="app-disclosure">Selected workspace files</summary>
-            @for (file of captured.manifest.workspace_inventory.files; track file.path) {
-              <p>
-                {{ file.path }} · {{ file.size }} bytes<br /><code>{{ file.digest }}</code>
-              </p>
-            }
-          </details>
-        }
+          }
+          @if (sizing(); as size) {
+            <app-task-workspace-options
+              [sizing]="size"
+              [busy]="busy()"
+              (confirmOptions)="openWorkspace($event)"
+            />
+          }
+          @if (item.actions.select_destination) {
+            <button type="button" mat-stroked-button (click)="openPublishDestinationDialog()">
+              Choose publish destination
+            </button>
+          }
+          <a mat-stroked-button [routerLink]="['/preparation/tasks', item.task.id, 'builds']">
+            Build serving image
+          </a>
+          @if (item.actions.release) {
+            <button
+              mat-stroked-button
+              type="button"
+              (click)="action('release-claim')"
+              [disabled]="busy()"
+            >
+              Release claim
+            </button>
+          }
+          @if (!publishOpen) {
+            <ng-container [ngTemplateOutlet]="workspaceAlert" />
+          }
+        </div>
       </section>
-      @if (item.conversions?.length) {
-        <section class="records">
-          <h3>Workspace conversions</h3>
-          @for (conversion of item.conversions; track conversion.export_id) {
-            <p>
-              <strong>{{ conversion.directory }}</strong> · {{ label(conversion.status) }}
-              @if (conversion.bucket) {
-                <br /><code>s3://{{ conversion.bucket }}/{{ conversion.prefix }}/</code>
-              }
-            </p>
-          }
-        </section>
-      }
-      <details class="records">
-        <summary class="app-disclosure">Build history</summary>
-        <p>Build status is independent of task status, validation and deployment.</p>
-        <a [routerLink]="['/preparation/tasks', item.task.id, 'builds']"
-          >Build serving image and inspect logs</a
-        >
-        @if (!builds().length || moreBuilds()) {
-          <button mat-button (click)="loadBuilds()" [disabled]="buildsBusy()">
-            Load build history
-          </button>
-        }
-        @if (buildsError()) {
-          <p role="alert">{{ buildsError() }}</p>
-        }
-        @for (build of builds(); track build.id) {
-          <h3>{{ build.id }} · {{ buildLabel(build) }}</h3>
-          @for (attempt of build.attempts; track attempt.number) {
-            <p>
-              Attempt {{ attempt.number }}: {{ attempt.state }} ·
-              {{ attempt.final_digest || "No image digest" }}
-            </p>
-          }
-        }
-      </details>
-      <details class="records">
-        <summary class="app-disclosure">Preparation and validation attempts</summary>
-        @for (record of attempts(); track record.id) {
-          <article>
-            <h3>
-              {{ record.attempt.operation }} · {{ record.attempt.tool || "Tool not recorded" }}
-            </h3>
-            <p>{{ record.created_at | date: "medium" }} · {{ record.attempt.origin.record_id }}</p>
-            <p>
-              Input inventory: <code>{{ record.attempt.input_inventory }}</code>
-            </p>
-            <p>
-              Output inventory: <code>{{ record.attempt.output_inventory }}</code>
-            </p>
-          </article>
-        } @empty {
-          <p>No recorded preparation attempts.</p>
-        }
-        @if (moreAttempts()) {
-          <button mat-button (click)="more('attempts')" [disabled]="busy()">
-            Load older attempts
-          </button>
-        }
-        <p>These records do not establish production validation or deployment approval.</p>
-        <h3>Retained candidates</h3>
-        @for (candidate of item.candidates; track candidate.installation_id + candidate.record_id) {
-          <p>
-            {{ candidate.installation_id }} / {{ candidate.record_id }} ·
-            {{ candidate.created_at | date: "medium" }}<br /><code>{{
-              candidate.candidate_digest
-            }}</code>
-          </p>
-        } @empty {
-          <p>No candidates linked to this task.</p>
-        }
-      </details>
-      <details class="records">
-        <summary class="app-disclosure">Task history</summary>
-        @for (event of events(); track event.id) {
-          <details>
-            <summary class="app-disclosure">
-              {{
-                event.action === "conversion_export_verified"
-                  ? "Saved conversion verified"
-                  : event.action
-              }}
-              · {{ event.created_at | date: "medium" }} · revision
-              {{ event.revision }}
-            </summary>
-            @if (event.action === "conversion_export_verified") {
-              <p>
-                <strong>{{ event.changes["directory"] }}</strong>
-              </p>
-              <code>s3://{{ event.changes["bucket"] }}/{{ event.changes["prefix"] }}/</code>
-              <details>
-                <summary class="app-disclosure">Verified object versions</summary>
-                <pre>{{ event.changes["objects"] | json }}</pre>
-              </details>
-            } @else {
-              <pre>{{ event.changes | json }}</pre>
-            }
-          </details>
-        }
-        @if (moreEvents()) {
-          <button mat-button (click)="more('events')" [disabled]="busy()">Load older events</button>
-        }
-      </details>
     </div>
-    <section class="assignment card">
-      <h2>Assignment</h2>
-      <dl>
-        <dt>Assigned to</dt>
-        <dd>{{ item.assignee_name || "Unassigned" }}</dd>
-        <dt>Team</dt>
-        <dd>{{ item.team_name }}</dd>
-      </dl>
-      <div class="task-actions">
-        @if (item.actions.claim) {
-          <button mat-flat-button (click)="action('claim')" [disabled]="busy()" color="primary">
-            Claim task
-          </button>
-        }
-        @if (item.actions.release) {
-          <button mat-stroked-button (click)="action('release-claim')" [disabled]="busy()">
-            Release claim
-          </button>
-        }
-        @if (item.actions.open_workspace || item.actions.release) {
-          <button
-            mat-flat-button
-            (click)="prepareWorkspace()"
-            [disabled]="busy() || !item.actions.open_workspace"
-            [attr.aria-describedby]="
-              item.actions.open_workspace ? null : 'workspace-blocked-reason'
-            "
-            color="primary"
-          >
-            Open task workspace
-          </button>
-          @if (!item.actions.open_workspace) {
-            <p id="workspace-blocked-reason">
-              The assigned engineer can open the workspace once the required inputs are available.
-            </p>
-          }
-        }
-        @if (sizing(); as size) {
-          <app-task-workspace-options
-            [sizing]="size"
-            [busy]="busy()"
-            (confirmOptions)="openWorkspace($event)"
-          />
-        }
-        @if (!publishOpen) {
-          <ng-container [ngTemplateOutlet]="workspaceAlert" />
-        }
-      </div>
-    </section>
-  </div>
-}
+  }
+</div>

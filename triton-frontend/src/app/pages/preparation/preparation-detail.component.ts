@@ -1,5 +1,5 @@
 import { PublishDestinationsComponent } from "../publication/publish-destinations.component";
-import { Component, DestroyRef, inject, signal } from "@angular/core";
+import { Component, DestroyRef, ElementRef, ViewChild, inject, signal } from "@angular/core";
 import { DatePipe, JsonPipe, NgTemplateOutlet } from "@angular/common";
 import { FormsModule } from "@angular/forms";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
@@ -41,6 +41,12 @@ import { TaskWorkspaceOptionsComponent } from "../handoffs/task-workspace-option
 })
 export class PreparationDetailComponent {
   publishOpen = false;
+  @ViewChild("publishDialog") private publishDialog?: ElementRef<HTMLDialogElement>;
+
+  openPublishDestinationDialog() {
+    this.publishOpen = true;
+    this.publishDialog?.nativeElement.showModal();
+  }
   private readonly api = inject(PreparationApiService);
   private readonly workspaces = inject(HandoffsApiService);
   private readonly buildsApi = inject(BuildsApiService);

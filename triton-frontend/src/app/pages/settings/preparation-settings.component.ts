@@ -69,14 +69,15 @@ interface Settings {
           [(ngModel)]="values.require_s3_versioning"
           [disabled]="busy()"
         >
-          Require S3 versioning for handoff inputs
+          Require versioned S3 files when submitting a model for preparation
         </mat-checkbox>
         @if (!values.require_s3_versioning) {
           <p role="status">
-            Unversioned files can be overwritten or deleted. Engineers will need a new handoff if
-            the submitted bytes can no longer be retrieved.
+            Engineers can receive unversioned files. If those files change or are deleted, submit
+            them again.
           </p>
         }
+        <p>For publishing, set “Require bucket versioning” on the publish destination.</p>
         <details>
           <summary class="app-disclosure">How preparation limits apply</summary>
           <p>

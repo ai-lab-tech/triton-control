@@ -12454,6 +12454,11 @@
       },
       "Destination": {
         "properties": {
+          "require_s3_versioning": {
+            "type": "boolean",
+            "title": "Require S3 Versioning",
+            "default": true
+          },
           "target_name": {
             "anyOf": [
               {
@@ -12550,6 +12555,11 @@
       },
       "DestinationInput": {
         "properties": {
+          "require_s3_versioning": {
+            "type": "boolean",
+            "title": "Require S3 Versioning",
+            "default": true
+          },
           "target_name": {
             "anyOf": [
               {

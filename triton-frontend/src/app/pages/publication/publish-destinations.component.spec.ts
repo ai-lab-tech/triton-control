@@ -62,6 +62,25 @@ describe("PublishDestinationsComponent", () => {
     expect(root.querySelector(".fixed-team dd")?.textContent?.trim()).toBe("Team");
     expect(profile.selectedOptions[0].textContent).toContain("Models");
     expect(root.textContent).not.toContain("Add connection");
+    fixture.detectChanges();
+    const checkbox = root.querySelector<HTMLInputElement>('mat-checkbox input[type="checkbox"]')!;
+    const label = checkbox.labels![0];
+    const box = root
+      .querySelector("mat-checkbox .mdc-checkbox__background")!
+      .getBoundingClientRect();
+    const text = label.getBoundingClientRect();
+    expect(checkbox.checked).toBeTrue();
+    expect(label.textContent.trim()).toBe("Require bucket versioning");
+    expect(box.width).toBeGreaterThan(0);
+    expect(box.width).toBeLessThanOrEqual(24);
+    expect(box.right).toBeLessThanOrEqual(text.left);
+    expect(box.top + box.height / 2).toBeGreaterThanOrEqual(text.top);
+    expect(box.top + box.height / 2).toBeLessThanOrEqual(text.bottom);
+    label.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(checkbox.checked).toBeFalse();
+    expect(root.textContent).toContain("Unversioned buckets are allowed");
     discover.and.returnValue(of(["main"]));
     const metadata = root.querySelector<HTMLSelectElement>(
       'select[aria-label="Release metadata"]',
@@ -83,6 +102,7 @@ describe("PublishDestinationsComponent", () => {
         team_id: "team",
         model_connection: 7,
         metadata_connection: repository.id,
+        require_s3_versioning: false,
       }),
     );
     expect(root.textContent).toContain("Destination saved.");

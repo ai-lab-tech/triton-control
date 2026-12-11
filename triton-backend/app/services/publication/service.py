@@ -28,7 +28,7 @@ def read_file(path: Path, limit: int = MAX_ARCHIVE_BYTES) -> bytes:
 
 def publish(
     bundle: Path, store: MetadataStore, client: Any, bucket: str, prefix: str,
-    limits: CaptureLimits, previous: str | None, *, target_name: str | None = None,
+    limits: CaptureLimits, previous: str | None, *, target_name: str | None = None, require_versions: bool = True,
 ) -> str:
     original = load_metadata(read_file(bundle / "release.json"))
     target_input = load_metadata(read_file(bundle / "target.json"))
@@ -90,7 +90,9 @@ def publish(
     if not needed <= index.keys():
         raise ValueError("Missing attempt inventory")
 
-    destination, promoted = promote_models(client, spec.repository.uri, bucket, prefix, plan, limits)
+    destination, promoted = promote_models(
+        client, spec.repository.uri, bucket, prefix, plan, limits, require_versions=require_versions,
+    )
     output["repository"]["uri"] = destination
     published = load_metadata(canonical_bytes(release_data))
     release_key = f"release-{release.metadata.name}.{release.metadata.release}.json"

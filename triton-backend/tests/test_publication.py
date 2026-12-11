@@ -22,6 +22,8 @@ from app.schemas.publication import PublicationReceipt
 from app.schemas.validation import EvidenceEnvelope, ValidationManifest, ValidationReport
 from app.services.gate_evidence import package_evidence, signing_message
 from app.services.materialization.kubernetes import manifests
+from app.services.materialization.normalization import MaterializationError
+from app.services.materialization.s3 import VersionedS3
 from app.services.publication.cli import main
 from app.services.publication.models import _upload
 from app.services.publication.service import publish
@@ -174,6 +176,29 @@ class PublicationTest(unittest.TestCase):
         binding = StorageBinding(bucket=self.destination, prefix=prefix, secret_name="storage")
         resources = manifests(release, copied, policy(), binding, name="toy", namespace="test", limits=LIMITS)
         self.assertIn("Pod", [resource["kind"] for resource in resources])
+
+    def test_unversioned_destination_verifies_files_on_publication_and_read(self):
+        bucket = "publication-" + uuid4().hex
+        self.client.create_bucket(Bucket=bucket)
+        store = S3Store(self.client, bucket, "metadata", require_versions=False)
+        result = publish(self.root, store, self.client, bucket, "published", LIMITS, None, require_versions=False)
+
+        def metadata(key):
+            with self.client.get_object(Bucket=bucket, Key="metadata/" + key)["Body"] as stream:
+                return stream.read()
+
+        receipt = PublicationReceipt.model_validate_json(metadata("receipt-" + result[7:] + ".json"))
+        plan = MaterializationPlan.model_validate_json(metadata(receipt.published_plan))
+        self.assertIsNone(plan.objects[0].version_id)
+        release = load_metadata(metadata("release-toy.r1.json")).document
+        prefix = release.spec.repository.uri.removeprefix(f"s3://{bucket}/").rstrip("/")
+        reader = VersionedS3(self.client, bucket, prefix)
+        reader.download(plan, self.root / "download", LIMITS)
+        path = plan.objects[0].path
+        self.assertEqual((self.root / "download" / path).read_bytes(), self.weights)
+        self.client.put_object(Bucket=bucket, Key=prefix + "/" + path, Body=bytes(len(self.weights)))
+        with self.assertRaisesRegex(MaterializationError, "content differs"):
+            reader.download(plan, self.root / "changed", LIMITS)
 
     def test_missing_materializer_fails_before_model_transfer(self):
         release = json.loads((self.root / "release.json").read_bytes())
