@@ -3,7 +3,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { isTritonRepositoryFolder } = require("./workspace-repositories");
-const { snapshot, runtimeSnapshot } = require("./build-snapshot");
+const { snapshot } = require("./build-snapshot");
 const { workspaceConnection, request, buildState, exactImage } = require("./build-client");
 const keyFor = value => crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
@@ -100,7 +100,7 @@ function registerServingBuild(context, vscode) {
     const build = await queueBuild(connection, taskId, frozen, image);
     if (build) monitor(connection, build.id);
   }
-  async function queueBuild(connection, taskId, frozen, image, waitForPublication = false) {
+  async function queueBuild(connection, taskId, frozen, image) {
     frozen.request.task_id = taskId;
     output.show(true);
     return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "Preparing serving image build", cancellable: true }, async (progress, cancellation) => {
@@ -120,7 +120,7 @@ function registerServingBuild(context, vscode) {
         try { staged = await request(connection, `/api/build-contexts/${staged.id}/archive`, { method: "PUT", body: frozen.archive }); }
         catch (error) { if (error.status !== 409) throw error; }
       }
-      for (let count = 0; !staged.ready && (waitForPublication || count < 90); count++) {
+      for (let count = 0; !staged.ready && count < 90; count++) {
         if (disposed || cancellation.isCancellationRequested) return;
         if (["failed", "cancelled"].includes(staged.operation.state)) throw new Error("Context verification failed. Check Dockerfile digests and selected inputs; capture a corrected context.");
         if (staged.operation.state === "succeeded" || Date.parse(staged.expires_at) <= Date.now()) throw new Error("Context expired. Repeat Build serving image to upload a new snapshot.");
@@ -183,45 +183,6 @@ function registerServingBuild(context, vscode) {
     output.show(true);
     output.appendLine([plan.model_location, plan.metadata_location, plan.ref, ...plan.startup_args].filter(Boolean).join("\n"));
   }
-  async function buildForPublication(connection, taskId, resource) {
-    const options = await request(connection, `/api/builds/options?task_id=${taskId}`);
-    if (options.local_archive || !options.repositories.length)
-      throw new Error("Publishing requires a registry. Ask an administrator to configure a build destination.");
-    const repository = options.repositories.length === 1 ? options.repositories[0]
-      : await vscode.window.showQuickPick(options.repositories, {title: "Registry repository for the serving image"});
-    if (!repository) return;
-    let frozen;
-    if (resource?.fsPath) {
-      const names = await fs.readdir(resource.fsPath);
-      const dockerfile = ["Dockerfile", "dockerfile"].find(name => names.includes(name));
-      if (dockerfile) frozen = await snapshot(resource.fsPath, dockerfile, options.max_context_bytes, [], [], false,
-        {excludeModelVersions: true});
-    }
-    frozen ||= runtimeSnapshot(options.workspace_image, options.max_context_bytes);
-    if (!frozen.request.dockerfile_only && options.staging_profiles?.length) {
-      const profiles = options.staging_profiles;
-      const profile = profiles.length === 1 ? profiles[0] : await vscode.window.showQuickPick(profiles, {title: "Storage for the build context"});
-      if (!profile) return;
-      frozen.request.staging_profile = profile;
-    }
-    const build = await queueBuild(connection, taskId, frozen, {repository, tag: "task-" + taskId}, true);
-    if (!build) return;
-    return vscode.window.withProgress({location: vscode.ProgressLocation.Notification,
-      title: "Publishing model: building and pushing the serving image", cancellable: true}, async (progress, cancel) => {
-      while (!disposed && !cancel.isCancellationRequested) {
-        const current = await request(connection, `/api/builds/${build.id}`);
-        const state = current.operation.state;
-        if (state === "succeeded") {
-          const image = exactImage(current, current.attempts.at(-1)?.number);
-          if (!image) throw new Error("The build finished without a registry image. Inspect the serving build logs.");
-          return image;
-        }
-        if (state === "failed" || state === "cancelled") throw new Error(`Serving image build ${state}. Open Inspect serving builds for details.`);
-        progress.report({message: buildState(current)});
-        await new Promise(resolve => setTimeout(resolve, 3000));
-      }
-    });
-  }
   async function workspaceModelFolder() {
     const root = "/workspace/conversion";
     let entries;
@@ -243,6 +204,15 @@ function registerServingBuild(context, vscode) {
     const { connection, taskId } = await scope();
     const base = `/api/publish-destinations/tasks/${taskId}`;
     const route = `/api/preparation-tasks/${taskId}/workspace-validation`;
+    const images = await request(connection, base + "/images");
+    if (!images.length) {
+      await vscode.window.showInformationMessage("No production image is available. Open the running task workspace or build a serving image for this task.");
+      return;
+    }
+    const selected = await vscode.window.showQuickPick(images.map(item => ({
+      label: item.label, description: item.source, detail: item.image, image: item.image,
+    })), {title: "Which image should run in production?"});
+    if (!selected) return;
     if (!resource?.path) {
       resource = await workspaceModelFolder();
       if (resource === null) return;
@@ -264,12 +234,6 @@ function registerServingBuild(context, vscode) {
       if (!captured) return;
       validation = await request(connection, route);
     }
-    let builtImage;
-    if (validation.nextAction === "build_image") {
-      builtImage = await buildForPublication(connection, taskId, resource);
-      if (!builtImage || disposed) return;
-      validation = await request(connection, route);
-    }
     const untested = validation.validationRequired === false;
     const available = untested ? validation.untestedChoices.map(choice => ({
       ...choice, manifest: {image: choice.image, startup: {models: choice.models}},
@@ -277,8 +241,8 @@ function registerServingBuild(context, vscode) {
     const matching = captured
       ? available.filter(choice => choice.candidateDigest === captured)
       : available;
-    const choices = builtImage ? matching.filter(choice => choice.manifest.image === builtImage) : matching;
-    if (folder && available.length && !choices.length) {
+    const choices = matching.filter(choice => choice.manifest.image === selected.image);
+    if (folder && available.length && !matching.length) {
       await vscode.window.showInformationMessage(`No saved model candidate for "${folder}" in this task.`);
       return;
     }
@@ -287,7 +251,7 @@ function registerServingBuild(context, vscode) {
       description: choice.label, detail: choice.manifest.image, choice,
     }));
     if (!models.length) {
-      await vscode.window.showInformationMessage(validation.missing.join(" ") || "Save a model candidate to this task first.");
+      await vscode.window.showInformationMessage(validation.missing?.join(" ") || "This model has no publication option for the selected image. Check the task’s validation settings.");
       return;
     }
     const model = models.length === 1 ? models[0] : await vscode.window.showQuickPick(models, {title: "Publish model"});

@@ -57,15 +57,10 @@ function registerConversionExports(command, { getProfile, listProfiles }) {
       label: profile.name, description: profile.bucket, profile,
     }));
     if (!choices.length) throw new Error("Configure an S3 profile for workspace model files first.");
-    const choice = choices.length === 1 ? choices[0] : await vscode.window.showQuickPick(choices, { title: "Select storage for the model snapshot" });
-    if (!choice) return;
-    const { profile } = choice;
-    const exportId = randomUUID();
-    const exportRoot = [profile.prefix?.replace(/^\/+|\/+$/g, ""), "task-conversions", task.task_id]
-      .filter(Boolean).join("/");
-    const prefix = exportRoot + "/" + exportId + "/";
-    const files = await planUpload([uri.fsPath], [conversionRoot], prefix);
-    const modelRoot = prefix + path.basename(uri.fsPath) + "/";
+    const directory = path.relative(conversionRoot, uri.fsPath) || ".";
+    const rootFor = profile => [profile.prefix?.replace(/^\/+|\/+$/g, ""), "task-conversions", task.task_id].filter(Boolean).join("/");
+    const files = await planUpload([uri.fsPath], [conversionRoot], "");
+    const modelRoot = path.basename(uri.fsPath) + "/";
     const paths = files.map(file => file.key.slice(modelRoot.length));
     const configs = paths.filter(key => /^(?:[^/]+\/)?config\.pbtxt$/.test(key));
     const versioned = new Set();
@@ -81,34 +76,42 @@ function registerConversionExports(command, { getProfile, listProfiles }) {
       title: "Saving converted model" }, async progress => {
       const connection = workspaceConnection();
       const route = "/api/preparation/conversion-exports/" + connection.workload;
-      const selection = { export_id: exportId, profile_id: profile.id,
-        directory: path.relative(conversionRoot, uri.fsPath) || "." };
       const send = (suffix, body) => profileApi.requestJson(connection.endpoint, route + suffix,
         { token: connection.token, timeoutMs: (task.download_timeout_seconds + 30) * 1000,
           failureHint: "Check task history and the S3 profile before retrying the export.", body });
       const version = process.env.NVIDIA_TRITON_SERVER_VERSION || process.env.TRITON_SERVER_VERSION;
       const capture = id => send("/" + id + "/candidate", {runtime_version: version});
+      let profile;
       if (captureCandidate === true) {
         const get = suffix => profileApi.requestJson(connection.endpoint, route + suffix,
           {token: connection.token, maxResponseBytes: 64 * 1024 * 1024});
         const headers = await get("");
         for (const header of headers) {
-          if (header.directory !== selection.directory || header.bucket !== profile.bucket) continue;
+          if (header.directory !== directory || !choices.some(c => c.profile.bucket === header.bucket)) continue;
           const receipt = await get("/" + header.export_id);
-          if (receipt.profile_id !== profile.id || receipt.endpoint !== profile.endpoint ||
+          const previous = choices.find(c => c.profile.id === receipt.profile_id)?.profile;
+          if (!previous || receipt.endpoint !== previous.endpoint || receipt.bucket !== previous.bucket ||
               receipt.namespace + "/" + receipt.workspace !== connection.workload ||
-              receipt.prefix !== exportRoot + "/" + header.export_id) continue;
-          if (await matchesReceipt(files, prefix, receipt)) return (await capture(header.export_id)).candidate_digest;
-          break;
+              receipt.prefix !== rootFor(previous) + "/" + header.export_id) continue;
+          profile ||= previous;
+          if (await matchesReceipt(files, "", receipt)) return (await capture(header.export_id)).candidate_digest;
         }
       }
+      if (!profile) {
+        const choice = choices.length === 1 ? choices[0] : await vscode.window.showQuickPick(choices, {title: "Where should this task store its model files?"});
+        if (!choice) return;
+        profile = choice.profile;
+      }
+      const exportId = randomUUID();
+      const selection = {export_id: exportId, profile_id: profile.id, directory};
+      const prefix = rootFor(profile) + "/" + exportId + "/";
       await send("/started", selection);
       try {
         await s3.requireVersioning(profile);
         const objects = [];
         for (const file of files) {
           progress.report({ message: file.key.slice(modelRoot.length) });
-          objects.push(await s3.upload(profile, file.key, file.file, { versionReceipt: true }));
+          objects.push(await s3.upload(profile, prefix + file.key, file.file, { versionReceipt: true }));
         }
         await send("", { ...selection, objects });
       } catch (error) {

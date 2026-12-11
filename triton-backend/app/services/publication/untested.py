@@ -8,9 +8,10 @@ from sqlmodel import Session
 
 from app.core.canonical import digest
 from app.exceptions import ConflictError
-from app.repositories import builds, engineering_queue
+from app.repositories import engineering_queue
 from app.schemas.candidate_import import ImportedCandidate
 from app.services.candidates.profiles import matching_read_profiles
+from app.services.publication.images import task_images
 
 
 @dataclass(frozen=True)
@@ -36,7 +37,7 @@ class UntestedChoice:
 def choices(
     session: Session, task: UUID
 ) -> tuple[dict[str, UntestedChoice], Literal["select_model", "build_image"] | None]:
-    images = builds.validation_images(session, str(task))
+    images = task_images(session, task)
     rows = engineering_queue.candidates(session, task)
     choices = {}
     for row in rows:

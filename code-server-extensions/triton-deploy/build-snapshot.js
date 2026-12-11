@@ -101,14 +101,4 @@ async function snapshot(folder, dockerfile, maxBytes, baseImages = [], dependenc
   return { archive, request: { schema_version: 1, archive_digest: "sha256:" + crypto.createHash("sha256").update(archive).digest("hex"),
     archive_bytes: archive.length, dockerfile, allowed_paths: selectedFilesOnly ? [...names] : ["."], dependency_files: dependencies, base_images: baseImages } };
 }
-// Publish the task workspace runtime unchanged when the model has no custom Dockerfile.
-function runtimeSnapshot(image, maxBytes) {
-  if (!image || /[\s\x00-\x1f]/.test(image)) throw new Error("The task workspace needs a serving image.");
-  const data = Buffer.from(`FROM ${image}\n`);
-  const archive = Buffer.concat([header("Dockerfile", data.length, false), data, Buffer.alloc((-data.length % 512 + 512) % 512 + 1024)]);
-  if (archive.length > maxBytes) throw new Error("Dockerfile exceeds the build context limit.");
-  return {archive, request: {schema_version: 1, dockerfile: "Dockerfile", dockerfile_only: true, allowed_paths: ["Dockerfile"],
-    dependency_files: [], base_images: [], archive_bytes: archive.length,
-    archive_digest: "sha256:" + crypto.createHash("sha256").update(archive).digest("hex")}};
-}
-module.exports = { snapshot, runtimeSnapshot, safePath, secretPath };
+module.exports = { snapshot, safePath, secretPath };

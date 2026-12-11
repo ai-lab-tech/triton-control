@@ -12,7 +12,7 @@ from sqlmodel import Session
 from app.core.canonical import digest, inventory_digest
 from app.core.identity import require_user_entity
 from app.exceptions import ConflictError, ServiceUnavailableError
-from app.repositories import builds, engineering_queue, handoffs, operations
+from app.repositories import engineering_queue, handoffs, operations
 from app.schemas.candidate_import import ImportedCandidate
 from app.schemas.handoffs import passing_criterion
 from app.schemas.lineage import Digest
@@ -30,6 +30,7 @@ from app.services.materialization.imports import from_import
 from app.services.operations import dto, service
 from app.services.preparation_settings import effective
 from app.services.publication import untested
+from app.services.publication.images import task_images
 from app.services.validation import check_report, document_digest
 
 
@@ -146,7 +147,7 @@ def available(session: Session, task: UUID, binding: Any) -> tuple[dict[str, Opt
         )
         images = []
         if any(evaluation.image is None for evaluation in evaluations):
-            images = builds.validation_images(session, str(task))
+            images = task_images(session, task)
         stale_evaluation = False
         current_evaluation = False
         for row in reversed(rows):

@@ -9,6 +9,7 @@ from sqlmodel import Session
 from app.api.errors import translate_app_errors
 from app.core.security import get_claims
 from app.db.database import get_session
+from app.repositories import builds
 from app.schemas.publish_destinations import (
     Choices,
     ConnectionDetails,
@@ -26,6 +27,7 @@ from app.schemas.publish_destinations import (
     WriterOptions,
 )
 from app.services import publish_destinations as service
+from app.services.publication.images import workspace_runtime
 from app.services.publication.workspace import publish_task
 
 router = APIRouter(prefix="/api/publish-destinations", tags=["publish-destinations"])
@@ -108,6 +110,18 @@ def update_destination(key: UUID, request: DestinationInput, session: Database, 
 @translate_app_errors
 def workspace_choices(task_id: UUID, session: Database, claims: Claims) -> Choices:
     return service.choices(session, claims, task_id)
+
+
+@router.get("/tasks/{task_id}/images", include_in_schema=False)
+@translate_app_errors
+def production_images(task_id: UUID, session: Database, claims: Claims) -> list[dict[str, str]]:
+    service.choices(session, claims, task_id)
+    runtime = workspace_runtime(session, task_id)
+    result = [{"image": runtime[1], "label": runtime[0], "source": "Workspace"}] if runtime else []
+    result.extend({"image": image, "label": label, "source": "Task build"}
+                  for image, label in builds.published_image_labels(session, str(task_id)).items()
+                  if not runtime or image != runtime[1])
+    return result
 
 
 @router.get("/tasks/{task_id}/preview/{key}")
