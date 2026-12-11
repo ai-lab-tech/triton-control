@@ -2,6 +2,8 @@
 
 import hashlib
 import time
+from collections.abc import Iterator
+from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -32,32 +34,72 @@ def _check_deadline(deadline: float) -> None:
         raise TimeoutError("Model publication timed out")
 
 
-def _upload(client: Any, location: dict[str, str], path: Path, deadline: float) -> str | None:
+def _upload_parts(client: Any, location: dict[str, str], chunks: Iterator[bytes], size: int,
+                  deadline: float) -> str | None:
     _check_deadline(deadline)
-    with path.open("rb") as stream:
-        if path.stat().st_size <= MULTIPART_BYTES:
-            result = client.put_object(**location, Body=stream, IfNoneMatch="*")
-        else:
-            upload = client.create_multipart_upload(**location)["UploadId"]
-            try:
-                parts: list[dict[str, Any]] = []
-                part_size = max(MULTIPART_BYTES, (path.stat().st_size + 9999) // 10000)
-                while chunk := stream.read(part_size):
-                    _check_deadline(deadline)
-                    number = len(parts) + 1
-                    part = client.upload_part(**location, UploadId=upload, PartNumber=number, Body=chunk)
-                    parts.append({"ETag": part["ETag"], "PartNumber": number})
+    if size <= MULTIPART_BYTES:
+        data = b"".join(chunks)
+        _check_deadline(deadline)
+        result = client.put_object(**location, Body=data, IfNoneMatch="*")
+    else:
+        upload = client.create_multipart_upload(**location)["UploadId"]
+        try:
+            parts: list[dict[str, Any]] = []
+            for chunk in chunks:
                 _check_deadline(deadline)
-                result = client.complete_multipart_upload(
-                    **location, UploadId=upload, MultipartUpload={"Parts": parts}, IfNoneMatch="*"
-                )
-            except BaseException:
-                client.abort_multipart_upload(**location, UploadId=upload)
-                raise
+                number = len(parts) + 1
+                part = client.upload_part(**location, UploadId=upload, PartNumber=number, Body=chunk)
+                parts.append({"ETag": part["ETag"], "PartNumber": number})
+            _check_deadline(deadline)
+            result = client.complete_multipart_upload(
+                **location, UploadId=upload, MultipartUpload={"Parts": parts}, IfNoneMatch="*"
+            )
+        except BaseException:
+            client.abort_multipart_upload(**location, UploadId=upload)
+            raise
     version = result.get("VersionId")
     if version is not None and not isinstance(version, str):
         raise ValueError("Invalid S3 version ID in upload response")
     return version
+
+
+def _chunks(stream: Any, size: int) -> Iterator[bytes]:
+    part_size = max(MULTIPART_BYTES, (size + 9999) // 10000)
+    while chunk := stream.read(part_size):
+        yield chunk
+
+
+def _upload(client: Any, location: dict[str, str], path: Path, deadline: float) -> str | None:
+    size = path.stat().st_size
+    with path.open("rb") as stream:
+        return _upload_parts(client, location, _chunks(stream, size), size, deadline)
+
+
+def _verified_chunks(body: Any, entry: FileEntry) -> Iterator[bytes]:
+    checksum = hashlib.sha256()
+    size = 0
+    for chunk in _chunks(body, entry.size):
+        size += len(chunk)
+        if size > entry.size:
+            raise ValueError("Source object exceeds tested size")
+        checksum.update(chunk)
+        yield chunk
+    if size != entry.size or "sha256:" + checksum.hexdigest() != entry.digest:
+        raise ValueError("Source object differs from tested inventory")
+
+
+def _transfer(reader: VersionedS3, source_version: str | None, client: Any, location: dict[str, str],
+              entry: FileEntry, deadline: float) -> str | None:
+    response = reader.client.get_object(
+        Bucket=reader.bucket, Key=reader.prefix + entry.path,
+        **({"VersionId": source_version} if source_version else {}),
+    )
+    with response["Body"] as body:
+        if response["ContentLength"] != entry.size or (
+            source_version and response.get("VersionId") != source_version
+        ):
+            raise ValueError("Source object differs from tested version")
+        return _upload_parts(client, location, _verified_chunks(body, entry), entry.size, deadline)
 
 
 def model_prefix(prefix: str, plan: MaterializationPlan) -> str:
@@ -105,17 +147,23 @@ def promote_models(
             raise ValueError("Target model prefix contains unexpected objects")
         return f"s3://{bucket}/{destination}/", plan
     versions = []
-    with TemporaryDirectory() as staging:
-        root = Path(staging) / "source"
-        root.mkdir()
-        reader = VersionedS3(
-            source_client if source_client is not None else client, source.netloc, source.path.strip("/"),
-            selected_objects=True,
-        )
-        reader.download(plan, root, limits)
-        prepared = Path(staging) / "prepared"
-        normalize(root, prepared, plan.source_inventory, plan.normalization)
-        if inventory_digest(inventory(prepared, limits)) != inventory_digest(plan.prepared_inventory):
+    reader = VersionedS3(
+        source_client if source_client is not None else client, source.netloc, source.path.strip("/"),
+        selected_objects=True,
+    )
+    source_versions = {obj.path: obj.version_id for obj in plan.objects}
+    with ExitStack() as stack:
+        root = None
+        if plan.normalization.version != "identity/v1":
+            staging = Path(stack.enter_context(TemporaryDirectory()))
+            root = staging / "source"
+            root.mkdir()
+            reader.download(plan, root, limits)
+            prepared = staging / "prepared"
+            normalize(root, prepared, plan.source_inventory, plan.normalization)
+            if inventory_digest(inventory(prepared, limits)) != inventory_digest(plan.prepared_inventory):
+                raise ValueError("Prepared bytes differ from tested inventory")
+        elif inventory_digest(plan.source_inventory) != inventory_digest(plan.prepared_inventory):
             raise ValueError("Prepared bytes differ from tested inventory")
         for entry in sorted(plan.source_inventory.files, key=lambda item: item.path):
             _check_deadline(deadline)
@@ -125,7 +173,11 @@ def promote_models(
             except ClientError as error:
                 if not missing(error):
                     raise
-                version = _upload(client, location, root / entry.path, deadline)
+                if root is not None:
+                    version = _upload(client, location, root / entry.path, deadline)
+                else:
+                    source_version = source_versions[entry.path]
+                    version = _transfer(reader, source_version, client, location, entry, deadline)
             if version in (None, "null"):
                 if require_versions:
                     raise ValueError("Published file has no immutable version")

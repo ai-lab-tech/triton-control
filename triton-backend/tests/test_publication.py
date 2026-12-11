@@ -163,7 +163,8 @@ class PublicationTest(unittest.TestCase):
         self.client.put_object(Bucket=self.source, Key="source/unrelated", Body=b"new")
         self.client.delete_object(Bucket=self.source, Key="source/" + plan["objects"][0]["path"])
 
-        result = self.run_publish()
+        with patch("app.services.publication.models.TemporaryDirectory", side_effect=AssertionError("model staging")):
+            result = self.run_publish()
 
         receipt = PublicationReceipt.model_validate_json(self.get("metadata/receipt-" + result[7:] + ".json"))
         copied = MaterializationPlan.model_validate_json(self.get("metadata/" + receipt.published_plan))
