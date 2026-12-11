@@ -64,6 +64,8 @@ export class HandoffPageComponent {
   readonly draftLoadFailed = signal(false);
   readonly original = signal<HandoffReceipt | null>(null);
   originalId = "";
+  private handoffId = "";
+  private receiptGeneration = 0;
   instanceId = "";
   servingInstance: Instance | null = null;
   readyVersions: string[] = [];
@@ -140,6 +142,9 @@ export class HandoffPageComponent {
           this.submissionId = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
         }
         const id = params.get("handoffId");
+        this.receiptGeneration++;
+        if (this.handoffId) this.busy.set(false);
+        this.handoffId = id ?? "";
         this.detail.set(!!id);
         this.receipt.set(null);
         this.workspaceSizing.set(null);
@@ -293,27 +298,32 @@ export class HandoffPageComponent {
     );
   }
   private async loadReceipt(id: string) {
+    const generation = this.receiptGeneration;
     this.busy.set(true);
     try {
-      this.receipt.set(await firstValueFrom(this.api.get(id)));
+      const receipt = await firstValueFrom(this.api.get(id));
+      if (generation === this.receiptGeneration) this.receipt.set(receipt);
     } catch (error) {
-      this.error.set(mapApiErrorMessage(error, "Could not load handoff."));
+      if (generation === this.receiptGeneration)
+        this.error.set(mapApiErrorMessage(error, "Could not load handoff."));
     } finally {
-      this.busy.set(false);
+      if (generation === this.receiptGeneration) this.busy.set(false);
     }
   }
   async claimTask() {
     const receipt = this.receipt();
     if (!receipt || receipt.task.revision === undefined || this.busy()) return;
+    const generation = this.receiptGeneration;
     this.busy.set(true);
     this.error.set("");
     try {
       await firstValueFrom(this.api.claim(receipt.task.id, receipt.task.revision));
-      await this.loadReceipt(receipt.id);
+      if (generation === this.receiptGeneration) await this.loadReceipt(receipt.id);
     } catch (error) {
-      this.error.set(mapApiErrorMessage(error, "Could not claim this task."));
+      if (generation === this.receiptGeneration)
+        this.error.set(mapApiErrorMessage(error, "Could not claim this task."));
     } finally {
-      this.busy.set(false);
+      if (generation === this.receiptGeneration) this.busy.set(false);
     }
   }
   async prepareWorkspace() {
@@ -505,6 +515,24 @@ export class HandoffPageComponent {
 
   hasBlockingInputs(item: HandoffReceipt): boolean {
     return item.task.blocked_reasons.some((reason) => reason.startsWith("missing_input:"));
+  }
+
+  reloadReceipt(): void {
+    if (!this.handoffId || this.busy()) return;
+    this.error.set("");
+    void this.loadReceipt(this.handoffId);
+  }
+
+  taskStateLabel(state: string): string {
+    return (
+      (
+        {
+          queued: "Queued",
+          claimed: "Assigned",
+          awaiting_information: "Awaiting information",
+        } as Record<string, string>
+      )[state] ?? state.charAt(0).toUpperCase() + state.slice(1).replaceAll("_", " ")
+    );
   }
 
   inputLabel(name: string) {
