@@ -225,10 +225,25 @@ describe("SettingsPageComponent", () => {
       "Email",
       "Endpoints",
       "Publish destinations",
-      "Release sources",
       "Model preparation",
       "Registries",
     ]);
+  });
+
+  it("shows Model sources in production", async () => {
+    TestBed.inject(InstallationService).snapshot.set({
+      mode: "production",
+      capabilities: { credential_admin: true },
+      explanation: "Production",
+    });
+    const fixture = TestBed.createComponent(SettingsPageComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const tabs = Array.from(
+      fixture.nativeElement.querySelectorAll('[role="tab"]') as NodeListOf<HTMLElement>,
+    );
+    expect(tabs.map((tab) => tab.textContent.trim())).toContain("Model sources");
   });
 
   it("SaveSettings_SaveSucceeds_ShowsSuccessMessage", async () => {
