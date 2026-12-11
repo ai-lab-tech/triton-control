@@ -1,7 +1,6 @@
 """Publish files from the task workspace directly to the selected model repository."""
 
-import base64
-import hashlib
+import time
 from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -22,12 +21,11 @@ from app.schemas.publish_destinations import FolderPublish
 from app.services import publish_destinations
 from app.services.candidates.artifacts import CaptureLimits
 from app.services.candidates.importer import capture_candidate_record
-from app.services.candidates.validation import partition, validate_layout
+from app.services.candidates.validation import partition, workspace_models
 from app.services.preparation_settings import effective
 from app.services.publication import workspace
 from app.services.publication.images import task_images
-from app.services.publication.models import model_prefix, require_versioning
-from app.services.publication.storage import missing
+from app.services.publication.models import destination_files, model_prefix, require_versioning
 from app.services.publication.workspace_bundle import write_bundle
 from app.services.triton.config import _map_triton_version_to_release_branch
 
@@ -53,8 +51,9 @@ def _publish_folder(
         raise ConflictError("A passing model test is required before publication.")
     if request.destination_revision != digest(plan.model_dump(mode="json")):
         raise ConflictError("The destination changed. Review it again.")
-    if not destination.materializer_image or not destination.serving_resources:
-        raise ConflictError("Set the materializer image and serving resources in the publish destination.")
+    resources = request.serving_resources or destination.serving_resources
+    if not resources:
+        raise ConflictError("Choose CPU, RAM and GPUs for this model.")
     if request.image not in task_images(session, task):
         raise ConflictError("The selected candidate or serving image is no longer available.")
     association = task_workspaces.get(session, task)
@@ -69,7 +68,7 @@ def _publish_folder(
     try:
         inventory, _ = partition(InventoryV1(files=tuple(request.files)))
         materialization = MaterializationPlan(
-            materializer_image=destination.materializer_image,
+            materializer_image=None,
             source_inventory=inventory,
             prepared_inventory=inventory,
             objects=tuple(ObjectVersion(path=f.path, version_id=None) for f in inventory.files),
@@ -78,7 +77,7 @@ def _publish_folder(
         raise BadRequestError("Select a Triton model folder with valid repository paths.") from None
     limits = CaptureLimits(
         max_bytes=policy.max_workspace_storage_gib * 1024**3,
-        max_file_bytes=5 * 1024**3,
+        max_file_bytes=policy.max_workspace_storage_gib * 1024**3,
         deadline_seconds=policy.transfer_timeout_seconds,
     )
     if sum(f.size for f in inventory.files) > limits.max_bytes or any(
@@ -86,63 +85,23 @@ def _publish_folder(
         for f in inventory.files
     ):
         raise BadRequestError("Model exceeds the workspace publication size limit.")
-    identity = digest([str(task), inventory_digest(inventory), request.image, schema])
+    models = workspace_models(inventory, limits)
+    identity = digest([str(task), inventory_digest(inventory), request.image, schema, resources.model_dump()])
     request_id = digest([identity, request.destination_revision])
     previous = preparation.publication_receipt(session, task, request_id)
-    if previous:
-        return previous
     folder = destination.models
     prefix = model_prefix(folder.prefix, materialization)
     with ExitStack() as stack:
         client = workspace.s3_writer(stack, *workspace.writer(session, destination.model_connection))
         if destination.require_s3_versioning:
             require_versioning(client, folder.bucket)
-        uploads = []
-        objects = []
-        root = Path(stack.enter_context(TemporaryDirectory()))
-        for entry in inventory.files:
-            location = {"Bucket": folder.bucket, "Key": prefix + "/" + entry.path}
-            try:
-                head = client.head_object(**location)
-            except ClientError as error:
-                if not missing(error):
-                    raise
-                if not prepare:
-                    raise ConflictError("Model upload is incomplete. Choose Publish model again.") from None
-                checksum = base64.b64encode(bytes.fromhex(entry.digest[7:])).decode()
-                url = client.generate_presigned_url(
-                    "put_object",
-                    Params={
-                        **location,
-                        "ContentLength": entry.size,
-                        "ChecksumSHA256": checksum,
-                        "IfNoneMatch": "*",
-                    },
-                    ExpiresIn=3600,
-                )
-                uploads.append({"path": entry.path, "url": url})
-                continue
-            if head["ContentLength"] != entry.size:
-                raise ConflictError("Stored model files differ from the selected folder.")
-            if prepare:
-                continue
-            version = head.get("VersionId")
-            if version == "null":
-                version = None
-            if destination.require_s3_versioning and not version:
-                raise ConflictError("The destination requires versioned model files.")
-            objects.append(ObjectVersion(path=entry.path, version_id=version))
-            if entry.path.endswith("/config.pbtxt"):
-                target = root / entry.path
-                target.parent.mkdir(parents=True, exist_ok=True)
-                with client.get_object(**location, **({"VersionId": version} if version else {}))["Body"] as body:
-                    content = body.read(limits.max_config_bytes + 1)
-                if len(content) != entry.size or "sha256:" + hashlib.sha256(content).hexdigest() != entry.digest:
-                    raise ConflictError("Stored model configuration changed during publication.")
-                target.write_bytes(content)
+        uploads, objects = destination_files(client, folder.bucket, prefix, inventory,
+                                            time.monotonic() + limits.deadline_seconds, prepare=prepare,
+                                            require_versions=destination.require_s3_versioning)
+        if previous and not uploads:
+            return previous
         if prepare:
             return {"uploads": uploads, "ca_pem": plan.model_writer.ca_pem}
-        models = validate_layout(root, inventory, schema, {}, limits)
         materialization = materialization.model_copy(update={"objects": tuple(objects)})
         record_id = inventory_digest(inventory)[7:]
         installation = "workspace-" + str(task)
@@ -168,13 +127,13 @@ def _publish_folder(
                 "uri": f"s3://{folder.bucket}/{prefix}/",
                 "inventoryDigest": inventory_digest(inventory),
                 "preparedInventoryDigest": inventory_digest(inventory),
-                "materializerImage": destination.materializer_image,
+                "materializerImage": None,
             },
             [m.model_dump(include={"name", "versions"}) for m in models],
-            destination.serving_resources.model_dump(by_alias=True),
+            resources.model_dump(by_alias=True),
             {"status": "not_tested"},
         )
         link = workspace.export(
-            stack, bundle, session, claims, None, plan, filename, allow_untested=True, limits=limits
+            stack, bundle, session, plan, filename, allow_untested=True, limits=limits
         )
         return workspace.record_release(session, claims, task, request_id, link, filename, plan, None)

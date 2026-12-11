@@ -5328,6 +5328,66 @@
           }
         }
       },
+      "put": {
+        "tags": [
+          "preparation"
+        ],
+        "summary": "Select Model Resources",
+        "operationId": "select_model_resources_api_preparation_tasks__task_id__workspace_validation_put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResourceSelection"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Select Model Resources Api Preparation Tasks  Task Id  Workspace Validation Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "preparation"
@@ -17151,6 +17211,18 @@
       },
       "ReleaseSpec": {
         "properties": {
+          "repositoryAccess": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "direct-s3"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repositoryaccess"
+          },
           "image": {
             "type": "string",
             "maxLength": 512,
@@ -17401,6 +17473,25 @@
           "files"
         ],
         "title": "ResolvedRepository"
+      },
+      "ResourceSelection": {
+        "properties": {
+          "identity": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Identity"
+          },
+          "resources": {
+            "$ref": "#/components/schemas/Resources"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "identity",
+          "resources"
+        ],
+        "title": "ResourceSelection"
       },
       "Resources": {
         "properties": {
@@ -20710,6 +20801,16 @@
       },
       "WorkspacePublish": {
         "properties": {
+          "serving_resources": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Resources"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "identity": {
             "type": "string",
             "pattern": "^sha256:[0-9a-f]{64}$",

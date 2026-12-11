@@ -86,6 +86,14 @@ def add_event(
     )
 
 
+def model_resources(session: Session, task_id: UUID) -> dict[str, Any]:
+    rows = session.exec(select(PreparationTaskEventEntity).where(
+        PreparationTaskEventEntity.task_id == task_id,
+        PreparationTaskEventEntity.action == "model_resources_selected",
+    ).order_by(col(PreparationTaskEventEntity.revision))).all()
+    return {row.changes["base"]: row.changes["resources"] for row in rows}
+
+
 def latest_publication(
     session: Session, task_id: UUID, request_id: str | None = None
 ) -> PreparationTaskEventEntity | None:

@@ -93,7 +93,7 @@ class ConversionExportIntegration(HandoffFixture, unittest.TestCase):
         files = []
         for path, data in [("config.pbtxt", b"config"), ("1/model", b"weights")]:
             key = prefix + path
-            version = s3.put_object(Bucket=ns, Key=key, Body=data)["VersionId"]
+            version = s3.put_object(Bucket=ns, Key=key, Body=data, ChecksumAlgorithm="SHA256")["VersionId"]
             files.append(exports.ExportObject(key=key, size=len(data), version_id=version,
                                               sha256=hashlib.sha256(data).hexdigest()))
         request = exports.ConversionExport(export_id=export_id, profile_id=2, directory="iris", objects=files)

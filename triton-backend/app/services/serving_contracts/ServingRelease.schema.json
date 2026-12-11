@@ -295,6 +295,19 @@
         "repository": {
           "$ref": "#/$defs/Repository"
         },
+        "repositoryAccess": {
+          "anyOf": [
+            {
+              "const": "direct-s3",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Repositoryaccess"
+        },
         "resourcesPerReplica": {
           "anyOf": [
             {

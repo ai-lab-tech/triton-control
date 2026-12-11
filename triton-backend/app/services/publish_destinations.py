@@ -302,7 +302,7 @@ def preview_destination(session: Session, claims: Claims, task_id: UUID, key: UU
         model_location="/".join(filter(None, ("s3://" + selected.models.bucket, selected.models.prefix, "models"))),
         metadata_location=metadata_uri,
         ref="refs/heads/" + selected.branch if selected.branch else None,
-        startup_args=list(VERIFIED_STARTUP_ARGS),
+        startup_args=list(VERIFIED_STARTUP_ARGS[1:]),
     )
 
 

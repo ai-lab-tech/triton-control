@@ -1,5 +1,6 @@
 """Transfer immutable model versions and verify target bytes before publishing metadata."""
 
+import base64
 import hashlib
 import time
 from collections.abc import Iterator
@@ -12,7 +13,8 @@ from urllib.parse import urlsplit
 from botocore.exceptions import ClientError
 
 from app.core.canonical import inventory_digest
-from app.schemas.lineage import FileEntry
+from app.exceptions import ConflictError
+from app.schemas.lineage import FileEntry, InventoryV1
 from app.schemas.materialization import MaterializationPlan, ObjectVersion
 from app.services.candidates.artifacts import CaptureLimits
 from app.services.materialization.budgets import check_plan
@@ -106,11 +108,68 @@ def model_prefix(prefix: str, plan: MaterializationPlan) -> str:
     return "/".join(filter(None, (prefix, "models", inventory_digest(plan.source_inventory)[7:])))
 
 
+def check_object_metadata(head: dict[str, Any], size: int, checksum: str) -> None:
+    expected = base64.b64encode(bytes.fromhex(checksum.removeprefix("sha256:"))).decode("ascii")
+    if head.get("ContentLength") != size or head.get("ChecksumSHA256") != expected:
+        raise ConflictError("Stored size or SHA-256 checksum metadata is missing or differs. Check the S3 object.")
+
+
+def destination_files(client: Any, bucket: str, folder: str, inventory: InventoryV1, deadline: float,
+                      *, prepare: bool, require_versions: bool) -> tuple[list[dict[str, Any]], list[ObjectVersion]]:
+    uploads = []
+    objects = []
+    for entry in inventory.files:
+        _check_deadline(deadline)
+        location = {"Bucket": bucket, "Key": folder + "/" + entry.path}
+        try:
+            head = client.head_object(**location, ChecksumMode="ENABLED")
+        except ClientError as error:
+            if not missing(error):
+                raise
+            if not prepare:
+                raise ConflictError(f"Missing production file: {entry.path}") from None
+            if entry.size > 5 * 1024**3:
+                raise ConflictError(f"Direct upload exceeds 5 GiB for file: {entry.path}") from None
+            checksum = base64.b64encode(bytes.fromhex(entry.digest[7:])).decode("ascii")
+            url = client.generate_presigned_url("put_object", Params={
+                **location, "ContentLength": entry.size, "ChecksumSHA256": checksum, "IfNoneMatch": "*",
+            }, ExpiresIn=3600)
+            uploads.append({"path": entry.path, "size": entry.size, "digest": entry.digest, "url": url})
+            continue
+        try:
+            check_object_metadata(head, entry.size, entry.digest)
+        except ConflictError:
+            raise ConflictError(f"Production file has a missing or different checksum or size: {entry.path}") from None
+        version = head.get("VersionId")
+        if version == "null":
+            version = None
+        if require_versions and not version:
+            raise ConflictError(f"Production file is missing its version: {entry.path}")
+        objects.append(ObjectVersion(path=entry.path, version_id=version))
+    return uploads, objects
+
+
+def published_objects(client: Any, bucket: str, prefix: str, plan: MaterializationPlan,
+                      limits: CaptureLimits, require_versions: bool) -> tuple[str, MaterializationPlan]:
+    """The API can reference existing destination objects, never transfer their contents."""
+    check_plan(plan, limits)
+    if require_versions:
+        require_versioning(client, bucket)
+    folder = model_prefix(prefix, plan)
+    started = time.monotonic()
+    _, versions = destination_files(client, bucket, folder, plan.source_inventory,
+                                    started + limits.deadline_seconds, prepare=False, require_versions=require_versions)
+    if VersionedS3(client, bucket, folder).paths(limits, started) != {v.path for v in versions}:
+        raise ConflictError("Publish destination contains unexpected model files.")
+    return f"s3://{bucket}/{folder}/", plan.model_copy(update={"objects": tuple(versions)})
+
+
 def verify_object(
     client: Any, location: dict[str, str], entry: FileEntry, version: str | None, deadline: float,
+    *, read_current: bool = False,
 ) -> None:
     _check_deadline(deadline)
-    copied = client.get_object(**location, **({"VersionId": version} if version else {}))
+    copied = client.get_object(**location, **({"VersionId": version} if version and not read_current else {}))
     with copied["Body"] as body:
         if copied["ContentLength"] != entry.size or (version and copied.get("VersionId") != version):
             raise ValueError("Copied object size or version differs")
@@ -142,7 +201,8 @@ def promote_models(
             version = versions_by_path[entry.path]
             if require_versions and not version:
                 raise ValueError("Published file has no immutable version")
-            verify_object(client, {"Bucket": bucket, "Key": destination + "/" + entry.path}, entry, version, deadline)
+            verify_object(client, {"Bucket": bucket, "Key": destination + "/" + entry.path}, entry, version,
+                          deadline, read_current=True)
         if VersionedS3(client, bucket, destination).paths(limits, started) != set(versions_by_path):
             raise ValueError("Target model prefix contains unexpected objects")
         return f"s3://{bucket}/{destination}/", plan
@@ -183,7 +243,8 @@ def promote_models(
                     raise ValueError("Published file has no immutable version")
                 version = None
             reference = ObjectVersion(path=entry.path, version_id=version)
-            verify_object(client, location, entry, version, deadline)
+            verify_object(client, location, entry, version, deadline,
+                          read_current=plan.normalization.version == "identity/v1")
             versions.append(reference)
         if VersionedS3(client, bucket, destination).paths(limits, started) != {v.path for v in versions}:
             raise ValueError("Target model prefix contains unexpected objects")

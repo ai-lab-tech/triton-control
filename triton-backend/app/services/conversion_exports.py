@@ -1,6 +1,5 @@
 """Verify workspace exports against immutable S3 object versions before recording them."""
 
-import hashlib
 import time
 from typing import Any
 from uuid import UUID
@@ -18,6 +17,7 @@ from app.services.builds.contexts_storage import ContextStore, storage
 from app.services.development.profiles import authenticate_workspace
 from app.services.kubernetes_client import api_client
 from app.services.preparation_settings import effective
+from app.services.publication.models import check_object_metadata
 
 
 class ExportObject(BaseModel):
@@ -78,24 +78,10 @@ def verify_objects(store: ContextStore, request: ConversionExport, prefix: str, 
 def _verify_object(store: ContextStore, obj: ExportObject, deadline: float) -> None:
     if time.monotonic() >= deadline:
         raise ConflictError("Conversion verification timed out")
-    response = store.client.get_object(Bucket=store.bucket, Key=obj.key, VersionId=obj.version_id)
-    body = response["Body"]
-    try:
-        if response["ContentLength"] != obj.size or response.get("VersionId") != obj.version_id:
-            raise ConflictError("Stored conversion version or size differs")
-        digest = hashlib.sha256()
-        count = 0
-        for chunk in body.iter_chunks(chunk_size=1024**2):
-            count += len(chunk)
-            if count > obj.size or time.monotonic() >= deadline:
-                raise ConflictError("Conversion verification limit exceeded")
-            digest.update(chunk)
-        if time.monotonic() >= deadline:
-            raise ConflictError("Conversion verification timed out")
-        if count != obj.size or digest.hexdigest() != obj.sha256:
-            raise ConflictError("Stored conversion checksum differs")
-    finally:
-        body.close()
+    head = store.client.head_object(Bucket=store.bucket, Key=obj.key, VersionId=obj.version_id, ChecksumMode="ENABLED")
+    if head.get("VersionId") != obj.version_id:
+        raise ConflictError("Stored conversion version differs")
+    check_object_metadata(head, obj.size, obj.sha256)
 
 
 def _workspace_task(session: Session, namespace: str, name: str, token: str) -> tuple[CodeServerEntity, UUID]:

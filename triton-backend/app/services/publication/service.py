@@ -12,7 +12,7 @@ from app.schemas.serving_metadata import NotTested, ServingRelease, ServingTarge
 from app.services.candidates.artifacts import CaptureLimits
 from app.services.contract_io import parse_json_document
 from app.services.gate_evidence import MAX_ARCHIVE_BYTES
-from app.services.publication.models import promote_models
+from app.services.publication.models import promote_models, published_objects
 from app.services.publication.storage import MetadataStore, checksum, target_document_name
 from app.services.serving_metadata import load_metadata
 from app.services.validation import check_release_binding, check_report, document_digest
@@ -30,7 +30,7 @@ def publish(
     bundle: Path, store: MetadataStore, client: Any, bucket: str, prefix: str,
     limits: CaptureLimits, previous: str | None, *, target_name: str | None = None,
     source_client: Any = None, require_versions: bool = True, allow_untested: bool = False,
-    prior_release: ServingRelease | None = None,
+    prior_release: ServingRelease | None = None, metadata_only: bool = False,
 ) -> str:
     original = load_metadata(read_file(bundle / "release.json"))
     target_input = load_metadata(read_file(bundle / "target.json"))
@@ -55,8 +55,8 @@ def publish(
     archive_bytes = None
     archive = None
     if isinstance(spec.validation, NotTested):
-        if not plan.materializer_image or spec.resources_per_replica is None:
-            raise ValueError("An untested release requires serving resources and a pinned materializer")
+        if spec.resources_per_replica is None:
+            raise ValueError("An untested release requires serving resources")
         if not allow_untested:
             raise ValueError("This publication requires a tested release")
     else:
@@ -109,11 +109,16 @@ def publish(
     if not needed <= index.keys():
         raise ValueError("Missing attempt inventory")
 
-    destination, promoted = promote_models(
-        client, spec.repository.uri, bucket, prefix, plan, limits,
-        source_client=source_client, require_versions=require_versions,
-    )
+    if metadata_only:
+        destination, promoted = published_objects(client, bucket, prefix, plan, limits, require_versions)
+    else:
+        destination, promoted = promote_models(
+            client, spec.repository.uri, bucket, prefix, plan, limits,
+            source_client=source_client, require_versions=require_versions,
+        )
     output["repository"]["uri"] = destination
+    if plan.normalization.version == "identity/v1":
+        output["repositoryAccess"] = "direct-s3"
     published = load_metadata(canonical_bytes(release_data))
     release_key = f"release-{release.metadata.name}.{release.metadata.release}.json"
     target_data = target.model_dump(mode="json", by_alias=True)

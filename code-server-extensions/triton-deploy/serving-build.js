@@ -201,6 +201,26 @@ function registerServingBuild(context, vscode) {
     if (models.length === 1) return models[0].uri;
     if (models.length > 1) return (await vscode.window.showQuickPick(models, {title: "Model to publish"}))?.uri ?? null;
   }
+  async function productionResources(defaults) {
+    const limits = defaults?.limits || {cpu: "1", memory: "1Gi"};
+    const ask = (label, value, validateInput) => vscode.window.showInputBox({
+      title: "Production resources per replica", prompt: label, value, validateInput, ignoreFocusOut: true,
+    });
+    const cpu = await ask("CPU limit in cores (for example 2 or 500m)", limits.cpu, value =>
+      value.length <= 20 && /^((0|[1-9][0-9]*)(\.[0-9]{1,3})?|[1-9][0-9]*m)$/.test(value) && parseFloat(value) > 0
+        ? undefined : "Enter a positive CPU quantity.");
+    if (cpu === undefined) return;
+    const memory = await ask("RAM limit (for example 4Gi)", limits.memory, value =>
+      value.length <= 24 && /^[1-9][0-9]*(Ki|Mi|Gi|Ti|k|M|G|T)?$/.test(value) ? undefined : "Enter a positive memory quantity.");
+    if (memory === undefined) return;
+    const gpu = await ask("Number of GPUs (0 for CPU only)", String(defaults?.gpuCount ?? 0), value =>
+      /^(0|[1-9][0-9]*)$/.test(value) && Number(value) <= 1000000 ? undefined : "Enter a whole number between 0 and 1000000.");
+    if (gpu === undefined) return;
+    return {requests: {
+      cpu: cpu === limits.cpu ? defaults?.requests.cpu ?? cpu : cpu,
+      memory: memory === limits.memory ? defaults?.requests.memory ?? memory : memory,
+    }, limits: {cpu, memory}, gpuCount: Number(gpu)};
+  }
   async function publishModel(resource) {
     const { connection, taskId } = await scope();
     const base = `/api/publish-destinations/tasks/${taskId}`;
@@ -240,10 +260,12 @@ function registerServingBuild(context, vscode) {
       folder = path.posix.basename(resource.path);
     }
     if (validation.validationRequired === false) {
+      const resources = await productionResources(state.destinations.find(d => d.id === destination.id)?.serving_resources);
+      if (!resources) return;
       if (!vscode.workspace.isTrusted) throw new Error("Trust the assigned task workspace before publishing.");
       const result = await vscode.window.withProgress({
         location: vscode.ProgressLocation.Notification, title: "Publishing " + folder + " to " + destination.label,
-      }, progress => folderPublication.publishFolder(connection, base, resource, selected.image, preview.destination_revision, progress));
+      }, progress => folderPublication.publishFolder(connection, base, resource, selected.image, preview.destination_revision, progress, resources));
       await showPublished(folder, destination, result, true, preview.model_location);
       return;
     }
@@ -272,6 +294,16 @@ function registerServingBuild(context, vscode) {
     }
     const model = models.length === 1 ? models[0] : await vscode.window.showQuickPick(models, {title: "Publish model"});
     if (!model) return;
+    const original = model.choice.manifest.startup.resourcesPerReplica;
+    const resources = await productionResources(original);
+    if (!resources) return;
+    if (original && (resources.limits.cpu !== original.limits.cpu || resources.limits.memory !== original.limits.memory ||
+        resources.gpuCount !== original.gpuCount)) {
+      const updated = await request(connection, route, {method: "PUT", body: {identity: model.choice.identity, resources}});
+      validation = await request(connection, route);
+      model.choice = validation.choices.find(choice => choice.identity === updated.identity);
+      if (!model.choice) throw new Error("The validation profile changed. Select the model again.");
+    }
     if (model.choice.reviewAttempt) {
       await vscode.window.showInformationMessage("Open this task in Triton Control and review the model answer before publishing.");
       return;
@@ -313,9 +345,25 @@ function registerServingBuild(context, vscode) {
     if (model.choice.passingAttempt) await context.workspaceState.update("publish.validation." + taskId + "." + model.choice.identity, undefined);
     const result = await vscode.window.withProgress({
       location: vscode.ProgressLocation.Notification, title: "Publishing " + model.label + " to " + destination.label,
-    }, () => request(connection, base + "/publish", {method: "POST", body: {
-      identity: model.choice.identity, attempt: model.choice.passingAttempt ?? null, destination_revision: preview.destination_revision,
-    }}));
+    }, async progress => {
+      const body = {identity: model.choice.identity, attempt: model.choice.passingAttempt ?? null,
+        destination_revision: preview.destination_revision, serving_resources: resources};
+      const submit = () => request(connection, base + "/publish", {method: "POST", body});
+      const prepared = await submit();
+      if (!prepared.uploads?.length) return prepared;
+      if (!vscode.workspace.isTrusted) throw new Error("Trust the assigned task workspace before publishing.");
+      if (!resource) {
+        const picked = await vscode.window.showOpenDialog({canSelectFolders: true, canSelectFiles: false, canSelectMany: false,
+          defaultUri: vscode.Uri.file("/workspace/conversion"), openLabel: "Upload missing model files"});
+        if (!picked?.length) return;
+        resource = picked[0];
+      }
+      await folderPublication.uploadMissing(resource, prepared, progress);
+      const finished = await submit();
+      if (!finished.release_link) throw new Error("Production files are still missing. Retry publication.");
+      return finished;
+    });
+    if (!result) return;
     await showPublished(model.label, destination, result, false, preview.model_location);
   }
   async function showPublished(label, destination, result, untested, modelLocation) {

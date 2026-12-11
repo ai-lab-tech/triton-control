@@ -50,7 +50,7 @@ function request(connection, route, { method = "GET", body, key } = {}) {
       ...(payload ? { "Content-Type": binary ? "application/x-tar" : "application/json", "Content-Length": payload.length } : {}),
     } }, res => {
       const chunks = []; let size = 0;
-      res.on("data", chunk => { size += chunk.length; if (size > (route.endsWith("/folder-uploads") ? 32 : 4) * 1024 * 1024) req.destroy(new Error("Build response too large.")); else chunks.push(chunk); });
+      res.on("data", chunk => { size += chunk.length; if (size > ((route.endsWith("/folder-uploads") || route.endsWith("/publish")) ? 32 : 4) * 1024 * 1024) req.destroy(new Error("Build response too large.")); else chunks.push(chunk); });
       res.on("error", () => reject(Object.assign(new Error("Build response interrupted."), { retryable: true })));
       res.on("end", () => {
         if (res.statusCode < 200 || res.statusCode >= 300) {
@@ -72,7 +72,13 @@ function request(connection, route, { method = "GET", body, key } = {}) {
               "Configure a development S3 profile for the tested repository.",
               "Publication failed. Check destination access, versioning and model verification before retrying.",
             ]);
-            publicationMessage = messages.has(detail) ? detail : `Publication request failed (HTTP ${res.statusCode}). Check your task assignment and destination.`;
+            const fileError = typeof detail === "string" && /^(Production file has a missing or different checksum or size|Missing production file|Production file is missing its version|Direct upload exceeds 5 GiB for file): [^\x00-\x1f\x7f]{1,1024}$/u.test(detail);
+            publicationMessage = (messages.has(detail) || fileError) ? detail : `Publication request failed (HTTP ${res.statusCode}). Check your task assignment and destination.`;
+          }
+          if (validation && method === "PUT" && res.statusCode === 409) {
+            let detail;
+            try { detail = JSON.parse(Buffer.concat(chunks).toString()).detail; } catch {}
+            publicationMessage = detail === "Select a GPU validation profile to test this model with GPUs." ? detail : "The validation profile changed. Select the model again.";
           }
           const error = new Error(publicationMessage || (validation ? `Validation request failed (HTTP ${res.statusCode}). Refresh the task and check your assignment.` : buildErrorMessage(res.statusCode, chunks)));
           error.status = res.statusCode; reject(error); return;

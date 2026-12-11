@@ -92,12 +92,6 @@ class DestinationInput(Contract):
     metadata: StorageFolder | None = None
     branch: GitRef | None = None
 
-    @model_validator(mode="after")
-    def check_runtime_settings(self) -> Self:
-        if (self.serving_resources is None) != (self.materializer_image is None):
-            raise ValueError("Set both the materializer image and serving resources")
-        return self
-
 
 class Destination(DestinationInput):
     id: UUID
@@ -130,6 +124,7 @@ class Choices(Contract):
 
 
 class FolderPublish(Contract):
+    serving_resources: Resources | None = None
     destination_revision: Digest
     image: Image
     runtime_version: str | None = Field(default=None, max_length=128)
@@ -137,6 +132,7 @@ class FolderPublish(Contract):
 
 
 class WorkspacePublish(Contract):
+    serving_resources: Resources | None = None
     identity: Digest
     attempt: str | None = Field(default=None, min_length=1, max_length=64)
     destination_revision: Digest

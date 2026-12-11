@@ -200,7 +200,9 @@ export class PublishDestinationsComponent implements OnInit {
       !this.form.models.bucket.trim() ||
       !this.form.model_storage_binding?.trim() ||
       !this.form.registry_binding?.trim() ||
-      (!!this.form.materializer_image?.trim() &&
+      ((Object.values(this.serving.requests).some(Boolean) ||
+        Object.values(this.serving.limits).some(Boolean) ||
+        !!this.serving.gpuCount) &&
         (!this.serving.requests.cpu.trim() ||
           !this.serving.requests.memory.trim() ||
           !this.serving.limits.cpu.trim() ||
@@ -221,8 +223,7 @@ export class PublishDestinationsComponent implements OnInit {
       require_s3_versioning: this.form.require_s3_versioning ?? true,
       model_storage_binding: this.form.model_storage_binding,
       registry_binding: this.form.registry_binding,
-      materializer_image: this.form.materializer_image?.trim() || null,
-      serving_resources: this.form.materializer_image?.trim() ? this.serving : null,
+      serving_resources: this.serving.requests.cpu.trim() ? this.serving : null,
       target_name: this.form.target_name?.trim() || null,
       metadata_connection: this.metadataId || model_connection,
       metadata: s3

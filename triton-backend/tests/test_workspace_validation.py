@@ -220,6 +220,15 @@ class WorkspaceValidationTests(CandidateFixture, unittest.TestCase):
             self.assertEqual(http.post(url, json=selection, headers=headers).json()["id"], run.json()["id"])
             self.assertEqual(run.json()["result"]["manifestDigest"], choice["identity"])
             self.assertEqual(http.get(url).json()["attempts"], [run.json()])
+            quotas = choice["manifest"]["startup"]["resourcesPerReplica"]
+            quotas["limits"]["memory"] = "33Gi"
+            changed_resources = http.put(url, json={**selection, "resources": quotas})
+            self.assertEqual(changed_resources.status_code, 200, changed_resources.text)
+            revised = http.get(url).json()["choices"][0]
+            self.assertEqual(revised["identity"], changed_resources.json()["identity"])
+            self.assertNotEqual(revised["identity"], choice["identity"])
+            self.assertEqual(revised["manifest"]["startup"]["resourcesPerReplica"], quotas)
+            self.assertIsNone(revised["passingAttempt"])
             changed = json.loads(data["evaluations.json"])
             changed[0]["criteria"][0]["threshold"] = "0.875"
             data["evaluations.json"] = json.dumps(changed)

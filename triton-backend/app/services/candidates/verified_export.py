@@ -1,6 +1,5 @@
 """Register server-verified workspace object versions without restaging model weights."""
 
-import hashlib
 import time
 from pathlib import Path
 from typing import Any
@@ -34,25 +33,9 @@ class VerifiedExport(ArtifactSource, ArtifactStore):
                 raise ConflictError("Invalid workspace export object version or size")
             files.append(FileEntry(path=path, size=size, digest=checksum))
             location = dict(Bucket=self.store.bucket, Key=self.prefix + path, VersionId=version)
-            if path.count("/") == 1 and path.endswith("/config.pbtxt"):
-                if size > limits.max_config_bytes:
-                    raise BadRequestError("config.pbtxt exceeds capture limits")
-                response = self.store.client.get_object(**location)
-                with response["Body"] as stream:
-                    data = stream.read(size + 1)
-                if (
-                    response.get("VersionId") != version
-                    or len(data) != size
-                    or "sha256:" + hashlib.sha256(data).hexdigest() != checksum
-                ):
-                    raise ConflictError("Workspace model configuration differs from its verified version")
-                target = destination / path
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(data)
-            else:
-                head = self.store.client.head_object(**location)
-                if head.get("VersionId") != version or head["ContentLength"] != size:
-                    raise ConflictError("Workspace model file differs from its verified version")
+            head = self.store.client.head_object(**location)
+            if head.get("VersionId") != version or head["ContentLength"] != size:
+                raise ConflictError("Workspace model file differs from its verified version")
             if time.monotonic() >= deadline:
                 raise ConflictError("Workspace export capture timed out")
         return CapturedSource(

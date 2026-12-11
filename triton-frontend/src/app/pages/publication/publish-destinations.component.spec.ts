@@ -38,7 +38,7 @@ describe("PublishDestinationsComponent", () => {
       model_storage_binding: "models",
     });
     expect(picker.incomplete).toBeFalse();
-    picker.form.materializer_image = "registry/helper";
+    picker.serving.requests.cpu = "1";
     expect(picker.incomplete).toBeTrue();
     picker.serving = {
       requests: { cpu: "1", memory: "1Gi" },

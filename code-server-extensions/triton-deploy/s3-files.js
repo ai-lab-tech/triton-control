@@ -12,7 +12,7 @@ function within(root, file) {
       !path.isAbsolute(relative))
   );
 }
-async function planUpload(sources, roots, prefix, signal) {
+async function planUpload(sources, roots, prefix, signal, maxFileBytes = 5 * 1024 ** 3) {
   const realRoots = await Promise.all(roots.map((root) => fs.realpath(root)));
   const result = [];
   const keys = new Set();
@@ -31,7 +31,7 @@ async function planUpload(sources, roots, prefix, signal) {
       for (const name of names)
         await walk(path.join(file, name), `${key}/${name}`);
     } else if (stat.isFile()) {
-      if (stat.size > 5 * 1024 ** 3)
+      if (stat.size > maxFileBytes)
         throw new Error("Files over 5 GiB require multipart upload.");
       if (keys.has(key))
         throw new Error(

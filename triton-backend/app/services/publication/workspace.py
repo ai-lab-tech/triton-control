@@ -2,6 +2,7 @@
 
 import base64
 import re
+import time
 from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -19,18 +20,16 @@ from app.core.crypto import decrypt_secret
 from app.core.identity import require_user_entity
 from app.exceptions import AppError, BadRequestError, ConflictError
 from app.repositories import preparation
-from app.schemas.materialization import StorageBinding
+from app.schemas.materialization import MaterializationPlan
 from app.schemas.publish_destinations import PublicationPlan, PublishCredentials, WorkspacePublish, WriterConnection
 from app.schemas.serving_metadata import ServingRelease, ServingTarget
 from app.services import publish_destinations as destinations
 from app.services.candidates.artifacts import CaptureLimits
-from app.services.candidates.profiles import matching_read_profiles, source_from_profile
 from app.services.preparation_settings import effective
 from app.services.publication.connections import s3_credentials, trust_bundle
-from app.services.publication.models import require_versioning
+from app.services.publication.models import destination_files, model_prefix, require_versioning
 from app.services.publication.service import publish, read_file
 from app.services.publication.storage import GitStore, MetadataStore, S3Store, missing, run_git, target_document_name
-from app.services.publication.untested import SourceLocation
 from app.services.publication.workspace_bundle import freeze
 from app.services.serving_metadata import load_metadata
 
@@ -51,20 +50,6 @@ def s3_writer(stack: ExitStack, config: WriterConnection, keys: PublishCredentia
     )
     stack.callback(client.close)
     return client
-
-
-def source_reader(session: Session, claims: dict[str, Any], binding: StorageBinding | SourceLocation) -> Any:
-    endpoints = {(binding.endpoint or "").rstrip("/")} if isinstance(binding, SourceLocation) or binding.endpoint else {
-        f"https://s3.{binding.region}.amazonaws.com",
-        *(["https://s3.amazonaws.com"] if binding.region == "us-east-1" else []),
-    }
-    for profile in matching_read_profiles(session, claims, binding.bucket, binding.prefix):
-        if profile.endpoint.rstrip("/") in endpoints:
-            prefix = (profile.prefix or "").strip("/")
-            return source_from_profile(
-                session, claims, int(profile.id or 0), binding.prefix.removeprefix(prefix).lstrip("/")
-            ).client
-    raise BadRequestError("Configure a development S3 profile for the tested repository.")
 
 
 def git_checkout(
@@ -112,17 +97,12 @@ def export(
     stack: ExitStack,
     root: Path,
     session: Session,
-    claims: dict[str, Any],
-    binding: StorageBinding | SourceLocation | None,
     plan: PublicationPlan,
     filename: str,
     *, allow_untested: bool = False, limits: CaptureLimits | None = None,
 ) -> str:
     destination = plan.destination
     model = s3_writer(stack, *writer(session, destination.model_connection))
-    source = source_reader(session, claims, binding) if binding else model
-    if binding:
-        stack.callback(source.close)
     config, keys = writer(session, destination.metadata_connection)
     pointer = target_document_name(load_metadata(read_file(root / "target.json")).document.metadata.name)
     prior_target = None
@@ -179,7 +159,7 @@ def export(
         prior_target.digest if prior_target else None,
         prior_release=prior_release,
         target_name=destination.target_name,
-        source_client=source,
+        metadata_only=True,
         allow_untested=allow_untested,
         require_versions=destination.require_s3_versioning,
     )
@@ -203,19 +183,36 @@ def publish_task(session: Session, claims: dict[str, Any], task_id: UUID, reques
     revision = digest(plan.model_dump(mode="json"))
     if request.destination_revision != revision:
         raise ConflictError("The destination changed. Review it again.")
-    request_id = digest(request.model_dump(mode="json"))
-    if request.attempt is None and effective(session).require_model_validation:
+    omitted = set() if request.serving_resources else {"serving_resources"}
+    request_id = digest(request.model_dump(mode="json", exclude=omitted))
+    policy = effective(session)
+    limits = CaptureLimits(max_bytes=policy.max_workspace_storage_gib * 1024**3,
+                           max_file_bytes=policy.max_workspace_storage_gib * 1024**3,
+                           deadline_seconds=policy.transfer_timeout_seconds)
+    if request.attempt is None and policy.require_model_validation:
         raise ConflictError("A passing model test is required before publication.")
     existing = preparation.publication_receipt(session, task_id, request_id)
-    if existing is not None:
-        return existing
     with ExitStack() as stack:
         root = Path(stack.enter_context(TemporaryDirectory()))
-        binding, filename = freeze(
-            root, session, claims, task_id, request.identity, request.attempt, revision, plan.destination
+        filename = freeze(
+            root, session, claims, task_id, request.identity, request.attempt, revision, plan.destination,
+            request.serving_resources,
         )
         try:
-            link = export(stack, root, session, claims, binding, plan, filename, allow_untested=request.attempt is None)
+            materialization = MaterializationPlan.model_validate_json(read_file(root / "plan.json"))
+            folder = plan.destination.models
+            model = s3_writer(stack, *writer(session, plan.destination.model_connection))
+            if plan.destination.require_s3_versioning:
+                require_versioning(model, folder.bucket)
+            uploads, _ = destination_files(
+                model, folder.bucket, model_prefix(folder.prefix, materialization), materialization.source_inventory,
+                time.monotonic() + limits.deadline_seconds, prepare=True,
+                require_versions=plan.destination.require_s3_versioning)
+            if uploads:
+                return {"uploads": uploads, "ca_pem": plan.model_writer.ca_pem}
+            if existing is not None:
+                return existing
+            link = export(stack, root, session, plan, filename, limits=limits, allow_untested=request.attempt is None)
         except AppError:
             raise
         except Exception:

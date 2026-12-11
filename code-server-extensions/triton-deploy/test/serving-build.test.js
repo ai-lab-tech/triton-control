@@ -525,11 +525,15 @@ test("task workspace selects an authorized destination without requesting writer
   assert.match(output[0], /model-control-mode=none/);
 });
 
-for (const action of ["Saved destination", "Change destination", "Validate first", "Resume validation", "Untested", "Workspace image", "Wrong image", "Direct folder", "Publish", "Other folder", undefined]) {
+for (const action of ["Saved destination", "Change resources", "Cancel resources", "Change destination", "Validate first", "Resume validation", "Untested", "Workspace image", "Wrong image", "Direct folder", "Publish", "Other folder", undefined]) {
   test("Publish model " + (action || "cancel"), async t => {
     // Arrange
     const task = crypto.randomUUID(), destination = crypto.randomUUID();
     const calls = [], copied = [], commands = new Map(), subscriptions = [];
+    const limits = {cpu: "1", memory: "1Gi"};
+    const defaults = {requests: limits, limits, gpuCount: 0};
+    const revised = {requests: {...limits, memory: "8Gi"}, limits: {...limits, memory: "8Gi"}, gpuCount: 0};
+    let resourceChanged = false;
     const otherDestination = crypto.randomUUID();
     const release = "s3://releases/iris.json?versionId=v7";
     const server = http.createServer(async (req, res) => {
@@ -540,13 +544,17 @@ for (const action of ["Saved destination", "Change destination", "Validate first
       const needsValidation = ["Validate first", "Resume validation"].includes(action) && calls.filter(call => call.route === "workspace-validation").length === 1;
       const responses = {
         images: [{image: "workspace", label: "Triton", source: "Workspace"}, {image: "runtime", label: "custom:v1", source: "Task build"}],
-        "workspace-validation": req.method === "POST" ? {id: "report"} : {
-          attempts: needsValidation ? [] : [{id: "report", state: "succeeded", result: {envelope: {validUntil: "2099-01-01T00:00:00Z"}}}], choices: [{identity: "manifest", candidateDigest: "current", passingAttempt: needsValidation ? null : "report", label: "Iris",
-          manifest: {image: "runtime", startup: {models: [{name: "iris", versions: ["7"]}]}}}]},
+        "workspace-validation": req.method === "PUT" ? {identity: "revised"} : req.method === "POST" ? {id: "report"} : {
+          attempts: needsValidation ? [] : [{id: "report", state: "succeeded", result: {envelope: {validUntil: "2099-01-01T00:00:00Z"}}}], choices: [{identity: resourceChanged ? "revised" : "manifest", candidateDigest: "current", passingAttempt: needsValidation || (resourceChanged && !calls.some(c => c.body?.identity === "revised")) ? null : "report", label: "Iris",
+          manifest: {image: "runtime", startup: {resourcesPerReplica: resourceChanged ? revised : defaults, models: [{name: "iris", versions: ["7"]}]}}}]},
         choices: {selected: ["Saved destination", "Validate first"].includes(action) ? destination : null, destinations: [{id: destination, name: "Production"}]},
         [destination]: {destination_revision: "revision", model_location: "s3://models/iris", metadata_location: "s3://releases"},
         selection: {}, publish: {release_link: release},
       };
+      if (req.method === "PUT" && route === "workspace-validation") {
+        assert.deepEqual(JSON.parse(body), {identity: "manifest", resources: revised});
+        resourceChanged = true;
+      }
       if (action === "Workspace image" && route === "workspace-validation" && req.method === "GET") responses["workspace-validation"].choices[0].manifest.image = "workspace";
       if (action === "Change destination") {
         responses.choices.selected = null;
@@ -566,7 +574,8 @@ for (const action of ["Saved destination", "Change destination", "Validate first
     t.mock.method(fs, "readFile", async () => JSON.stringify({task_id: task}));
     const vscode = {Uri: {file: path => ({path})}, workspace: {isTrusted: true}, commands: {async executeCommand(command) { assert.equal(command, "tritonControl.saveConvertedModel"); return action === "Other folder" ? "other-candidate" : "current"; }, registerCommand(name, fn) { commands.set(name, fn); return {dispose() {}}; }},
       ProgressLocation: {Notification: 1}, env: {clipboard: {writeText: text => copied.push(text)}},
-      window: {showOpenDialog: async () => [{path: "/workspace/conversion/iris"}], createOutputChannel: () => ({dispose() {}, appendLine() {}}), showErrorMessage: assert.fail,
+      window: {showInputBox: async options => action === "Cancel resources" ? undefined
+          : action === "Change resources" && options.prompt.startsWith("RAM") ? "8Gi" : options.value, showOpenDialog: async () => [{path: "/workspace/conversion/iris"}], createOutputChannel: () => ({dispose() {}, appendLine() {}}), showErrorMessage: assert.fail,
         showQuickPick: async choices => !action ? undefined : choices.find(choice => choice.image === (["Workspace image", "Wrong image"].includes(action) ? "workspace" : "runtime") || choice.id === otherDestination) || choices[0],
         withProgress: (_, fn) => fn({}, {isCancellationRequested: false}), showInformationMessage: async (message, option) => {
           if (action === "Wrong image") { assert.match(message, /selected image/); return; }
@@ -603,11 +612,16 @@ for (const action of ["Saved destination", "Change destination", "Validate first
       return;
     }
 
+    if (action === "Cancel resources") {
+      assert.deepEqual(copied, []);
+      assert.ok(!calls.some(c => c.route === "publish"));
+      return;
+    }
     if (!action) assert.deepEqual(calls.map(call => call.route), ["images"]);
     if (action === "Resume validation") assert.equal(calls.filter(c => c.route === "workspace-validation" && c.body).length, 0);
     if (action === "Change destination") assert.deepEqual(calls.find(c => c.route === "selection").body, {destination_id: otherDestination});
     assert.deepEqual(copied, action ? [release] : []);
     assert.deepEqual(calls.filter(c => c.route === "publish").map(c => c.body), action
-      ? [{identity: "manifest", attempt: action === "Untested" ? null : "report", destination_revision: "revision"}] : []);
+      ? [{identity: resourceChanged ? "revised" : "manifest", attempt: action === "Untested" ? null : "report", destination_revision: "revision", serving_resources: resourceChanged ? revised : defaults}] : []);
   });
 }

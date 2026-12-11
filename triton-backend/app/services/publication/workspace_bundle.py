@@ -13,13 +13,13 @@ from app.exceptions import ConflictError
 from app.repositories import engineering_queue, lineage, operations
 from app.schemas.candidate_import import ImportedCandidate
 from app.schemas.lineage import ServingCandidateV1
-from app.schemas.materialization import MaterializationPlan, StorageBinding
+from app.schemas.materialization import MaterializationPlan
 from app.schemas.publish_destinations import Destination
-from app.schemas.serving_metadata import API_VERSION
+from app.schemas.serving_metadata import API_VERSION, Resources
 from app.schemas.validation import EvidenceEnvelope, ValidationReport
 from app.services.candidate_validation import workspace
 from app.services.gate_evidence import package_evidence
-from app.services.materialization.imports import from_import
+from app.services.materialization.imports import from_import, repository_prefix
 from app.services.operations import dto
 from app.services.preparation_settings import effective
 from app.services.publication import untested
@@ -37,7 +37,8 @@ def freeze(
     attempt: str | None,
     destination: str,
     config: Destination,
-) -> tuple[StorageBinding | untested.SourceLocation, str]:
+    selected_resources: Resources | None = None,
+) -> str:
     imported: ImportedCandidate | None
     if attempt is None:
         if effective(session).require_model_validation:
@@ -48,18 +49,19 @@ def freeze(
             raise ConflictError("The selected candidate or serving image is no longer available.")
         imported = selected.imported
         image = selected.image
-        if config.materializer_image is None or config.serving_resources is None:
-            raise ConflictError("Set the materializer image and serving resources in the publish destination.")
-        plan = from_import(imported, config.materializer_image)
-        storage: StorageBinding | untested.SourceLocation = untested.source_location(session, claims, imported)
+        quotas = selected_resources or config.serving_resources
+        if quotas is None:
+            raise ConflictError("Choose CPU, RAM and GPUs for this model.")
+        plan = from_import(imported, None)
+        reference = imported.artifacts.reference
         repository = {
-            "uri": f"s3://{storage.bucket}/{storage.prefix}",
+            "uri": f"s3://{reference['bucket']}/{repository_prefix(reference)}",
             "inventoryDigest": imported.candidate.output_inventory,
             "preparedInventoryDigest": imported.candidate.output_inventory,
-            "materializerImage": config.materializer_image,
+            "materializerImage": None,
         }
         models = [model.model_dump(include={"name", "versions"}) for model in imported.models]
-        resources = config.serving_resources.model_dump(by_alias=True)
+        resources = quotas.model_dump(by_alias=True)
         validation: dict[str, Any] = {"status": "not_tested"}
     else:
         options, _ = workspace.choices(session, claims, task)
@@ -89,9 +91,10 @@ def freeze(
         (root / "validation-archive.json").write_bytes(archive)
         image = manifest.image
         plan = option.inputs.plan
-        storage = option.inputs.storage
         repository = manifest.repository.model_dump(mode="json", by_alias=True)
         models = [model.model_dump(mode="json") for model in manifest.startup.models]
+        if selected_resources and selected_resources != manifest.startup.resources_per_replica:
+            raise ConflictError("Validate this model with the selected CPU, RAM and GPUs before publishing.")
         resources = manifest.startup.resources_per_replica.model_dump(mode="json", by_alias=True)
         validation = {"uri": "evidence.json", "digest": document_digest(envelope),
                       "subjects": envelope.subjects.model_dump(mode="json", by_alias=True)}
@@ -99,9 +102,11 @@ def freeze(
     record = lineage.find(session, candidate.origin.installation_id, candidate.origin.record_id)
     if not record or record.digest != imported.candidate_digest:
         raise ConflictError("The saved candidate lineage is unavailable.")
-    filename = write_bundle(root, task, attempt or identity, destination, config, candidate,
-                            json.loads(record.inventories), image, plan, repository, models, resources, validation)
-    return storage, filename
+    release_id = attempt or identity
+    if selected_resources:
+        release_id = digest([release_id, resources])
+    return write_bundle(root, task, release_id, destination, config, candidate, json.loads(record.inventories),
+                        image, plan, repository, models, resources, validation)
 
 
 def write_bundle(

@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 import os
+import subprocess
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
@@ -29,9 +30,10 @@ from app.db.entities import OperationEntity, S3ProfileEntity
 from app.exceptions import ConflictError
 from app.repositories import operations
 from app.repositories import preparation as task_records
-from app.schemas.materialization import MaterializationPlan
+from app.schemas.materialization import MaterializationPlan, StorageBinding
 from app.schemas.preparation import TaskCreate, TaskRevision
 from app.schemas.publish_destinations import DestinationInput, NewConnection, WorkspacePublish
+from app.schemas.serving_metadata import ServingRelease
 from app.schemas.validation import ValidationReport
 from app.services import preparation, publish_destinations
 from app.services.candidate_validation.attestation import attest
@@ -51,25 +53,18 @@ from tests.test_candidate_validation import bound_manifest, fixture
 ENDPOINT = os.getenv("CANDIDATE_IMPORT_TEST_S3_ENDPOINT")
 
 
-class PublicationSourceTests(unittest.TestCase):
-    def test_scoped_profile_and_normalized_endpoint(self):
-        imported = Mock()
-        imported.artifacts.reference = {"bucket": "models", "prefix": "task"}
-        profiles = [
-            S3ProfileEntity(id=1, name="first", bucket="models", prefix="/task/", endpoint="https://s3.test/"),
-            S3ProfileEntity(id=2, name="second", bucket="models", prefix="", endpoint="https://s3.test"),
-        ]
-        session = Mock()
-        with patch("app.services.candidates.profiles.s3_profiles.list_all", return_value=profiles):
-            binding = untested.source_location(session, {}, imported)
-            self.assertEqual(binding.endpoint, "https://s3.test")
-            claims = {"token_use": "mlflow_workflow", "allowed_s3_profile_id": 2}
-            with patch.object(workspace, "source_from_profile") as reader:
-                workspace.source_reader(session, claims, binding)
-                reader.assert_called_once_with(session, claims, 2, "task/repository")
-            profiles[1].endpoint = "https://other.test"
-            with self.assertRaises(ConflictError):
-                untested.source_location(session, {}, imported)
+def metadata_only_client(client):
+    guarded = Mock(wraps=client)
+    def metadata(method):
+        def invoke(**kwargs):
+            if not kwargs["Key"].startswith("metadata/"):
+                raise AssertionError(f"Backend attempted {method} on a model file")
+            return getattr(client, method)(**kwargs)
+        return invoke
+    guarded.get_object.side_effect = metadata("get_object")
+    guarded.put_object.side_effect = metadata("put_object")
+    guarded.copy_object.side_effect = AssertionError("Unexpected server-side model copy")
+    return guarded
 
 
 @unittest.skipUnless(ENDPOINT, "requires disposable versioned S3")
@@ -82,6 +77,50 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
         return self.enterContext(TestClient(app))
 
     def test_workspace_folder_uses_only_destination_bucket(self):
+        for versioned in (False, True):
+            with self.subTest(versioned=versioned):
+                self.publish_folder_to_s3(versioned)
+
+    @unittest.skipUnless(os.getenv("DIRECT_S3_TEST_TRITON") and os.getenv("DIRECT_S3_TEST_ENDPOINT")
+                         and os.getenv("DIRECT_S3_TEST_KUBECONFIG"), "requires a Triton qualification cluster")
+    def test_triton_serves_published_model_directly_from_s3(self):
+        from tests.test_perf_validation_kubernetes import PerfValidationTests
+
+        for path in self.source.rglob("*"):
+            if path.is_file():
+                path.unlink()
+        for path, content in PerfValidationTests.files.items():
+            dest = self.source / path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(content)
+        release, plan, bucket = self.publish_folder_to_s3(True, image=os.environ["DIRECT_S3_TEST_TRITON"])
+        uri = urlsplit(release.spec.repository.uri)
+        binding = StorageBinding(bucket=bucket, prefix=uri.path.strip("/"), endpoint=os.environ["DIRECT_S3_TEST_ENDPOINT"],
+                                 secret_name="reader", allow_http=True)
+        namespace = "direct-s3-" + uuid4().hex[:12]
+        pod, = manifests(release, plan, None, binding, name="triton", namespace=namespace, limits=CaptureLimits())
+        self.assertEqual(len(pod["spec"]["containers"]), 1)
+        self.assertFalse(pod["spec"].get("initContainers"))
+        kube = ["kubectl", "--kubeconfig", os.environ["DIRECT_S3_TEST_KUBECONFIG"]]
+        subprocess.run([*kube, "create", "namespace", namespace], check=True)
+        self.addCleanup(subprocess.run, [*kube, "delete", "namespace", namespace, "--wait=false"], check=True)
+        kube += ["-n", namespace]
+        subprocess.run([*kube, "create", "-f", "-"], input=json.dumps({
+            "apiVersion": "v1", "kind": "Secret", "metadata": {"name": "reader"},
+            "stringData": {"AWS_ACCESS_KEY_ID": "candidate_test", "AWS_SECRET_ACCESS_KEY": "candidate_test_password"}
+        }).encode(), check=True)
+        subprocess.run([*kube, "create", "-f", "-"], input=json.dumps(pod).encode(), check=True)
+        ready = subprocess.run([*kube, "wait", "pod/triton", "--for=condition=Ready", "--timeout=150s"])
+        if ready.returncode:
+            subprocess.run([*kube, "logs", "triton"])
+            self.fail("Published Triton pod did not become ready")
+        inference = {"inputs": [{"name": "X", "datatype": "INT32", "shape": [1], "data": [3]}]}
+        result = subprocess.check_output([*kube, "exec", "triton", "--", "curl", "-fsS",
+                                          "localhost:8000/v2/models/check/versions/1/infer",
+                                          "-H", "Content-Type: application/json", "-d", json.dumps(inference)])
+        self.assertEqual(json.loads(result)["outputs"][0]["data"], [6])
+
+    def publish_folder_to_s3(self, versioned, image=None):
         from app.schemas.preparation_settings import PreparationLimits
         from app.schemas.publish_destinations import FolderPublish
         from app.services import preparation_settings
@@ -96,69 +135,85 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
         claims = {**self.engineer, "build_task_id": str(task.id)}
         http = self.workspace_api(claims)
         base = f"/api/publish-destinations/tasks/{task.id}"
-        reference, defaults = bound_manifest()
+        reference, _ = bound_manifest()
+        image = image or reference.image
+        resources = reference.startup.resources_per_replica.model_dump(by_alias=True)
+        resources.update(requests={"cpu": "100m", "memory": "512Mi"}, limits={"cpu": "2", "memory": "2Gi"}, gpuCount=0)
         writer = publish_destinations.add_connection(self.session, self.admin, NewConnection.model_validate({
-            "name": "output", "kind": "s3", "endpoint": "https://s3.test",
+            "name": "output-" + uuid4().hex, "kind": "s3", "endpoint": "https://s3.test",
             "credentials": {"access_key": "candidate_test", "secret": "candidate_test_password"},
         }))
-        self.enterContext(patch.object(folder, "task_images", return_value=[reference.image]))
+        self.enterContext(patch.object(folder, "task_images", return_value=[image]))
         self.enterContext(patch.object(folder.task_workspaces, "get", return_value=SimpleNamespace(
             workspace_id=1, recovery_reason=None, configuration={"image": "runtime:26.06"})))
-        self.enterContext(patch.object(workspace, "source_reader", side_effect=AssertionError("unexpected Dev-S3")))
-        self.enterContext(patch.object(workspace, "s3_writer", return_value=client))
+        self.enterContext(patch.object(workspace, "s3_writer", return_value=metadata_only_client(client)))
         self.enterContext(patch.object(publish_destinations.connections, "check_s3"))
-        for versioned in (False, True):
-            bucket = "publish-" + uuid4().hex
-            client.create_bucket(Bucket=bucket)
-            if versioned:
-                client.put_bucket_versioning(Bucket=bucket, VersioningConfiguration={"Status": "Enabled"})
-            dest = publish_destinations.save(self.session, self.admin, DestinationInput.model_validate({
-                "name": bucket, "team_id": task.assigned_team_id, "model_connection": writer.id,
-                "metadata_connection": writer.id, "require_s3_versioning": versioned,
-                "serving_resources": reference.startup.resources_per_replica.model_dump(by_alias=True),
-                "materializer_image": defaults.policy.image, "models": {"bucket": bucket, "prefix": "prod"},
-                "metadata": {"bucket": bucket, "prefix": "metadata"},
-            }))
-            preview = publish_destinations.select_destination(self.session, claims, task.id, dest.id)
-            contents = {p.relative_to(self.source).as_posix(): p.read_bytes() for p in self.source.rglob("*") if p.is_file()}
-            request = FolderPublish.model_validate({
-                "image": reference.image, "destination_revision": preview.destination_revision,
-                "files": [{"path": p, "size": len(v), "digest": "sha256:" + hashlib.sha256(v).hexdigest()}
-                          for p, v in contents.items()],
+        bucket = "publish-" + uuid4().hex
+        client.create_bucket(Bucket=bucket)
+        if versioned:
+            client.put_bucket_versioning(Bucket=bucket, VersioningConfiguration={"Status": "Enabled"})
+        dest = publish_destinations.save(self.session, self.admin, DestinationInput.model_validate({
+            "name": bucket, "team_id": task.assigned_team_id, "model_connection": writer.id,
+            "metadata_connection": writer.id, "require_s3_versioning": versioned,
+            "models": {"bucket": bucket, "prefix": "prod"},
+            "metadata": {"bucket": bucket, "prefix": "metadata"},
+        }))
+        preview = publish_destinations.select_destination(self.session, claims, task.id, dest.id)
+        contents = {p.relative_to(self.source).as_posix(): p.read_bytes() for p in self.source.rglob("*") if p.is_file()}
+        request = FolderPublish.model_validate({
+            "image": image, "serving_resources": resources, "destination_revision": preview.destination_revision,
+            "files": [{"path": p, "size": len(v), "digest": "sha256:" + hashlib.sha256(v).hexdigest()}
+                      for p, v in contents.items()],
+        })
+        preparation_settings.update(self.session, self.admin, PreparationLimits(require_model_validation=True))
+        payload = request.model_dump(mode="json", by_alias=True)
+        blocked = http.post(base + "/folder-uploads", json=payload)
+        self.assertEqual(blocked.status_code, 409, blocked.text)
+        self.assertIn("passing model test", blocked.text)
+        preparation_settings.update(self.session, self.admin, PreparationLimits(require_model_validation=False))
+        response = http.post(base + "/folder-uploads", json=payload)
+        self.assertEqual(response.status_code, 200, response.text)
+        uploads = response.json()["uploads"]
+        self.assertEqual(len(uploads), len(contents))
+        for upload in uploads:
+            data = contents[upload["path"]]
+            put = httpx.put(upload["url"], content=data, headers={
+                "If-None-Match": "*", "x-amz-checksum-sha256": base64.b64encode(hashlib.sha256(data).digest()).decode(),
             })
-            preparation_settings.update(self.session, self.admin, PreparationLimits(require_model_validation=True))
-            payload = request.model_dump(mode="json")
-            blocked = http.post(base + "/folder-uploads", json=payload)
-            self.assertEqual(blocked.status_code, 409, blocked.text)
-            self.assertIn("passing model test", blocked.text)
-            preparation_settings.update(self.session, self.admin, PreparationLimits(require_model_validation=False))
-            response = http.post(base + "/folder-uploads", json=payload)
-            self.assertEqual(response.status_code, 200, response.text)
-            uploads = response.json()["uploads"]
-            self.assertEqual(len(uploads), len(contents))
-            for upload in uploads:
-                data = contents[upload["path"]]
-                put = httpx.put(upload["url"], content=data, headers={
-                    "If-None-Match": "*", "x-amz-checksum-sha256": base64.b64encode(hashlib.sha256(data).digest()).decode(),
-                })
-                self.assertEqual(put.status_code, 200, put.text)
-            self.assertEqual(folder.publish_folder(self.session, claims, task.id, request, prepare=True)["uploads"], [])
-            response = http.post(base + "/publish-folder", json=payload)
-            self.assertEqual(response.status_code, 200, response.text)
-            result = response.json()
-            self.assertEqual(result["validation"], "not_tested")
-            self.assertEqual(folder.publish_folder(self.session, claims, task.id, request, prepare=False), result)
-            key = urlsplit(result["release_link"]).path.lstrip("/")
-            with client.get_object(Bucket=bucket, Key=key)["Body"] as stream:
-                release = json.load(stream)
-            model_uri = urlsplit(release["spec"]["repository"]["uri"])
-            self.assertEqual(model_uri.netloc, bucket)
-            self.assertTrue(model_uri.path.startswith("/prod/models/"))
-            keys = [obj["Key"] for obj in client.list_objects_v2(Bucket=bucket)["Contents"]]
-            self.assertTrue(all(k.startswith(("prod/models/", "metadata/")) for k in keys))
-            for file, data in contents.items():
-                with client.get_object(Bucket=bucket, Key=model_uri.path.strip("/") + "/" + file)["Body"] as stream:
-                    self.assertEqual(stream.read(), data)
+            self.assertEqual(put.status_code, 200, put.text)
+        self.assertEqual(folder.publish_folder(self.session, claims, task.id, request, prepare=True)["uploads"], [])
+        response = http.post(base + "/publish-folder", json=payload)
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()
+        self.assertEqual(result["validation"], "not_tested")
+        self.assertEqual(folder.publish_folder(self.session, claims, task.id, request, prepare=False), result)
+        key = urlsplit(result["release_link"]).path.lstrip("/")
+        with client.get_object(Bucket=bucket, Key=key)["Body"] as stream:
+            release = json.load(stream)
+        model_uri = urlsplit(release["spec"]["repository"]["uri"])
+        self.assertEqual(model_uri.netloc, bucket)
+        self.assertTrue(model_uri.path.startswith("/prod/models/"))
+        keys = [obj["Key"] for obj in client.list_objects_v2(Bucket=bucket)["Contents"]]
+        self.assertTrue(all(k.startswith(("prod/models/", "metadata/")) for k in keys))
+        for file, data in contents.items():
+            with client.get_object(Bucket=bucket, Key=model_uri.path.strip("/") + "/" + file)["Body"] as stream:
+                self.assertEqual(stream.read(), data)
+
+        receipt_key = next(k for k in keys if k.startswith("metadata/receipt-"))
+        with client.get_object(Bucket=bucket, Key=receipt_key)["Body"] as body:
+            plan_key = json.load(body)["published_plan"]
+        with client.get_object(Bucket=bucket, Key="metadata/" + plan_key)["Body"] as body:
+            plan = MaterializationPlan.model_validate_json(body.read())
+        self.assertEqual(release["spec"]["resourcesPerReplica"], resources)
+        # Replaying even a completed publish must detect replaced production bytes.
+        if image != os.getenv("DIRECT_S3_TEST_TRITON"):
+            key = next(iter(contents))
+            client.put_object(Bucket=bucket, Key=model_uri.path.strip("/") + "/" + key, Body=b"changed",
+                              ChecksumAlgorithm="SHA256")
+            conflict = http.post(base + "/folder-uploads", json=payload)
+            self.assertEqual(conflict.status_code, 409, conflict.text)
+            self.assertIn(key, conflict.json()["detail"])
+        return ServingRelease.model_validate(release), plan, bucket
 
     def test_late_handoff_data_is_bound_to_the_selected_workspace_folder(self):
         from app.schemas.handoffs import EvaluationUpdate, HandoffRequest
@@ -172,7 +227,7 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
             endpoint_url=ENDPOINT,
             region_name="us-east-1",
             aws_access_key_id="candidate_test",
-            aws_secret_access_key="candidate_test_password",
+            aws_secret_access_key="candidate_test_password", config=Config(signature_version="s3v4"),
         )
         self.addCleanup(client.close)
         bucket = "workspace-" + uuid4().hex
@@ -232,7 +287,7 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
             if path.is_file():
                 data = path.read_bytes()
                 key = prefix + "/repo/" + path.relative_to(self.source).as_posix()
-                version = client.put_object(Bucket=bucket, Key=key, Body=data)["VersionId"]
+                version = client.put_object(Bucket=bucket, Key=key, Body=data, ChecksumAlgorithm="SHA256")["VersionId"]
                 objects.append(
                     {"key": key, "version_id": version, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
                 )
@@ -332,20 +387,18 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
     def test_workspace_git_publish_returns_the_pushed_commit_and_release_file(self):
         self.check_publication(require_versions=True, git=True)
 
-    def test_validated_workspace_multipart_publish_smoke(self):
-        # Exercise two real S3 parts with a small fixture; the S3 minimum part size is 5 MiB.
+    def test_validated_workspace_direct_upload_smoke(self):
         part_size = 5 * 1024**2
         (self.source / "iris/1/model.onnx").write_bytes(b"a" * part_size + b"last part")
-        with patch("app.services.publication.models.MULTIPART_BYTES", part_size):
-            self.check_publication(require_versions=True, multipart=True)
+        self.check_publication(require_versions=True, check_versions=True)
 
-    def check_publication(self, *, require_versions, untested=False, git=False, multipart=False):
+    def check_publication(self, *, require_versions, untested=False, git=False, check_versions=False):
         client = boto3.client(
             "s3",
             endpoint_url=ENDPOINT,
             region_name="us-east-1",
             aws_access_key_id="candidate_test",
-            aws_secret_access_key="candidate_test_password",
+            aws_secret_access_key="candidate_test_password", config=Config(signature_version="s3v4"),
         )
         self.addCleanup(client.close)
         bucket = "workspace-" + uuid4().hex
@@ -513,7 +566,6 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
                         "metadata_connection": metadata_id,
                         "require_s3_versioning": require_versions,
                         "serving_resources": reference.startup.resources_per_replica.model_dump(by_alias=True),
-                        "materializer_image": defaults.policy.image,
                         "model_storage_binding": "prod-reader",
                         "registry_binding": "prod-images",
                         "models": {"bucket": destination_bucket, "prefix": "production"},
@@ -530,7 +582,7 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
             self.enterContext(
                 patch("app.services.candidate_validation.workspace.choices", return_value=({identity: option}, []))
             )
-        self.enterContext(patch.object(workspace, "s3_writer", return_value=client))
+        self.enterContext(patch.object(workspace, "s3_writer", return_value=metadata_only_client(client)))
 
         with self.assertRaises(ConflictError):
             workspace.publish_task(
@@ -539,6 +591,14 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
         http = self.workspace_api(claims)
         url = f"/api/publish-destinations/tasks/{task.id}/publish"
         payload = selection.model_dump(mode="json")
+        response = http.post(url, json=payload)
+        self.assertEqual(response.status_code, 200, response.text)
+        for upload in response.json()["uploads"]:
+            data = (self.source / upload["path"]).read_bytes()
+            put = httpx.put(upload["url"], content=data, headers={
+                "If-None-Match": "*", "x-amz-checksum-sha256": base64.b64encode(hashlib.sha256(data).digest()).decode(),
+            })
+            self.assertEqual(put.status_code, 200, put.text)
         response = http.post(url, json=payload)
         self.assertEqual(response.status_code, 200, response.text)
         result = response.json()
@@ -584,7 +644,11 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
             documents = manifests(
                 release, promoted, defaults.policy, binding, name="iris", namespace="serving", limits=CaptureLimits()
             )
-            self.assertEqual(documents[1]["spec"]["initContainers"][0]["image"], defaults.policy.image)
+            self.assertEqual(len(documents), 1)
+            pod = documents[0]["spec"]
+            self.assertFalse(pod.get("initContainers"))
+            self.assertEqual([server["image"] for server in pod["containers"]], [reference.image])
+            self.assertEqual(pod["containers"][0]["args"][0], "--model-repository=" + release.spec.repository.uri.rstrip("/"))
             self.assertEqual(release.spec.resources_per_replica, reference.startup.resources_per_replica)
             replacement_image = reference.image.split("@")[0] + "@" + digest("new-serving-image")
             with patch("app.repositories.builds.validation_images", return_value=[replacement_image]):
@@ -601,12 +665,11 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
         else:
             self.assertEqual(release.spec.models, manifest.startup.models)
         self.assertTrue(release.spec.repository.uri.startswith(f"s3://{destination_bucket}/production/models/"))
-        if multipart:
+        if check_versions:
             prefix = urlsplit(release.spec.repository.uri).path.strip("/") + "/"
             weight_key = prefix + "iris/1/model.onnx"
             versions = client.list_object_versions(Bucket=destination_bucket, Prefix=weight_key)["Versions"]
             self.assertEqual(len(versions), 1)
-            self.assertEqual(versions[0]["ETag"].strip('"').split("-")[-1], "2")
             with client.get_object(Bucket=destination_bucket, Key=weight_key)["Body"] as body:
                 self.assertEqual(body.read(), (self.source / "iris/1/model.onnx").read_bytes())
         events = task_records.events(self.session, task.id, 10, 0)

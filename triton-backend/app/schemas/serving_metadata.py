@@ -166,6 +166,7 @@ class NotTested(Contract):
 
 
 class ReleaseSpec(Contract):
+    repository_access: Literal["direct-s3"] | None = Field(default=None, exclude_if=lambda value: value is None)
     image: Image
     repository: Repository
     models: tuple[StartupModel, ...] = Field(min_length=1, max_length=100)

@@ -38,7 +38,7 @@ test("workspace publishes a single model or a repository directly over HTTPS", a
     const body = JSON.parse(Buffer.concat(chunks));
     manifests.push({route: req.url, body});
     res.end(JSON.stringify(req.url.endsWith("/folder-uploads") ? {ca_pem: ca,
-      uploads: body.files.map(file => ({path: file.path, url: `https://127.0.0.1:${s3.address().port}/${file.path}`}))}
+      uploads: body.files.map(file => ({...file, url: `https://127.0.0.1:${s3.address().port}/${file.path}`}))}
       : {release_link: "s3://releases/iris.json"}));
   });
   await new Promise(resolve => control.listen(0, "127.0.0.1", resolve));

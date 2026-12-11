@@ -113,10 +113,10 @@ class TaskWorkspaceTests(HandoffFixture, unittest.TestCase):
         backend = self.enterContext(patch.object(conversion_exports, "storage"))
         provider = MagicMock()
         provider.get_bucket_versioning.return_value = {"Status": "Enabled"}
-        provider.get_object.side_effect = lambda **args: {
+        provider.head_object.side_effect = lambda **args: {
             "VersionId": args["VersionId"],
             "ContentLength": 5,
-            "Body": SimpleNamespace(iter_chunks=lambda **_: [b"model"], close=lambda: None),
+            "ChecksumSHA256": base64.b64encode(hashlib.sha256(b"model").digest()).decode(),
         }
         backend.return_value.__enter__.return_value = conversion_exports.ContextStore(provider, "models")
         return backend

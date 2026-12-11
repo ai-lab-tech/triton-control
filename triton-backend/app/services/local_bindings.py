@@ -297,7 +297,7 @@ def _admit(
     ):
         raise ForbiddenError("Model repository is outside the local storage binding")
     _registry_scope(credentials["registry-pull"], release.spec.image)
-    if release.spec.repository.materializer_image:
+    if release.spec.repository_access != "direct-s3" and release.spec.repository.materializer_image:
         _registry_scope(credentials["registry-pull"], release.spec.repository.materializer_image)
     result = AdmissionResult(
         policy_revision=revision,

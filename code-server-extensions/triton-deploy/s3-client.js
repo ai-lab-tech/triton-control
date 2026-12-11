@@ -272,6 +272,7 @@ async function upload(profile, key, file, { signal, onBytes, etag, metadata = {}
   signal?.throwIfAborted();
   const headers = {
     ...metadata,
+    ...(versionReceipt ? {"x-amz-checksum-sha256": Buffer.from(sha256, "hex").toString("base64")} : {}),
     "content-length": String(stat.size),
     ...(etag ? { "if-match": etag } : overwrite ? {} : { "if-none-match": "*" }),
   };

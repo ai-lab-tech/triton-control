@@ -25,7 +25,7 @@ from app.services.materialization.kubernetes import manifests
 from app.services.materialization.normalization import MaterializationError
 from app.services.materialization.s3 import VersionedS3
 from app.services.publication.cli import main
-from app.services.publication.models import _upload
+from app.services.publication.models import _upload, model_prefix, promote_models
 from app.services.publication.service import publish
 from app.services.publication.storage import S3Store, checksum
 from app.services.serving_metadata import load_metadata
@@ -201,6 +201,19 @@ class PublicationTest(unittest.TestCase):
         self.client.put_object(Bucket=bucket, Key=prefix + "/" + path, Body=bytes(len(self.weights)))
         with self.assertRaisesRegex(MaterializationError, "content differs"):
             reader.download(plan, self.root / "changed", LIMITS)
+
+    def test_direct_release_rejects_replaced_destination_version(self):
+        plan = MaterializationPlan.model_validate_json((self.root / "plan.json").read_bytes())
+        entry, = plan.source_inventory.files
+        prefix = model_prefix("published", plan)
+        location = {"Bucket": self.destination, "Key": prefix + "/" + entry.path}
+        version = self.client.put_object(**location, Body=self.weights)["VersionId"]
+        self.client.put_object(**location, Body=b"later destination version")
+        plan = plan.model_copy(update={"objects": (plan.objects[0].model_copy(update={"version_id": version}),)})
+
+        with self.assertRaisesRegex(ValueError, "version differs"):
+            promote_models(self.client, f"s3://{self.destination}/{prefix}", self.destination,
+                           "published", plan, LIMITS, source_client=self.client)
 
     def test_missing_materializer_fails_before_model_transfer(self):
         release = json.loads((self.root / "release.json").read_bytes())

@@ -184,6 +184,14 @@ def workspace_validation_options(task_id: UUID, session: Session = Depends(get_s
     return workspace_validation.overview(session, claims, task_id, manual_test=manual_test)
 
 
+@router.put("/{task_id}/workspace-validation")
+@translate_app_errors
+def select_model_resources(task_id: UUID, selection: workspace_validation.ResourceSelection,
+                           session: Session = Depends(get_session),
+                           claims: dict[str, Any] = Depends(get_claims)) -> dict[str, str]:
+    return workspace_validation.select_resources(session, claims, task_id, selection)
+
+
 @router.post("/{task_id}/workspace-validation", status_code=202, response_model=OperationResponse)
 @translate_app_errors
 def validate_workspace_model(task_id: UUID, selection: workspace_validation.Selection, response: Response,

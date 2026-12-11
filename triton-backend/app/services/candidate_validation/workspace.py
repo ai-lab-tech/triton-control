@@ -79,11 +79,60 @@ class Option:
     candidate: str
     manifest: ValidationManifest
     inputs: Inputs
+    base_manifest: ValidationManifest | None = None
 
 
 class Selection(BaseModel):
     model_config = ConfigDict(extra="forbid")
     identity: Digest
+
+
+class ResourceSelection(Selection):
+    resources: Resources
+
+
+def apply_resources(manifest: ValidationManifest, resources: Resources) -> ValidationManifest:
+    targets = manifest.supported_targets
+    if resources.gpu_count and any(not target.gpu_model for target in targets):
+        raise ConflictError("Select a GPU validation profile to test this model with GPUs.")
+    updated = []
+    for target in targets:
+        changes: dict[str, Any] = {"gpu_count": resources.gpu_count}
+        if not resources.gpu_count:
+            changes.update(gpu_model=None, driver_version=None, cuda_version=None)
+        updated.append(target.model_copy(update=changes))
+    startup = manifest.startup.model_copy(update={"resources_per_replica": resources})
+    configuration = startup.configuration.model_copy(update={
+        "digest": digest(startup.model_dump(mode="json", by_alias=True, exclude={"configuration"})),
+    })
+    return manifest.model_copy(update={
+        "startup": startup.model_copy(update={"configuration": configuration}), "supported_targets": tuple(updated),
+    })
+
+
+def select_resources(
+    session: Session, claims: dict[str, Any], task: UUID, selection: ResourceSelection
+) -> dict[str, str]:
+    task_scope(claims, task)
+    row = preparation.get(session, task, lock=True)
+    actor = require_user_entity(session, claims)
+    service.authorize(session, actor, operations.VALIDATION_KIND, str(task), "submit")
+    options, _ = choices(session, claims, task)
+    option = options.get(selection.identity)
+    if not option:
+        raise ConflictError("The validation profile changed. Select the model again.")
+    if selection.resources == option.manifest.startup.resources_per_replica:
+        return {"identity": selection.identity}
+    # Apply changes to the original hardware profile, including when restoring GPU resources.
+    base = option.base_manifest or option.manifest
+    manifest = apply_resources(base, selection.resources)
+    row.revision += 1
+    preparation.add_event(session, row, actor.id or 0, "model_resources_selected", {
+        "base": document_digest(base), "resources": selection.resources.model_dump(mode="json", by_alias=True),
+    })
+    session.add(row)
+    session.commit()
+    return {"identity": document_digest(manifest)}
 
 
 def resolve(imported: ImportedCandidate, inputs: Inputs, evaluation: Evaluation) -> ValidationManifest | None:
@@ -156,6 +205,7 @@ def available(session: Session, task: UUID, binding: Any) -> tuple[dict[str, Opt
             images = task_images(session, task)
         stale_evaluation = False
         current_evaluation = False
+        overrides = preparation.model_resources(session, task)
         for row in reversed(rows):
             imported = ImportedCandidate.model_validate(row.result)
             inputs = defaults.for_candidate(imported) if defaults else scoped
@@ -252,8 +302,12 @@ def available(session: Session, task: UUID, binding: Any) -> tuple[dict[str, Opt
                 for image in [evaluation.image] if evaluation.image else images:
                     manifest = resolve(imported, inputs, evaluation.model_copy(update={"image": image}))
                     if manifest:
+                        base = manifest
+                        override = overrides.get(document_digest(base))
+                        if override:
+                            manifest = apply_resources(base, Resources.model_validate(override))
                         options[document_digest(manifest)] = Option(
-                            evaluation.label, imported.candidate_digest, manifest, inputs
+                            evaluation.label, imported.candidate_digest, manifest, inputs, base
                         )
     except (ValidationError, ValueError, KeyError):
         return {}, [*missing, "The retained validation inputs are incomplete or inconsistent."]
