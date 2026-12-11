@@ -81,7 +81,8 @@ def missing(error: ClientError) -> bool:
 
 
 class S3Store(MetadataStore):
-    def __init__(self, client: Any, bucket: str, prefix: str) -> None:
+    def __init__(self, client: Any, bucket: str, prefix: str, *, require_versions: bool = True) -> None:
+        self.require_versions = require_versions
         self.client, self.bucket = client, bucket
         self.prefix = prefix.rstrip("/") + "/" if prefix else ""
 
@@ -102,8 +103,8 @@ class S3Store(MetadataStore):
             return
         written = self.client.put_object(**location, Body=data, **condition)
         version = written.get("VersionId")
-        if not version or version == "null":
+        if self.require_versions and (not version or version == "null"):
             raise ValueError("Publication requires S3 versioning")
-        with self.client.get_object(**location, VersionId=version)["Body"] as stream:
+        with self.client.get_object(**location, **({"VersionId": version} if version else {}))["Body"] as stream:
             if stream.read(len(data) + 1) != data:
                 raise ValueError("Published metadata verification failed")

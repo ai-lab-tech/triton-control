@@ -47,11 +47,13 @@ class VersionedS3:
             if entry.size > limits.max_file_bytes:
                 raise MaterializationError("Object exceeds file budget")
             response = self.client.get_object(
-                Bucket=self.bucket, Key=self.prefix + reference.path, VersionId=reference.version_id
+                Bucket=self.bucket, Key=self.prefix + reference.path,
+                **({"VersionId": reference.version_id} if reference.version_id else {}),
             )
             body = response["Body"]
             try:
-                if response.get("VersionId") != reference.version_id or response.get("ContentLength") != entry.size:
+                wrong_version = reference.version_id is not None and response.get("VersionId") != reference.version_id
+                if wrong_version or response.get("ContentLength") != entry.size:
                     raise MaterializationError("Object version or size differs from manifest")
                 target = destination / reference.path
                 target.parent.mkdir(parents=True, exist_ok=True)

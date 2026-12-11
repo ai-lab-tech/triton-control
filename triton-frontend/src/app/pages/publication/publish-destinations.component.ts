@@ -64,6 +64,7 @@ export class PublishDestinationsComponent implements OnInit {
 
   private blank(): DestinationInput {
     return {
+      require_s3_versioning: true,
       name: "",
       team_id: this.team() ?? "",
       model_connection: "",
@@ -100,6 +101,7 @@ export class PublishDestinationsComponent implements OnInit {
   async edit(item?: Destination) {
     this.editingId = item?.id ?? "";
     this.form = item ? { ...item, models: { ...item.models } } : this.blank();
+    this.form.require_s3_versioning ??= true;
     this.form.team_id ||= this.teams()[0]?.id ?? "";
     this.metadataId =
       item && item.metadata_connection !== item.model_connection ? item.metadata_connection : "";
@@ -195,6 +197,7 @@ export class PublishDestinationsComponent implements OnInit {
       team_id,
       model_connection,
       models,
+      require_s3_versioning: this.form.require_s3_versioning ?? true,
       target_name: this.form.target_name?.trim() || null,
       metadata_connection: this.metadataId || model_connection,
       metadata: s3
