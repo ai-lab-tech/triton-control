@@ -610,7 +610,7 @@ for (const action of ["Saved destination", "Change destination", "Validate first
     t.after(() => new Promise(resolve => server.close(resolve)));
     workspaceEnvironment(t, `http://127.0.0.1:${server.address().port}/api/development/workspace-s3-profiles/dev/task`);
     t.mock.method(fs, "readFile", async () => JSON.stringify({task_id: task}));
-    const vscode = {commands: {async executeCommand(command) { assert.equal(command, "tritonControl.saveConvertedModel"); return "current"; }, registerCommand(name, fn) { commands.set(name, fn); return {dispose() {}}; }},
+    const vscode = {commands: {async executeCommand(command) { assert.equal(command, "tritonControl.saveConvertedModel"); return action === "Other folder" ? "other-candidate" : "current"; }, registerCommand(name, fn) { commands.set(name, fn); return {dispose() {}}; }},
       ProgressLocation: {Notification: 1}, env: {clipboard: {writeText: text => copied.push(text)}},
       window: {createOutputChannel: () => ({dispose() {}, appendLine() {}}), showErrorMessage: assert.fail,
         showQuickPick: async choices => !action ? undefined : choices.find(choice => choice.id === otherDestination) || choices[0],

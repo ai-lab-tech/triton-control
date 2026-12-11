@@ -22,6 +22,8 @@ from app.db.database import get_session
 from app.db.entities import CodeServerEntity, S3ProfileEntity, TaskWorkspaceEntity
 from app.exceptions import BadRequestError, ConflictError, ForbiddenError, ServiceUnavailableError, UnauthorizedError
 from app.repositories import task_workspaces as repository
+from app.schemas.handoffs import EvaluationUpdate
+from app.services import handoffs
 from app.schemas.development import CreateCodeServerRequest
 from app.schemas.preparation import ReasonRequest, TaskRevision
 from app.schemas.task_workspaces import OpenTaskWorkspace
@@ -269,6 +271,21 @@ class TaskWorkspaceTests(HandoffFixture, unittest.TestCase):
         self.assertIsNotNone(association)
         assert association is not None
         self.assertEqual([item["role"] for item in association.inputs["files"]], ["source"])
+        self.apply.assert_called_once()
+
+    def test_reopen_after_first_test_data_preserves_workspace(self):
+        self.allow_untested_handoffs()
+        receipt = self.submit(self.request(revision="late-tests"))
+        self.task = self.claim(receipt.task)
+        workspace = self.open()
+        update = EvaluationUpdate.model_validate({
+            "expected_revision": preparation.get_task(self.session, self.engineer, self.task.id).revision,
+            "dataset": {"profile_id": 1, "path": "tests"}, "baseline": {"profile_id": 1, "path": "answers"},
+            "acceptance_criteria": "accuracy >= 0.9",
+        })
+        with patch.object(handoff_sources, "resolve", side_effect=self.resolved):
+            handoffs.update_evaluation(self.session, self.submitter, receipt.id, update)
+        self.assertEqual(self.open().workspace.id, workspace.workspace.id)
         self.apply.assert_called_once()
 
     def authenticated_workspace(self):

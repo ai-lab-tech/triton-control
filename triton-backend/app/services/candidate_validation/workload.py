@@ -3,7 +3,7 @@
 import re
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.canonical import canonical_bytes
 from app.schemas.materialization import MaterializationPlan, MaterializerPolicy, StorageBinding
@@ -18,6 +18,7 @@ class Inputs(BaseModel):
     """Operator-controlled, task-specific source bindings; never accepted in the operation payload."""
 
     model_config = ConfigDict(extra="forbid")
+    handoff_input_bytes: int = Field(default=0, ge=0, le=8192 * 1024**3)
     evaluation_keys: dict[Literal["dataset", "expected"], str] | None = None
     evaluator: EvaluatorIdentity
     claim: Name
@@ -40,7 +41,10 @@ for argument in sys.argv[1:]:
     keys = json.loads(os.environ.get("HANDOFF_KEYS", "{}"))
     if name in keys:
         import boto3
+        from botocore.config import Config
         storage = boto3.client("s3", endpoint_url=os.environ.get("HANDOFF_ENDPOINT"),
+                               config=Config(connect_timeout=5, read_timeout=30, retries={"max_attempts": 2},
+                                             s3={"addressing_style": "path"}),
                                verify=os.environ.get("HANDOFF_CA") or True)
         src = storage.get_object(Bucket=os.environ["HANDOFF_BUCKET"], Key=keys[name])["Body"]
     else:
@@ -48,7 +52,7 @@ for argument in sys.argv[1:]:
     with closing(src), dest.open("wb") as out:
         while chunk := src.read(1024 * 1024):
             total += len(chunk)
-            if total > 10 * 1024**3:
+            if total > int(os.environ["VERIFIED_BYTES"]):
                 sys.exit("validation input budget exceeded")
             checksum.update(chunk)
             out.write(chunk)
@@ -120,8 +124,10 @@ def render(
         for key, ref in artifacts.items() if key not in (inputs.evaluation_keys or {})
     ]
     resources = {"requests": {"cpu": "100m", "memory": "128Mi"}, "limits": {"cpu": "1", "memory": "1Gi"}}
+    verified_bytes = 10 * 1024**3 + inputs.handoff_input_bytes
     stage: dict[str, Any] = {
         "name": "verify-inputs",
+        "env": [{"name": "VERIFIED_BYTES", "value": str(verified_bytes)}],
         "image": inputs.policy.image,
         "command": ["python", "-I", "-c", STAGE],
         "args": [key + "=" + ref.digest.split(":")[1] for key, ref in artifacts.items()],
@@ -135,7 +141,7 @@ def render(
     }
     if inputs.evaluation_keys:
         helper = spec["initContainers"][0]
-        stage["env"] = [*helper["env"],
+        stage["env"] += [*helper["env"],
                         {"name": "HANDOFF_KEYS", "value": canonical_bytes(inputs.evaluation_keys).decode()},
                         {"name": "HANDOFF_BUCKET", "value": inputs.storage.bucket}]
         if inputs.storage.endpoint:
@@ -147,7 +153,7 @@ def render(
     spec["volumes"].extend(
         [
             {"name": "inputs", "persistentVolumeClaim": {"claimName": inputs.claim, "readOnly": True}},
-            {"name": "verified", "emptyDir": {"sizeLimit": "10Gi"}},
+            {"name": "verified", "emptyDir": {"sizeLimit": str(verified_bytes)}},
         ]
     )
     spec["containers"] = [

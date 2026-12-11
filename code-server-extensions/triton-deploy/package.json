@@ -278,12 +278,12 @@
       "explorer/context": [
         {
           "command": "tritonControl.validateModel",
-          "when": "tritonControl.taskWorkspace && explorerResourceIsFolder && (resourceScheme == file || resourceScheme == vscode-remote) && resourcePath =~ /^\\/workspace\\/conversion\\/[^\\/]+$/",
+          "when": "tritonControl.taskWorkspace && explorerResourceIsFolder && (resourceScheme == file || resourceScheme == vscode-remote) && resourcePath =~ /^\\/workspace\\/conversion\\/[^\\/]+(?:\\/[^\\/]+)?$/",
           "group": "navigation@91"
         },
         {
           "command": "tritonControl.publishModel",
-          "when": "tritonControl.taskWorkspace && explorerResourceIsFolder && (resourceScheme == file || resourceScheme == vscode-remote) && resourcePath =~ /^\\/workspace\\/conversion\\/[^\\/]+$/",
+          "when": "tritonControl.taskWorkspace && explorerResourceIsFolder && (resourceScheme == file || resourceScheme == vscode-remote) && resourcePath =~ /^\\/workspace\\/conversion\\/[^\\/]+(?:\\/[^\\/]+)?$/",
           "group": "navigation@92"
         },
         {

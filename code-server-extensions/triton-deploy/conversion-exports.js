@@ -9,6 +9,16 @@ const { planUpload } = require("./s3-files");
 
 const conversionRoot = "/workspace/conversion";
 
+async function matchesReceipt(files, prefix, receipt) {
+  if (files.length !== receipt.objects.length) return false;
+  const objects = new Map(receipt.objects.map(obj => [obj.key, obj]));
+  for (const file of files) {
+    const obj = objects.get(receipt.prefix + "/" + file.key.slice(prefix.length));
+    if (!obj || obj.size !== file.size || obj.sha256 !== await s3.hashFile(file.file)) return false;
+  }
+  return true;
+}
+
 function registerConversionExports(command, { getProfile, listProfiles }) {
   command("tritonControl.restoreConvertedModel", async () => {
     if (!vscode.workspace.isTrusted) throw new Error("Trust the assigned task workspace first.");
@@ -85,6 +95,23 @@ function registerConversionExports(command, { getProfile, listProfiles }) {
       const send = (suffix, body) => profileApi.requestJson(connection.endpoint, route + suffix,
         { token: connection.token, timeoutMs: (task.download_timeout_seconds + 30) * 1000,
           failureHint: "Check task history and the S3 profile before retrying the export.", body });
+      const version = process.env.NVIDIA_TRITON_SERVER_VERSION;
+      const capture = id => send("/" + id + "/candidate" +
+        (version ? "?runtime_version=" + encodeURIComponent(version) : ""), {});
+      if (captureCandidate === true) {
+        const get = suffix => profileApi.requestJson(connection.endpoint, route + suffix,
+          {token: connection.token, maxResponseBytes: 64 * 1024 * 1024});
+        const headers = await get("");
+        for (const header of headers) {
+          if (header.directory !== selection.directory || header.bucket !== profile.bucket) continue;
+          const receipt = await get("/" + header.export_id);
+          if (receipt.profile_id !== profile.id || receipt.endpoint !== profile.endpoint ||
+              receipt.namespace + "/" + receipt.workspace !== connection.workload ||
+              receipt.prefix !== prefix.slice(0, -exportId.length - 1) + header.export_id) continue;
+          if (await matchesReceipt(files, prefix, receipt)) return (await capture(header.export_id)).candidate_digest;
+          break;
+        }
+      }
       await send("/started", selection);
       try {
         await s3.requireVersioning(profile);
@@ -99,7 +126,7 @@ function registerConversionExports(command, { getProfile, listProfiles }) {
         throw error;
       }
       if (captureCandidate === true) {
-        const captured = await send("/" + exportId + "/candidate", {});
+        const captured = await capture(exportId);
         return captured.candidate_digest;
       }
       vscode.window.showInformationMessage("Saved conversion verified and recorded in task history.");

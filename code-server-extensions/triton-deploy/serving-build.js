@@ -273,7 +273,7 @@ function registerServingBuild(context, vscode) {
       ...choice, manifest: {image: choice.image, startup: {models: choice.models}},
     })) : validation.choices;
     const matching = captured
-      ? available.filter(choice => choice.candidateDigest === captured && (!folder || choice.manifest.startup.models.some(model => model.name === folder)))
+      ? available.filter(choice => choice.candidateDigest === captured)
       : available;
     const choices = builtImage ? matching.filter(choice => choice.manifest.image === builtImage) : matching;
     if (folder && available.length && !choices.length) {

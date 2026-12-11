@@ -134,7 +134,7 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
         for path in self.source.rglob("*"):
             if path.is_file():
                 data = path.read_bytes()
-                key = prefix + "/" + path.relative_to(self.source).as_posix()
+                key = prefix + "/repo/" + path.relative_to(self.source).as_posix()
                 version = client.put_object(Bucket=bucket, Key=key, Body=data)["VersionId"]
                 objects.append(
                     {"key": key, "version_id": version, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
@@ -142,7 +142,7 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
         saved = {
             "workspace": "ws",
             "namespace": "dev",
-            "directory": "iris",
+            "directory": "restored/repo",
             "profile_id": profile.id,
             "prefix": prefix,
             "endpoint": ENDPOINT,
@@ -153,7 +153,7 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
             patch.object(
                 conversion_exports,
                 "_workspace_task",
-                return_value=(SimpleNamespace(owner_user_id=2, image="registry/triton:26.06-py3"), task.id),
+                return_value=(SimpleNamespace(owner_user_id=2, image="registry/custom-with-long-name-for-workspace@sha256:" + "f" * 64), task.id),
             )
         )
         self.enterContext(patch.object(conversion_exports, "saved_receipt", return_value=saved))
@@ -180,9 +180,9 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
         )
         export_id = uuid4()
         self.assertEqual(untested.choices(self.session, task.id), ({}, "select_model"))
-        first = capture(self.session, "dev", "ws", "token", export_id)
+        first = capture(self.session, "dev", "ws", "token", export_id, "26.06")
         self.assertEqual(untested.choices(self.session, task.id), ({}, "build_image"))
-        self.assertEqual(first, capture(self.session, "dev", "ws", "token", export_id))
+        self.assertEqual(first, capture(self.session, "dev", "ws", "token", export_id, "26.06"))
         options, missing = available(self.session, task.id, binding)
         self.assertFalse(missing)
         selected = next(iter(options.values()))
@@ -194,7 +194,7 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
         client.put_object(Bucket=bucket, Key="answers", Body=b"changed answers")
         update()
         self.assertFalse(available(self.session, task.id, binding)[0])
-        second = capture(self.session, "dev", "ws", "token", export_id)
+        second = capture(self.session, "dev", "ws", "token", export_id, "26.06")
         self.assertNotEqual(first, second)
         self.assertTrue(set(options).isdisjoint(available(self.session, task.id, binding)[0]))
 

@@ -9,7 +9,7 @@ from sqlmodel import Session
 
 from app.core.canonical import digest
 from app.core.identity import claims_from_user
-from app.exceptions import ConflictError, ForbiddenError
+from app.exceptions import ConflictError, ForbiddenError, UnprocessableEntityError
 from app.repositories import candidate_imports, handoffs, preparation, s3_profiles, users
 from app.schemas.candidate_import import PreparedImportRequest
 from app.schemas.handoffs import ResolvedInput
@@ -20,6 +20,7 @@ from app.services.candidates.artifacts import CapturedSource, CaptureLimits, S3A
 from app.services.candidates.importer import import_repository
 from app.services.handoffs import evaluation_signature
 from app.services.preparation_settings import effective
+from app.services.triton.config import _map_triton_version_to_release_branch
 
 
 class ExportSource(S3Source):
@@ -37,11 +38,12 @@ class ExportSource(S3Source):
         return result
 
 
-def capture(session: Session, namespace: str, name: str, token: str, export_id: UUID) -> dict[str, str]:
+def capture(session: Session, namespace: str, name: str, token: str, export_id: UUID,
+            runtime_version: str | None = None) -> dict[str, str]:
     workspace, task_id = conversion_exports._workspace_task(session, namespace, name, token)
     receipt = conversion_exports.saved_receipt(session, namespace, name, token, export_id)
-    if receipt["workspace"] != name or receipt["namespace"] != namespace or "/" in receipt["directory"]:
-        raise ConflictError("Choose a model folder directly under Conversion.")
+    if receipt["workspace"] != name or receipt["namespace"] != namespace:
+        raise ConflictError("Choose a model saved in this workspace.")
     profile = s3_profiles.get(session, receipt["profile_id"])
     actor = users.find_by_id(session, workspace.owner_user_id)
     if not profile or profile.publication_only or not actor or not actor.is_active:
@@ -52,6 +54,13 @@ def capture(session: Session, namespace: str, name: str, token: str, export_id: 
         raise ForbiddenError("Only the assigned engineer can prepare this model")
     revision = task.revision
     prefix = receipt["prefix"] + "/"
+    wrapper = receipt["directory"].rsplit("/", 1)[-1] if receipt["directory"] != "." else "conversion"
+    if not any(o["key"] == prefix + wrapper + "/config.pbtxt" for o in receipt["objects"]):
+        prefix += wrapper + "/"
+    tag = workspace.image.split("@", 1)[0].rsplit("/", 1)[-1].partition(":")[2]
+    schema = _map_triton_version_to_release_branch(tag) or _map_triton_version_to_release_branch(runtime_version)
+    if not schema:
+        raise UnprocessableEntityError("Use a workspace image with a Triton release tag or NVIDIA_TRITON_SERVER_VERSION.")
     objects = {
         o["key"][len(prefix) :]: (o["size"], "sha256:" + o["sha256"], o["version_id"]) for o in receipt["objects"]
     }
@@ -70,6 +79,7 @@ def capture(session: Session, namespace: str, name: str, token: str, export_id: 
             profile.id,
             receipt["endpoint"],
             receipt["bucket"],
+            schema,
             evaluation,
             {path: value[:2] for path, value in objects.items()},
         ]
@@ -79,7 +89,7 @@ def capture(session: Session, namespace: str, name: str, token: str, export_id: 
         if not isinstance(store, ContextStore):
             raise ConflictError("A versioned workspace storage profile is required")
         root = "/".join(filter(None, (profile.prefix.strip("/"), "candidate-imports")))
-        source = ExportSource(store.client, store.bucket, receipt["prefix"], require_versioning=True)
+        source = ExportSource(store.client, store.bucket, prefix.rstrip("/"), require_versioning=True)
         source.expected = objects
         source.evaluation = evaluation
         existing = candidate_imports.find(session, installation, record)
@@ -95,7 +105,6 @@ def capture(session: Session, namespace: str, name: str, token: str, export_id: 
                     with path.open("rb") as stream:
                         store.client.upload_fileobj(stream, store.bucket, object_key)
                     evaluation[key] = object_key
-        schema = workspace.image.rsplit("/", 1)[-1].split("@", 1)[0]
         request = PreparedImportRequest(
             task_id=task_id,
             expected_task_revision=revision,

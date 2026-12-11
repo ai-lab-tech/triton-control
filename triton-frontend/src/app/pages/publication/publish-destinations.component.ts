@@ -197,7 +197,14 @@ export class PublishDestinationsComponent implements OnInit {
       !this.form.name.trim() ||
       !this.form.team_id ||
       !this.form.model_connection ||
-      !this.form.models.bucket.trim()
+      !this.form.models.bucket.trim() ||
+      !this.form.model_storage_binding?.trim() ||
+      !this.form.registry_binding?.trim() ||
+      (!!this.form.materializer_image?.trim() && (
+        !this.serving.requests.cpu.trim() || !this.serving.requests.memory.trim() ||
+        !this.serving.limits.cpu.trim() || !this.serving.limits.memory.trim() ||
+        !Number.isInteger(this.serving.gpuCount) || this.serving.gpuCount < 0
+      ))
     );
   }
 

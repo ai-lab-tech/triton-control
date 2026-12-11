@@ -153,15 +153,23 @@ def available(session: Session, task: UUID, binding: Any) -> tuple[dict[str, Opt
             configured = evaluations
             if handoff:
                 payload = handoff.payload
+                if not payload.get("dataset") or not payload.get("baseline"):
+                    missing = ["Ask the submitter to add test data and expected outputs to this handoff."]
+                    continue
                 attached = imported.source_receipt.get("evaluation", {})
                 if attached.get("signature") != evaluation_signature(payload) or not all(
                     attached.get(key) and payload.get(key) for key in ("dataset", "baseline")
                 ):
                     missing = ["Right-click the folder and choose Validate Model to use the current handoff test data."]
                     continue
-                inputs = inputs.model_copy(
-                    update={"evaluation_keys": {"dataset": attached["dataset"], "expected": attached["baseline"]}}
-                )
+                handoff_bytes = sum(payload[key]["file"]["size"] for key in ("dataset", "baseline"))
+                if handoff_bytes > effective(session).max_input_gib * 1024**3:
+                    missing = ["The handoff test data exceed the configured preparation limit."]
+                    continue
+                inputs = inputs.model_copy(update={
+                    "handoff_input_bytes": handoff_bytes,
+                    "evaluation_keys": {"dataset": attached["dataset"], "expected": attached["baseline"]},
+                })
                 configured = []
                 for evaluation in evaluations:
                     words = passing_criterion(payload["request"].get("acceptance_criteria"))
