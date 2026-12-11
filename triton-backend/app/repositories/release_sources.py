@@ -22,7 +22,7 @@ def registrations(session: Session) -> dict[str, ReleaseSourceEntity]:
 
 
 def get(session: Session, name: str) -> ReleaseSourceEntity | None:
-    return session.get(ReleaseSourceEntity, name)
+    return session.get(ReleaseSourceEntity, name, populate_existing=True)
 
 
 def record(

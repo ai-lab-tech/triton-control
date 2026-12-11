@@ -5,11 +5,13 @@ import json
 import os
 import unittest
 from contextlib import closing
+from io import BytesIO
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
+from sqlalchemy import event
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine
 
@@ -22,7 +24,9 @@ from app.exceptions import BadRequestError, ConflictError, ForbiddenError
 from app.main import app
 from app.schemas.local_bindings import AdmissionRequest, BindingPolicy, GitCredential, PolicyUpdate, RegistryCredential
 from app.services import local_bindings as service
+from app.services import release_sources
 from app.services.lineage import digest
+from app.services.release_reader import read_release
 
 FIXTURES = Path(__file__).resolve().parents[2] / "contracts/serving/v1alpha1/fixtures"
 
@@ -146,6 +150,45 @@ class LocalBindingTests(unittest.TestCase):
     def test_default_denies_without_policy(self):
         with self.assertRaises(ForbiddenError):
             self.admit()
+
+    def test_registered_source_reader_uses_member_grant_without_database_writes(self):
+        # Arrange
+        self.configure()
+        source = self.request().source
+        release_sources.save_source(self.session, self.admin_claims, source.metadata.name, source)
+        objects = {
+            "targets/production.json": fixture("target"),
+            "targets/release-manual.json": fixture("release-manual"),
+        }
+        client = Mock()
+
+        def fetch(*, Bucket, Key):
+            self.assertEqual(Bucket, self.profiles[0].bucket)
+            data = json.dumps(objects[Key]).encode()
+            return {"ContentLength": len(data), "Body": BytesIO(data)}
+
+        client.get_object.side_effect = fetch
+        statements = []
+
+        def observe(conn, cursor, statement, params, context, many):
+            statements.append(statement.lstrip().split()[0].upper())
+
+        event.listen(self.engine, "before_cursor_execute", observe)
+        self.addCleanup(event.remove, self.engine, "before_cursor_execute", observe)
+
+        # Act
+        with patch("app.services.storage.s3_client.boto3.client", return_value=client) as factory:
+            snapshot = read_release(self.session, self.claims, source.metadata.name)
+            with self.assertRaises(ForbiddenError):
+                read_release(self.session, {"email": self.viewer.email}, source.metadata.name)
+
+        # Assert
+        self.assertEqual(snapshot.target.metadata.name, "toy-production")
+        self.assertEqual(snapshot.release_object.path, "targets/release-manual.json")
+        self.assertEqual(client.get_object.call_count, 2)
+        factory.assert_called_once()
+        self.assertEqual(factory.call_args.kwargs["endpoint_url"], self.profiles[0].endpoint)
+        self.assertEqual(set(statements), {"SELECT"})
 
     def test_allowed_admission_is_safe_and_uses_exact_release_identity(self):
         self.configure()
