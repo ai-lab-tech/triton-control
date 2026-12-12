@@ -123,15 +123,19 @@ class Choices(Contract):
     can_manage: bool
 
 
-class FolderPublish(Contract):
+class FolderPreflight(Contract):
     serving_resources: Resources | None = None
     destination_revision: Digest
     image: Image
     runtime_version: str | None = Field(default=None, max_length=128)
+
+
+class FolderPublish(FolderPreflight):
     files: list[FileEntry] = Field(min_length=1, max_length=10000)
 
 
 class WorkspacePublish(Contract):
+    transfer_from_candidate: bool = False
     serving_resources: Resources | None = None
     identity: Digest
     attempt: str | None = Field(default=None, min_length=1, max_length=64)
@@ -151,3 +155,36 @@ class PublicationPlan(Contract):
     destination: Destination
     model_writer: WriterConnection
     metadata_writer: WriterConnection
+
+class ProductionImage(Contract):
+    image: Image
+    label: str
+    source: Literal["Workspace", "Task build"]
+
+
+class PublicationResult(Contract):
+    request: Digest
+    release_link: str
+    validation: str
+    destination: str
+    version: str
+
+
+class MultipartUpload(Contract):
+    part_size: int
+    part_urls: list[str]
+    complete_url: str
+    abort_url: str
+
+
+class SingleFileUpload(FileEntry):
+    url: str
+
+
+class MultipartFileUpload(FileEntry):
+    multipart: MultipartUpload
+
+
+class PreparedUploads(Contract):
+    uploads: list[SingleFileUpload | MultipartFileUpload]
+    ca_pem: str

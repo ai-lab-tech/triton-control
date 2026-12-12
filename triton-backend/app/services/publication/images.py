@@ -13,6 +13,7 @@ from sqlmodel import Session
 from urllib3.exceptions import HTTPError
 
 from app.repositories import builds, developments, task_workspaces
+from app.schemas.publish_destinations import ProductionImage
 from app.services.kubernetes_client import api_client
 from app.services.snapshots.runtime import actual_image
 
@@ -83,3 +84,12 @@ def task_images(session: Session, task: UUID) -> list[str]:
     images = builds.validation_images(session, str(task))
     runtime = workspace_runtime(session, task)
     return list(dict.fromkeys([runtime[1], *images])) if runtime else images
+
+
+def production_images(session: Session, task: UUID) -> list[ProductionImage]:
+    runtime = workspace_runtime(session, task)
+    result = [ProductionImage(image=runtime[1], label=runtime[0], source="Workspace")] if runtime else []
+    result.extend(ProductionImage(image=image, label=label, source="Task build")
+                  for image, label in builds.published_image_labels(session, str(task)).items()
+                  if not runtime or image != runtime[1])
+    return result

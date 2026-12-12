@@ -1,5 +1,6 @@
 """Publish files from the task workspace directly to the selected model repository."""
 
+import hashlib
 import time
 from contextlib import ExitStack
 from pathlib import Path
@@ -13,10 +14,11 @@ from sqlmodel import Session
 from app.core.canonical import digest, inventory_digest
 from app.exceptions import BadRequestError, ConflictError
 from app.repositories import preparation, task_workspaces
-from app.schemas.candidate_import import PreparedImportRequest
+from app.schemas.candidate_import import ModelInventory, PreparedImportRequest
 from app.schemas.lineage import InventoryV1, Origin
 from app.schemas.materialization import MaterializationPlan, ObjectVersion
-from app.schemas.publish_destinations import FolderPublish
+from app.schemas.publish_destinations import FolderPreflight, FolderPublish, PublicationPlan
+from app.schemas.serving_metadata import Resources
 from app.services import publish_destinations
 from app.services.candidates.artifacts import CaptureLimits
 from app.services.candidates.importer import capture_candidate_record
@@ -27,13 +29,12 @@ from app.services.publication.errors import publication_errors
 from app.services.publication.images import task_images
 from app.services.publication.models import destination_files, model_prefix, require_versioning
 from app.services.publication.workspace_bundle import write_bundle
-from app.services.triton.config import _map_triton_version_to_release_branch
+from app.services.triton.config import parse_triton_config_pbtxt, workspace_release_branch
 
 
-@publication_errors()
-def publish_folder(
-    session: Session, claims: dict[str, Any], task: UUID, request: FolderPublish, *, prepare: bool
-) -> dict[str, Any]:
+def _settings(
+    session: Session, claims: dict[str, Any], task: UUID, request: FolderPreflight
+) -> tuple[PublicationPlan, CaptureLimits, Resources, str]:
     plan = publish_destinations.publication_plan(session, claims, task)
     destination = plan.destination
     policy = effective(session)
@@ -49,12 +50,48 @@ def publish_folder(
     association = task_workspaces.get(session, task)
     if not association or not association.workspace_id or association.recovery_reason:
         raise ConflictError("Open the assigned task workspace before publishing.")
-    configured = association.configuration.get("image", "").split("@")[0].rsplit("/", 1)[-1].partition(":")[2]
-    schema = _map_triton_version_to_release_branch(configured) or _map_triton_version_to_release_branch(
-        request.runtime_version
-    )
+    schema = workspace_release_branch(association.configuration.get("image", ""), request.runtime_version)
     if not schema:
         raise BadRequestError("The workspace image must identify its Triton version.")
+    return plan, CaptureLimits.from_policy(policy), resources, schema
+
+
+@publication_errors()
+def preflight(session: Session, claims: dict[str, Any], task: UUID, request: FolderPreflight) -> None:
+    plan, _, _, _ = _settings(session, claims, task, request)
+    if plan.destination.require_s3_versioning:
+        with ExitStack() as stack:
+            client = workspace.s3_writer(stack, *workspace.writer(session, plan.destination.model_connection))
+            require_versioning(client, plan.destination.models.bucket)
+
+
+def checked_configs(client: Any, bucket: str, prefix: str, plan: MaterializationPlan,
+                    models: tuple[ModelInventory, ...], schema: str, limits: CaptureLimits) -> None:
+    versions = {obj.path: obj.version_id for obj in plan.objects}
+    entries = {entry.path: entry for entry in plan.source_inventory.files}
+    for model in models:
+        path = model.name + "/config.pbtxt"
+        version = versions[path]
+        response = client.get_object(Bucket=bucket, Key=prefix + "/" + path,
+                                     **({"VersionId": version} if version else {}))
+        with response["Body"] as stream:
+            content = stream.read(limits.max_config_bytes + 1)
+        if (len(content) != entries[path].size or len(content) > limits.max_config_bytes
+                or "sha256:" + hashlib.sha256(content).hexdigest() != entries[path].digest):
+            raise ConflictError(f"Production config differs from the selected file: {path}")
+        config = parse_triton_config_pbtxt(content, schema)
+        if config.name and config.name != model.name:
+            raise BadRequestError(f"Model {model.name} disagrees with its configured name")
+        if model.name + "/model.py" in entries and config.backend != "python":
+            raise BadRequestError(f"Root model.py requires the Python backend for {model.name}")
+
+
+@publication_errors()
+def publish_folder(
+    session: Session, claims: dict[str, Any], task: UUID, request: FolderPublish, *, prepare: bool
+) -> dict[str, Any]:
+    plan, limits, resources, schema = _settings(session, claims, task, request)
+    destination = plan.destination
     try:
         inventory, _ = partition(InventoryV1(files=tuple(request.files)))
         materialization = MaterializationPlan(
@@ -65,11 +102,6 @@ def publish_folder(
         )
     except ValidationError:
         raise BadRequestError("Select a Triton model folder with valid repository paths.") from None
-    limits = CaptureLimits(
-        max_bytes=policy.max_workspace_storage_gib * 1024**3,
-        max_file_bytes=policy.max_workspace_storage_gib * 1024**3,
-        deadline_seconds=policy.transfer_timeout_seconds,
-    )
     if sum(f.size for f in inventory.files) > limits.max_bytes or any(
         f.size > limits.max_file_bytes or (f.path.endswith("/config.pbtxt") and f.size > limits.max_config_bytes)
         for f in inventory.files
@@ -93,6 +125,7 @@ def publish_folder(
         if prepare:
             return {"uploads": uploads, "ca_pem": plan.model_writer.ca_pem}
         materialization = materialization.model_copy(update={"objects": tuple(objects)})
+        checked_configs(client, folder.bucket, prefix, materialization, models, schema, limits)
         record_id = inventory_digest(inventory)[7:]
         installation = "workspace-" + str(task)
         capture = PreparedImportRequest(

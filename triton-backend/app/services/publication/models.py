@@ -24,6 +24,7 @@ from app.services.materialization.s3 import VersionedS3
 from app.services.publication.errors import PublicationError
 from app.services.publication.storage import missing
 
+SINGLE_PUT_LIMIT = 5 * 1024**3
 MULTIPART_BYTES = 64 * 1024**2
 
 
@@ -43,7 +44,8 @@ def _upload_parts(client: Any, location: dict[str, str], chunks: Iterator[bytes]
     if size <= MULTIPART_BYTES:
         data = b"".join(chunks)
         _check_deadline(deadline)
-        result = client.put_object(**location, Body=data, IfNoneMatch="*")
+        checksum = base64.b64encode(hashlib.sha256(data).digest()).decode("ascii")
+        result = client.put_object(**location, Body=data, IfNoneMatch="*", ChecksumSHA256=checksum)
     else:
         upload = client.create_multipart_upload(**location)["UploadId"]
         try:
@@ -109,15 +111,54 @@ def model_prefix(prefix: str, plan: MaterializationPlan) -> str:
     return "/".join(filter(None, (prefix, "models", inventory_digest(plan.source_inventory)[7:])))
 
 
-def check_object_metadata(head: dict[str, Any], size: int, checksum: str) -> None:
-    expected = base64.b64encode(bytes.fromhex(checksum.removeprefix("sha256:"))).decode("ascii")
-    if head.get("ContentLength") != size or head.get("ChecksumSHA256") != expected:
-        raise ConflictError("Stored size or SHA-256 checksum metadata is missing or differs. Check the S3 object.")
+def check_object_metadata(client: Any, location: dict[str, str], head: dict[str, Any], entry: FileEntry,
+                          version: str | None, deadline: float) -> None:
+    if head.get("ContentLength") != entry.size:
+        raise ConflictError(f"Stored file size differs: {entry.path}")
+    checksum = head.get("ChecksumSHA256")
+    # Older stores may omit ChecksumType and return a composite digest with a part-count suffix.
+    if checksum and head.get("ChecksumType") != "COMPOSITE" and "-" not in checksum:
+        expected = base64.b64encode(bytes.fromhex(entry.digest[7:])).decode("ascii")
+        if checksum != expected:
+            raise ConflictError(f"Stored file checksum differs: {entry.path}")
+        return
+    try:
+        verify_object(client, location, entry, version, deadline)
+    except PublicationError as exc:
+        raise ConflictError(f"Stored file differs from its inventory: {entry.path}") from exc
+
+
+def _presign_upload(client: Any, location: dict[str, str], entry: FileEntry, cleanup: ExitStack) -> dict[str, Any]:
+    item: dict[str, Any] = {"path": entry.path, "size": entry.size, "digest": entry.digest}
+    if entry.size <= SINGLE_PUT_LIMIT:
+        checksum = base64.b64encode(bytes.fromhex(entry.digest[7:])).decode("ascii")
+        item["url"] = client.generate_presigned_url("put_object", Params={
+            **location, "ContentLength": entry.size, "ChecksumSHA256": checksum, "IfNoneMatch": "*",
+        }, ExpiresIn=3600)
+        return item
+
+    upload_id = client.create_multipart_upload(**location)["UploadId"]
+    params = {**location, "UploadId": upload_id}
+    cleanup.callback(client.abort_multipart_upload, **params)
+    part_size = max(MULTIPART_BYTES, (entry.size + 9999) // 10000)
+    item["multipart"] = {
+        "part_size": part_size,
+        "part_urls": [
+            client.generate_presigned_url("upload_part", Params={
+                **params, "PartNumber": number, "ContentLength": min(part_size, entry.size - start),
+            }, ExpiresIn=3600)
+            for number, start in enumerate(range(0, entry.size, part_size), start=1)
+        ],
+        "complete_url": client.generate_presigned_url(
+            "complete_multipart_upload", Params={**params, "IfNoneMatch": "*"}, ExpiresIn=3600),
+        "abort_url": client.generate_presigned_url("abort_multipart_upload", Params=params, ExpiresIn=3600),
+    }
+    return item
 
 
 def destination_files(client: Any, bucket: str, folder: str, inventory: InventoryV1, deadline: float,
                       *, prepare: bool, require_versions: bool) -> tuple[list[dict[str, Any]], list[ObjectVersion]]:
-    uploads = []
+    pending = []
     objects = []
     for entry in inventory.files:
         _check_deadline(deadline)
@@ -129,30 +170,24 @@ def destination_files(client: Any, bucket: str, folder: str, inventory: Inventor
                 raise
             if not prepare:
                 raise ConflictError(f"Missing production file: {entry.path}") from None
-            if entry.size > 5 * 1024**3:
-                raise ConflictError(f"Direct upload exceeds 5 GiB for file: {entry.path}") from None
-            checksum = base64.b64encode(bytes.fromhex(entry.digest[7:])).decode("ascii")
-            url = client.generate_presigned_url("put_object", Params={
-                **location, "ContentLength": entry.size, "ChecksumSHA256": checksum, "IfNoneMatch": "*",
-            }, ExpiresIn=3600)
-            uploads.append({"path": entry.path, "size": entry.size, "digest": entry.digest, "url": url})
+            pending.append((location, entry))
             continue
-        try:
-            check_object_metadata(head, entry.size, entry.digest)
-        except ConflictError:
-            raise ConflictError(f"Production file has a missing or different checksum or size: {entry.path}") from None
         version = head.get("VersionId")
         if version == "null":
             version = None
         if require_versions and not version:
             raise ConflictError(f"Production file is missing its version: {entry.path}")
+        check_object_metadata(client, location, head, entry, version, deadline)
         objects.append(ObjectVersion(path=entry.path, version_id=version))
+    with ExitStack() as cleanup:
+        uploads = [_presign_upload(client, location, entry, cleanup) for location, entry in pending]
+        cleanup.pop_all()
     return uploads, objects
 
 
 def published_objects(client: Any, bucket: str, prefix: str, plan: MaterializationPlan,
                       limits: CaptureLimits, require_versions: bool) -> tuple[str, MaterializationPlan]:
-    """The API can reference existing destination objects, never transfer their contents."""
+    """Resolve already uploaded objects, verifying bytes when storage lacks a full checksum."""
     check_plan(plan, limits)
     if require_versions:
         require_versioning(client, bucket)

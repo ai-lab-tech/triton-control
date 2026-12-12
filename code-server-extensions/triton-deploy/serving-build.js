@@ -2,8 +2,7 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const { isTritonRepositoryFolder } = require("./workspace-repositories");
-const folderPublication = require("./publish-folder");
+const { publishModel } = require("./publish-workflow");
 const { snapshot } = require("./build-snapshot");
 const { workspaceConnection, request, buildState, exactImage } = require("./build-client");
 const keyFor = value => crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -184,194 +183,6 @@ function registerServingBuild(context, vscode) {
     output.show(true);
     output.appendLine([plan.model_location, plan.metadata_location, plan.ref, ...plan.startup_args].filter(Boolean).join("\n"));
   }
-  async function workspaceModelFolder() {
-    const root = "/workspace/conversion";
-    let entries;
-    try { entries = await fs.readdir(root, {withFileTypes: true}); }
-    catch (error) { if (error.code === "ENOENT") return; throw error; }
-    const models = [];
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
-      const folder = path.join(root, entry.name);
-      const config = await fs.lstat(path.join(folder, "config.pbtxt")).catch(error => {
-        if (error.code !== "ENOENT") throw error;
-      });
-      if (config?.isFile() || isTritonRepositoryFolder(folder)) models.push({label: entry.name, uri: vscode.Uri.file(folder)});
-    }
-    if (models.length === 1) return models[0].uri;
-    if (models.length > 1) return (await vscode.window.showQuickPick(models, {title: "Model to publish"}))?.uri ?? null;
-  }
-  async function productionResources(defaults) {
-    const limits = defaults?.limits || {cpu: "1", memory: "1Gi"};
-    const ask = (label, value, validateInput) => vscode.window.showInputBox({
-      title: "Production resources per replica", prompt: label, value, validateInput, ignoreFocusOut: true,
-    });
-    const cpu = await ask("CPU limit in cores (for example 2 or 500m)", limits.cpu, value =>
-      value.length <= 20 && /^((0|[1-9][0-9]*)(\.[0-9]{1,3})?|[1-9][0-9]*m)$/.test(value) && parseFloat(value) > 0
-        ? undefined : "Enter a positive CPU quantity.");
-    if (cpu === undefined) return;
-    const memory = await ask("RAM limit (for example 4Gi)", limits.memory, value =>
-      value.length <= 24 && /^[1-9][0-9]*(Ki|Mi|Gi|Ti|k|M|G|T)?$/.test(value) ? undefined : "Enter a positive memory quantity.");
-    if (memory === undefined) return;
-    const gpu = await ask("Number of GPUs (0 for CPU only)", String(defaults?.gpuCount ?? 0), value =>
-      /^(0|[1-9][0-9]*)$/.test(value) && Number(value) <= 1000000 ? undefined : "Enter a whole number between 0 and 1000000.");
-    if (gpu === undefined) return;
-    return {requests: {
-      cpu: cpu === limits.cpu ? defaults?.requests.cpu ?? cpu : cpu,
-      memory: memory === limits.memory ? defaults?.requests.memory ?? memory : memory,
-    }, limits: {cpu, memory}, gpuCount: Number(gpu)};
-  }
-  async function publishModel(resource) {
-    const { connection, taskId } = await scope();
-    const base = `/api/publish-destinations/tasks/${taskId}`;
-    const route = `/api/preparation-tasks/${taskId}/workspace-validation`;
-    const images = await request(connection, base + "/images");
-    if (!images.length) {
-      await vscode.window.showInformationMessage("No production image is available. Open the running task workspace or build a serving image for this task.");
-      return;
-    }
-    const selected = await vscode.window.showQuickPick(images.map(item => ({
-      label: item.label, description: item.source, detail: item.image, image: item.image,
-    })), {title: "Which image should run in production?"});
-    if (!selected) return;
-    const state = await request(connection, base + "/choices");
-    const destinations = state.destinations.map(d => ({label: d.name, id: d.id,
-      description: d.models ? ["s3://" + d.models.bucket, d.models.prefix, "models"].filter(Boolean).join("/") : undefined}));
-    if (!destinations.length) {
-      await vscode.window.showInformationMessage("Ask your administrator to add a publish destination for this team.");
-      return;
-    }
-    const destination = destinations.find(d => d.id === state.selected)
-      || await vscode.window.showQuickPick(destinations, {title: "Choose publish destination"});
-    if (!destination) return;
-    if (destination.id !== state.selected) await request(connection, base + "/selection", {method: "PUT", body: {destination_id: destination.id}});
-    const preview = await request(connection, base + "/preview/" + destination.id);
-    if (!resource?.path) {
-      resource = await workspaceModelFolder();
-      if (resource === null) return;
-    }
-    let folder = resource?.path ? path.posix.basename(resource.path) : undefined;
-    let validation = await request(connection, route);
-    if (!folder && (validation.validationRequired === false || validation.nextAction === "select_model")) {
-      const selection = await vscode.window.showOpenDialog({canSelectFolders: true, canSelectFiles: false, canSelectMany: false,
-        defaultUri: vscode.Uri.file("/workspace/conversion"), openLabel: "Publish this model"});
-      if (!selection?.length) return;
-      resource = selection[0];
-      folder = path.posix.basename(resource.path);
-    }
-    if (validation.validationRequired === false) {
-      const resources = await productionResources(state.destinations.find(d => d.id === destination.id)?.serving_resources);
-      if (!resources) return;
-      if (!vscode.workspace.isTrusted) throw new Error("Trust the assigned task workspace before publishing.");
-      const result = await vscode.window.withProgress({
-        location: vscode.ProgressLocation.Notification, title: "Publishing " + folder + " to " + destination.label,
-      }, progress => folderPublication.publishFolder(connection, base, resource, selected.image, preview.destination_revision, progress, resources));
-      await showPublished(folder, destination, result, true, preview.model_location);
-      return;
-    }
-    let captured;
-    if (folder) {
-      captured = await vscode.commands.executeCommand("tritonControl.saveConvertedModel", resource, true);
-      if (!captured) return;
-      validation = await request(connection, route);
-    }
-    const available = validation.choices;
-    const matching = captured
-      ? available.filter(choice => choice.candidateDigest === captured)
-      : available;
-    const choices = matching.filter(choice => choice.manifest.image === selected.image);
-    if (folder && available.length && !matching.length) {
-      await vscode.window.showInformationMessage(`No saved model candidate for "${folder}" in this task.`);
-      return;
-    }
-    const models = choices.map(choice => ({
-      label: choice.manifest.startup.models.map(m => m.name + " v" + m.versions.join(", ")).join(" · "),
-      description: choice.label, detail: choice.manifest.image, choice,
-    }));
-    if (!models.length) {
-      await vscode.window.showInformationMessage(validation.missing?.join(" ") || "This model has no publication option for the selected image. Check the task’s validation settings.");
-      return;
-    }
-    const model = models.length === 1 ? models[0] : await vscode.window.showQuickPick(models, {title: "Publish model"});
-    if (!model) return;
-    const original = model.choice.manifest.startup.resourcesPerReplica;
-    const resources = await productionResources(original);
-    if (!resources) return;
-    if (original && (resources.limits.cpu !== original.limits.cpu || resources.limits.memory !== original.limits.memory ||
-        resources.gpuCount !== original.gpuCount)) {
-      const updated = await request(connection, route, {method: "PUT", body: {identity: model.choice.identity, resources}});
-      validation = await request(connection, route);
-      model.choice = validation.choices.find(choice => choice.identity === updated.identity);
-      if (!model.choice) throw new Error("The validation profile changed. Select the model again.");
-    }
-    if (model.choice.reviewAttempt) {
-      await vscode.window.showInformationMessage("Open this task in Triton Control and review the model answer before publishing.");
-      return;
-    }
-    const evidence = validation.attempts?.find(attempt => attempt.id === model.choice.passingAttempt)?.result;
-    if (!model.choice.passingAttempt || (evidence && !(Date.parse(evidence.envelope?.validUntil) > Date.now()))) {
-      const verified = await vscode.window.withProgress({
-        location: vscode.ProgressLocation.Notification, title: "Waiting for validation of " + model.label + " (Cancel stops waiting)", cancellable: true,
-      }, async (_, cancellation) => {
-        const stateKey = "publish.validation." + taskId + "." + model.choice.identity;
-        const pending = context.workspaceState.get(stateKey);
-        let runId = pending?.runId;
-        if (!runId) {
-          const key = typeof pending === "string" ? pending : crypto.randomUUID();
-          await context.workspaceState.update(stateKey, key);
-          const run = await request(connection, route, {method: "POST", body: {identity: model.choice.identity}, key});
-          runId = run.id;
-          await context.workspaceState.update(stateKey, {runId});
-        }
-        while (!disposed && !cancellation.isCancellationRequested) {
-          const latest = await request(connection, route);
-          const choice = latest.choices.find(c => c.identity === model.choice.identity);
-          const attempt = latest.attempts.find(a => a.id === runId);
-          if (!choice || !attempt || ["succeeded", "failed", "cancelled"].includes(attempt.state)) {
-            await context.workspaceState.update(stateKey, undefined);
-            if (choice?.reviewAttempt === runId) {
-              await vscode.window.showInformationMessage("Review the model answer in the task before publishing.");
-              return;
-            }
-            if (choice?.passingAttempt === runId && attempt?.result.envelope) return choice;
-            throw new Error("Publication stopped. Inspect the validation result and the installation's validation signing key.");
-          }
-          await new Promise(resolve => setTimeout(resolve, 3000));
-        }
-      });
-      if (!verified) return;
-      model.choice = verified;
-    }
-    if (model.choice.passingAttempt) await context.workspaceState.update("publish.validation." + taskId + "." + model.choice.identity, undefined);
-    const result = await vscode.window.withProgress({
-      location: vscode.ProgressLocation.Notification, title: "Publishing " + model.label + " to " + destination.label,
-    }, async progress => {
-      const body = {identity: model.choice.identity, attempt: model.choice.passingAttempt ?? null,
-        destination_revision: preview.destination_revision, serving_resources: resources};
-      const submit = () => request(connection, base + "/publish", {method: "POST", body});
-      const prepared = await submit();
-      if (!prepared.uploads?.length) return prepared;
-      if (!vscode.workspace.isTrusted) throw new Error("Trust the assigned task workspace before publishing.");
-      if (!resource) {
-        const picked = await vscode.window.showOpenDialog({canSelectFolders: true, canSelectFiles: false, canSelectMany: false,
-          defaultUri: vscode.Uri.file("/workspace/conversion"), openLabel: "Upload missing model files"});
-        if (!picked?.length) return;
-        resource = picked[0];
-      }
-      await folderPublication.uploadMissing(resource, prepared, progress);
-      const finished = await submit();
-      if (!finished.release_link) throw new Error("Production files are still missing. Retry publication.");
-      return finished;
-    });
-    if (!result) return;
-    await showPublished(model.label, destination, result, false, preview.model_location);
-  }
-  async function showPublished(label, destination, result, untested, modelLocation) {
-    output.appendLine(`Published ${label} to ${destination.label} (${modelLocation}). Release: ${result.release_link}`);
-    if (await vscode.window.showInformationMessage(`Published ${label} to ${destination.label}.${untested ? " Not tested." : ""}`, "Copy release link")) {
-      await vscode.env.clipboard.writeText(result.release_link);
-    }
-  }
   async function validateModel(resource) {
     const { connection, taskId } = await scope();
     const route = `/api/preparation-tasks/${taskId}/workspace-validation`;
@@ -417,7 +228,9 @@ function registerServingBuild(context, vscode) {
     vscode.commands.registerCommand("tritonControl.publishModel", guard(async resource => {
       if (publishing) return;
       publishing = true;
-      try { await publishModel(resource); } finally { publishing = false; }
+      try {
+        await publishModel({vscode, context, output, isDisposed: () => disposed}, await scope(), resource);
+      } finally { publishing = false; }
     })),
     vscode.commands.registerCommand("tritonControl.choosePublishDestination", guard(chooseDestination)),
     vscode.commands.registerCommand("tritonControl.validateModel", guard(validateModel)),

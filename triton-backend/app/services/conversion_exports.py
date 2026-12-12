@@ -13,6 +13,7 @@ from app.db.entities import CodeServerEntity
 from app.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ServiceUnavailableError
 from app.repositories import conversion_exports as repository
 from app.repositories import preparation, s3_profiles, task_workspaces
+from app.schemas.lineage import FileEntry
 from app.services.builds.contexts_storage import ContextStore, storage
 from app.services.development.profiles import authenticate_workspace
 from app.services.kubernetes_client import api_client
@@ -81,7 +82,12 @@ def _verify_object(store: ContextStore, obj: ExportObject, deadline: float) -> N
     head = store.client.head_object(Bucket=store.bucket, Key=obj.key, VersionId=obj.version_id, ChecksumMode="ENABLED")
     if head.get("VersionId") != obj.version_id:
         raise ConflictError("Stored conversion version differs")
-    check_object_metadata(head, obj.size, obj.sha256)
+    entry = FileEntry(path=obj.key.rsplit("/", 1)[-1], size=obj.size, digest="sha256:" + obj.sha256)
+    try:
+        check_object_metadata(store.client, {"Bucket": store.bucket, "Key": obj.key}, head, entry, obj.version_id,
+                              deadline)
+    except TimeoutError:
+        raise ConflictError("Conversion verification timed out") from None
 
 
 def _workspace_task(session: Session, namespace: str, name: str, token: str) -> tuple[CodeServerEntity, UUID]:

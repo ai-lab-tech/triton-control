@@ -51,6 +51,9 @@ class ExtensionSnapshotTests(unittest.TestCase):
         encoded = kubernetes._triton_deploy_extension_vsix_b64(root, package)
         # Assert
         with zipfile.ZipFile(io.BytesIO(base64.b64decode(encoded))) as archive:
-            for module in ("build-client.js", "build-snapshot.js", "serving-build.js", "publish-folder.js"):
+            for module in (
+                "build-client.js", "build-snapshot.js", "serving-build.js", "publish-folder.js",
+                "publish-workflow.js", "resource-prompt.js", "validation-poller.js",
+            ):
                 self.assertEqual(archive.read("extension/" + module), (root / module).read_bytes())
             self.assertIn(b"registerServingBuild", archive.read("extension/extension.js"))

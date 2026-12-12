@@ -17,8 +17,8 @@ from pydantic import ValidationError
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
-from app.core.crypto import encrypt_secret
 from app.api.build_context_api import router
+from app.core.crypto import encrypt_secret
 from app.core.security import get_claims
 from app.db.database import get_session
 from app.db.entities import S3ProfileEntity, TeamEntity, UserEntity, UserTeamEntity
@@ -29,7 +29,8 @@ from app.schemas.build_contexts import BuildContextRequest
 from app.schemas.build_policy import BuildPolicy
 from app.services.builds import contexts, contexts_cleanup
 from app.services.builds.contexts_archive import prepare, sha
-from app.services.builds.contexts_storage import DockerfileStore, storage as context_storage
+from app.services.builds.contexts_storage import DockerfileStore
+from app.services.builds.contexts_storage import storage as context_storage
 from app.services.operations import OperationService, OperationWorker
 
 IMAGE = "example.invalid/base@sha256:" + hashlib.sha256(b"synthetic base").hexdigest()
@@ -307,27 +308,52 @@ class ContextTests(unittest.TestCase):
         with self.assertRaises(ConflictError):
             self.upload(result.id)
 
-    def test_reviewed_policy_accepts_only_the_assigned_workspace_runtime_template(self):
+    def workspace_runtime_context(self, dockerfile):
         from types import SimpleNamespace
         from uuid import uuid4
 
         task = uuid4()
-        image = "nvcr.io/nvidia/tritonserver:26.06-py3"
         self.claims["build_task_id"] = str(task)
-        workspace = SimpleNamespace(workspace_id=1, configuration={"image": image})
-        with patch.object(contexts.task_workspaces, "get", return_value=workspace):
-            for index, content in enumerate((f"FROM {image}\n", f"FROM {image}\nRUN true\n", "FROM other:latest\n")):
-                raw = archive({"Dockerfile": content.encode()})
-                req = BuildContextRequest(dockerfile_only=True, allowed_paths=("Dockerfile",), task_id=task,
-                                          archive_digest=sha(raw), archive_bytes=len(raw))
-                context_id = self.submit(req, key=f"workspace-runtime-{index}").id
-                if index == 0:
-                    self.upload(context_id, raw)
-                    receipt = self.run_worker(context_id)
-                    self.assertEqual(receipt.manifest.base_images, (image,))
-                else:
-                    with self.assertRaisesRegex(BadRequestError, "exact digest"):
-                        self.upload(context_id, raw)
+        workspace = SimpleNamespace(workspace_id=1, configuration={"image": "nvcr.io/nvidia/tritonserver:26.06-py3"})
+        self.enterContext(patch.object(contexts.task_workspaces, "get", return_value=workspace))
+        raw = archive({"Dockerfile": dockerfile.encode()})
+        request = BuildContextRequest(dockerfile_only=True, allowed_paths=("Dockerfile",), task_id=task,
+                                      archive_digest=sha(raw), archive_bytes=len(raw))
+        return self.submit(request).id, raw
+
+    def test_reviewed_policy_accepts_assigned_workspace_runtime_template(self):
+        # Arrange
+        image = "nvcr.io/nvidia/tritonserver:26.06-py3"
+        context_id, raw = self.workspace_runtime_context(f"FROM {image}\n")
+
+        # Act
+        self.upload(context_id, raw)
+        receipt = self.run_worker(context_id)
+
+        # Assert
+        self.assertEqual(receipt.manifest.base_images, (image,))
+
+    def test_reviewed_policy_rejects_modified_workspace_template(self):
+        # Arrange
+        context_id, raw = self.workspace_runtime_context("FROM nvcr.io/nvidia/tritonserver:26.06-py3\nRUN true\n")
+
+        # Act
+        with self.assertRaises(BadRequestError) as error:
+            self.upload(context_id, raw)
+
+        # Assert
+        self.assertIn("exact digest", error.exception.detail)
+
+    def test_reviewed_policy_rejects_unassigned_runtime_tag(self):
+        # Arrange
+        context_id, raw = self.workspace_runtime_context("FROM other:latest\n")
+
+        # Act
+        with self.assertRaises(BadRequestError) as error:
+            self.upload(context_id, raw)
+
+        # Assert
+        self.assertIn("exact digest", error.exception.detail)
 
     def test_direct_dockerfile_is_retained_and_verified_without_an_s3_profile(self):
         raw = archive({"Dockerfile": b"FROM scratch\n"})

@@ -231,7 +231,7 @@ def reconcile(operation: OperationEntity, context: ExecutionContext, core: Any, 
         raise ValueError("Immutable validation input binding required")
     handoff_dataset = manifest.dataset.uri == f"handoffs/{operation.target}/dataset"
     if approved.metadata.name == "validation-defaults" or handoff_dataset:
-        from app.services.candidate_validation.workspace import available
+        from app.services.candidate_validation.options_resolver import available
 
         with context.sessions() as session:
             options, _ = available(session, UUID(operation.target), approved)

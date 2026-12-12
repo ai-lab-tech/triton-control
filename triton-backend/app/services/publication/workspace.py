@@ -7,7 +7,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from uuid import UUID
 
 import boto3
@@ -25,6 +25,7 @@ from app.schemas.publish_destinations import PublicationPlan, PublishCredentials
 from app.schemas.serving_metadata import ServingRelease, ServingTarget
 from app.services import publish_destinations as destinations
 from app.services.candidates.artifacts import CaptureLimits
+from app.services.candidates.profiles import matching_read_profiles, source_from_profile
 from app.services.preparation_settings import effective
 from app.services.publication.connections import s3_credentials, trust_bundle
 from app.services.publication.errors import PublicationError, publication_errors
@@ -100,7 +101,7 @@ def export(
     session: Session,
     plan: PublicationPlan,
     filename: str,
-    *, allow_untested: bool = False, limits: CaptureLimits | None = None,
+    *, allow_untested: bool = False, limits: CaptureLimits | None = None, source_client: Any = None,
 ) -> str:
     destination = plan.destination
     model = s3_writer(stack, *writer(session, destination.model_connection))
@@ -160,7 +161,8 @@ def export(
         prior_target.digest if prior_target else None,
         prior_release=prior_release,
         target_name=destination.target_name,
-        metadata_only=True,
+        metadata_only=source_client is None,
+        source_client=source_client,
         allow_untested=allow_untested,
         require_versions=destination.require_s3_versioning,
     )
@@ -179,6 +181,25 @@ def export(
     return config.endpoint.rstrip("/").removesuffix(".git") + separator + commit + "/" + filename
 
 
+def _candidate_reader(stack: ExitStack, session: Session, claims: dict[str, Any], bundle: Path) -> Any:
+    release = load_metadata(read_file(bundle / "release.json")).document
+    if not isinstance(release, ServingRelease):
+        raise PublicationError("Expected a candidate release")
+    uri = urlsplit(release.spec.repository.uri)
+    folder = uri.path.strip("/")
+    profiles = [profile for profile in matching_read_profiles(session, claims, uri.netloc, folder)
+                if not profile.publication_only]
+    if not profiles or profiles[0].id is None:
+        raise ConflictError("Configure a development S3 profile for the saved candidate repository.")
+    profile = profiles[0]
+    prefix = (profile.prefix or "").strip("/")
+    if any((other.prefix or "").strip("/") == prefix and other.endpoint != profile.endpoint for other in profiles[1:]):
+        raise ConflictError("The candidate repository matches multiple S3 endpoints.")
+    source = source_from_profile(session, claims, profiles[0].id, folder.removeprefix(prefix).strip("/"))
+    stack.callback(source.client.close)
+    return source.client
+
+
 @publication_errors()
 def publish_task(session: Session, claims: dict[str, Any], task_id: UUID, request: WorkspacePublish) -> dict[str, Any]:
     plan = destinations.publication_plan(session, claims, task_id)
@@ -186,11 +207,10 @@ def publish_task(session: Session, claims: dict[str, Any], task_id: UUID, reques
     if request.destination_revision != revision:
         raise ConflictError("The destination changed. Review it again.")
     omitted = set() if request.serving_resources else {"serving_resources"}
+    omitted.add("transfer_from_candidate")
     request_id = digest(request.model_dump(mode="json", exclude=omitted))
     policy = effective(session)
-    limits = CaptureLimits(max_bytes=policy.max_workspace_storage_gib * 1024**3,
-                           max_file_bytes=policy.max_workspace_storage_gib * 1024**3,
-                           deadline_seconds=policy.transfer_timeout_seconds)
+    limits = CaptureLimits.from_policy(policy)
     if request.attempt is None and policy.require_model_validation:
         raise ConflictError("A passing model test is required before publication.")
     existing = preparation.publication_receipt(session, task_id, request_id)
@@ -205,15 +225,21 @@ def publish_task(session: Session, claims: dict[str, Any], task_id: UUID, reques
         model = s3_writer(stack, *writer(session, plan.destination.model_connection))
         if plan.destination.require_s3_versioning:
             require_versioning(model, folder.bucket)
-        uploads, _ = destination_files(
-            model, folder.bucket, model_prefix(folder.prefix, materialization), materialization.source_inventory,
-            time.monotonic() + limits.deadline_seconds, prepare=True,
-            require_versions=plan.destination.require_s3_versioning)
-        if uploads:
-            return {"uploads": uploads, "ca_pem": plan.model_writer.ca_pem}
+        source_client = None
+        if request.transfer_from_candidate and existing is None:
+            source_client = _candidate_reader(stack, session, claims, root)
+        else:
+            uploads, _ = destination_files(
+                model, folder.bucket, model_prefix(folder.prefix, materialization), materialization.source_inventory,
+                time.monotonic() + limits.deadline_seconds, prepare=existing is None,
+                require_versions=plan.destination.require_s3_versioning,
+            )
+            if uploads:
+                return {"uploads": uploads, "ca_pem": plan.model_writer.ca_pem}
         if existing is not None:
             return existing
-        link = export(stack, root, session, plan, filename, limits=limits, allow_untested=request.attempt is None)
+        link = export(stack, root, session, plan, filename, limits=limits, allow_untested=request.attempt is None,
+                      source_client=source_client)
     return record_release(session, claims, task_id, request_id, link, filename, plan, request.attempt)
 
 

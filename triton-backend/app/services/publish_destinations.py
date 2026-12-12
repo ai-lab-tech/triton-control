@@ -30,7 +30,7 @@ from app.schemas.publish_destinations import (
     WriterOptions,
 )
 from app.services.builds.access import task_scope
-from app.services.materialization.startup import VERIFIED_STARTUP_ARGS
+from app.services.materialization.startup import REPOSITORY_STARTUP_ARGS
 from app.services.preparation import authorize_task_access, can_select_destination
 from app.services.publication import connections
 from app.services.publication.storage import target_document_name
@@ -302,7 +302,7 @@ def preview_destination(session: Session, claims: Claims, task_id: UUID, key: UU
         model_location="/".join(filter(None, ("s3://" + selected.models.bucket, selected.models.prefix, "models"))),
         metadata_location=metadata_uri,
         ref="refs/heads/" + selected.branch if selected.branch else None,
-        startup_args=list(VERIFIED_STARTUP_ARGS[1:]),
+        startup_args=list(REPOSITORY_STARTUP_ARGS),
     )
 
 

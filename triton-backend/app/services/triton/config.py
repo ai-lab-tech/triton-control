@@ -50,6 +50,11 @@ def extract_triton_version(server_metadata: dict[str, Any] | None) -> str | None
     return None
 
 
+def workspace_release_branch(image: str, runtime_version: str | None) -> str | None:
+    tag = image.split("@", 1)[0].rsplit("/", 1)[-1].partition(":")[2]
+    return _map_triton_version_to_release_branch(tag) or _map_triton_version_to_release_branch(runtime_version)
+
+
 def _map_triton_version_to_release_branch(triton_version: str | None) -> str | None:
     if not triton_version:
         return None

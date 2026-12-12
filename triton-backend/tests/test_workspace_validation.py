@@ -22,7 +22,7 @@ from app.repositories.operations import VALIDATION_KIND
 from app.schemas.preparation import TaskCreate, TaskRevision
 from app.schemas.validation import Criterion, ValidationReport
 from app.services import preparation
-from app.services.candidate_validation import execution, workspace
+from app.services.candidate_validation import execution, options_resolver, workspace
 from app.services.candidate_validation.workspace import Evaluation
 from app.services.candidates.artifacts import S3ArtifactStore
 from app.services.operations import service
@@ -33,29 +33,45 @@ from tests.test_candidate_validation import bound_manifest, fixture
 
 
 class WorkspaceValidationTests(CandidateFixture, unittest.TestCase):
-    def test_missing_namespace_explains_whether_publishing_is_blocked(self):
+    def missing_namespace(self, required):
         task = preparation.create_task(self.session, self.admin, TaskCreate(title="Publish iris"))
         self.enterContext(patch.dict(service.adapters, {VALIDATION_KIND: execution.ValidationAdapter()}))
         self.enterContext(patch.object(workspace, "validation_namespace", side_effect=ValueError))
-        for required, expected in [(True, "Publishing is blocked"), (False, "optional test")]:
-            with (
-                self.subTest(required=required),
-                patch.object(workspace, "effective", return_value=SimpleNamespace(require_model_validation=required)),
-            ):
-                options, messages = workspace.choices(self.session, self.admin, task.id)
-                self.assertEqual(options, {})
-                self.assertIn(expected, messages[0])
-                if required:
-                    self.assertIn("Settings → Model preparation", messages[0])
+        policy = SimpleNamespace(require_model_validation=required)
+        self.enterContext(patch.object(workspace, "effective", return_value=policy))
+        return task
+
+    def test_missing_required_namespace_blocks_publishing(self):
+        # Arrange
+        task = self.missing_namespace(True)
+        # Act
+        options, messages = workspace.choices(self.session, self.admin, task.id)
+        # Assert
+        self.assertEqual(options, {})
+        self.assertIn("Publishing is blocked", messages[0])
+        self.assertIn("Settings → Model preparation", messages[0])
+
+    def test_missing_optional_namespace_explains_manual_test_setup(self):
+        # Arrange
+        task = self.missing_namespace(False)
+        # Act
+        options, messages = workspace.choices(self.session, self.admin, task.id)
+        # Assert
+        self.assertEqual(options, {})
+        self.assertIn("optional test", messages[0])
 
     def test_missing_handoff_data_identifies_who_can_supply_it(self):
+        # Arrange
         handoff = SimpleNamespace(payload={"dataset": None, "baseline": None})
-        with patch.object(workspace.handoffs, "for_tasks", return_value=[handoff]):
+        with patch.object(options_resolver.handoffs, "for_tasks", return_value=[handoff]):
+            # Act
             options, missing = workspace.available(self.session, uuid4(), None)
+        # Assert
         self.assertFalse(options)
         self.assertEqual(missing, ["Ask the submitter to add test data and expected outputs to this handoff."])
 
     def test_current_passing_report_outside_recent_history_is_included_once(self):
+        # Arrange
         older = SimpleNamespace(id="older", payload_hash="a")
         recent = [SimpleNamespace(id=str(i), payload_hash=str(i)) for i in range(25)]
         rows = [older, recent[0]]
@@ -72,11 +88,13 @@ class WorkspaceValidationTests(CandidateFixture, unittest.TestCase):
             patch.object(workspace, "passing_evidence", return_value=True),
             patch.object(workspace, "dto", side_effect=lambda row: row),
         ):
+            # Act
             result = workspace.overview(self.session, self.engineer, uuid4())
+        # Assert
         self.assertEqual(result["attempts"], [*recent, older])
         self.assertEqual({choice["passingAttempt"] for choice in result["choices"]}, {"older", "0"})
 
-    def test_only_assignee_can_review_current_answers_and_unlock_publishing(self):
+    def pending_review(self, passed=True):
         manifest, inputs = bound_manifest()
         criterion = Criterion(
             metric="human-review", category="correctness", unit="decision", operator="eq", threshold="1"
@@ -105,52 +123,109 @@ class WorkspaceValidationTests(CandidateFixture, unittest.TestCase):
         key = self.root / "key"
         key.write_text(os.urandom(32).hex())
         self.enterContext(patch.dict(os.environ, TRITON_VALIDATION_SIGNING_KEY_FILE=str(key)))
-        for passed in (False, True):
-            row = OperationEntity(
-                id=uuid4().hex,
-                actor_id=2,
-                kind=VALIDATION_KIND,
-                target=str(task.id),
-                idempotency_key=uuid4().hex,
-                payload_hash=identity[7:],
-                payload={},
-                state="succeeded",
-                result={
-                    "manifestDigest": identity,
-                    "reportDigest": document_digest(report),
-                    "report": report.model_dump(mode="json", by_alias=True),
-                    "reviewExamples": examples,
-                },
-            )
-            self.session.add(row)
-            self.session.commit()
-            self.session.refresh(row)
-            self.assertFalse(workspace.passing_evidence(option, workspace.dto(row)))
-            decision = workspace.ReviewDecision(identity=identity, response_digest=digest(examples), passed=passed)
-            with self.assertRaises(ForbiddenError):
-                workspace.decide(self.session, self.admin, task.id, row.id, decision)
-            if passed:
-                with patch.dict(os.environ, TRITON_VALIDATION_SIGNING_KEY_FILE=""), self.assertRaisesRegex(
-                    ConflictError, "signing key"
-                ):
-                    workspace.decide(self.session, self.engineer, task.id, row.id, decision)
-                self.session.refresh(row)
-                self.assertEqual(row.result["report"]["status"], "awaiting_review")
-            result = workspace.decide(self.session, self.engineer, task.id, row.id, decision)
-            self.assertEqual(workspace.passing_evidence(option, result), passed)
-            self.assertEqual("signature" in result.result, passed)
-            self.assertEqual(result.result["report"]["engineerReview"]["reviewerId"], 2)
-            if passed:
-                row.result = {k: v for k, v in row.result.items() if k not in {"envelope", "signature"}}
-                self.session.add(row)
-                self.session.commit()
-            self.assertEqual(workspace.decide(self.session, self.engineer, task.id, row.id, decision), result)
-            with self.assertRaises(ConflictError):
-                workspace.decide(
-                    self.session, self.engineer, task.id, row.id, decision.model_copy(update={"passed": not passed})
-                )
+        row = OperationEntity(
+            id=uuid4().hex,
+            actor_id=2,
+            kind=VALIDATION_KIND,
+            target=str(task.id),
+            idempotency_key=uuid4().hex,
+            payload_hash=identity[7:],
+            payload={},
+            state="succeeded",
+            result={
+                "manifestDigest": identity,
+                "reportDigest": document_digest(report),
+                "report": report.model_dump(mode="json", by_alias=True),
+                "reviewExamples": examples,
+            },
+        )
+        self.session.add(row)
+        self.session.commit()
+        self.session.refresh(row)
+        decision = workspace.ReviewDecision(identity=identity, response_digest=digest(examples), passed=passed)
+        return task.id, row, option, decision
 
-    def test_reopen_duplicate_stale_and_foreign_workspace(self):
+    def test_pending_review_is_not_passing_evidence(self):
+        # Arrange
+        _, row, option, _ = self.pending_review()
+        # Act
+        passing = workspace.passing_evidence(option, workspace.dto(row))
+        # Assert
+        self.assertFalse(passing)
+
+    def test_only_assignee_can_review_answers(self):
+        # Arrange
+        task, row, _, decision = self.pending_review()
+        # Act
+        with self.assertRaises(ForbiddenError):
+            workspace.decide(self.session, self.admin, task, row.id, decision)
+        # Assert
+        self.assertEqual(row.result["report"]["status"], "awaiting_review")
+
+    def test_missing_signing_key_keeps_review_open(self):
+        # Arrange
+        task, row, _, decision = self.pending_review()
+        self.enterContext(patch.dict(os.environ, TRITON_VALIDATION_SIGNING_KEY_FILE=""))
+        # Act
+        with self.assertRaises(ConflictError) as failure:
+            workspace.decide(self.session, self.engineer, task, row.id, decision)
+        # Assert
+        self.assertIn("signing key", failure.exception.detail)
+        self.session.refresh(row)
+        self.assertEqual(row.result["report"]["status"], "awaiting_review")
+
+    def test_accepted_answers_unlock_publication(self):
+        # Arrange
+        task, row, option, decision = self.pending_review()
+        # Act
+        result = workspace.decide(self.session, self.engineer, task, row.id, decision)
+        # Assert
+        self.assertTrue(workspace.passing_evidence(option, result))
+        self.assertIn("signature", result.result)
+        self.assertEqual(result.result["report"]["engineerReview"]["reviewerId"], 2)
+
+    def test_rejected_answers_remain_unpublishable(self):
+        # Arrange
+        task, row, option, decision = self.pending_review(False)
+        # Act
+        result = workspace.decide(self.session, self.engineer, task, row.id, decision)
+        # Assert
+        self.assertFalse(workspace.passing_evidence(option, result))
+        self.assertNotIn("signature", result.result)
+        self.assertEqual(result.result["report"]["engineerReview"]["reviewerId"], 2)
+
+    def test_retry_repairs_missing_review_attestation(self):
+        # Arrange
+        task, row, _, decision = self.pending_review()
+        initial = workspace.decide(self.session, self.engineer, task, row.id, decision)
+        row.result = {k: v for k, v in row.result.items() if k not in {"envelope", "signature"}}
+        self.session.add(row)
+        self.session.commit()
+        # Act
+        retry = workspace.decide(self.session, self.engineer, task, row.id, decision)
+        # Assert
+        self.assertEqual(retry, initial)
+
+    def test_repeating_a_rejection_is_idempotent(self):
+        # Arrange
+        task, row, _, decision = self.pending_review(False)
+        initial = workspace.decide(self.session, self.engineer, task, row.id, decision)
+        # Act
+        retry = workspace.decide(self.session, self.engineer, task, row.id, decision)
+        # Assert
+        self.assertEqual(retry, initial)
+
+    def test_previous_decision_cannot_be_reversed(self):
+        # Arrange
+        task, row, _, decision = self.pending_review()
+        workspace.decide(self.session, self.engineer, task, row.id, decision)
+        # Act
+        with self.assertRaises(ConflictError):
+            workspace.decide(self.session, self.engineer, task, row.id, decision.model_copy(update={"passed": False}))
+        # Assert
+        self.assertEqual(row.result["report"]["status"], "passed")
+
+    def validation_api(self):
         task = preparation.create_task(self.session, self.admin, TaskCreate(title="Validate iris"))
         task = preparation.claim(self.session, self.engineer, task.id, TaskRevision(expected_revision=1))
         (self.source / "iris" / "1").rename(self.source / "iris" / "7")
@@ -205,30 +280,8 @@ class WorkspaceValidationTests(CandidateFixture, unittest.TestCase):
         app.dependency_overrides[get_session] = lambda: self.session
         app.dependency_overrides[get_claims] = lambda: self.engineer
         url = f"/api/preparation-tasks/{task.id}/workspace-validation"
-        with TestClient(app) as http:
-            state = http.get(url).json()
-            self.assertEqual(state["missing"], [])
-            (choice,) = state["choices"]
-            self.assertEqual(choice["manifest"]["evaluator"]["name"], "perf-analyzer")
-            self.assertEqual(choice["candidateDigest"], candidate.candidate_digest)
-            self.assertEqual(choice["manifest"]["startup"]["models"], [{"name": "iris", "versions": ["7"]}])
-            self.assertIsNone(choice["passingAttempt"])
-            headers = {"Idempotency-Key": "same-click"}
-            selection = {"identity": choice["identity"]}
-            run = http.post(url, json=selection, headers=headers)
-            self.assertEqual(run.status_code, 202, run.text)
-            self.assertEqual(http.post(url, json=selection, headers=headers).json()["id"], run.json()["id"])
-            self.assertEqual(run.json()["result"]["manifestDigest"], choice["identity"])
-            self.assertEqual(http.get(url).json()["attempts"], [run.json()])
-            quotas = choice["manifest"]["startup"]["resourcesPerReplica"]
-            quotas["limits"]["memory"] = "33Gi"
-            changed_resources = http.put(url, json={**selection, "resources": quotas})
-            self.assertEqual(changed_resources.status_code, 200, changed_resources.text)
-            revised = http.get(url).json()["choices"][0]
-            self.assertEqual(revised["identity"], changed_resources.json()["identity"])
-            self.assertNotEqual(revised["identity"], choice["identity"])
-            self.assertEqual(revised["manifest"]["startup"]["resourcesPerReplica"], quotas)
-            self.assertIsNone(revised["passingAttempt"])
+
+        def change_criteria():
             changed = json.loads(data["evaluations.json"])
             changed[0]["criteria"][0]["threshold"] = "0.875"
             data["evaluations.json"] = json.dumps(changed)
@@ -237,11 +290,101 @@ class WorkspaceValidationTests(CandidateFixture, unittest.TestCase):
                 core.create_namespaced_config_map(
                     ns, {"metadata": {"name": "validation-defaults"}, "immutable": True, "data": data}
                 )
-            updated = http.get(url).json()
-            self.assertNotEqual(updated["choices"][0]["identity"], choice["identity"])
-            self.assertIsNone(updated["choices"][0]["passingAttempt"])
-            self.assertEqual(updated["attempts"][0]["id"], run.json()["id"])
-            self.assertEqual(http.post(url, json=selection, headers=headers).status_code, 409)
-            app.dependency_overrides[get_claims] = lambda: {**self.engineer, "build_task_id": str(uuid4())}
-            self.assertEqual(http.get(url).status_code, 403)
-            self.assertEqual(http.post(url, json=selection, headers=headers).status_code, 403)
+
+        return SimpleNamespace(
+            http=self.enterContext(TestClient(app)), app=app, url=url, candidate=candidate,
+            change_criteria=change_criteria, headers={"Idempotency-Key": "same-click"},
+        )
+
+    def test_choices_expose_retained_candidate_and_versions(self):
+        # Arrange
+        api = self.validation_api()
+        # Act
+        state = api.http.get(api.url).json()
+        # Assert
+        self.assertEqual(state["missing"], [])
+        choice, = state["choices"]
+        self.assertEqual(choice["manifest"]["evaluator"]["name"], "perf-analyzer")
+        self.assertEqual(choice["candidateDigest"], api.candidate.candidate_digest)
+        self.assertEqual(choice["manifest"]["startup"]["models"], [{"name": "iris", "versions": ["7"]}])
+        self.assertIsNone(choice["passingAttempt"])
+
+    def test_submit_selects_exact_manifest(self):
+        # Arrange
+        api = self.validation_api()
+        selection = {"identity": api.http.get(api.url).json()["choices"][0]["identity"]}
+        # Act
+        response = api.http.post(api.url, json=selection, headers=api.headers)
+        # Assert
+        self.assertEqual(response.status_code, 202, response.text)
+        self.assertEqual(response.json()["result"]["manifestDigest"], selection["identity"])
+
+    def test_duplicate_submission_reopens_same_attempt(self):
+        # Arrange
+        api = self.validation_api()
+        selection = {"identity": api.http.get(api.url).json()["choices"][0]["identity"]}
+        run = api.http.post(api.url, json=selection, headers=api.headers).json()
+        # Act
+        duplicate = api.http.post(api.url, json=selection, headers=api.headers)
+        # Assert
+        self.assertEqual(duplicate.status_code, 202)
+        self.assertEqual(duplicate.json()["id"], run["id"])
+        self.assertEqual(api.http.get(api.url).json()["attempts"], [run])
+
+    def test_resource_update_revises_selected_manifest(self):
+        # Arrange
+        api = self.validation_api()
+        choice = api.http.get(api.url).json()["choices"][0]
+        quotas = choice["manifest"]["startup"]["resourcesPerReplica"]
+        quotas["limits"]["memory"] = "33Gi"
+        # Act
+        changed = api.http.put(api.url, json={"identity": choice["identity"], "resources": quotas})
+        # Assert
+        self.assertEqual(changed.status_code, 200, changed.text)
+        revised = api.http.get(api.url).json()["choices"][0]
+        self.assertEqual(revised["identity"], changed.json()["identity"])
+        self.assertNotEqual(revised["identity"], choice["identity"])
+        self.assertEqual(revised["manifest"]["startup"]["resourcesPerReplica"], quotas)
+        self.assertIsNone(revised["passingAttempt"])
+
+    def test_changed_criteria_keep_history_under_a_new_identity(self):
+        # Arrange
+        api = self.validation_api()
+        selection = {"identity": api.http.get(api.url).json()["choices"][0]["identity"]}
+        run = api.http.post(api.url, json=selection, headers=api.headers).json()
+        api.change_criteria()
+        # Act
+        updated = api.http.get(api.url).json()
+        # Assert
+        self.assertNotEqual(updated["choices"][0]["identity"], selection["identity"])
+        self.assertIsNone(updated["choices"][0]["passingAttempt"])
+        self.assertEqual(updated["attempts"][0]["id"], run["id"])
+
+    def test_changed_criteria_reject_stale_submission(self):
+        # Arrange
+        api = self.validation_api()
+        selection = {"identity": api.http.get(api.url).json()["choices"][0]["identity"]}
+        api.change_criteria()
+        # Act
+        response = api.http.post(api.url, json=selection, headers=api.headers)
+        # Assert
+        self.assertEqual(response.status_code, 409)
+
+    def test_foreign_workspace_cannot_read_validation_choices(self):
+        # Arrange
+        api = self.validation_api()
+        api.app.dependency_overrides[get_claims] = lambda: {**self.engineer, "build_task_id": str(uuid4())}
+        # Act
+        response = api.http.get(api.url)
+        # Assert
+        self.assertEqual(response.status_code, 403)
+
+    def test_foreign_workspace_cannot_submit_validation(self):
+        # Arrange
+        api = self.validation_api()
+        selection = {"identity": api.http.get(api.url).json()["choices"][0]["identity"]}
+        api.app.dependency_overrides[get_claims] = lambda: {**self.engineer, "build_task_id": str(uuid4())}
+        # Act
+        response = api.http.post(api.url, json=selection, headers=api.headers)
+        # Assert
+        self.assertEqual(response.status_code, 403)

@@ -2,14 +2,14 @@
 
 ## From the task workspace
 
-1. Right-click the model folder under **Conversion** and choose **Publish model**.
+1. Choose **Publish model** from the Command Palette for a saved candidate, or right-click a model folder under **Conversion**.
 2. Select the image that should run in production. If the task has no publish destination yet, choose one.
 3. Enter CPU, RAM and GPU count per replica. Use **0 GPUs** for CPU-only serving. If validation is required, the model must pass with this image and these resources.
 4. After publication, choose **Copy release link**. You can also find the link in the task history.
 
-**Model files go to production S3.** The workspace uploads missing files directly (up to 5 GiB per file). It skips files with the same size and SHA-256 checksum. If either differs or the checksum is missing, publication stops and names the file.
+**Model files go to production S3.** Local files over 5 GiB use multipart upload. For saved candidates, the backend reads the recorded S3 versions through a development profile. Existing files are checked by size and SHA-256. If S3 has no full-file checksum, the backend reads the file to verify it.
 
-**Release metadata goes to S3 or Git**, as configured in the destination. The backend receives only metadata. Triton reads the model from production S3 when it starts.
+**Release metadata goes to S3 or Git**, as configured in the destination. Triton loads the selected models from S3. The pod becomes ready when the released model versions are ready.
 
 ## Add a publish destination (admin)
 

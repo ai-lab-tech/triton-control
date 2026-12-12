@@ -9,27 +9,30 @@ from sqlmodel import Session
 from app.api.errors import translate_app_errors
 from app.core.security import get_claims
 from app.db.database import get_session
-from app.repositories import builds
 from app.schemas.publish_destinations import (
     Choices,
     ConnectionDetails,
     Destination,
     DestinationInput,
+    FolderPreflight,
     FolderPublish,
     GitProfileUpdate,
     GitRepository,
     NewConnection,
+    PreparedUploads,
     Preview,
     ProbeResult,
+    ProductionImage,
     PublicationPlan,
+    PublicationResult,
     PublishCredentials,
     PublishSelection,
     WorkspacePublish,
     WriterOptions,
 )
 from app.services import publish_destinations as service
-from app.services.publication.folder import publish_folder
-from app.services.publication.images import workspace_runtime
+from app.services.publication import images
+from app.services.publication.folder import preflight, publish_folder
 from app.services.publication.workspace import publish_task
 
 router = APIRouter(prefix="/api/publish-destinations", tags=["publish-destinations"])
@@ -114,16 +117,11 @@ def workspace_choices(task_id: UUID, session: Database, claims: Claims) -> Choic
     return service.choices(session, claims, task_id)
 
 
-@router.get("/tasks/{task_id}/images", include_in_schema=False)
+@router.get("/tasks/{task_id}/images")
 @translate_app_errors
-def production_images(task_id: UUID, session: Database, claims: Claims) -> list[dict[str, str]]:
+def production_images(task_id: UUID, session: Database, claims: Claims) -> list[ProductionImage]:
     service.choices(session, claims, task_id)
-    runtime = workspace_runtime(session, task_id)
-    result = [{"image": runtime[1], "label": runtime[0], "source": "Workspace"}] if runtime else []
-    result.extend({"image": image, "label": label, "source": "Task build"}
-                  for image, label in builds.published_image_labels(session, str(task_id)).items()
-                  if not runtime or image != runtime[1])
-    return result
+    return images.production_images(session, task_id)
 
 
 @router.get("/tasks/{task_id}/preview/{key}")
@@ -146,17 +144,36 @@ def publication_plan(task_id: UUID, session: Database, claims: Claims) -> Public
 
 @router.post("/tasks/{task_id}/publish")
 @translate_app_errors
-def workspace_publish(task_id: UUID, request: WorkspacePublish, session: Database, claims: Claims) -> dict[str, Any]:
-    return publish_task(session, claims, task_id, request)
+def workspace_publish(
+    task_id: UUID, request: WorkspacePublish, session: Database, claims: Claims,
+) -> PublicationResult | PreparedUploads:
+    return publication_response(publish_task(session, claims, task_id, request))
 
 
-@router.post("/tasks/{task_id}/folder-uploads", include_in_schema=False)
+def publication_response(data: dict[str, Any]) -> PublicationResult | PreparedUploads:
+    if "uploads" in data:
+        return PreparedUploads.model_validate(data)
+    return PublicationResult.model_validate(data)
+
+
+@router.post("/tasks/{task_id}/folder-preflight", status_code=200)
 @translate_app_errors
-def folder_uploads(task_id: UUID, request: FolderPublish, session: Database, claims: Claims) -> dict[str, Any]:
-    return publish_folder(session, claims, task_id, request, prepare=True)
+def folder_preflight(task_id: UUID, request: FolderPreflight, session: Database, claims: Claims) -> bool:
+    preflight(session, claims, task_id, request)
+    return True
 
 
-@router.post("/tasks/{task_id}/publish-folder", include_in_schema=False)
+@router.post("/tasks/{task_id}/folder-uploads")
 @translate_app_errors
-def publish_uploaded_folder(task_id: UUID, request: FolderPublish, session: Database, claims: Claims) -> dict[str, Any]:
-    return publish_folder(session, claims, task_id, request, prepare=False)
+def folder_uploads(
+    task_id: UUID, request: FolderPublish, session: Database, claims: Claims,
+) -> PublicationResult | PreparedUploads:
+    return publication_response(publish_folder(session, claims, task_id, request, prepare=True))
+
+
+@router.post("/tasks/{task_id}/publish-folder")
+@translate_app_errors
+def publish_uploaded_folder(
+    task_id: UUID, request: FolderPublish, session: Database, claims: Claims,
+) -> PublicationResult:
+    return PublicationResult.model_validate(publish_folder(session, claims, task_id, request, prepare=False))

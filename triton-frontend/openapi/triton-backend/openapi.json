@@ -840,6 +840,58 @@
         }
       }
     },
+    "/api/publish-destinations/tasks/{task_id}/images": {
+      "get": {
+        "tags": [
+          "publish-destinations"
+        ],
+        "summary": "Production Images",
+        "operationId": "production_images_api_publish_destinations_tasks__task_id__images_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProductionImage"
+                  },
+                  "title": "Response Production Images Api Publish Destinations Tasks  Task Id  Images Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/publish-destinations/tasks/{task_id}/preview/{key}": {
       "get": {
         "tags": [
@@ -1044,9 +1096,198 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PublicationResult"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PreparedUploads"
+                    }
+                  ],
                   "title": "Response Workspace Publish Api Publish Destinations Tasks  Task Id  Publish Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/publish-destinations/tasks/{task_id}/folder-preflight": {
+      "post": {
+        "tags": [
+          "publish-destinations"
+        ],
+        "summary": "Folder Preflight",
+        "operationId": "folder_preflight_api_publish_destinations_tasks__task_id__folder_preflight_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FolderPreflight"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean",
+                  "title": "Response Folder Preflight Api Publish Destinations Tasks  Task Id  Folder Preflight Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/publish-destinations/tasks/{task_id}/folder-uploads": {
+      "post": {
+        "tags": [
+          "publish-destinations"
+        ],
+        "summary": "Folder Uploads",
+        "operationId": "folder_uploads_api_publish_destinations_tasks__task_id__folder_uploads_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FolderPublish"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PublicationResult"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PreparedUploads"
+                    }
+                  ],
+                  "title": "Response Folder Uploads Api Publish Destinations Tasks  Task Id  Folder Uploads Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/publish-destinations/tasks/{task_id}/publish-folder": {
+      "post": {
+        "tags": [
+          "publish-destinations"
+        ],
+        "summary": "Publish Uploaded Folder",
+        "operationId": "publish_uploaded_folder_api_publish_destinations_tasks__task_id__publish_folder_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FolderPublish"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationResult"
                 }
               }
             }
@@ -13710,6 +13951,104 @@
         ],
         "title": "FileEntry"
       },
+      "FolderPreflight": {
+        "properties": {
+          "serving_resources": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Resources"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "destination_revision": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Destination Revision"
+          },
+          "image": {
+            "type": "string",
+            "maxLength": 512,
+            "pattern": "^[a-z0-9][a-z0-9.:-]*(/[a-z0-9][a-z0-9._-]*)+@sha256:[0-9a-f]{64}$",
+            "title": "Image"
+          },
+          "runtime_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "destination_revision",
+          "image"
+        ],
+        "title": "FolderPreflight"
+      },
+      "FolderPublish": {
+        "properties": {
+          "serving_resources": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Resources"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "destination_revision": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Destination Revision"
+          },
+          "image": {
+            "type": "string",
+            "maxLength": 512,
+            "pattern": "^[a-z0-9][a-z0-9.:-]*(/[a-z0-9][a-z0-9._-]*)+@sha256:[0-9a-f]{64}$",
+            "title": "Image"
+          },
+          "runtime_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime Version"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FileEntry"
+            },
+            "type": "array",
+            "maxItems": 10000,
+            "minItems": 1,
+            "title": "Files"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "destination_revision",
+          "image",
+          "files"
+        ],
+        "title": "FolderPublish"
+      },
       "ForgotPasswordRequest": {
         "properties": {
           "email": {
@@ -15723,6 +16062,68 @@
         ],
         "title": "ModelState"
       },
+      "MultipartFileUpload": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Size"
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Digest"
+          },
+          "multipart": {
+            "$ref": "#/components/schemas/MultipartUpload"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "path",
+          "size",
+          "digest",
+          "multipart"
+        ],
+        "title": "MultipartFileUpload"
+      },
+      "MultipartUpload": {
+        "properties": {
+          "part_size": {
+            "type": "integer",
+            "title": "Part Size"
+          },
+          "part_urls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Part Urls"
+          },
+          "complete_url": {
+            "type": "string",
+            "title": "Complete Url"
+          },
+          "abort_url": {
+            "type": "string",
+            "title": "Abort Url"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "part_size",
+          "part_urls",
+          "complete_url",
+          "abort_url"
+        ],
+        "title": "MultipartUpload"
+      },
       "NeutralRecoveryResponse": {
         "properties": {
           "message": {
@@ -16725,6 +17126,35 @@
         ],
         "title": "PreparationSettings"
       },
+      "PreparedUploads": {
+        "properties": {
+          "uploads": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SingleFileUpload"
+                },
+                {
+                  "$ref": "#/components/schemas/MultipartFileUpload"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Uploads"
+          },
+          "ca_pem": {
+            "type": "string",
+            "title": "Ca Pem"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "uploads",
+          "ca_pem"
+        ],
+        "title": "PreparedUploads"
+      },
       "Preview": {
         "properties": {
           "destination_revision": {
@@ -16811,6 +17241,36 @@
         "type": "object",
         "title": "ProbeResult"
       },
+      "ProductionImage": {
+        "properties": {
+          "image": {
+            "type": "string",
+            "maxLength": 512,
+            "pattern": "^[a-z0-9][a-z0-9.:-]*(/[a-z0-9][a-z0-9._-]*)+@sha256:[0-9a-f]{64}$",
+            "title": "Image"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "Workspace",
+              "Task build"
+            ],
+            "title": "Source"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "image",
+          "label",
+          "source"
+        ],
+        "title": "ProductionImage"
+      },
       "PublicationPlan": {
         "properties": {
           "destination": {
@@ -16831,6 +17291,41 @@
           "metadata_writer"
         ],
         "title": "PublicationPlan"
+      },
+      "PublicationResult": {
+        "properties": {
+          "request": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Request"
+          },
+          "release_link": {
+            "type": "string",
+            "title": "Release Link"
+          },
+          "validation": {
+            "type": "string",
+            "title": "Validation"
+          },
+          "destination": {
+            "type": "string",
+            "title": "Destination"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "request",
+          "release_link",
+          "validation",
+          "destination",
+          "version"
+        ],
+        "title": "PublicationResult"
       },
       "PublishCredentials": {
         "properties": {
@@ -18328,6 +18823,37 @@
           "spec"
         ],
         "title": "ServingTarget"
+      },
+      "SingleFileUpload": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Size"
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Digest"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "path",
+          "size",
+          "digest",
+          "url"
+        ],
+        "title": "SingleFileUpload"
       },
       "Snapshot": {
         "properties": {
@@ -20869,6 +21395,11 @@
       },
       "WorkspacePublish": {
         "properties": {
+          "transfer_from_candidate": {
+            "type": "boolean",
+            "title": "Transfer From Candidate",
+            "default": false
+          },
           "serving_resources": {
             "anyOf": [
               {

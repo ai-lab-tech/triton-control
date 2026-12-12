@@ -46,6 +46,7 @@ from app.services.kubernetes_client import (
     in_cluster_namespace,
     is_running_in_cluster,
 )
+from app.services.triton.s3_ca import SYSTEM_CA_BUNDLE, add_s3_ca_bundle, ca_bundle_mount
 
 _TEMPLATE = Path(__file__).with_name("triton_deployment.yaml")
 
@@ -426,16 +427,13 @@ def _manifests(
         service_name=q(service_name),
         secret_name=q(secret_name),
         image=q(image),
-        aws_ca_bundle=q("/etc/ssl/certs/ca-certificates.crt"),
+        aws_ca_bundle=q(SYSTEM_CA_BUNDLE),
         requirements_install_command=_requirements_install_command(request.requirements_txt),
         triton_server_args=_triton_server_args(request),
         s3_access_key=q(request.s3_access_key),
         s3_secret_key=q(request.s3_secret_key),
         s3_ca_certificate=q(request.s3_ca_certificate or ""),
         s3_region=q(request.s3_region),
-        s3_ca_init_container_block=_s3_ca_init_container_block(request.s3_ca_certificate, image, q),
-        s3_ca_volume_mount_block=_s3_ca_volume_mount_block(request.s3_ca_certificate),
-        s3_ca_volume_item_block=_s3_ca_volume_item_block(request.s3_ca_certificate, secret_name),
         resources=_resources_block(request),
         health_probes="\n".join(
             "          " + line for line in yaml.safe_dump(probes, sort_keys=False).splitlines()
@@ -444,6 +442,8 @@ def _manifests(
     manifests = [m for m in yaml.safe_load_all(rendered) if m]
     for manifest in manifests:
         if manifest.get("kind") == "Deployment":
+            if (request.s3_ca_certificate or "").strip():
+                add_s3_ca_bundle(manifest["spec"]["template"]["spec"], image, secret_name, "S3_CA_CERTIFICATE")
             if runtime_class_name:
                 manifest["spec"]["template"]["spec"]["runtimeClassName"] = runtime_class_name
             if request.repository_sync_mode != "direct":
@@ -628,15 +628,8 @@ def _s3_sync_container(request: CreateDeploymentRequest, secret_name: str) -> di
         {"name": "s3-sync-staging", "mountPath": "/staging"},
     ]
     if request.s3_ca_certificate:
-        env.append({"name": "AWS_CA_BUNDLE", "value": "/etc/ssl/certs/ca-certificates.crt"})
-        mounts.append(
-            {
-                "name": "s3-ca-bundle",
-                "mountPath": "/etc/ssl/certs/ca-certificates.crt",
-                "subPath": "ca-certificates.crt",
-                "readOnly": True,
-            }
-        )
+        env.append({"name": "AWS_CA_BUNDLE", "value": SYSTEM_CA_BUNDLE})
+        mounts.append(ca_bundle_mount())
     return {
         "name": "s3-model-sync",
         "image": _repository_sync_image(request),
@@ -725,69 +718,6 @@ def _requirements_install_command(requirements_txt: str | None) -> str:
         '${TRITON_IMAGE_SITE_PACKAGES}:${PYTHONPATH:-}" && \\\n'
         f"              python3 -m pip --python {python} install --no-cache-dir {pip_args} && \\\n"
         "              "
-    )
-
-
-def _s3_ca_volume_mount_block(s3_ca_certificate: str | None) -> str:
-    cert = (s3_ca_certificate or "").strip()
-    if not cert:
-        return ""
-    return (
-        "            - name: s3-ca-bundle\n"
-        "              mountPath: /etc/ssl/certs/ca-certificates.crt\n"
-        "              subPath: ca-certificates.crt\n"
-        "              readOnly: true\n"
-    )
-
-
-def _s3_ca_init_container_block(s3_ca_certificate: str | None, image: str, q: Any) -> str:
-    cert = (s3_ca_certificate or "").strip()
-    if not cert:
-        return ""
-    return (
-        "      initContainers:\n"
-        "        - name: build-s3-ca-bundle\n"
-        f"          image: {q(image)}\n"
-        "          imagePullPolicy: IfNotPresent\n"
-        "          securityContext:\n"
-        "            runAsNonRoot: true\n"
-        "            allowPrivilegeEscalation: false\n"
-        "            readOnlyRootFilesystem: true\n"
-        "            capabilities:\n"
-        "              drop:\n"
-        "                - ALL\n"
-        "          command:\n"
-        "            - /bin/bash\n"
-        "            - -c\n"
-        "          args:\n"
-        "            - |\n"
-        "              set -euo pipefail\n"
-        "              cp /etc/ssl/certs/ca-certificates.crt /ca-bundle/ca-certificates.crt\n"
-        "              printf '\\n' >> /ca-bundle/ca-certificates.crt\n"
-        "              cat /s3-ca/s3-ca.crt >> /ca-bundle/ca-certificates.crt\n"
-        "          volumeMounts:\n"
-        "            - name: s3-ca-bundle\n"
-        "              mountPath: /ca-bundle\n"
-        "            - name: s3-ca-cert\n"
-        "              mountPath: /s3-ca/s3-ca.crt\n"
-        "              subPath: s3-ca.crt\n"
-        "              readOnly: true\n"
-    )
-
-
-def _s3_ca_volume_item_block(s3_ca_certificate: str | None, secret_name: str) -> str:
-    cert = (s3_ca_certificate or "").strip()
-    if not cert:
-        return ""
-    return (
-        "        - name: s3-ca-bundle\n"
-        "          emptyDir: {}\n"
-        "        - name: s3-ca-cert\n"
-        "          secret:\n"
-        f"            secretName: {secret_name}\n"
-        "            items:\n"
-        "              - key: S3_CA_CERTIFICATE\n"
-        "                path: s3-ca.crt\n"
     )
 
 

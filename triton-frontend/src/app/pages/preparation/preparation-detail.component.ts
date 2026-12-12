@@ -1,3 +1,4 @@
+import { releaseProgress } from "./release-progress";
 import { TASK_WORKSPACE_DELETED } from "../../shared/workspace-directory.service";
 import { ClipboardModule } from "@angular/cdk/clipboard";
 import { PublishDestinationsComponent } from "../publication/publish-destinations.component";
@@ -23,7 +24,6 @@ import {
   TaskEvent,
   SnapshotReceipt,
   WorkspaceValidation,
-  waitingForTestData,
 } from "./preparation-api.service";
 import {
   HandoffsApiService,
@@ -158,98 +158,7 @@ export class PreparationDetailComponent {
     this.submissionKey = "";
   }
   releaseProgress(item: Overview) {
-    const state = this.validation();
-    const receipt = item.release_current === false ? null : item.published_release;
-    const choice = state?.choices.find((option) => option.identity === this.selectedValidation);
-    const attempt = state?.attempts.find((run) => run.id === choice?.passingAttempt);
-    const envelope = attempt?.result["envelope"] as { validUntil?: string } | undefined;
-    const passed = state
-      ? !!choice?.passingAttempt && Date.parse(envelope?.validUntil ?? "") > Date.now()
-      : item.last_test_state === "succeeded" &&
-        Date.parse(item.test_valid_until ?? "") > Date.now();
-    const skipped = receipt
-      ? receipt.validation === "not_tested"
-      : (state?.validationRequired ?? item.validation_required) === false;
-    const handoff = !!item.source.handoff_id;
-    const waiting = handoff && !skipped && waitingForTestData(item.task);
-    const assigned = !!item.task.assignee_user_id;
-    const model = item.candidates.length > 0;
-    const destination = !!item.publish_destination;
-    const run =
-      choice && state?.attempts.find((row) => row.result["manifestDigest"] === choice.identity);
-    const runState = state ? run?.state : item.last_test_state;
-    const running = ["pending", "running"].includes(runState ?? "");
-    const failed = runState === "failed";
-    const awaitingReview = !!choice?.reviewAttempt || runState === "awaiting_review";
-    const testStatus = awaitingReview
-      ? "Awaiting review"
-      : running
-        ? "In progress"
-        : failed
-          ? "Failed"
-          : runState === "succeeded" && !passed
-            ? "Retest required"
-            : runState === "cancelled"
-              ? "Cancelled"
-              : "Pending";
-    const step = (label: string, done: boolean, status = "Pending") => ({
-      label,
-      done: !!receipt || done,
-      status: receipt || done ? "Complete" : status,
-    });
-    const steps = [step("Model submitted", true)];
-    if (handoff && !skipped) steps.push(step("Test data", !waiting, "Missing"));
-    steps.push(
-      step("Engineering assignment", assigned),
-      step(
-        "Task workspace",
-        item.workspace_state === "created",
-        item.workspace_state === "deleted" ? "Deleted" : "Pending",
-      ),
-      step("Prepared model", model),
-      step("Publish destination", destination),
-    );
-    if (!skipped) steps.push(step("Validation", passed, testStatus));
-    steps.push(step("Publication", false));
-    let next = "";
-    if (!receipt) {
-      if (item.task.state === "cancelled") next = "Task cancelled.";
-      else if (waiting)
-        next =
-          "Waiting for the submitter to add test inputs, expected results and a passing criterion.";
-      else if (
-        !model &&
-        !item.actions.open_workspace &&
-        item.task.blocked_reasons.some((reason) => reason.startsWith("missing_input:"))
-      )
-        next = "Provide the missing inputs listed under Input readiness.";
-      else if (item.task.blocked_reasons.includes("no_eligible_engineers"))
-        next = "An administrator must assign an engineer to the team.";
-      else if (!assigned) next = "An engineer can now claim this task.";
-      else if (item.workspace_state === "deleted")
-        next = item.actions.open_workspace
-          ? "Open a new task workspace to continue."
-          : "The assigned engineer can open a new task workspace.";
-      else if (item.workspace_state === "not_created" && item.actions.open_workspace)
-        next = "Open the task workspace to continue.";
-      else if (!model)
-        next = skipped
-          ? "Right-click the model folder under Conversion and choose Publish model."
-          : "Right-click the model folder under Conversion and choose Validate Model.";
-      else if (!skipped && awaitingReview)
-        next = choice?.canReview
-          ? "Review the model answers below."
-          : "Waiting for the assigned engineer to review the answers.";
-      else if (!skipped && running && !passed) next = "Validation in progress.";
-      else if (!skipped && failed && !passed)
-        next = "Validation failed. Review the result and run Validate Model again.";
-      else if (!destination) next = "Choose a publish destination.";
-      else if (state?.missing.length) next = state.missing.join(" ");
-      else if (skipped || passed) next = "Choose Publish model in the task workspace.";
-      else if (!state && item.actions.read_validation) next = "";
-      else next = "The assigned engineer validates the model in the task workspace.";
-    }
-    return { steps, waiting, completed: steps.filter((step) => step.done).length, skipped, next };
+    return releaseProgress(item, this.validation(), this.selectedValidation, Date.now());
   }
   readonly sizing = signal<WorkspaceSizing | null>(null);
   reason = "";

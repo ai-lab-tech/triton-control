@@ -20,7 +20,7 @@ from app.services.candidates.importer import import_repository
 from app.services.candidates.verified_export import VerifiedExport
 from app.services.handoffs import evaluation_signature
 from app.services.preparation_settings import effective
-from app.services.triton.config import _map_triton_version_to_release_branch
+from app.services.triton.config import workspace_release_branch
 
 
 def capture(session: Session, namespace: str, name: str, token: str, export_id: UUID,
@@ -42,8 +42,7 @@ def capture(session: Session, namespace: str, name: str, token: str, export_id: 
     wrapper = receipt["directory"].rsplit("/", 1)[-1] if receipt["directory"] != "." else "conversion"
     if not any(o["key"] == prefix + wrapper + "/config.pbtxt" for o in receipt["objects"]):
         prefix += wrapper + "/"
-    tag = workspace.image.split("@", 1)[0].rsplit("/", 1)[-1].partition(":")[2]
-    schema = _map_triton_version_to_release_branch(tag) or _map_triton_version_to_release_branch(runtime_version)
+    schema = workspace_release_branch(workspace.image, runtime_version)
     if not schema:
         raise UnprocessableEntityError(
             "Use a Triton release tag or set NVIDIA_TRITON_SERVER_VERSION in the workspace image."
@@ -56,11 +55,7 @@ def capture(session: Session, namespace: str, name: str, token: str, export_id: 
     handoff = next(iter(handoffs.for_tasks(session, [task_id])), None)
     evaluation = {"signature": evaluation_signature(handoff.payload)} if handoff else {}
     policy = effective(session)
-    limits = CaptureLimits(
-        max_bytes=policy.max_workspace_storage_gib * 1024**3,
-        max_file_bytes=policy.max_workspace_storage_gib * 1024**3,
-        deadline_seconds=policy.transfer_timeout_seconds,
-    )
+    limits = CaptureLimits.from_policy(policy)
     record = digest(
         [
             str(task_id),

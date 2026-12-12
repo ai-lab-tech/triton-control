@@ -256,9 +256,14 @@ async function download(profile, key, filename, { signal, etag, onBytes, version
     }
   }
 }
-async function hashFile(file, signal) {
+async function hashFile(file, signal, onBytes) {
   const digest = crypto.createHash("sha256");
-  for await (const chunk of fs.createReadStream(file, { signal })) digest.update(chunk);
+  let size = 0;
+  for await (const chunk of fs.createReadStream(file, { signal })) {
+    digest.update(chunk);
+    size += chunk.length;
+    onBytes?.(size);
+  }
   return digest.digest("hex");
 }
 async function upload(profile, key, file, { signal, onBytes, etag, metadata = {}, versionReceipt = false, inventoryReceipt = false, overwrite = false } = {}) {

@@ -538,23 +538,40 @@ class TaskWorkspaceTests(HandoffFixture, unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["task_id"], str(self.task.id))
 
-    def test_download_hash_version_and_size_before_publication(self):
+    def download_input(self, content, version):
         artifact = access.load_inputs(self.session, self.task.id).files[0].artifact
         client = MagicMock()
-        for content, version, valid in [(b"model", "version-1", True), (b"other", "version-1", False),
-                                        (b"model", "wrong", False), (b"too-long", "version-1", False)]:
-            client.get_object.return_value = {"Body": io.BytesIO(content), "VersionId": version}
-            with (tempfile.TemporaryDirectory() as directory,
-                  patch.object(handoff_sources, "build_s3_client", return_value=client)):
-                target = Path(directory) / "input"
-                if valid:
-                    handoff_sources.download(self.session, artifact, target)
-                    self.assertEqual(target.read_bytes(), b"model")
-                else:
-                    with self.assertRaises(BadRequestError):
-                        handoff_sources.download(self.session, artifact, target)
+        client.get_object.return_value = {"Body": io.BytesIO(content), "VersionId": version}
+        self.enterContext(patch.object(handoff_sources, "build_s3_client", return_value=client))
+        target = Path(self.enterContext(tempfile.TemporaryDirectory())) / "input"
+        return artifact, client, target
+
+    def test_download_writes_the_version_from_the_snapshot(self):
+        # Arrange
+        artifact, client, target = self.download_input(b"model", "version-1")
+
+        # Act
+        handoff_sources.download(self.session, artifact, target)
+
+        # Assert
+        self.assertEqual(target.read_bytes(), b"model")
         self.assertEqual(client.get_object.call_args.kwargs["VersionId"], "version-1")
-        self.assertFalse(client.put_object.called)
+        client.put_object.assert_not_called()
+
+    def test_download_rejects_changed_snapshot_objects(self):
+        for content, version, reason in ((b"other", "version-1", "hash"), (b"model", "wrong", "version"),
+                                         (b"too-long", "version-1", "size")):
+            with self.subTest(reason=reason):
+                # Arrange
+                artifact, client, target = self.download_input(content, version)
+
+                # Act
+                with self.assertRaises(BadRequestError) as error:
+                    handoff_sources.download(self.session, artifact, target)
+
+                # Assert
+                self.assertIn(reason, error.exception.detail)
+                client.put_object.assert_not_called()
 
 
 class TaskStagerTests(unittest.TestCase):

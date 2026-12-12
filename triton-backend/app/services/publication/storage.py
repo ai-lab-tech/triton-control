@@ -108,7 +108,8 @@ class S3Store(MetadataStore):
                 return None
             raise
         with found["Body"] as stream:
-            return stream.read(4 * 1024**2 + 1)
+            data: bytes = stream.read(4 * 1024**2 + 1)
+            return data
 
     def _write(self, key: str, data: bytes, previous: str | None) -> None:
         location = dict(Bucket=self.bucket, Key=self.prefix + key)

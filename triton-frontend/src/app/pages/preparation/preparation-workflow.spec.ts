@@ -259,7 +259,10 @@ describe("Engineering preparation workflow", () => {
     http.expectOne("/api/preparation-tasks/task-1/overview").flush(value);
     await Promise.resolve();
     await Promise.resolve();
-    if (value.actions.read_validation)
+    if (
+      value.actions.read_validation &&
+      (!value.published_release || value.release_current === false)
+    )
       http.expectOne("/api/preparation-tasks/task-1/workspace-validation").flush({
         choices: [],
         missing: ["Save a model candidate to this task first."],
@@ -269,9 +272,10 @@ describe("Engineering preparation workflow", () => {
     http.expectOne("/api/preparation-tasks/task-1/events?limit=50&offset=0").flush([]);
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
   }
-  it("shows a pending handoff with no tests and updates the same task after tests arrive", async () => {
+  it("shows that a handoff without test inputs is waiting for its submitter", async () => {
+    // Arrange
     const fixture = TestBed.createComponent(PreparationDetailComponent);
-    const pending = {
+    await finishDetailLoad({
       ...entry,
       validation_required: true,
       task: {
@@ -279,17 +283,31 @@ describe("Engineering preparation workflow", () => {
         missing_inputs: ["evaluation_dataset", "baseline", "acceptance_criteria"],
         blocked_reasons: ["missing_input:baseline"],
       },
-    };
-    await finishDetailLoad(pending);
+    });
+
+    // Act
     fixture.detectChanges();
     const status = fixture.nativeElement.querySelector(".release-status") as HTMLElement;
+
+    // Assert
     expect(status.textContent).toContain("1 of 8 complete");
     expect(status.textContent).toContain("Waiting for the submitter");
-    fixture.componentInstance.entry.set({
-      ...pending,
-      task: { ...pending.task, missing_inputs: [], blocked_reasons: [] },
+    fixture.destroy();
+  });
+  it("shows that an engineer can claim a handoff with complete test inputs", async () => {
+    // Arrange
+    const fixture = TestBed.createComponent(PreparationDetailComponent);
+    await finishDetailLoad({
+      ...entry,
+      validation_required: true,
+      task: { ...entry.task, missing_inputs: [], blocked_reasons: [] },
     });
+
+    // Act
     fixture.detectChanges();
+    const status = fixture.nativeElement.querySelector(".release-status") as HTMLElement;
+
+    // Assert
     expect(status.textContent).toContain("2 of 8 complete");
     expect(status.textContent).toContain("An engineer can now claim");
     fixture.destroy();
@@ -322,7 +340,7 @@ describe("Engineering preparation workflow", () => {
     );
     fixture.destroy();
   });
-  it("skips disabled validation and shows the release link after publication", async () => {
+  async function untestedDetail(overrides: Partial<Overview> = {}) {
     const fixture = TestBed.createComponent(PreparationDetailComponent);
     const task = {
       ...entry,
@@ -339,7 +357,7 @@ describe("Engineering preparation workflow", () => {
       ],
       actions: { ...entry.actions, read_validation: true },
     };
-    await finishDetailLoad(task);
+    await finishDetailLoad({ ...task, ...overrides });
     const component = fixture.componentInstance;
     component.validation.set({
       validationRequired: false,
@@ -348,19 +366,40 @@ describe("Engineering preparation workflow", () => {
       missing: [],
       untestedChoices: [{ identity: "iris" }],
     });
+    return fixture;
+  }
+  it("shows the pending publication when validation is disabled", async () => {
+    // Arrange
+    const fixture = await untestedDetail();
+
+    // Act
     fixture.detectChanges();
     const status = fixture.nativeElement.querySelector(".release-status") as HTMLElement;
+
+    // Assert
     expect(status.textContent).toContain("5 of 6 complete");
     expect(status.textContent).toContain("Choose Publish model");
     expect(status.querySelectorAll("li").length).toBe(6);
-    component.entry.set({ ...task, workspace_state: "deleted" });
+    fixture.destroy();
+  });
+  it("shows a deleted workspace before publication", async () => {
+    // Arrange
+    const fixture = await untestedDetail({ workspace_state: "deleted" });
+
+    // Act
     fixture.detectChanges();
+    const status = fixture.nativeElement.querySelector(".release-status") as HTMLElement;
+
+    // Assert
     expect(status.textContent).toContain("4 of 6 complete");
     expect(status.querySelector('li[data-status="Deleted"]')?.textContent).toContain(
       "Task workspace",
     );
-    component.entry.set({
-      ...task,
+    fixture.destroy();
+  });
+  it("shows the release link after publication", async () => {
+    // Arrange
+    const fixture = await untestedDetail({
       workspace_state: "deleted",
       published_release: {
         release_link: "s3://dev/releases/iris.json",
@@ -368,7 +407,12 @@ describe("Engineering preparation workflow", () => {
         validation: "not_tested",
       },
     });
+
+    // Act
     fixture.detectChanges();
+    const status = fixture.nativeElement.querySelector(".release-status") as HTMLElement;
+
+    // Assert
     expect(status.textContent).toContain("6 of 6 complete");
     expect(status.textContent).toContain("Not tested");
     expect(status.textContent).toContain("s3://dev/releases/iris.json");

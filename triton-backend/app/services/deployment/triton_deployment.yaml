@@ -34,7 +34,7 @@ spec:
         fsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
-{image_pull_secret_reference}{s3_ca_init_container_block}      containers:
+{image_pull_secret_reference}      containers:
         - name: triton
           image: {image}
           imagePullPolicy: IfNotPresent
@@ -73,7 +73,7 @@ spec:
             - name: AWS_CA_BUNDLE
               value: {aws_ca_bundle}
           volumeMounts:
-{s3_ca_volume_mount_block}            - name: dshm
+            - name: dshm
               mountPath: /dev/shm
           command:
             - /bin/bash
@@ -91,7 +91,7 @@ spec:
 {resources}
 {health_probes}
       volumes:
-{s3_ca_volume_item_block}        - name: dshm
+        - name: dshm
           emptyDir:
             medium: Memory
 ---
