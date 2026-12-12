@@ -88,7 +88,12 @@ describe("UsersPageComponent", () => {
     }).compileComponents();
 
     mockStore = TestBed.inject(MockStore);
+    mockStore.overrideSelector(selectUsers, []);
     mockStore.overrideSelector(selectUsersInstances, []);
+  });
+
+  afterEach(() => {
+    mockStore.resetSelectors();
   });
 
   it("lists groups in production and opens the selected group for editing", () => {

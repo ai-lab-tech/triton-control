@@ -96,14 +96,16 @@ class MissingVersionError(BadRequestError):
 
 def check_source(session: Session, source: S3RepositoryInput) -> bool:
     result = _read_repository(session, source, lambda _: None, metadata_only=True)
-    assert isinstance(result, bool)
+    if not isinstance(result, bool):
+        raise TypeError("Expected a boolean from the repository metadata check")
     return result
 
 
 def resolve(session: Session, source: S3RepositoryInput, *,
             checkpoint: Callable[[int], None] = lambda _: None) -> ResolvedRepository:
     result = _read_repository(session, source, checkpoint, metadata_only=False)
-    assert isinstance(result, ResolvedRepository)
+    if not isinstance(result, ResolvedRepository):
+        raise TypeError("Expected a resolved repository from the full repository read")
     return result
 
 
