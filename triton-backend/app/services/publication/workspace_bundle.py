@@ -136,6 +136,8 @@ def write_bundle(
         write(f"inventory-{number}.json", inventory)
     # Preserve the lineage artifact digest used by already published bundles.
     lineage_bytes = write("lineage.json", {**ancestry, "replaces_release": None})
+    if plan.normalization.version == "identity/v1":
+        repository = {k: v for k, v in repository.items() if k != "preparedInventoryDigest"}
     release = write(
         "release.json",
         {
@@ -147,7 +149,7 @@ def write_bundle(
                 "repository": repository,
                 "models": models,
                 "resourcesPerReplica": resources,
-                "lineage": ancestry,
+                **({"repositoryAccess": "direct-s3"} if plan.normalization.version == "identity/v1" else {}),
                 "lineageManifest": {"uri": "lineage.json", "digest": checksum(lineage_bytes)},
                 "validation": validation,
             },

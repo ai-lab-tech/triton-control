@@ -5,7 +5,16 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 from pydantic.alias_generators import to_camel
 from typing_extensions import Self
 
@@ -93,6 +102,12 @@ class Repository(Contract):
         return self
 
 
+class DirectRepository(Contract):
+    uri: Uri
+    inventory_digest: Digest
+    materializer_image: Image | None = None
+
+
 class StartupModel(Contract):
     name: Annotated[str, Field(max_length=128, pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$")]
     versions: tuple[Annotated[str, Field(max_length=19, pattern=r"^[1-9][0-9]*$")], ...] = Field(
@@ -166,27 +181,42 @@ class NotTested(Contract):
 
 
 class ReleaseSpec(Contract):
+    model_config = ConfigDict(json_schema_extra={
+        "if": {"required": ["repositoryAccess"], "properties": {"repositoryAccess": {"const": "direct-s3"}}},
+        "else": {"properties": {"repository": {"required": ["preparedInventoryDigest"]}}},
+    })
+
     repository_access: Literal["direct-s3"] | None = Field(default=None, exclude_if=lambda value: value is None)
     image: Image
     repository: Repository
     models: tuple[StartupModel, ...] = Field(min_length=1, max_length=100)
     resources_per_replica: Resources | None
-    lineage: ReleaseLineageV1
+    lineage: ReleaseLineageV1 | None = Field(default=None, exclude_if=lambda value: value is None)
     lineage_manifest: Reference
     validation: Evidence | NotTested
     security: Evidence | None = None
+
+    @field_validator("repository", mode="before", json_schema_input_type=Repository | DirectRepository)
+    @classmethod
+    def direct_inventory(cls, value: object, info: ValidationInfo) -> object:
+        if isinstance(value, dict) and info.data.get("repository_access") == "direct-s3":
+            return {"preparedInventoryDigest": value.get("inventoryDigest"), **value}
+        return value
 
     @model_validator(mode="after")
     def consistent_subjects(self) -> Self:
         if len({model.name for model in self.models}) != len(self.models):
             raise ValueError("Duplicate startup model")
-        if self.lineage.runtime_image != self.image:
+        if self.lineage and self.lineage.runtime_image != self.image:
             raise ValueError("Lineage runtime differs from release image")
-        if self.lineage.origin == self.lineage.replaces_release:
+        if self.lineage and self.lineage.origin == self.lineage.replaces_release:
             raise ValueError("Release cannot replace itself")
         if isinstance(self.validation, Evidence) and self.resources_per_replica is None:
             raise ValueError("Validated releases require tested resource settings")
         repository = self.repository
+        if (self.repository_access == "direct-s3"
+                and repository.inventory_digest != repository.prepared_inventory_digest):
+            raise ValueError("Direct S3 requires identical source and prepared inventories")
         for evidence in (self.validation, self.security):
             if not isinstance(evidence, Evidence):
                 continue

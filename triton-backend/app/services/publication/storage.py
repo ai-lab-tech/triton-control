@@ -37,6 +37,9 @@ def target_document_name(target_name: str) -> str:
 
 
 class MetadataStore(ABC):
+    @abstractmethod
+    def read(self, key: str) -> bytes | None: ...
+
     def write(self, key: str, data: bytes) -> None:
         self._write(key, data, None)
 
@@ -67,11 +70,15 @@ class GitStore(MetadataStore):
     def __init__(self, root: Path) -> None:
         self.root = root
 
-    def _write(self, key: str, data: bytes, previous: str | None) -> None:
+    def read(self, key: str) -> bytes | None:
         path = self.root / key
         if any(p.is_symlink() for p in (path, *path.parents) if p.is_relative_to(self.root)):
             raise PublicationError("Symlink in publication path")
-        current = path.read_bytes() if path.exists() else None
+        return path.read_bytes() if path.exists() else None
+
+    def _write(self, key: str, data: bytes, previous: str | None) -> None:
+        path = self.root / key
+        current = self.read(key)
         if not _requires_write(key, current, data, previous):
             return
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -92,6 +99,16 @@ class S3Store(MetadataStore):
         self.require_versions = require_versions
         self.client, self.bucket = client, bucket
         self.prefix = prefix.rstrip("/") + "/" if prefix else ""
+
+    def read(self, key: str) -> bytes | None:
+        try:
+            found = self.client.get_object(Bucket=self.bucket, Key=self.prefix + key)
+        except ClientError as error:
+            if missing(error):
+                return None
+            raise
+        with found["Body"] as stream:
+            return stream.read(4 * 1024**2 + 1)
 
     def _write(self, key: str, data: bytes, previous: str | None) -> None:
         location = dict(Bucket=self.bucket, Key=self.prefix + key)

@@ -193,13 +193,55 @@ class PublicationTest(unittest.TestCase):
         self.assertEqual(spec["repositoryAccess"], "direct-s3")
         self.assertNotIn("materializerImage", spec["repository"])
         self.assertNotIn("security", spec)
-        self.assertNotIn("replaces_release", spec["lineage"])
+        self.assertNotIn("lineage", spec)
+        self.assertNotIn("preparedInventoryDigest", spec["repository"])
         metadata = load_metadata(raw)
         self.assertEqual(reference.digest, metadata.digest)
 
         legacy = self.client.put_object(Bucket=self.destination, Key=key, Body=metadata.canonical)
         self.assertEqual(publish_direct(), pointer)
         self.assertEqual(self.client.head_object(Bucket=self.destination, Key=key)["VersionId"], legacy["VersionId"])
+
+    def test_retry_resumes_an_immutable_inline_lineage_release_from_a_compact_bundle(self):
+        self.run_publish()
+        key = "release-toy.r1.json"
+        identity_key = "identity-" + key
+        original = json.loads((self.root / "release.json").read_bytes())
+        legacy = json.loads(self.get("metadata/" + key))
+        legacy["spec"]["lineage"] = original["spec"]["lineage"]
+        legacy["spec"]["repository"]["preparedInventoryDigest"] = original["spec"]["repository"]["inventoryDigest"]
+        legacy_raw = canonical_bytes(load_metadata(canonical_bytes(legacy)).document.model_dump(
+            mode="json", by_alias=True, exclude_none=True
+        ))
+        legacy_digest = load_metadata(legacy_raw).digest
+        identity = json.loads(self.get("metadata/" + identity_key))
+        identity["release_digest"] = legacy_digest
+        identity["origin_release"] = "artifact-" + load_metadata(canonical_bytes(original)).digest[7:] + ".json"
+        store = S3Store(self.client, self.destination, "interrupted")
+        store.write(identity_key, canonical_bytes(identity))
+        store.write(key, legacy_raw)
+
+        del original["spec"]["lineage"]
+        del original["spec"]["repository"]["preparedInventoryDigest"]
+        original["spec"]["repositoryAccess"] = "direct-s3"
+        self.write("release", original)
+        self.point_target()
+        self.run_publish(store)
+
+        target = load_metadata(self.get("interrupted/target-toy-production.json"))
+        self.assertEqual(target.document.spec.release.digest, legacy_digest)
+        self.assertEqual(self.get("interrupted/" + key), legacy_raw)
+
+    def test_compact_release_requires_matching_lineage_artifact(self):
+        release = json.loads((self.root / "release.json").read_bytes())
+        lineage = release["spec"].pop("lineage")
+        lineage["runtime_image"] = "registry.example/test@" + "sha256:" + "1" * 64
+        self.write("lineage", lineage)
+        release["spec"]["lineageManifest"]["digest"] = checksum((self.root / "lineage.json").read_bytes())
+        self.write("release", release)
+        self.point_target()
+        with self.assertRaisesRegex(ValueError, "Lineage manifest differs"):
+            self.run_publish()
 
     def test_completed_publication_is_idempotent(self):
         expected = self.run_publish()

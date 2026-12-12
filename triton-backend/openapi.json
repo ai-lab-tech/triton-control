@@ -13065,6 +13065,42 @@
         ],
         "title": "DestinationInput"
       },
+      "DirectRepository": {
+        "properties": {
+          "uri": {
+            "type": "string",
+            "maxLength": 2048,
+            "minLength": 1,
+            "pattern": "^(s3|https)://[A-Za-z0-9][A-Za-z0-9./:_-]*$",
+            "title": "Uri"
+          },
+          "inventoryDigest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Inventorydigest"
+          },
+          "materializerImage": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512,
+                "pattern": "^[a-z0-9][a-z0-9.:-]*(/[a-z0-9][a-z0-9._-]*)+@sha256:[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Materializerimage"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "uri",
+          "inventoryDigest"
+        ],
+        "title": "DirectRepository"
+      },
       "EmailOperationResponse": {
         "properties": {
           "accepted": {
@@ -17210,6 +17246,25 @@
         "title": "ReleaseSourceUpdate"
       },
       "ReleaseSpec": {
+        "if": {
+          "properties": {
+            "repositoryAccess": {
+              "const": "direct-s3"
+            }
+          },
+          "required": [
+            "repositoryAccess"
+          ]
+        },
+        "else": {
+          "properties": {
+            "repository": {
+              "required": [
+                "preparedInventoryDigest"
+              ]
+            }
+          }
+        },
         "properties": {
           "repositoryAccess": {
             "anyOf": [
@@ -17230,7 +17285,14 @@
             "title": "Image"
           },
           "repository": {
-            "$ref": "#/components/schemas/Repository"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Repository"
+              },
+              {
+                "$ref": "#/components/schemas/DirectRepository"
+              }
+            ]
           },
           "models": {
             "items": {
@@ -17252,7 +17314,14 @@
             ]
           },
           "lineage": {
-            "$ref": "#/components/schemas/ReleaseLineageV1"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReleaseLineageV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "lineageManifest": {
             "$ref": "#/components/schemas/Reference"
@@ -17286,7 +17355,6 @@
           "repository",
           "models",
           "resourcesPerReplica",
-          "lineage",
           "lineageManifest",
           "validation"
         ],

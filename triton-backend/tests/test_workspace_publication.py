@@ -190,7 +190,15 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
         key = urlsplit(result["release_link"]).path.lstrip("/")
         with client.get_object(Bucket=bucket, Key=key)["Body"] as stream:
             release = json.load(stream)
-        model_uri = urlsplit(release["spec"]["repository"]["uri"])
+        spec = release["spec"]
+        self.assertNotIn("lineage", spec)
+        self.assertNotIn("preparedInventoryDigest", spec["repository"])
+        lineage_ref = spec["lineageManifest"]
+        with client.get_object(Bucket=bucket, Key="metadata/" + lineage_ref["uri"])["Body"] as stream:
+            lineage_bytes = stream.read()
+        self.assertEqual("sha256:" + hashlib.sha256(lineage_bytes).hexdigest(), lineage_ref["digest"])
+        self.assertEqual(json.loads(lineage_bytes)["runtime_image"], spec["image"])
+        model_uri = urlsplit(spec["repository"]["uri"])
         self.assertEqual(model_uri.netloc, bucket)
         self.assertTrue(model_uri.path.startswith("/prod/models/"))
         keys = [obj["Key"] for obj in client.list_objects_v2(Bucket=bucket)["Contents"]]
@@ -657,8 +665,9 @@ class WorkspacePublication(CandidateFixture, unittest.TestCase):
                     self.session, claims, task.id, selection.model_copy(update={"identity": next_id})
                 )
                 expected_events.insert(0, replacement)
-                lineage = metadata(replacement["version"])["spec"]["lineage"]
-                self.assertEqual(lineage["replaces_release"], release.spec.lineage.origin.model_dump(mode="json"))
+                next_spec = metadata(replacement["version"])["spec"]
+                lineage = metadata(next_spec["lineageManifest"]["uri"])
+                self.assertEqual(lineage["replaces_release"], metadata(release.spec.lineage_manifest.uri)["origin"])
             preparation_settings.update(self.session, self.admin, PreparationLimits(require_model_validation=True))
             with self.assertRaisesRegex(ConflictError, "passing model test"):
                 workspace.publish_task(self.session, claims, task.id, selection)

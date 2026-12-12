@@ -27,6 +27,17 @@ def read_file(path: Path, limit: int = MAX_ARCHIVE_BYTES) -> bytes:
     return data
 
 
+def checked_lineage(release: ServingRelease, data: bytes) -> ReleaseLineageV1:
+    spec = release.spec
+    if checksum(data) != spec.lineage_manifest.digest:
+        raise PublicationError("Lineage manifest digest mismatch")
+    lineage = ReleaseLineageV1.model_validate(parse_json_document(data))
+    if (spec.lineage is not None and spec.lineage != lineage
+            or lineage.runtime_image != spec.image or lineage.origin == lineage.replaces_release):
+        raise PublicationError("Lineage manifest differs from release")
+    return lineage
+
+
 def publish(
     bundle: Path, store: MetadataStore, client: Any, bucket: str, prefix: str,
     limits: CaptureLimits, previous: str | None, *, target_name: str | None = None,
@@ -45,7 +56,8 @@ def publish(
     spec = release.spec
     plan = MaterializationPlan.model_validate_json(read_file(bundle / "plan.json"))
     candidate = ServingCandidateV1.model_validate_json(read_file(bundle / "candidate.json"))
-    lineage = spec.lineage
+    lineage_bytes = read_file(bundle / "lineage.json")
+    lineage = checked_lineage(release, lineage_bytes)
     candidate_data = candidate.model_dump(mode="json")
     if (candidate.origin != lineage.candidate or digest(candidate_data) != lineage.candidate_digest
             or candidate.output_inventory != inventory_digest(plan.source_inventory)
@@ -79,18 +91,20 @@ def publish(
 
     release_data = release.model_dump(mode="json", by_alias=True, exclude_none=True)
     output = release_data["spec"]
-    lineage_bytes = read_file(bundle / "lineage.json")
-    if (checksum(lineage_bytes) != spec.lineage_manifest.digest
-            or ReleaseLineageV1.model_validate(parse_json_document(lineage_bytes)) != lineage):
-        raise PublicationError("Lineage manifest digest mismatch")
+    output.pop("lineage", None)
     if prior_release is not None:
-        prior = prior_release.spec.lineage
+        ref = prior_release.spec.lineage_manifest
+        if ref.uri != "artifact-" + ref.digest[7:] + ".json":
+            raise PublicationError("Invalid previous lineage reference")
+        prior_bytes = store.read(ref.uri)
+        if prior_bytes is None:
+            raise PublicationError("Missing previous lineage manifest")
+        prior = checked_lineage(prior_release, prior_bytes)
         predecessor = prior.replaces_release if prior.origin == lineage.origin else prior.origin
         lineage = lineage.model_copy(update={"replaces_release": predecessor})
-        output["lineage"] = lineage.model_dump(mode="json", exclude_none=True)
         lineage_bytes = canonical_bytes(lineage.model_dump(mode="json"))
         output["lineageManifest"]["digest"] = checksum(lineage_bytes)
-        original = load_metadata(canonical_bytes(release_data))
+    original = load_metadata(canonical_bytes(release_data))
     output["lineageManifest"]["uri"] = retain(lineage_bytes)
     if archive is not None:
         output["validation"]["uri"] = retain(canonical_bytes(archive.envelope.model_dump(mode="json", by_alias=True)))
@@ -120,9 +134,30 @@ def publish(
     output["repository"]["uri"] = destination
     if plan.normalization.version == "identity/v1":
         output["repositoryAccess"] = "direct-s3"
+        del output["repository"]["preparedInventoryDigest"]
     release_bytes = canonical_bytes(release_data)
     published = load_metadata(release_bytes)
     release_key = f"release-{release.metadata.name}.{release.metadata.release}.json"
+    # A retry must reuse an immutable release identity written by an older publisher,
+    # including when publication stopped before writing the release or target.
+    identity_key = "identity-" + release_key
+    saved_identity = store.read(identity_key)
+    if saved_identity is not None:
+        saved = parse_json_document(saved_identity)
+        if saved["release_digest"] != published.digest:
+            output["lineage"] = lineage.model_dump(mode="json", exclude_none=True)
+            output["repository"]["preparedInventoryDigest"] = spec.repository.prepared_inventory_digest
+            release_bytes = canonical_bytes(release_data)
+            published = load_metadata(release_bytes)
+            if published.digest != saved["release_digest"]:
+                raise PublicationError(f"Publication conflict at {identity_key}")
+            origin_data = parse_json_document(original.canonical)
+            origin_data["spec"]["lineage"] = output["lineage"]
+            original = load_metadata(canonical_bytes(origin_data))
+            # Legacy workspace bundles declared direct access only after promotion.
+            if "artifact-" + original.digest[7:] + ".json" != saved["origin_release"]:
+                origin_data["spec"].pop("repositoryAccess", None)
+                original = load_metadata(canonical_bytes(origin_data))
     target_data = target.model_dump(mode="json", by_alias=True)
     target_data["spec"]["release"] = {"uri": release_key, "digest": published.digest}
     pointer = load_metadata(canonical_bytes(target_data))
@@ -138,7 +173,7 @@ def publish(
     for key, data in artifacts.items():
         store.write(key, data)
     identity = {key: value for key, value in receipt.items() if key != "target_digest"}
-    store.write("identity-" + release_key, canonical_bytes(identity))
+    store.write(identity_key, canonical_bytes(identity))
     origin_key = digest(lineage.origin.model_dump(mode="json"))[7:]
     store.write(f"origin-{origin_key}.json", canonical_bytes(published.digest))
     store.write(release_key, release_bytes)
