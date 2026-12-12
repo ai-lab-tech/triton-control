@@ -28,6 +28,27 @@ describe("PublishDestinationsComponent", () => {
     picker = TestBed.createComponent(PublishDestinationsComponent).componentInstance;
     picker.connections.set([repository]);
   });
+  it("requires complete deployment settings before saving or testing", () => {
+    Object.assign(picker.form, {
+      name: "test",
+      team_id: "team",
+      model_connection: 7,
+      models: { bucket: "models" },
+      registry_binding: "registry",
+      model_storage_binding: "models",
+    });
+    expect(picker.incomplete).toBeFalse();
+    picker.serving.requests.cpu = "1";
+    expect(picker.incomplete).toBeTrue();
+    picker.serving = {
+      requests: { cpu: "1", memory: "1Gi" },
+      limits: { cpu: "2", memory: "2Gi" },
+      gpuCount: 0,
+    };
+    expect(picker.incomplete).toBeFalse();
+    picker.form.registry_binding = " ";
+    expect(picker.incomplete).toBeTrue();
+  });
   it("saves GitHub and an existing S3 profile from the rendered destination form", async () => {
     const api = TestBed.inject(PublishDestinationsService);
     const save = jasmine.createSpy().and.returnValue(of({ id: "destination" }));
@@ -106,6 +127,42 @@ describe("PublishDestinationsComponent", () => {
       }),
     );
     expect(root.textContent).toContain("Destination saved.");
+  });
+  it("saves the chosen dropdown destination and reports its name after confirmation", async () => {
+    const response = new Subject();
+    const select = jasmine.createSpy().and.returnValue(response);
+    Object.assign(TestBed.inject(PublishDestinationsService), {
+      workspaceChoicesApiPublishDestinationsTasksTaskIdChoicesGet: () =>
+        of({
+          destinations: [{ id: "dest", name: "Production" }],
+          selected: null,
+          can_manage: false,
+        }),
+      selectDestinationApiPublishDestinationsTasksTaskIdSelectionPut: select,
+    });
+    const fixture = TestBed.createComponent(PublishDestinationsComponent);
+    fixture.componentRef.setInput("task", "task");
+    const chosen = jasmine.createSpy();
+    fixture.componentInstance.destinationChosen.subscribe(chosen);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const dropdown = fixture.nativeElement.querySelector("select") as HTMLSelectElement;
+    dropdown.value = "dest";
+    dropdown.dispatchEvent(new Event("change"));
+    fixture.detectChanges();
+    expect(select).not.toHaveBeenCalled();
+    const save = Array.from(
+      fixture.nativeElement.querySelectorAll("button") as NodeListOf<HTMLButtonElement>,
+    ).find((button) => button.textContent.trim() === "Save")!;
+    save.click();
+    expect(select).toHaveBeenCalledOnceWith({ destination_id: "dest" }, "task");
+    expect(chosen).not.toHaveBeenCalled();
+    response.next({ model_location: "s3://models", metadata_location: "Git", startup_args: [] });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(chosen).toHaveBeenCalledOnceWith("Production");
+    expect(fixture.nativeElement.textContent).toContain("Task destination saved: Production.");
   });
   it("uses the selected profile bucket and prefix for both locations", () => {
     picker.profiles.set([

@@ -38,6 +38,34 @@ def partition(inventory: InventoryV1) -> tuple[InventoryV1, InventoryV1]:
     return InventoryV1(files=tuple(sorted(files, key=key))), InventoryV1(files=tuple(sorted(metadata, key=key)))
 
 
+def workspace_models(inventory: InventoryV1, limits: CaptureLimits) -> tuple[ModelInventory, ...]:
+    """Describe a workspace repository from its manifest. Triton parses configs when it loads the model."""
+    configs: set[str] = set()
+    versions: dict[str, set[str]] = {}
+    for entry in inventory.files:
+        parts = safe_path(entry.path, limits).split("/")
+        if len(parts) == 1 and entry.path in ROOT_ARTIFACTS:
+            continue
+        if len(parts) < 2 or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}", parts[0]):
+            raise BadRequestError("Invalid Triton model repository path")
+        model = parts[0]
+        model_versions = versions.setdefault(model, set())
+        if parts[1:] == ["config.pbtxt"]:
+            if not 0 < entry.size <= limits.max_config_bytes:
+                raise BadRequestError("Invalid config.pbtxt size")
+            configs.add(model)
+        elif parts[1:] == ["model.py"]:
+            continue
+        elif len(parts) >= 3 and re.fullmatch(r"[1-9][0-9]{0,18}", parts[1]) and int(parts[1]) <= 2**63 - 1:
+            model_versions.add(parts[1])
+        else:
+            raise BadRequestError(f"Model {model} requires positive numeric version directories")
+    if not configs or configs != versions.keys() or not all(versions.values()):
+        raise BadRequestError("Each model needs a config.pbtxt and a nonempty version directory")
+    return tuple(ModelInventory(name=name, backend=None, versions=tuple(sorted(versions[name], key=int)))
+                 for name in sorted(configs))
+
+
 def validate_layout(
     root: Path, inventory: InventoryV1, triton_version: str, expected_backends: dict[str, str], limits: CaptureLimits
 ) -> tuple[ModelInventory, ...]:

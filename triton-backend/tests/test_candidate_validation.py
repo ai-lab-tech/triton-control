@@ -26,7 +26,7 @@ from app.schemas.materialization import StorageBinding
 from app.schemas.operations import OperationRequest
 from app.schemas.validation import ValidationManifest
 from app.services.candidate_validation import execution
-from app.services.candidate_validation.workload import Inputs, render
+from app.services.candidate_validation.workload import Inputs, perf_evaluator, render
 from app.services.operations import OperationService, OperationWorker
 from app.services.operations import service as registered_service
 from app.services.validation import artifact_subjects, document_digest
@@ -165,6 +165,49 @@ class ValidationTests(unittest.TestCase):
         changed = manifest.evaluator.model_copy(update={"version": "another"})
         with self.assertRaises(ValueError):
             render(manifest.model_copy(update={"evaluator": changed}), inputs, "candidate", "isolated")
+
+    def test_review_with_unmeasured_performance_criterion_is_rejected_before_job_creation(self):
+        manifest, inputs = bound_manifest()
+        manifest = manifest.model_copy(update={
+            "expected_outputs": manifest.expected_outputs.model_copy(update={"uri": "builtin/engineer-review"})
+        })
+        with self.assertRaisesRegex(ValueError, "single human-review criterion"):
+            render(manifest, inputs, "candidate", "isolated")
+
+    def test_gpu_measurement_resources_and_pod_identity(self):
+        manifest, inputs = bound_manifest()
+        evaluator = perf_evaluator()
+        resources = manifest.startup.resources_per_replica.model_copy(update={"gpu_count": 1})
+        self.manifest = manifest.model_copy(update={
+            "evaluator": evaluator, "startup": manifest.startup.model_copy(update={"resources_per_replica": resources}),
+        })
+        _, job = render(self.manifest, inputs.model_copy(update={"evaluator": evaluator}), "candidate", "isolated")
+        measure = next(c for c in job["spec"]["template"]["spec"]["initContainers"] if c["name"] == "measure-gpu")
+        for field in ("requests", "limits"):
+            self.assertEqual(set(measure["resources"][field]), {"cpu", "memory", "nvidia.com/gpu"})
+            self.assertEqual(measure["resources"][field]["nvidia.com/gpu"], "1")
+        self.pod.spec.containers[0].image = evaluator.image
+        raw = self.report("passed")
+        raw["evaluator"] = evaluator.model_dump(mode="json", by_alias=True)
+        for additions in ([], [NS(name="measure-gpu", image="wrong")],
+                          [NS(name="measure-gpu", image=evaluator.image), NS(name="extra", image=evaluator.image)]):
+            with patch.object(self.pod.spec, "init_containers", [*self.pod.spec.init_containers, *additions]):
+                with self.assertRaisesRegex(ValueError, "images differ"):
+                    self.read(raw)
+        self.pod.spec.init_containers.append(NS(name="measure-gpu", image=evaluator.image))
+        self.assertEqual(self.read(raw).status, "passed")
+
+    def test_large_handoff_has_space_for_test_data_and_evaluator(self):
+        manifest, inputs = bound_manifest()
+        handoff_size = 12 * 1024**3
+        inputs = inputs.model_copy(update={"handoff_input_bytes": handoff_size})
+        _, job = render(manifest, inputs, "candidate", "isolated")
+        spec = job["spec"]["template"]["spec"]
+        verified = next(v for v in spec["volumes"] if v["name"] == "verified")
+        stage = next(c for c in spec["initContainers"] if c["name"] == "verify-inputs")
+        limit = int(verified["emptyDir"]["sizeLimit"])
+        self.assertGreater(limit, handoff_size)
+        self.assertIn({"name": "VERIFIED_BYTES", "value": str(limit)}, stage["env"])
 
     def test_lost_create_response_recovers_only_the_suspended_job_and_retains_uid(self):
         manifest, inputs = bound_manifest()

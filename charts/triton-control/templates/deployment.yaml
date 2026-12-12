@@ -1,3 +1,4 @@
+{{- $validationSigner := and .Values.candidateValidation.namespace (eq (include "triton-control.installationMode" .) "development") -}}
 {{- $development := eq (include "triton-control.installationMode" .) "development" -}}
 {{- $snapshotVolume := include "triton-control.snapshotVolumeEnabled" . -}}
 {{- $identity := .Values.publishWorkloadIdentity -}}
@@ -68,8 +69,13 @@ spec:
             - name: api
               containerPort: {{ .Values.app.ports.backend }}
               protocol: TCP
-          {{- if or .Values.buildQualification.policy $releaseSourceFile $snapshotVolume $mountIdentity }}
+          {{- if or .Values.buildQualification.policy $releaseSourceFile $snapshotVolume $mountIdentity $validationSigner }}
           volumeMounts:
+            {{- if $validationSigner }}
+            - name: validation-signer
+              mountPath: /var/run/triton-validation
+              readOnly: true
+            {{- end }}
             {{- if $mountIdentity }}
             - name: publication-identity
               mountPath: /var/run/triton-publication
@@ -129,6 +135,8 @@ spec:
             {{- end }}
             {{- if $development }}
             {{- with .Values.candidateValidation.namespace }}
+            - name: TRITON_VALIDATION_SIGNING_KEY_FILE
+              value: /var/run/triton-validation/seed
             - name: TRITON_VALIDATION_NAMESPACE
               value: {{ . | quote }}
             {{- end }}
@@ -265,8 +273,13 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-      {{- if or .Values.buildQualification.policy $releaseSourceFile $snapshotVolume $mountIdentity }}
+      {{- if or .Values.buildQualification.policy $releaseSourceFile $snapshotVolume $mountIdentity $validationSigner }}
       volumes:
+        {{- if $validationSigner }}
+        - name: validation-signer
+          secret:
+            secretName: {{ default (printf "%s-validation-signer" (include "triton-control.fullname" .)) .Values.candidateValidation.signingKeyExistingSecret | quote }}
+        {{- end }}
         {{- if $mountIdentity }}
         - name: publication-identity
           projected:

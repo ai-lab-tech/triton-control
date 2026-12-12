@@ -256,6 +256,16 @@ async function download(profile, key, filename, { signal, etag, onBytes, version
     }
   }
 }
+async function hashFile(file, signal, onBytes) {
+  const digest = crypto.createHash("sha256");
+  let size = 0;
+  for await (const chunk of fs.createReadStream(file, { signal })) {
+    digest.update(chunk);
+    size += chunk.length;
+    onBytes?.(size);
+  }
+  return digest.digest("hex");
+}
 async function upload(profile, key, file, { signal, onBytes, etag, metadata = {}, versionReceipt = false, inventoryReceipt = false, overwrite = false } = {}) {
   signal?.throwIfAborted();
   const stat = await fs.promises.stat(file);
@@ -263,16 +273,14 @@ async function upload(profile, key, file, { signal, onBytes, etag, metadata = {}
     throw new Error(
       "Files over 5 GiB require multipart upload, which is not supported yet.",
     );
-  const digest = crypto.createHash("sha256");
-  for await (const chunk of fs.createReadStream(file, { signal }))
-    digest.update(chunk);
+  const sha256 = await hashFile(file, signal);
   signal?.throwIfAborted();
   const headers = {
     ...metadata,
+    ...(versionReceipt ? {"x-amz-checksum-sha256": Buffer.from(sha256, "hex").toString("base64")} : {}),
     "content-length": String(stat.size),
     ...(etag ? { "if-match": etag } : overwrite ? {} : { "if-none-match": "*" }),
   };
-  const sha256 = digest.digest("hex");
   const response = check(
     await request(profile, "PUT", key, {
       headers,
@@ -343,4 +351,4 @@ async function createBucket(profile, bucket, signal) {
     headers: { "content-length": String(Buffer.byteLength(body)), ...(body ? { "content-type": "application/xml" } : {}) },
     payloadHash: hash(body), stream: Readable.from([body]) }));
 }
-module.exports = { requireVersioning, listBuckets, createBucket, bucketExists, validateBucketName, signedRequest, parseList, list, stat, head, download, upload, remove };
+module.exports = { hashFile, requireVersioning, listBuckets, createBucket, bucketExists, validateBucketName, signedRequest, parseList, list, stat, head, download, upload, remove };

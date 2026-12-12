@@ -11,6 +11,7 @@ const limits = {
   max_workspace_storage_gib: 50,
   transfer_timeout_seconds: 3600,
   require_s3_versioning: true,
+  require_model_validation: true,
 };
 
 describe("PreparationSettingsComponent", () => {
@@ -23,6 +24,19 @@ describe("PreparationSettingsComponent", () => {
     http = TestBed.inject(HttpTestingController);
   });
   afterEach(() => http.verify());
+
+  it("shows the expanded settings as soon as the first request finishes", async () => {
+    const fixture = TestBed.createComponent(PreparationSettingsComponent);
+    fixture.autoDetectChanges();
+    expect(fixture.nativeElement.textContent).toContain("Loading settings");
+    http.expectOne(url).flush({ limits, defaults: limits, source: "deployment" });
+    await Promise.resolve();
+    await fixture.whenStable();
+    const details = fixture.nativeElement.querySelector("details") as HTMLDetailsElement;
+    expect(details.open).toBeTrue();
+    details.querySelector("summary")!.click();
+    expect(details.open).toBeFalse();
+  });
 
   it("loads deployment defaults and saves administrator overrides", async () => {
     // Arrange
@@ -48,6 +62,7 @@ describe("PreparationSettingsComponent", () => {
       max_workspace_storage_gib: 100,
       transfer_timeout_seconds: 7200,
       require_s3_versioning: true,
+      require_model_validation: true,
     });
     expect(component.source()).toBe("admin");
     expect(component.message()).toContain("saved");
@@ -73,6 +88,25 @@ describe("PreparationSettingsComponent", () => {
     // Assert
     expect(put.request.body.require_s3_versioning).toBeFalse();
     expect(fixture.nativeElement.textContent).toContain("Engineers can receive unversioned files");
+  });
+
+  it("lets an admin turn off the publication test requirement", async () => {
+    const fixture = TestBed.createComponent(PreparationSettingsComponent);
+    http.expectOne(url).flush({ limits, defaults: limits, source: "deployment" });
+    await fixture.whenStable();
+    const loader = TestbedHarnessEnvironment.loader(fixture);
+    const checkbox = await loader.getHarness(
+      MatCheckboxHarness.with({ label: "Validate model before publishing" }),
+    );
+    expect(await checkbox.isChecked()).toBeTrue();
+    await checkbox.uncheck();
+    const save = fixture.componentInstance.save();
+    const put = http.expectOne({ method: "PUT", url });
+    expect(put.request.body.require_model_validation).toBeFalse();
+    put.flush({ limits: put.request.body, defaults: limits, source: "admin" });
+    await save;
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain("Not tested");
   });
 
   it("rejects inconsistent or fractional sizes before sending requests", async () => {

@@ -36,13 +36,18 @@ function buildErrorMessage(status, chunks) {
   return `Build request failed (HTTP ${status}). Refresh before retrying; the request may already exist.`;
 }
 function request(connection, route, { method = "GET", body, key } = {}) {
-  const validation = /^\/api\/preparation-tasks\/[a-f0-9-]{36}\/workspace-validation$/.test(route);
-  const destination = /^\/api\/publish-destinations\/tasks\/[a-f0-9-]{36}\/(choices|selection)$/.test(route);
+  const validation = /^\/api\/preparation-tasks\/[a-f0-9-]{36}\/workspace-validation(?:\?manual_test=true)?$/.test(route);
+  const destination = /^\/api\/publish-destinations\/tasks\/[a-f0-9-]{36}\/(images|choices|selection|publish|folder-uploads|publish-folder|folder-preflight|preview\/[a-f0-9-]{36})$/.test(route);
   if (!destination && !validation && !/^\/api\/(builds|build-contexts)([/?]|$)/.test(route)) throw new Error("Invalid build API route.");
   const url = new URL(connection.endpoint + route);
   const binary = Buffer.isBuffer(body);
   const payload = body === undefined ? undefined : binary ? body : Buffer.from(JSON.stringify(body));
   return new Promise((resolve, reject) => {
+    function stop(message) {
+      const error = new Error(message);
+      reject(error);
+      req.destroy(error);
+    }
     const req = (url.protocol === "https:" ? https : http).request(url, { method, rejectUnauthorized: true, headers: {
       accept: "application/json", authorization: `Bearer ${connection.token}`,
       "X-Triton-Build-Workspace": connection.workload,
@@ -50,18 +55,27 @@ function request(connection, route, { method = "GET", body, key } = {}) {
       ...(payload ? { "Content-Type": binary ? "application/x-tar" : "application/json", "Content-Length": payload.length } : {}),
     } }, res => {
       const chunks = []; let size = 0;
-      res.on("data", chunk => { size += chunk.length; if (size > 4 * 1024 * 1024) req.destroy(new Error("Build response too large.")); else chunks.push(chunk); });
+      res.on("data", chunk => { size += chunk.length; if (size > ((route.endsWith("/folder-uploads") || route.endsWith("/publish")) ? 32 : 4) * 1024 * 1024) stop("Build response too large."); else chunks.push(chunk); });
       res.on("error", () => reject(Object.assign(new Error("Build response interrupted."), { retryable: true })));
       res.on("end", () => {
         if (res.statusCode < 200 || res.statusCode >= 300) {
-          const error = new Error(validation ? `Validation request failed (HTTP ${res.statusCode}). Refresh the task and check your assignment.` : buildErrorMessage(res.statusCode, chunks));
+          let publicationMessage;
+          if (destination || validation) {
+            let detail;
+            try { detail = JSON.parse(Buffer.concat(chunks).toString("utf8")).detail; } catch {}
+            // The API translates provider failures into user-facing detail. Proxies may send HTML instead.
+            publicationMessage = typeof detail === "string" && detail.length > 0 && detail.length <= 2048 &&
+              !/[\x00-\x1f\x7f<>]/u.test(detail)
+              ? detail : `${validation ? "Validation" : "Publication"} request failed (HTTP ${res.statusCode}).`;
+          }
+          const error = new Error(publicationMessage || buildErrorMessage(res.statusCode, chunks));
           error.status = res.statusCode; reject(error); return;
         }
         try { resolve(JSON.parse(Buffer.concat(chunks).toString("utf8"))); }
         catch { reject(new Error("Invalid build response.")); }
       });
     });
-    const timer = setTimeout(() => req.destroy(new Error("Build request timed out. Refresh before resubmitting.")), binary ? 120000 : 15000);
+    const timer = setTimeout(() => stop("Build request timed out. Refresh before resubmitting."), (route.endsWith("/publish") || route.endsWith("/publish-folder") || route.endsWith("/folder-uploads")) ? 3600000 : binary ? 120000 : 15000);
     req.on("close", () => clearTimeout(timer));
     req.on("error", () => reject(Object.assign(
       new Error("Build connection failed. Check connectivity and refresh before resubmitting."), { retryable: true },

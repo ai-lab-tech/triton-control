@@ -37,6 +37,7 @@ from app.services.workflows import workspace_access
 
 logger = logging.getLogger(__name__)
 
+_CODE_SERVER_RUNTIME = "/tmp/triton-control-code-server"  # nosec B108  # Workspace volume mount.
 _DEFAULT_CODE_SERVER_VERSION = "4.125.0"
 
 
@@ -401,7 +402,7 @@ def _statefulset_manifest(
         "fi; "
     ) if request.install_hf_builder or request.install_mlflow else ""
     startup_command = (
-        "CODE_SERVER_RUNTIME=/tmp/triton-control-code-server; "
+        f"CODE_SERVER_RUNTIME={_CODE_SERVER_RUNTIME}; "
         "CODE_SERVER_EXTENSIONS=$CODE_SERVER_RUNTIME/extensions; "
         "mkdir -p \"$HOME/.local/bin\"; "
         "export PATH=\"$HOME/.local/bin:$PATH\"; "
@@ -584,7 +585,7 @@ def _statefulset_manifest(
                         "volumeMounts": [
                             {"name": "workspace", "mountPath": "/workspace"},
                             # Kubernetes emptyDir mount, not a host temp file.
-                            {"name": "code-server-runtime", "mountPath": "/tmp/triton-control-code-server"},  # nosec B108
+                            {"name": "code-server-runtime", "mountPath": _CODE_SERVER_RUNTIME},
                             {
                                 "name": "triton-deploy-extension",
                                 "mountPath": "/opt/triton-control/extensions/triton-deploy",
@@ -723,7 +724,10 @@ def _triton_deploy_extension_vsix_b64(extension_dir: Path, package_json: dict[st
         "extension.vsixmanifest": _triton_deploy_vsix_manifest(package_json),
         "[Content_Types].xml": _vsix_content_types(),
     }
-    for module in ("build-client.js", "build-snapshot.js", "serving-build.js"):
+    for module in (
+        "build-client.js", "build-snapshot.js", "serving-build.js", "publish-folder.js",
+        "publish-workflow.js", "resource-prompt.js", "validation-poller.js",
+    ):
         files["extension/" + module] = (extension_dir / module).read_text(encoding="utf-8")
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, mode="w", compression=zipfile.ZIP_DEFLATED) as archive:

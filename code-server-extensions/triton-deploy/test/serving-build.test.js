@@ -29,6 +29,23 @@ test("snapshot is frozen, deterministic and excludes credential files", async t 
   assert.equal(first.archive.includes(Buffer.from("sensitive")), false);
   assert.equal(first.archive.includes(Buffer.from("model bytes")), true);
 });
+for (const modelPath of [".", "iris"]) {
+  test("publication excludes version weights but keeps build dependencies for " + modelPath, async t => {
+    const root = await fixture(t);
+    const model = path.join(root, modelPath);
+    await fs.mkdir(path.join(model, "1"), {recursive: true});
+    await fs.writeFile(path.join(model, "config.pbtxt"), "config");
+    const weights = path.join(model, "1", "model.safetensors");
+    await fs.writeFile(weights, "");
+    await fs.truncate(weights, 65 * 1024 ** 2);
+    await fs.mkdir(path.join(root, "dependencies", "2"), {recursive: true});
+    await fs.writeFile(path.join(root, "dependencies", "2", "requirements.txt"), "numpy");
+    const frozen = await snapshot(root, "Dockerfile", 64 * 1024 ** 2, [], [], false, {excludeModelVersions: true});
+    assert.ok(frozen.archive.includes(Buffer.from("dependencies/2/requirements.txt")));
+    assert.ok(!frozen.archive.includes(Buffer.from("model.safetensors")));
+    await assert.rejects(snapshot(root, "Dockerfile", 64 * 1024 ** 2), /limit/);
+  });
+}
 test("snapshot refuses symlinks outside the selected context", async t => {
   // Arrange
   const root = await fixture(t);
@@ -84,6 +101,21 @@ for (const status of [401, 403]) {
     await assert.rejects(result, error => error.status === status && !error.message.includes("sensitive"));
   });
 }
+test("publish displays the backend cause for each publication route", async t => {
+  const routes = ["folder-uploads", "publish-folder", "publish"];
+  const detail = "Git push failed (the branch is protected).";
+  const server = http.createServer((_, res) => {
+    res.writeHead(502, {"content-type": "application/json"});
+    res.end(JSON.stringify({detail}));
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const connection = {endpoint: `http://127.0.0.1:${server.address().port}`, workload: "dev/code", token: "fixture"};
+  for (const route of routes) {
+    await assert.rejects(request(connection, `/api/publish-destinations/tasks/${crypto.randomUUID()}/${route}`,
+      {method: "POST", body: {}}), error => error.message === detail);
+  }
+});
 test("missing staging policy identifies the administrator action", async t => {
   // Arrange
   const server = http.createServer((req, res) => {
@@ -408,18 +440,20 @@ test("Dockerfile menus match the workspace filename regardless of case", () => {
   }
 });
 
-test("Validate Model submits the chosen task inputs and shows the attempt", async t => {
+for (const optional of [false, true]) test("Validate Model submits the chosen task inputs (optional: " + optional + ")", async t => {
   const task = crypto.randomUUID();
   const identity = "sha256:" + "a".repeat(64);
   const calls = [];
   const server = http.createServer(async (req, res) => {
-    assert.equal(req.url, `/api/preparation-tasks/${task}/workspace-validation`);
+    const manual = optional && calls.length === 1;
+    assert.equal(req.url, `/api/preparation-tasks/${task}/workspace-validation` + (manual ? "?manual_test=true" : ""));
     assert.equal(req.headers["x-triton-build-workspace"], "dev/task");
     calls.push(req.method);
+    if (optional && calls.length === 1) return res.end(JSON.stringify({validationRequired: false}));
     if (req.method === "GET") {
       const manifest = { startup: { models: [{ name: "iris", versions: ["7"] }] },
         image: "image@" + identity, dataset: {uri: "data"}, expectedOutputs: {uri: "expected"}, criteria: [] };
-      res.end(JSON.stringify({choices: [{label: "CPU inference", identity, manifest}], attempts: [], missing: []}));
+      res.end(JSON.stringify({choices: [{label: "Old folder", candidateDigest: "old", identity: "old", manifest}, {label: "CPU inference", candidateDigest: "current", identity, manifest}], attempts: [], missing: []}));
     } else {
       let body = "";
       for await (const chunk of req) body += chunk;
@@ -434,14 +468,17 @@ test("Validate Model submits the chosen task inputs and shows the attempt", asyn
   t.mock.method(fs, "readFile", async () => JSON.stringify({task_id: task}));
   const commands = new Map(), lines = [];
   const context = {subscriptions: [], workspaceState: {get: () => undefined, update: async () => {}}};
-  const vscode = {commands: {registerCommand(name, fn) { commands.set(name, fn); return {dispose() {}}; }},
+  const folder = {path: "/workspace/conversion/iris"};
+  const vscode = {commands: {executeCommand: async (name, resource, capture) => {
+    assert.equal(name, "tritonControl.saveConvertedModel"); assert.equal(resource, folder); assert.equal(capture, true); return "current";
+  }, registerCommand(name, fn) { commands.set(name, fn); return {dispose() {}}; }},
     window: {createOutputChannel: () => ({show() {}, dispose() {}, appendLine: text => lines.push(text)}),
-      showQuickPick: async options => { assert.match(options[0].description, /iris v7/); return options[0]; },
+      showQuickPick: async options => { assert.equal(options.length, 1); assert.match(options[0].description, /iris v7/); return options[0]; },
       showErrorMessage: message => assert.fail(message)}};
   require("../serving-build").registerServingBuild(context, vscode);
   t.after(() => context.subscriptions.forEach(item => item.dispose()));
-  await commands.get("tritonControl.validateModel")();
-  assert.deepEqual(calls, ["GET", "POST"]);
+  await commands.get("tritonControl.validateModel")(folder);
+  assert.deepEqual(calls, optional ? ["GET", "GET", "POST"] : ["GET", "POST"]);
   assert.match(lines[0], /attempt-7: pending/);
 });
 
@@ -502,3 +539,44 @@ test("task workspace selects an authorized destination without requesting writer
   ]);
   assert.match(output[0], /model-control-mode=none/);
 });
+
+test("oversized build response keeps its size error", async t => {
+  // Arrange
+  const server = http.createServer((_, res) => res.end(Buffer.alloc(4 * 1024**2 + 1)));
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const connection = {endpoint: `http://127.0.0.1:${server.address().port}`, workload: "dev/task", token: "fixture"};
+  // Act
+  const response = request(connection, "/api/builds");
+  // Assert
+  await assert.rejects(response, error => error.message === "Build response too large." && !error.retryable);
+});
+
+test("build timeout preserves its cause and avoids automatic retries", async t => {
+  // Arrange
+  const server = http.createServer(() => {});
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const connection = {endpoint: `http://127.0.0.1:${server.address().port}`, workload: "dev/task", token: "fixture"};
+  const schedule = global.setTimeout;
+  t.mock.method(global, "setTimeout", (callback, delay, ...args) => schedule(callback, delay === 15000 ? 1 : delay, ...args));
+  // Act
+  const response = request(connection, "/api/builds");
+  // Assert
+  await assert.rejects(response, error => error.message.startsWith("Build request timed out.") && !error.retryable);
+});
+
+for (const status of [401, 409, 503]) {
+  test("validation POST exposes safe server detail for HTTP " + status, async t => {
+    // Arrange
+    const detail = "Task validation is unavailable.";
+    const server = http.createServer((_, res) => res.writeHead(status).end(JSON.stringify({detail})));
+    await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+    t.after(() => new Promise(resolve => server.close(resolve)));
+    const connection = {endpoint: `http://127.0.0.1:${server.address().port}`, workload: "dev/task", token: "fixture"};
+    // Act
+    const response = request(connection, "/api/preparation-tasks/" + crypto.randomUUID() + "/workspace-validation", {method: "POST"});
+    // Assert
+    await assert.rejects(response, error => error.message === detail && error.status === status);
+  });
+}

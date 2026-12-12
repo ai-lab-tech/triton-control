@@ -47,13 +47,19 @@ def run_command(
     if decoupled:
         target = _grpc_perf_analyzer_target(target)
         protocol = "grpc"
-    batch_size = effective_perf_analyzer_batch_size(request, decoupled=decoupled)
+    return inference_command(request.model_name, request.model_version, target, protocol,
+                             effective_perf_analyzer_batch_size(request, decoupled=decoupled),
+                             request.concurrency_range, request.measurement_request_count, decoupled, input_data_arg)
+
+
+def inference_command(model: str, version: str, target: str, protocol: str, batch_size: int, concurrency: str,
+                      samples: int, decoupled: bool, input_data_arg: str | None) -> list[str]:
     cmd = [
         "perf_analyzer",
         "-m",
-        request.model_name,
+        model,
         "-x",
-        request.model_version,
+        version,
         "-u",
         target,
         "-i",
@@ -61,11 +67,11 @@ def run_command(
         "-b",
         str(batch_size),
         "--concurrency-range",
-        request.concurrency_range,
+        concurrency,
         "--measurement-mode",
         "count_windows",
         "--measurement-request-count",
-        str(request.measurement_request_count),
+        str(samples),
     ]
     if decoupled:
         cmd.extend(["--async", "--streaming"])

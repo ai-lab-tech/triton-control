@@ -66,6 +66,7 @@ export interface ResolvedRepository {
   files: ResolvedInput[];
 }
 export interface HandoffReceipt {
+  can_update_test_data?: boolean;
   id: string;
   request: HandoffRequest;
   source: ResolvedInput | ResolvedRepository;
@@ -150,8 +151,20 @@ export class HandoffsApiService {
   profiles() {
     return this.http.get<SourceProfile[]>(this.base + "/api/s3-profiles");
   }
+  updateEvaluation(id: string, revision: number, draft: HandoffRequest) {
+    return this.http.put<HandoffReceipt>(
+      this.base + "/api/preparation/handoffs/" + encodeURIComponent(id) + "/evaluation",
+      {
+        expected_revision: revision,
+        dataset: draft.dataset,
+        baseline: draft.baseline,
+        acceptance_criteria: draft.acceptance_criteria,
+        expected_behavior: draft.expected_behavior,
+      },
+    );
+  }
   submissionPolicy() {
-    return this.http.get<{ require_s3_versioning: boolean }>(
+    return this.http.get<{ require_s3_versioning: boolean; require_model_validation: boolean }>(
       this.base + "/api/preparation/handoff-submission-policy",
     );
   }

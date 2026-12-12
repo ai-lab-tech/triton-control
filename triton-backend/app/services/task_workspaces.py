@@ -54,9 +54,13 @@ def open_workspace(session: Session, claims: dict[str, Any], task_id: UUID,
     try:
         actor = access.authorize(session, claims, task_id, recovery=recovery, lock=True)
         inputs = access.load_inputs(session, task_id)
-        access.authorize_inputs(session, inputs)
         association = repository.get(session, task_id)
         if association is not None and association.workspace_id is not None:
+            frozen = WorkspaceInputs.model_validate(association.inputs)
+            if (inputs.snapshot != frozen.snapshot or
+                    [f for f in inputs.files if f.role == "source"] != [f for f in frozen.files if f.role == "source"]):
+                raise ConflictError("Task workspace model source has changed")
+            inputs = frozen
             saved = CreateCodeServerRequest.model_validate(association.configuration)
             workspace_config = saved.model_copy(update=request.workspace.model_dump(exclude_unset=True))
         else:
@@ -67,6 +71,7 @@ def open_workspace(session: Session, claims: dict[str, Any], task_id: UUID,
             )
             workspace_config = request.workspace.model_copy(update={"storage_size": size})
         request = request.model_copy(update={"workspace": workspace_config})
+        access.authorize_inputs(session, inputs)
         workspace = _reserve_workspace(session, task_id, actor, request, inputs)
         # Persist intent before any Kubernetes writes. The same task/name is reused
         # after a crash; no background process-local scheduling state is required.

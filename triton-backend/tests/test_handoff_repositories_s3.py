@@ -48,7 +48,7 @@ class RepositoryS3Tests(HandoffFixture, unittest.TestCase):
         request = self.request(
             source={"kind": "s3_repository", "profile_id": 1, "path": "repo/"},
             dataset={"profile_id": 1, "path": "data.csv"}, baseline={"profile_id": 1, "path": "baseline.json"},
-            expected_behavior="predict", acceptance_criteria="matches baseline",
+            expected_behavior="predict", acceptance_criteria="accuracy >= 0.95",
         )
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
 

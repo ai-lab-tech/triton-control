@@ -119,8 +119,8 @@ def delete_code_server(
     if row is None:
         raise NotFoundError("Workspace not found")
     association = associations.for_workspace(session, code_server_id)
-    if association:
-        task_id = association.task_id
+    task_id = association.task_id if association else None
+    if task_id is not None:
         task_repository.get(session, task_id, lock=True)
         association = associations.get(session, task_id)
         if association is None or association.workspace_id != code_server_id:
@@ -146,7 +146,7 @@ def delete_code_server(
         association.workspace_id = None
         associations.save(session, association)
     code_servers.delete(session, row)
-    return CodeServerDeleteResponse(status="deleted", message=message, namespace=namespace)
+    return CodeServerDeleteResponse(status="deleted", message=message, namespace=namespace, task_id=task_id)
 
 
 def _get_owned(session: Session, claims: dict[str, Any], code_server_id: int) -> CodeServerEntity:

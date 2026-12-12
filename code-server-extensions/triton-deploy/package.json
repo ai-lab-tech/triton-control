@@ -2,7 +2,7 @@
   "name": "triton-control-deploy",
   "displayName": "Triton Control Deploy",
   "description": "Browse S3 profiles and upload workspace files and folders with drag and drop; deploy Triton model repositories.",
-  "version": "0.4.17",
+  "version": "0.4.24",
   "publisher": "triton-control",
   "engines": {
     "vscode": "^1.92.0"
@@ -25,7 +25,8 @@
     "onCommand:tritonControl.buildServingImage",
     "onCommand:tritonControl.validateModel",
     "onCommand:tritonControl.inspectServingBuilds",
-    "onCommand:tritonControl.choosePublishDestination"
+    "onCommand:tritonControl.choosePublishDestination",
+    "onCommand:tritonControl.publishModel"
   ],
   "main": "./extension.js",
   "contributes": {
@@ -180,7 +181,11 @@
       },
       {
         "command": "tritonControl.choosePublishDestination",
-        "title": "Triton Control: Choose publish destination",
+        "title": "Triton Control: Choose publish destination"
+      },
+      {
+        "command": "tritonControl.publishModel",
+        "title": "Triton Control: Publish model",
         "icon": "$(cloud-upload)"
       }
     ],
@@ -204,11 +209,15 @@
     "menus": {
       "commandPalette": [
         {
+          "command": "tritonControl.choosePublishDestination",
+          "when": "tritonControl.taskWorkspace"
+        },
+        {
           "command": "tritonControl.validateModel",
           "when": "tritonControl.taskWorkspace"
         },
         {
-          "command": "tritonControl.choosePublishDestination",
+          "command": "tritonControl.publishModel",
           "when": "tritonControl.taskWorkspace"
         }
       ],
@@ -254,11 +263,6 @@
           "group": "navigation@92"
         },
         {
-          "command": "tritonControl.choosePublishDestination",
-          "when": "view == tritonControl.workspaceActions && tritonControl.taskWorkspace",
-          "group": "navigation@92"
-        },
-        {
           "command": "tritonControl.inspectServingBuilds",
           "when": "view == tritonControl.workspaceActions",
           "group": "navigation@92"
@@ -272,6 +276,16 @@
         }
       ],
       "explorer/context": [
+        {
+          "command": "tritonControl.validateModel",
+          "when": "tritonControl.taskWorkspace && explorerResourceIsFolder && (resourceScheme == file || resourceScheme == vscode-remote) && resourcePath =~ /^\\/workspace\\/conversion\\/[^\\/]+(?:\\/[^\\/]+)?$/",
+          "group": "navigation@91"
+        },
+        {
+          "command": "tritonControl.publishModel",
+          "when": "tritonControl.taskWorkspace && explorerResourceIsFolder && (resourceScheme == file || resourceScheme == vscode-remote) && resourcePath =~ /^\\/workspace\\/conversion\\/[^\\/]+(?:\\/[^\\/]+)?$/",
+          "group": "navigation@92"
+        },
         {
           "command": "tritonControl.buildHuggingFaceRepository",
           "when": "explorerResourceIsFolder && (resourceScheme == file || resourceScheme == vscode-remote)",

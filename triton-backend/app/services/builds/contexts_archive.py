@@ -120,6 +120,7 @@ def _dockerfile(data: bytes, declared: tuple[str, ...], *, allow_tags: bool = Fa
 def prepare(
     source: BinaryIO, directory: Path, output: BinaryIO, request: BuildContextRequest,
     max_bytes: int, checkpoint: Callable[[], None] = lambda: None, *, allow_tags: bool = False,
+    workspace_image: str | None = None,
 ) -> ContextManifest:
     """Input is a complete, already size/hash-checked uncompressed POSIX tar."""
     started = time.monotonic()
@@ -236,7 +237,12 @@ def prepare(
         raise BadRequestError("Dockerfile or dependency files missing from the selected context")
     if chosen[request.dockerfile].size > MAX_CONTROL_BYTES:
         raise BadRequestError("Dockerfile exceeds limit")
-    bases = _dockerfile((directory / request.dockerfile).read_bytes(), request.base_images, allow_tags=allow_tags)
+    dockerfile = (directory / request.dockerfile).read_bytes()
+    workspace_runtime = (
+        request.dockerfile_only and workspace_image and not re.search(r"\s", workspace_image)
+        and dockerfile == f"FROM {workspace_image}\n".encode()
+    )
+    bases = _dockerfile(dockerfile, request.base_images, allow_tags=allow_tags or bool(workspace_runtime))
     with gzip.GzipFile(fileobj=output, mode="wb", filename="", mtime=0) as compressed:
         with tarfile.open(fileobj=cast(BinaryIO, compressed), mode="w|", format=tarfile.USTAR_FORMAT) as tar:
             for item in selected:

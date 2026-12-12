@@ -1,0 +1,17 @@
+{{- if and (not .Values.candidateValidation.signingKeyExistingSecret) .Values.candidateValidation.namespace (eq (include "triton-control.installationMode" .) "development") }}
+{{- $name := printf "%s-validation-signer" (include "triton-control.fullname" .) }}
+{{- $existing := lookup "v1" "Secret" .Release.Namespace $name }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "triton-control.labels" . | nindent 4 }}
+type: Opaque
+data:
+  {{- if $existing }}
+  seed: {{ required "Restore the validation signer seed before upgrading" $existing.data.seed | quote }}
+  {{- else }}
+  seed: {{ randBytes 32 | b64dec | printf "%x" | b64enc | quote }}
+  {{- end }}
+{{- end }}

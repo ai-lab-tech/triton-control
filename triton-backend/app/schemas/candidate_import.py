@@ -57,7 +57,7 @@ class PreparedImportRequest(Contract):
 
 class ModelInventory(Contract):
     name: str
-    backend: str
+    backend: str | None
     versions: tuple[str, ...]
 
 

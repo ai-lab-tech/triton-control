@@ -68,7 +68,7 @@ def main() -> None:
     def fetch(index: int) -> Any:
         request = Request(base + "/" + str(index), headers={"Authorization": "Bearer " + token})
         try:
-            return urlopen(request, timeout=document.get("download_timeout_seconds", 3600) + 60)  # nosec B310 -- server-configured internal URL
+            return urlopen(request, timeout=document.get("download_timeout_seconds", 3600) + 60)  # nosec B310  # server-configured internal URL
         except HTTPError as error:
             entry = document["files"][index]
             if error.code == 409 and "version_id" in entry and entry["version_id"] is None:

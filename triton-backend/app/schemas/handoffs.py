@@ -1,5 +1,6 @@
 """Versioned explicit handoff contracts. No storage or authorization I/O."""
 
+import re
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
@@ -58,15 +59,18 @@ class HandoffRequest(Request):
         return self
 
 
+MANUAL_REVIEW = "human-review == 1"
+
+
 def missing_evaluation_inputs(
     dataset: object | None, baseline: object | None,
-    expected_behavior: str | None, acceptance_criteria: str | None,
+    acceptance_criteria: str | None,
 ) -> list[str]:
     return [
         name for name, value in (
             ("evaluation_dataset", dataset), ("baseline", baseline),
-            ("expected_behavior", expected_behavior), ("acceptance_criteria", acceptance_criteria),
-        ) if value is None
+            ("acceptance_criteria", acceptance_criteria),
+        ) if value is None and not (name == "baseline" and acceptance_criteria == MANUAL_REVIEW)
     ]
 
 
@@ -79,7 +83,26 @@ class ResolvedInput(Request):
     file: FileEntry
 
 
+def passing_criterion(value: str | None) -> tuple[str, str, str] | None:
+    match = re.fullmatch(
+        r"([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\s*(>=|<=|==)\s*(-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?)",
+        (value or "").strip(),
+    )
+    if not match or len(match[3]) > 80:
+        return None
+    return match[1], {">=": "gte", "<=": "lte", "==": "eq"}[match[2]], match[3]
+
+
+class EvaluationUpdate(Request):
+    expected_revision: int = Field(ge=1)
+    dataset: S3Input
+    baseline: S3Input | None = None
+    acceptance_criteria: str = Field(min_length=1, max_length=8000)
+    expected_behavior: str | None = Field(default=None, max_length=8000)
+
+
 class HandoffSubmissionPolicy(Request):
+    require_model_validation: bool = True
     require_s3_versioning: bool
 
 
@@ -92,6 +115,7 @@ class ResolvedRepository(Request):
 
 
 class HandoffReceipt(Request):
+    can_update_test_data: bool = False
     schema_version: Literal[1] = 1
     id: UUID
     request_digest: Digest

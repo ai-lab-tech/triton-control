@@ -142,6 +142,14 @@ provide image pull access where required, and orchestrate rollout and rollback.
 The qualification record is administrator-provisioned configuration, never a
 self-approval supplied by an untrusted release author.
 
+## Live Triton tests
+
+Run **Triton serving qualification** from the GitHub Actions tab. It uses a dedicated
+Linux x64 runner labeled `triton-qualification` with Docker, free ports 5001 and
+9000, registry access and enough disk for the Triton server and SDK images. It
+creates a disposable kind cluster, publishes to S3, loads the model in Triton
+and checks real inference and perf-analyzer results. The test models use CPU.
+
 ## Building and qualification
 
 Build the helper from the repository root. Both the Python base and the resulting

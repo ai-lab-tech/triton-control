@@ -15,7 +15,7 @@ from app.core import installation_policy
 from app.db.entities import BuildContextEntity, OperationEntity, UserEntity
 from app.exceptions import BadRequestError, ConflictError, ForbiddenError
 from app.repositories import build_contexts as repo
-from app.repositories import operations, teams
+from app.repositories import operations, task_workspaces, teams
 from app.schemas.build_contexts import BuildContextRequest, BuildContextResponse, ContextManifest
 from app.schemas.operations import OperationRequest, ReconcileResult
 from app.services.builds import access
@@ -165,9 +165,17 @@ def finish_upload(
             session.rollback()
             last_check = time.monotonic()
 
+    workspace_image = None
+    if request.dockerfile_only and request.task_id and claims.get("build_task_id") == str(request.task_id):
+        workspace = task_workspaces.get(session, request.task_id)
+        if workspace and workspace.workspace_id:
+            workspace_image = workspace.configuration.get("image")
+
     with tempfile.TemporaryDirectory(prefix="triton-build-context-") as scratch, tempfile.TemporaryFile() as output:
-        manifest = prepare(source, Path(scratch), output, request, settings.max_context_bytes, checkpoint,
-                           allow_tags=provider.reviewed_policy(session, settings) is None)
+        manifest = prepare(
+            source, Path(scratch), output, request, settings.max_context_bytes, checkpoint,
+            allow_tags=provider.reviewed_policy(session, settings) is None, workspace_image=workspace_image,
+        )
         row = upload_guard(session, claims, context_id, token)
         row.manifest = manifest.model_dump(mode="json")
         key = str(row.storage_binding["prefix"]) + context_id + "/" + token + "/context.tar.gz"

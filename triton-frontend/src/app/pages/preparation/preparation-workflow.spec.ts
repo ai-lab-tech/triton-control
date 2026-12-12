@@ -171,6 +171,7 @@ describe("Engineering preparation workflow", () => {
       candidates: [1, 2].map((n) => ({
         installation_id: "dev",
         record_id: `candidate-${n}`,
+        models: n === 1 ? [{ name: "smollm", versions: ["1", "3"] }] : [],
         candidate_digest: `digest-${n}`,
         created_at: entry.task.created_at,
       })),
@@ -196,8 +197,10 @@ describe("Engineering preparation workflow", () => {
     fixture.detectChanges();
     // Assert
     const text = fixture.nativeElement.textContent;
-    expect(text).toContain("candidate-1");
-    expect(text).toContain("candidate-2");
+    expect(text).toMatch(/smollm\s*· Versions\s+1, 3/);
+    expect(text).toContain("Saved candidate");
+    expect(text).not.toContain("candidate-1");
+    expect(text).not.toContain("digest-1");
     expect(text).toContain("conversion");
     expect(text).toContain("Queued");
     expect(text).toContain(
@@ -259,7 +262,10 @@ describe("Engineering preparation workflow", () => {
     http.expectOne("/api/preparation-tasks/task-1/overview").flush(value);
     await Promise.resolve();
     await Promise.resolve();
-    if (value.actions.read_validation)
+    if (
+      value.actions.read_validation &&
+      (!value.published_release || value.release_current === false)
+    )
       http.expectOne("/api/preparation-tasks/task-1/workspace-validation").flush({
         choices: [],
         missing: ["Save a model candidate to this task first."],
@@ -269,6 +275,152 @@ describe("Engineering preparation workflow", () => {
     http.expectOne("/api/preparation-tasks/task-1/events?limit=50&offset=0").flush([]);
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
   }
+  it("shows that a handoff without test inputs is waiting for its submitter", async () => {
+    // Arrange
+    const fixture = TestBed.createComponent(PreparationDetailComponent);
+    await finishDetailLoad({
+      ...entry,
+      validation_required: true,
+      task: {
+        ...entry.task,
+        missing_inputs: ["evaluation_dataset", "baseline", "acceptance_criteria"],
+        blocked_reasons: ["missing_input:baseline"],
+      },
+    });
+
+    // Act
+    fixture.detectChanges();
+    const status = fixture.nativeElement.querySelector(".release-status") as HTMLElement;
+
+    // Assert
+    expect(status.textContent).toContain("1 of 8 complete");
+    expect(status.textContent).toContain("Waiting for the submitter");
+    fixture.destroy();
+  });
+  it("shows that an engineer can claim a handoff with complete test inputs", async () => {
+    // Arrange
+    const fixture = TestBed.createComponent(PreparationDetailComponent);
+    await finishDetailLoad({
+      ...entry,
+      validation_required: true,
+      task: { ...entry.task, missing_inputs: [], blocked_reasons: [] },
+    });
+
+    // Act
+    fixture.detectChanges();
+    const status = fixture.nativeElement.querySelector(".release-status") as HTMLElement;
+
+    // Assert
+    expect(status.textContent).toContain("2 of 8 complete");
+    expect(status.textContent).toContain("An engineer can now claim");
+    fixture.destroy();
+  });
+  it("refreshes the release progress when another tab deletes this task's workspace", async () => {
+    const channel = { onmessage: null as ((event: MessageEvent) => void) | null, close: () => {} };
+    spyOn(window, "BroadcastChannel").and.returnValue(channel as BroadcastChannel);
+    const fixture = TestBed.createComponent(PreparationDetailComponent);
+    const task = { ...entry, workspace_state: "created" as const };
+    await finishDetailLoad(task);
+    const url = "/api/preparation-tasks/task-1/overview";
+    channel.onmessage!(new MessageEvent("message", { data: "other-task" }));
+    http.expectNone(url);
+    channel.onmessage!(new MessageEvent("message", { data: "task-1" }));
+    http.expectOne(url).flush({ ...task, workspace_state: "deleted" });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('li[data-status="Deleted"]').textContent).toContain(
+      "Task workspace",
+    );
+    fixture.destroy();
+  });
+  it("shows a pending engineer review to a submitter without validation access", async () => {
+    const fixture = TestBed.createComponent(PreparationDetailComponent);
+    const item = { ...entry, last_test_state: "awaiting_review" };
+    await finishDetailLoad(item);
+    const progress = fixture.componentInstance.releaseProgress(item);
+    expect(progress.steps.find((step) => step.label === "Validation")?.status).toBe(
+      "Awaiting review",
+    );
+    fixture.destroy();
+  });
+  async function untestedDetail(overrides: Partial<Overview> = {}) {
+    const fixture = TestBed.createComponent(PreparationDetailComponent);
+    const task = {
+      ...entry,
+      task: { ...entry.task, state: "claimed", assignee_user_id: 2 },
+      publish_destination: "Dev",
+      workspace_state: "created" as const,
+      candidates: [
+        {
+          record_id: "iris",
+          installation_id: "dev",
+          candidate_digest: "digest",
+          created_at: "2026-01-01T00:00:00Z",
+        },
+      ],
+      actions: { ...entry.actions, read_validation: true },
+    };
+    await finishDetailLoad({ ...task, ...overrides });
+    const component = fixture.componentInstance;
+    component.validation.set({
+      validationRequired: false,
+      choices: [],
+      attempts: [],
+      missing: [],
+      untestedChoices: [{ identity: "iris" }],
+    });
+    return fixture;
+  }
+  it("shows the pending publication when validation is disabled", async () => {
+    // Arrange
+    const fixture = await untestedDetail();
+
+    // Act
+    fixture.detectChanges();
+    const status = fixture.nativeElement.querySelector(".release-status") as HTMLElement;
+
+    // Assert
+    expect(status.textContent).toContain("5 of 6 complete");
+    expect(status.textContent).toContain("Choose Publish model");
+    expect(status.querySelectorAll("li").length).toBe(6);
+    fixture.destroy();
+  });
+  it("shows a deleted workspace before publication", async () => {
+    // Arrange
+    const fixture = await untestedDetail({ workspace_state: "deleted" });
+
+    // Act
+    fixture.detectChanges();
+    const status = fixture.nativeElement.querySelector(".release-status") as HTMLElement;
+
+    // Assert
+    expect(status.textContent).toContain("4 of 6 complete");
+    expect(status.querySelector('li[data-status="Deleted"]')?.textContent).toContain(
+      "Task workspace",
+    );
+    fixture.destroy();
+  });
+  it("shows the release link after publication", async () => {
+    // Arrange
+    const fixture = await untestedDetail({
+      workspace_state: "deleted",
+      published_release: {
+        release_link: "s3://dev/releases/iris.json",
+        destination: "Dev",
+        validation: "not_tested",
+      },
+    });
+
+    // Act
+    fixture.detectChanges();
+    const status = fixture.nativeElement.querySelector(".release-status") as HTMLElement;
+
+    // Assert
+    expect(status.textContent).toContain("6 of 6 complete");
+    expect(status.textContent).toContain("Not tested");
+    expect(status.textContent).toContain("s3://dev/releases/iris.json");
+    fixture.destroy();
+  });
   for (const state of ["cancelled", "awaiting_information"] as const) {
     it(`keeps validation reports readable without offering submission when ${state}`, async () => {
       const fixture = TestBed.createComponent(PreparationDetailComponent);
@@ -345,11 +497,73 @@ describe("Engineering preparation workflow", () => {
     await Promise.resolve();
     http.expectOne(url).flush({
       ...state,
-      attempts: [{ id: "run-7", state: "failed", result: {}, message: "Wrong prediction" }],
+      attempts: [
+        {
+          id: "run-7",
+          state: "failed",
+          result: { manifestDigest: choice.identity },
+          message: "Wrong prediction",
+        },
+      ],
     });
     await fixture.whenStable();
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain("Wrong prediction");
+    expect(fixture.nativeElement.querySelector('li[data-status="Failed"]').textContent).toContain(
+      "Validation",
+    );
+    fixture.destroy();
+  });
+  it("shows the captured answer and submits the engineer's decision", async () => {
+    const fixture = TestBed.createComponent(PreparationDetailComponent);
+    await finishDetailLoad({
+      ...entry,
+      actions: { ...entry.actions, read_validation: true, submit_validation: true },
+    });
+    const url = "/api/preparation-tasks/task-1/workspace-validation";
+    const choice = {
+      identity: "selection",
+      candidateDigest: "sha256:model",
+      label: "Engineer review",
+      reviewAttempt: "run",
+      canReview: true,
+      manifest: {
+        image: "image",
+        expectedOutputs: { uri: "builtin/engineer-review" },
+        startup: { models: [] },
+      },
+    };
+    const run = {
+      id: "run",
+      state: "succeeded",
+      result: {
+        outcome: "awaiting_review",
+        manifestDigest: "selection",
+        reviewExamples: [{ input: { prompt: ["Say hello"] }, answer: { text: "Hello!" } }],
+        report: { engineerReview: { responseDigest: "response" } },
+      },
+    };
+    const refresh = fixture.componentInstance.checkValidation();
+    http.expectOne(url).flush({ choices: [choice], attempts: [run], missing: [] });
+    await refresh;
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain("Say hello");
+    expect(fixture.nativeElement.textContent).toContain("Hello!");
+    const buttons: HTMLButtonElement[] = Array.from(
+      fixture.nativeElement.querySelectorAll("button"),
+    );
+    buttons.find((button) => button.textContent?.trim() === "Passed")!.click();
+    const post = http.expectOne(url + "/run/review");
+    expect(post.request.body).toEqual({
+      identity: "selection",
+      response_digest: "response",
+      passed: true,
+    });
+    post.flush({});
+    await Promise.resolve();
+    await Promise.resolve();
+    http.expectOne(url).flush({ choices: [], attempts: [], missing: [] });
+    await fixture.whenStable();
     fixture.destroy();
   });
   it("shows why an assigned handoff cannot open its workspace with outstanding task inputs", async () => {
@@ -384,7 +598,7 @@ describe("Engineering preparation workflow", () => {
 
     // Assert
     expect(fixture.nativeElement.textContent).toContain(
-      "Save a model candidate to this task first.",
+      "Provide the missing inputs listed under Input readiness.",
     );
     expect(workspace?.disabled).toBeTrue();
     expect(workspace?.getAttribute("aria-describedby")).toBe("workspace-blocked-reason");

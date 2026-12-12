@@ -12,6 +12,11 @@ from xml.sax.saxutils import escape
 
 FILES = {key: value.encode() for key, value in json.loads(Path("/fixture/files.json").read_text()).items()}
 
+HANDOFF = {"/fixture/handoff/dataset": b"3", "/fixture/handoff/expected": b"6"}
+handoff_file = Path("/fixture/handoff.json")
+if handoff_file.exists():
+    HANDOFF.update({key: value.encode() for key, value in json.loads(handoff_file.read_text()).items()})
+
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -20,6 +25,13 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/health":
             self.send_response(200)
             self.end_headers()
+            return
+        if url.path in HANDOFF and not query:
+            body = HANDOFF[url.path]
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
             return
         if "list-type" in query:
             prefix = query["prefix"][0]

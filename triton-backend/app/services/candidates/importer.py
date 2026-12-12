@@ -26,7 +26,8 @@ from app.services.candidates.artifacts import (
     S3ArtifactStore,
     S3Source,
 )
-from app.services.candidates.validation import partition, validate_layout
+from app.services.candidates.validation import partition, validate_layout, workspace_models
+from app.services.candidates.verified_export import VerifiedExport
 
 
 def _authorize(
@@ -65,7 +66,7 @@ def _authorize(
     return mapped.id
 
 
-def _candidate(
+def capture_candidate_record(
     request: PreparedImportRequest, inventory: InventoryV1
 ) -> tuple[ServingCandidateV1, tuple[InventoryV1, ...]]:
     output = identities.inventory_digest(inventory)
@@ -131,8 +132,13 @@ def import_repository(
             staging = Path(directory)
             captured = source.capture(staging, limits)
             inventory, metadata = partition(captured.inventory)
-            models = validate_layout(staging, inventory, request.triton_version, request.expected_backends, limits)
-            candidate, inventories = _candidate(request, inventory)
+            if isinstance(source, VerifiedExport):
+                if request.expected_backends:
+                    raise BadRequestError("Workspace file metadata cannot establish a model backend")
+                models = workspace_models(inventory, limits)
+            else:
+                models = validate_layout(staging, inventory, request.triton_version, request.expected_backends, limits)
+            candidate, inventories = capture_candidate_record(request, inventory)
             identities.validate_publication(session, candidate, inventories)
             # Recheck claims, assignment, revision and eligibility after potentially
             # slow I/O, before publishing any database/artifact references.

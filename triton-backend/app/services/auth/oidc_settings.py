@@ -123,7 +123,6 @@ def _with_effective_client_secret(
 
 
 def _redact_client_secret(settings: OidcSettingsDTO) -> OidcSettingsDTO:
-    payload = settings.model_dump()
+    payload = settings.model_dump(exclude={"client_secret"})
     payload["client_secret_configured"] = bool(settings.client_secret)
-    payload["client_secret"] = ""  # nosec B105
-    return OidcSettingsDTO(**payload)
+    return OidcSettingsDTO(client_secret="", **payload)  # nosec B106  # Redacted response.

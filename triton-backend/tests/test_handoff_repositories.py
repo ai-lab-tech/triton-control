@@ -70,7 +70,7 @@ class RepositoryTests(HandoffFixture, unittest.TestCase):
             source={"kind": "s3_repository", "profile_id": 1, "path": "repo/"},
             dataset={"profile_id": 1, "path": "data.csv"},
             baseline={"profile_id": 1, "path": "baseline.json"},
-            expected_behavior="correct prediction", acceptance_criteria="matches baseline", **changes,
+            expected_behavior="correct prediction", acceptance_criteria="accuracy >= 0.95", **changes,
         )
 
     def test_served_model_handoff_captures_only_selected_version_with_its_config(self):

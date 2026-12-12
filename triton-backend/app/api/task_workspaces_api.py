@@ -3,7 +3,7 @@
 from typing import Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Body, Depends, Header
 from fastapi.responses import FileResponse
 from sqlmodel import Session
 from starlette.background import BackgroundTask
@@ -13,6 +13,7 @@ from app.core.security import get_claims
 from app.db.database import get_session
 from app.schemas.task_workspaces import OpenTaskWorkspace, TaskWorkspaceDTO, WorkspaceSizing
 from app.services import conversion_exports, task_workspaces
+from app.services.candidates import workspace_capture
 
 router = APIRouter(prefix="/api/preparation", tags=["task-workspaces"])
 
@@ -78,3 +79,14 @@ def workspace_conversion_receipt(namespace: str, name: str, export_id: UUID, aut
     scheme, _, token = authorization.partition(" ")
     return conversion_exports.saved_receipt(session, namespace, name, token if scheme.lower() == "bearer" else "",
                                            export_id)
+
+@router.post("/conversion-exports/{namespace}/{name}/{export_id}/candidate", include_in_schema=False)
+@translate_app_errors
+def capture_candidate(
+    namespace: str, name: str, export_id: UUID, runtime_version: str | None = Body(None, embed=True, max_length=40),
+    authorization: str = Header(default=""), session: Session = Depends(get_session),
+) -> dict[str, str]:
+    scheme, _, token = authorization.partition(" ")
+    return workspace_capture.capture(
+        session, namespace, name, token if scheme.lower() == "bearer" else "", export_id, runtime_version
+    )

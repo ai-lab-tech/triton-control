@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from typing import List, Literal, Optional
+from uuid import UUID
 
 from packaging.version import InvalidVersion, Version
 from pydantic import field_validator
@@ -87,6 +88,8 @@ class CodeServerDTO(SQLModel):
 
 class CodeServerDeleteResponse(SQLModel):
     """Response after deleting a Development workload record."""
+
+    task_id: UUID | None = None
 
     status: str
     message: str

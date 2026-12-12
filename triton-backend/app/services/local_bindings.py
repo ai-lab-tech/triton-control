@@ -263,6 +263,8 @@ def _admit(
     if hardware is None or request.hardware not in target_grant.hardware:
         raise ForbiddenError("Target hardware is not supported")
     resources = release.spec.resources_per_replica
+    if resources is None:
+        raise BadRequestError("Serving resource requirements are missing from the release")
     peak = target.spec.replicas + target.spec.rollout.max_surge
     if target.spec.replicas > target_grant.max_replicas or resources.gpu_count > hardware.max_gpu_per_replica:
         raise ForbiddenError("Replica or hardware GPU limit exceeded")
@@ -295,7 +297,7 @@ def _admit(
     ):
         raise ForbiddenError("Model repository is outside the local storage binding")
     _registry_scope(credentials["registry-pull"], release.spec.image)
-    if release.spec.repository.materializer_image:
+    if release.spec.repository_access != "direct-s3" and release.spec.repository.materializer_image:
         _registry_scope(credentials["registry-pull"], release.spec.repository.materializer_image)
     result = AdmissionResult(
         policy_revision=revision,

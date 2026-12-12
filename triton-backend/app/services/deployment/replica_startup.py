@@ -67,6 +67,11 @@ def launch_arguments(runtime: dict[str, Any]) -> tuple[str, list[str]]:
 def serving_template(template: dict[str, Any], models: tuple[StartupModel, ...]) -> dict[str, Any]:
     result = deepcopy(template)
     runtime = next(c for c in result["spec"]["containers"] if c["name"] == "triton")
+    configure_model_selection(runtime, models)
+    return result
+
+
+def configure_model_selection(runtime: dict[str, Any], models: tuple[StartupModel, ...]) -> None:
     prefix, args = launch_arguments(runtime)
     if "--model-control-mode=explicit" not in args:
         raise ConflictError("Scaling the loaded models requires explicit model control")
@@ -82,4 +87,3 @@ def serving_template(template: dict[str, Any], models: tuple[StartupModel, ...])
         probe.pop(handler, None)
     probe["exec"] = {"command": ["python3", "-c", READINESS, pairs]}
     probe["timeoutSeconds"] = max(6, probe.get("timeoutSeconds", 1))
-    return result
