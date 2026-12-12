@@ -72,7 +72,7 @@ def s3_credentials(connection: WriterConnection, keys: PublishCredentials) -> S3
 
 def check_s3(
     connection: WriterConnection, keys: PublishCredentials, folder: StorageFolder, prefix: str,
-    *, verify_update: bool = False,
+    *, verify_update: bool = False, require_versions: bool = True,
 ) -> None:
     with trust_bundle(connection.ca_pem) as verify:
         client = boto3.client(
@@ -89,16 +89,20 @@ def check_s3(
             **s3_credentials(connection, keys),
         )
         try:
-            require_versioning(client, folder.bucket)
+            if require_versions:
+                require_versioning(client, folder.bucket)
         except ValueError:
-            raise ProbeRejected("Enable bucket versioning or choose a versioned bucket.") from None
+            raise ProbeRejected(
+                f"This destination requires bucket versioning. Enable it for '{folder.bucket}' in storage settings "
+                "or turn off “Require bucket versioning” for this destination."
+            ) from None
         key = "/".join(filter(None, (folder.prefix, prefix, ".connection-test-" + uuid4().hex)))
         location = {"Bucket": folder.bucket, "Key": key}
         body = uuid4().bytes
         client.list_objects_v2(Bucket=folder.bucket, Prefix=key, MaxKeys=1)
         result = client.put_object(**location, Body=body, IfNoneMatch="*")
         version = result.get("VersionId")
-        if not version or version == "null":
+        if require_versions and (not version or version == "null"):
             raise ValueError("Probe did not receive an immutable version")
         versions = [version]
         try:
@@ -109,18 +113,19 @@ def check_s3(
                         raise ValueError("Current object verification failed")
                 body = uuid4().bytes
                 updated = client.put_object(**location, Body=body, IfMatch=latest["ETag"]).get("VersionId")
-                if not updated or updated in {"null", version}:
+                if require_versions and (not updated or updated in {"null", version}):
                     raise ValueError("Conditional update did not create an immutable version")
-                versions.append(updated)
+                if updated not in versions:
+                    versions.append(updated)
                 version = updated
-            with client.get_object(**location, VersionId=version)["Body"] as stream:
+            with client.get_object(**location, **({"VersionId": version} if version else {}))["Body"] as stream:
                 if stream.read(len(body) + 1) != body:
                     raise ValueError("Version verification failed")
         finally:
             cleanup_failed = False
             for created in reversed(versions):
                 try:
-                    client.delete_object(**location, VersionId=created)
+                    client.delete_object(**location, **({"VersionId": created} if created else {}))
                 except Exception:
                     cleanup_failed = True
             if cleanup_failed:

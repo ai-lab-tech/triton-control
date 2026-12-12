@@ -37,7 +37,10 @@ import { AuthService } from "../../shared/auth/auth.service";
 import { AuthStore } from "../../shared/auth/auth.store";
 import { InstallationService } from "../../shared/installation/installation.service";
 import { RegistrySettingsService } from "../../shared/registry-settings.service";
-import { WorkspaceDirectory } from "../../shared/workspace-directory.service";
+import {
+  TASK_WORKSPACE_DELETED,
+  WorkspaceDirectory,
+} from "../../shared/workspace-directory.service";
 
 type CodeServer = CodeServerDTO;
 
@@ -465,10 +468,15 @@ export class WorkspacesPageComponent implements OnDestroy {
     if (!window.confirm(`Delete workspace "${this.directory.label(workspace)}"?`)) return;
     this.deletingId.set(workspace.id);
     try {
-      await firstValueFrom(
+      const deleted = await firstValueFrom(
         this.workspaceApi.deleteCodeServerApiDevelopmentCodeServerIdDelete(workspace.id),
       );
       this.directory.remove(workspace.id);
+      if (deleted?.task_id && typeof BroadcastChannel === "function") {
+        const changes = new BroadcastChannel(TASK_WORKSPACE_DELETED);
+        changes.postMessage(deleted.task_id);
+        changes.close();
+      }
       if (this.selectedWorkspaceId() === workspace.id) {
         this.selectedWorkspaceId.set(null);
         this.embeddedWorkspaceUrl.set(null);

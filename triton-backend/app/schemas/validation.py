@@ -149,6 +149,12 @@ class EvaluationError(Contract):
     diagnostic: Reference | None = None
 
 
+class EngineerReview(Contract):
+    response_digest: Digest
+    reviewer_id: int | None = Field(default=None, gt=0)
+    reviewed_at: Timestamp | None = None
+
+
 class ValidationReport(Contract):
     api_version: Literal["validation.triton-control/v1alpha1"]
     kind: Literal["ValidationReport"]
@@ -158,7 +164,8 @@ class ValidationReport(Contract):
     measured_target: HardwareRuntime | None
     started_at: Timestamp
     completed_at: Timestamp
-    status: Literal["passed", "failed", "error", "unsupported"]
+    status: Literal["passed", "failed", "error", "unsupported", "awaiting_review"]
+    engineer_review: EngineerReview | None = Field(default=None, exclude_if=lambda value: value is None)
     metrics: tuple[MetricResult, ...] = Field(max_length=100)
     errors: tuple[EvaluationError, ...] = Field(max_length=100)
     performance_scope: Literal["single-replica"] = "single-replica"
@@ -173,6 +180,14 @@ class ValidationReport(Contract):
             raise ValueError("Validation input must bind the complete manifest")
         if len({m.criterion.metric for m in self.metrics}) != len(self.metrics):
             raise ValueError("Duplicate metric result")
+        if self.status == "awaiting_review":
+            if (self.engineer_review is None or self.engineer_review.reviewer_id is not None
+                    or self.engineer_review.reviewed_at is not None or self.metrics or self.errors):
+                raise ValueError("A review requires observed responses and no prior decision")
+            return self
+        if self.engineer_review and (self.status not in {"passed", "failed"} or not self.engineer_review.reviewer_id
+                                     or not self.engineer_review.reviewed_at):
+            raise ValueError("A completed review requires an identified reviewer and decision time")
         if self.status in {"passed", "failed"}:
             if self.errors or not self.metrics or (self.status == "passed") != all(m.passed for m in self.metrics):
                 raise ValueError("Report status contradicts results")

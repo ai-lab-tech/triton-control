@@ -1,5 +1,16 @@
+import { releaseProgress } from "./release-progress";
+import { TASK_WORKSPACE_DELETED } from "../../shared/workspace-directory.service";
+import { ClipboardModule } from "@angular/cdk/clipboard";
 import { PublishDestinationsComponent } from "../publication/publish-destinations.component";
-import { Component, DestroyRef, ElementRef, ViewChild, inject, signal } from "@angular/core";
+import {
+  Component,
+  DestroyRef,
+  ElementRef,
+  NgZone,
+  ViewChild,
+  inject,
+  signal,
+} from "@angular/core";
 import { DatePipe, JsonPipe, NgTemplateOutlet } from "@angular/common";
 import { FormsModule } from "@angular/forms";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
@@ -27,6 +38,7 @@ import { TaskWorkspaceOptionsComponent } from "../handoffs/task-workspace-option
   selector: "app-preparation-detail",
   standalone: true,
   imports: [
+    ClipboardModule,
     PublishDestinationsComponent,
     DatePipe,
     JsonPipe,
@@ -41,6 +53,7 @@ import { TaskWorkspaceOptionsComponent } from "../handoffs/task-workspace-option
 })
 export class PreparationDetailComponent {
   publishOpen = false;
+  @ViewChild(PublishDestinationsComponent) publishPicker?: PublishDestinationsComponent;
   @ViewChild("publishDialog") private publishDialog?: ElementRef<HTMLDialogElement>;
 
   openPublishDestinationDialog() {
@@ -66,6 +79,7 @@ export class PreparationDetailComponent {
   readonly validation = signal<WorkspaceValidation | null>(null);
   readonly validating = signal(false);
   readonly validationError = signal("");
+  optionalTests = false;
   selectedValidation = "";
   private submissionKey = "";
   private validationTimer?: ReturnType<typeof setTimeout>;
@@ -83,9 +97,9 @@ export class PreparationDetailComponent {
         if (generation !== this.generation) return;
         this.submissionKey = "";
       }
-      const result = await firstValueFrom(this.api.validation(id));
+      const result = await firstValueFrom(this.api.validation(id, this.optionalTests));
       if (generation !== this.generation) return;
-      this.validation.set(result);
+      this.validation.set(this.optionalTests ? { ...result, validationRequired: false } : result);
       if (!result.choices.some((choice) => choice.identity === this.selectedValidation))
         this.selectValidation(result.choices[0]?.identity ?? "");
       if (result.attempts.some((run) => !["succeeded", "failed", "cancelled"].includes(run.state)))
@@ -97,9 +111,54 @@ export class PreparationDetailComponent {
       if (generation === this.generation) this.validating.set(false);
     }
   }
+  pendingReview() {
+    const state = this.validation();
+    const choice = state?.choices.find((c) => c.identity === this.selectedValidation);
+    const run = state?.attempts.find((r) => r.id === choice?.reviewAttempt);
+    if (!choice || !run) return null;
+    const report = run.result["report"] as { engineerReview: { responseDigest: string } };
+    const examples = run.result["reviewExamples"] as {
+      input: Record<string, unknown>;
+      answer: Record<string, unknown>;
+    }[];
+    return {
+      identity: choice.identity,
+      run: run.id,
+      digest: report.engineerReview.responseDigest,
+      examples,
+    };
+  }
+  reviewText(fields: Record<string, unknown>) {
+    const values = Object.values(fields);
+    if (values.length === 1 && typeof values[0] === "string") return values[0];
+    if (values.length === 1 && Array.isArray(values[0]) && values[0].length === 1)
+      return String(values[0][0]);
+    return JSON.stringify(fields, null, 2);
+  }
+  async decideReview(passed: boolean) {
+    const review = this.pendingReview();
+    if (!review || this.validating()) return;
+    this.validating.set(true);
+    const generation = this.generation;
+    try {
+      await firstValueFrom(
+        this.api.review(this.id, review.run, review.identity, review.digest, passed),
+      );
+    } catch (error) {
+      if (generation === this.generation)
+        this.validationError.set(mapApiErrorMessage(error, "Could not save your decision."));
+      return;
+    } finally {
+      if (generation === this.generation) this.validating.set(false);
+    }
+    if (generation === this.generation) await this.checkValidation();
+  }
   selectValidation(value: string) {
     this.selectedValidation = value;
     this.submissionKey = "";
+  }
+  releaseProgress(item: Overview) {
+    return releaseProgress(item, this.validation(), this.selectedValidation, Date.now());
   }
   readonly sizing = signal<WorkspaceSizing | null>(null);
   reason = "";
@@ -109,8 +168,47 @@ export class PreparationDetailComponent {
   readonly workspaceError = signal("");
   readonly sourceError = signal("");
   readonly buildLabel = buildLabel;
+  private refreshingProgress = false;
+  private async refreshProgress() {
+    const current = this.entry();
+    const generation = this.generation;
+    if (!current || this.busy() || this.refreshingProgress || document.hidden) return;
+    this.refreshingProgress = true;
+    try {
+      const updated = await firstValueFrom(this.api.overview(current.task.id));
+      if (this.generation !== generation || this.entry() !== current) return;
+      this.entry.set(updated);
+      if (
+        updated.actions.read_validation &&
+        (!updated.published_release || updated.release_current === false)
+      )
+        await this.checkValidation();
+      else this.validation.set(null);
+    } catch (error) {
+      if (this.generation === generation && this.entry() === current)
+        this.error.set(mapApiErrorMessage(error, "Could not refresh task progress."));
+    } finally {
+      this.refreshingProgress = false;
+    }
+  }
+
   constructor() {
+    const zone = inject(NgZone);
+    const refresh = () => void this.refreshProgress();
+    const timer = zone.runOutsideAngular(() => setInterval(refresh, 30000));
+    const changes =
+      typeof BroadcastChannel === "function" ? new BroadcastChannel(TASK_WORKSPACE_DELETED) : null;
+    if (changes)
+      changes.onmessage = (event) => {
+        if (event.data === this.id) refresh();
+      };
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
     inject(DestroyRef).onDestroy(() => {
+      clearInterval(timer);
+      changes?.close();
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
       ++this.generation;
       clearTimeout(this.validationTimer);
     });
@@ -148,6 +246,7 @@ export class PreparationDetailComponent {
     this.validation.set(null);
     this.validating.set(false);
     this.validationError.set("");
+    this.optionalTests = false;
     this.selectValidation("");
     this.entry.set(null);
     this.snapshot.set(null);
@@ -165,7 +264,11 @@ export class PreparationDetailComponent {
       const entry = await firstValueFrom(this.api.overview(id));
       if (generation !== this.generation) return;
       this.entry.set(entry);
-      if (entry.actions.read_validation) void this.checkValidation();
+      if (
+        entry.actions.read_validation &&
+        (!entry.published_release || entry.release_current === false)
+      )
+        void this.checkValidation();
       const [attempts, events] = await Promise.all([
         firstValueFrom(this.api.attempts(id)),
         firstValueFrom(this.api.events(id)),

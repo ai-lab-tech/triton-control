@@ -44,7 +44,7 @@ length bounds and allowed values.
 
 | Kind | Required payload |
 | --- | --- |
-| `ServingRelease` | `metadata.name` and publisher label `metadata.release`; pinned `spec.image`; `repository` URI, source `inventoryDigest`, `preparedInventoryDigest` and optional pinned `materializerImage`; `models` with explicit versions; `resourcesPerReplica`; `lineage`, `lineageManifest` reference; `validation` evidence reference. `security` is optional. |
+| `ServingRelease` | Release name and version, pinned runtime image, repository, model versions, resources, lineage reference and validation status or evidence. |
 | `ServingTarget` | `metadata.name` is the target ID. `spec.release` selects a URI and exact release digest. `replicas` is a positive integer; `capacityOwner` defaults to `source`. `credentials.modelStorage` and `.imageRegistry` are local logical bindings. `rollout` contains integer `maxSurge` and `maxUnavailable`. |
 | `MetadataSource` | `metadata.name` is the stable source ID. `spec.location` discriminates Git (`type`, HTTPS `repository`, `ref`, relative `path`) from S3 (`type`, `bucket`, relative `key`). `readCredential` is separate from target bindings. `allowedTargets` is a nonempty explicit list. |
 
@@ -80,13 +80,12 @@ Other-language consumers must apply these checks as well as the shared schemas:
   GPU count is a nonnegative integer. Counts are bounded at 1000000, but this
   structural ceiling grants no capacity: quotas and supported hardware are local
   binding and rollout admission decisions.
-- A changed prepared inventory requires a digest-pinned materializer. If one is
-  supplied even for identical inventories, its digest must be bound by evidence.
-- `lineage` is the existing `ReleaseLineageV1` relationship object, retaining its
-  snake_case fields and origin/candidate/replacement meanings. Its runtime image
-  must match `spec.image`, and it cannot replace its own origin. `lineageManifest`
-  identifies the separately archived provenance document; the offline validator
-  does not dereference it or prove it matches the submitted relationships.
+- For `direct-s3`, `repository.inventoryDigest` identifies the files Triton serves.
+  A materialized repository also records `preparedInventoryDigest`. If the files
+  change during preparation, the release must identify the materializer image.
+- `lineageManifest.uri` points to the release’s origin, candidate and predecessor.
+  The publisher verifies the file against `lineageManifest.digest`. Readers also
+  accept older releases with inline `lineage` and both inventory digests.
 - Evidence subjects must match the selected image digest, source/prepared inventory
   digests and materializer digest (or null when absent). Optional source-code and
   validation-input digests are explicit fields. Required validation evidence and

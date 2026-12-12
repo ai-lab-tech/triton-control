@@ -14,17 +14,26 @@ from app.schemas.publish_destinations import (
     ConnectionDetails,
     Destination,
     DestinationInput,
+    FolderPreflight,
+    FolderPublish,
     GitProfileUpdate,
     GitRepository,
     NewConnection,
+    PreparedUploads,
     Preview,
     ProbeResult,
+    ProductionImage,
     PublicationPlan,
+    PublicationResult,
     PublishCredentials,
     PublishSelection,
+    WorkspacePublish,
     WriterOptions,
 )
 from app.services import publish_destinations as service
+from app.services.publication import images
+from app.services.publication.folder import preflight, publish_folder
+from app.services.publication.workspace import publish_task
 
 router = APIRouter(prefix="/api/publish-destinations", tags=["publish-destinations"])
 Database = Annotated[Session, Depends(get_session)]
@@ -108,6 +117,19 @@ def workspace_choices(task_id: UUID, session: Database, claims: Claims) -> Choic
     return service.choices(session, claims, task_id)
 
 
+@router.get("/tasks/{task_id}/images")
+@translate_app_errors
+def production_images(task_id: UUID, session: Database, claims: Claims) -> list[ProductionImage]:
+    service.choices(session, claims, task_id)
+    return images.production_images(session, task_id)
+
+
+@router.get("/tasks/{task_id}/preview/{key}")
+@translate_app_errors
+def preview_destination(task_id: UUID, key: UUID, session: Database, claims: Claims) -> Preview:
+    return service.preview_destination(session, claims, task_id, key)
+
+
 @router.put("/tasks/{task_id}/selection")
 @translate_app_errors
 def select_destination(task_id: UUID, request: PublishSelection, session: Database, claims: Claims) -> Preview:
@@ -118,3 +140,40 @@ def select_destination(task_id: UUID, request: PublishSelection, session: Databa
 @translate_app_errors
 def publication_plan(task_id: UUID, session: Database, claims: Claims) -> PublicationPlan:
     return service.publication_plan(session, claims, task_id)
+
+
+@router.post("/tasks/{task_id}/publish")
+@translate_app_errors
+def workspace_publish(
+    task_id: UUID, request: WorkspacePublish, session: Database, claims: Claims,
+) -> PublicationResult | PreparedUploads:
+    return publication_response(publish_task(session, claims, task_id, request))
+
+
+def publication_response(data: dict[str, Any]) -> PublicationResult | PreparedUploads:
+    if "uploads" in data:
+        return PreparedUploads.model_validate(data)
+    return PublicationResult.model_validate(data)
+
+
+@router.post("/tasks/{task_id}/folder-preflight", status_code=200)
+@translate_app_errors
+def folder_preflight(task_id: UUID, request: FolderPreflight, session: Database, claims: Claims) -> bool:
+    preflight(session, claims, task_id, request)
+    return True
+
+
+@router.post("/tasks/{task_id}/folder-uploads")
+@translate_app_errors
+def folder_uploads(
+    task_id: UUID, request: FolderPublish, session: Database, claims: Claims,
+) -> PublicationResult | PreparedUploads:
+    return publication_response(publish_folder(session, claims, task_id, request, prepare=True))
+
+
+@router.post("/tasks/{task_id}/publish-folder")
+@translate_app_errors
+def publish_uploaded_folder(
+    task_id: UUID, request: FolderPublish, session: Database, claims: Claims,
+) -> PublicationResult:
+    return PublicationResult.model_validate(publish_folder(session, claims, task_id, request, prepare=False))

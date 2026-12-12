@@ -12,6 +12,7 @@ from app.core.security import get_claims
 from app.db.database import get_session
 from app.db.entities import CandidateImportEntity, ServingCandidateEntity
 from app.exceptions import ForbiddenError
+from app.repositories import preparation as task_records
 from app.schemas.preparation import ReasonRequest, TaskCreate, TaskRevision
 from app.services import engineering_queue, preparation
 from tests.test_experiment_snapshots import SnapshotFixture
@@ -37,6 +38,21 @@ class EngineeringQueueTests(PreparationFixture, unittest.TestCase):
         self.assertTrue(row["actions"]["claim"])
         self.assertFalse(row["actions"]["open_workspace"])
         self.assertEqual(row["task"]["missing_inputs"], ["test_data"])
+
+    def test_latest_release_is_visible_even_after_later_task_events(self):
+        task = self.create()
+        row = task_records.get(self.session, task.id)
+        for link in ("old", "new"):
+            row.revision += 1
+            task_records.add_event(self.session, row, 2, "published", {
+                "destination": "Dev", "release_link": f"s3://artifacts/{link}", "validation": "not_tested",
+            })
+        row.revision += 1
+        task_records.add_event(self.session, row, 2, "updated", {})
+        self.session.commit()
+        release = engineering_queue.overview(self.session, self.engineer, task.id).published_release
+        assert release is not None
+        self.assertEqual(release.release_link, "s3://artifacts/new")
 
     def test_submitter_visibility_does_not_grant_engineer_actions(self):
         task = self.create()
@@ -70,10 +86,12 @@ class EngineeringQueueTests(PreparationFixture, unittest.TestCase):
             self.session.flush()
             self.session.add(CandidateImportEntity(installation_id="fixture", record_id=record_id,
                 candidate_digest="sha256:" + "a" * 64, import_digest="sha256:" + "b" * 64,
-                owner_user_id=2, task_id=task.id))
+                owner_user_id=2, task_id=task.id, result={"models": [{"name": "smollm", "versions": ["1"]}]} if index else {}))
         self.session.commit()
         result = engineering_queue.overview(self.session, self.engineer, task.id)
         self.assertEqual([item.record_id for item in result.candidates], ["candidate-0", "candidate-1"])
+        self.assertEqual(result.candidates[0].models, [])
+        self.assertEqual(result.candidates[1].models[0].model_dump(), {"name": "smollm", "versions": ["1"]})
         self.assertEqual(result.task.state, "queued")
         self.assertEqual(preparation.get_task(self.session, self.engineer, task.id).revision, task.revision)
 

@@ -16,6 +16,17 @@ export interface Task {
   created_at: string;
   updated_at: string;
 }
+export function waitingForTestData(task: Pick<Task, "state" | "blocked_reasons">): boolean {
+  const required = [
+    "missing_input:evaluation_dataset",
+    "missing_input:baseline",
+    "missing_input:acceptance_criteria",
+  ];
+  return (
+    task.state !== "cancelled" && task.blocked_reasons.some((reason) => required.includes(reason))
+  );
+}
+
 export interface QueueEntry {
   task: Task;
   source: {
@@ -40,6 +51,16 @@ export interface QueueEntry {
   };
 }
 export interface Overview extends QueueEntry {
+  workspace_state?: "not_created" | "created" | "deleted";
+  validation_required?: boolean;
+  release_current?: boolean;
+  last_test_state?: string | null;
+  test_valid_until?: string | null;
+  published_release?: {
+    release_link: string;
+    destination: string;
+    validation?: string | null;
+  } | null;
   publish_destination?: string | null;
   conversions?: {
     export_id: string;
@@ -49,6 +70,7 @@ export interface Overview extends QueueEntry {
     prefix: string | null;
   }[];
   candidates: {
+    models?: { name: string; versions: string[] }[];
     installation_id: string;
     record_id: string;
     candidate_digest: string;
@@ -129,6 +151,8 @@ export interface ValidationChoice {
   identity: string;
   label: string;
   candidateDigest: string;
+  reviewAttempt?: string;
+  canReview?: boolean;
   passingAttempt: string | null;
   manifest: {
     image: string;
@@ -139,6 +163,8 @@ export interface ValidationChoice {
   };
 }
 export interface WorkspaceValidation {
+  validationRequired?: boolean;
+  untestedChoices?: { identity: string }[];
   choices: ValidationChoice[];
   missing: string[];
   attempts: CaptureOperation[];
@@ -167,9 +193,15 @@ export class PreparationApiService {
       { ...extra, expected_revision: task.revision },
     );
   }
-  validation(id: string) {
+  review(id: string, run: string, identity: string, responseDigest: string, passed: boolean) {
+    return this.http.post<CaptureOperation>(
+      `${this.base}/api/preparation-tasks/${encodeURIComponent(id)}/workspace-validation/${encodeURIComponent(run)}/review`,
+      { identity, response_digest: responseDigest, passed },
+    );
+  }
+  validation(id: string, optional = false) {
     return this.http.get<WorkspaceValidation>(
-      `${this.base}/api/preparation-tasks/${encodeURIComponent(id)}/workspace-validation`,
+      `${this.base}/api/preparation-tasks/${encodeURIComponent(id)}/workspace-validation${optional ? "?manual_test=true" : ""}`,
     );
   }
   validate(id: string, identity: string, key: string) {

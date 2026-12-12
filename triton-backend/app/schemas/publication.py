@@ -14,5 +14,5 @@ class PublicationReceipt(Contract):
     inventories: dict[Digest, Path]
     origin_plan: Path
     published_plan: Path
-    validation_archive: Path
+    validation_archive: Path | None
     target_digest: Digest

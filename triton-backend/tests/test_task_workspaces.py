@@ -23,9 +23,18 @@ from app.db.entities import CodeServerEntity, S3ProfileEntity, TaskWorkspaceEnti
 from app.exceptions import BadRequestError, ConflictError, ForbiddenError, ServiceUnavailableError, UnauthorizedError
 from app.repositories import task_workspaces as repository
 from app.schemas.development import CreateCodeServerRequest
+from app.schemas.handoffs import EvaluationUpdate
 from app.schemas.preparation import ReasonRequest, TaskRevision
 from app.schemas.task_workspaces import OpenTaskWorkspace
-from app.services import conversion_exports, engineering_queue, handoff_sources, preparation, task_workspaces, teams
+from app.services import (
+    conversion_exports,
+    engineering_queue,
+    handoff_sources,
+    handoffs,
+    preparation,
+    task_workspaces,
+    teams,
+)
 from app.services import task_workspace_access as access
 from app.services.development import deployment_access, profiles, workspaces
 from app.services.development import kubernetes as k8s
@@ -45,7 +54,7 @@ class TaskWorkspaceTests(HandoffFixture, unittest.TestCase):
         self.receipt = self.submit(self.request(
             dataset={"profile_id": 1, "path": "dataset.json"},
             baseline={"profile_id": 1, "path": "baseline.json"},
-            expected_behavior="Predict iris class", acceptance_criteria="Accuracy >= 0.95",
+            expected_behavior="Predict iris class", acceptance_criteria="accuracy >= 0.95",
         ))
         self.task = self.claim(self.receipt.task)
 
@@ -104,10 +113,10 @@ class TaskWorkspaceTests(HandoffFixture, unittest.TestCase):
         backend = self.enterContext(patch.object(conversion_exports, "storage"))
         provider = MagicMock()
         provider.get_bucket_versioning.return_value = {"Status": "Enabled"}
-        provider.get_object.side_effect = lambda **args: {
+        provider.head_object.side_effect = lambda **args: {
             "VersionId": args["VersionId"],
             "ContentLength": 5,
-            "Body": SimpleNamespace(iter_chunks=lambda **_: [b"model"], close=lambda: None),
+            "ChecksumSHA256": base64.b64encode(hashlib.sha256(b"model").digest()).decode(),
         }
         backend.return_value.__enter__.return_value = conversion_exports.ContextStore(provider, "models")
         return backend
@@ -120,8 +129,15 @@ class TaskWorkspaceTests(HandoffFixture, unittest.TestCase):
         self.enterContext(patch.object(k8s, "delete_code_server_resources", return_value="retired"))
         self.mock_conversion_storage()
         conversion_exports.record(self.session, first.namespace, first.name, "token", request)
-        workspaces.delete_code_server(self.session, self.engineer, first.id)
+        def workspace_state():
+            return engineering_queue.overview(self.session, self.engineer, self.task.id).workspace_state
+
+        self.assertEqual(workspace_state(), "created")
+        deleted = workspaces.delete_code_server(self.session, self.engineer, first.id)
+        self.assertEqual(deleted.task_id, self.task.id)
+        self.assertEqual(workspace_state(), "deleted")
         second = self.row(self.open())
+        self.assertEqual(workspace_state(), "created")
         auth.return_value = second
 
         # Act
@@ -257,6 +273,7 @@ class TaskWorkspaceTests(HandoffFixture, unittest.TestCase):
         self.apply.assert_called_once()
 
     def test_source_only_handoff_opens_assigned_workspace(self):
+        self.allow_untested_handoffs()
         receipt = self.submit(self.request(revision="source-only"))
         self.task = self.claim(receipt.task)
 
@@ -268,6 +285,21 @@ class TaskWorkspaceTests(HandoffFixture, unittest.TestCase):
         self.assertIsNotNone(association)
         assert association is not None
         self.assertEqual([item["role"] for item in association.inputs["files"]], ["source"])
+        self.apply.assert_called_once()
+
+    def test_reopen_after_first_test_data_preserves_workspace(self):
+        self.allow_untested_handoffs()
+        receipt = self.submit(self.request(revision="late-tests"))
+        self.task = self.claim(receipt.task)
+        workspace = self.open()
+        update = EvaluationUpdate.model_validate({
+            "expected_revision": preparation.get_task(self.session, self.engineer, self.task.id).revision,
+            "dataset": {"profile_id": 1, "path": "tests"}, "baseline": {"profile_id": 1, "path": "answers"},
+            "acceptance_criteria": "accuracy >= 0.9",
+        })
+        with patch.object(handoff_sources, "resolve", side_effect=self.resolved):
+            handoffs.update_evaluation(self.session, self.submitter, receipt.id, update)
+        self.assertEqual(self.open().workspace.id, workspace.workspace.id)
         self.apply.assert_called_once()
 
     def authenticated_workspace(self):
@@ -317,7 +349,7 @@ class TaskWorkspaceTests(HandoffFixture, unittest.TestCase):
                     revision="partial-" + status,
                     dataset={"profile_id": 1, "path": "dataset.json"},
                     baseline={"profile_id": 1, "path": "baseline.json"},
-                    expected_behavior="Predict iris class", acceptance_criteria="Accuracy >= 0.95",
+                    expected_behavior="Predict iris class", acceptance_criteria="accuracy >= 0.95",
                 )).task)
                 self.apply.reset_mock()
                 self.apply.side_effect = RuntimeError("Service failed after StatefulSet creation")
@@ -466,7 +498,7 @@ class TaskWorkspaceTests(HandoffFixture, unittest.TestCase):
         serialized = json.dumps(document)
         for text in ("encrypted", "access_key", "profile_id", "s3.test.invalid", "allowed/"):
             self.assertNotIn(text, serialized)
-        self.assertEqual(document["acceptance_criteria"], "Accuracy >= 0.95")
+        self.assertEqual(document["acceptance_criteria"], "accuracy >= 0.95")
         self.assertEqual(len(document["files"]), 3)
 
     def http_client(self):
@@ -485,6 +517,18 @@ class TaskWorkspaceTests(HandoffFixture, unittest.TestCase):
         self.assertEqual(response.status_code, 422)
         self.apply.assert_not_called()
 
+    def test_candidate_capture_accepts_runtime_version_and_legacy_empty_body(self):
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_session] = lambda: self.session
+        export_id = uuid4()
+        with TestClient(app) as http, patch("app.services.candidates.workspace_capture.capture") as capture:
+            capture.return_value = {"candidate_digest": "model"}
+            for body in ({}, {"runtime_version": "26.06"}):
+                result = http.post(f"/api/preparation/conversion-exports/dev/task/{export_id}/candidate", json=body)
+                self.assertEqual(result.status_code, 200, result.text)
+                self.assertEqual(capture.call_args.args[-1], body.get("runtime_version"))
+
     def test_http_boundary_opens_workspace_with_defaults(self):
         client = self.http_client()
         path = f"/api/preparation/tasks/{self.task.id}/workspace"
@@ -494,23 +538,40 @@ class TaskWorkspaceTests(HandoffFixture, unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["task_id"], str(self.task.id))
 
-    def test_download_hash_version_and_size_before_publication(self):
+    def download_input(self, content, version):
         artifact = access.load_inputs(self.session, self.task.id).files[0].artifact
         client = MagicMock()
-        for content, version, valid in [(b"model", "version-1", True), (b"other", "version-1", False),
-                                        (b"model", "wrong", False), (b"too-long", "version-1", False)]:
-            client.get_object.return_value = {"Body": io.BytesIO(content), "VersionId": version}
-            with (tempfile.TemporaryDirectory() as directory,
-                  patch.object(handoff_sources, "build_s3_client", return_value=client)):
-                target = Path(directory) / "input"
-                if valid:
-                    handoff_sources.download(self.session, artifact, target)
-                    self.assertEqual(target.read_bytes(), b"model")
-                else:
-                    with self.assertRaises(BadRequestError):
-                        handoff_sources.download(self.session, artifact, target)
+        client.get_object.return_value = {"Body": io.BytesIO(content), "VersionId": version}
+        self.enterContext(patch.object(handoff_sources, "build_s3_client", return_value=client))
+        target = Path(self.enterContext(tempfile.TemporaryDirectory())) / "input"
+        return artifact, client, target
+
+    def test_download_writes_the_version_from_the_snapshot(self):
+        # Arrange
+        artifact, client, target = self.download_input(b"model", "version-1")
+
+        # Act
+        handoff_sources.download(self.session, artifact, target)
+
+        # Assert
+        self.assertEqual(target.read_bytes(), b"model")
         self.assertEqual(client.get_object.call_args.kwargs["VersionId"], "version-1")
-        self.assertFalse(client.put_object.called)
+        client.put_object.assert_not_called()
+
+    def test_download_rejects_changed_snapshot_objects(self):
+        for content, version, reason in ((b"other", "version-1", "hash"), (b"model", "wrong", "version"),
+                                         (b"too-long", "version-1", "size")):
+            with self.subTest(reason=reason):
+                # Arrange
+                artifact, client, target = self.download_input(content, version)
+
+                # Act
+                with self.assertRaises(BadRequestError) as error:
+                    handoff_sources.download(self.session, artifact, target)
+
+                # Assert
+                self.assertIn(reason, error.exception.detail)
+                client.put_object.assert_not_called()
 
 
 class TaskStagerTests(unittest.TestCase):

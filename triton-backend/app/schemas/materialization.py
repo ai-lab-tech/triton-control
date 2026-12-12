@@ -44,7 +44,7 @@ class Normalization(Contract):
 
 class ObjectVersion(Contract):
     path: Path
-    version_id: Annotated[str, Field(min_length=1, max_length=1024, pattern=r"^[^\x00-\x1f]+$")]
+    version_id: Annotated[str, Field(min_length=1, max_length=1024, pattern=r"^[^\x00-\x1f]+$")] | None
 
     @model_validator(mode="after")
     def immutable(self) -> Self:
@@ -55,7 +55,7 @@ class ObjectVersion(Contract):
 
 class MaterializationPlan(Contract):
     schema_version: Literal[1] = 1
-    materializer_image: Image
+    materializer_image: Image | None
     source_inventory: InventoryV1
     prepared_inventory: InventoryV1
     objects: tuple[ObjectVersion, ...] = Field(min_length=1, max_length=10000)

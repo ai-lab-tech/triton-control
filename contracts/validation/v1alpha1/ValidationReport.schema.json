@@ -117,6 +117,47 @@
       "title": "Criterion",
       "type": "object"
     },
+    "EngineerReview": {
+      "additionalProperties": false,
+      "properties": {
+        "responseDigest": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Responsedigest",
+          "type": "string"
+        },
+        "reviewedAt": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reviewedat"
+        },
+        "reviewerId": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reviewerid"
+        }
+      },
+      "required": [
+        "responseDigest"
+      ],
+      "title": "EngineerReview",
+      "type": "object"
+    },
     "EvaluationError": {
       "additionalProperties": false,
       "properties": {
@@ -353,6 +394,17 @@
       "title": "Completedat",
       "type": "string"
     },
+    "engineerReview": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/EngineerReview"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "errors": {
       "items": {
         "$ref": "#/$defs/EvaluationError"
@@ -408,7 +460,8 @@
         "passed",
         "failed",
         "error",
-        "unsupported"
+        "unsupported",
+        "awaiting_review"
       ],
       "title": "Status",
       "type": "string"

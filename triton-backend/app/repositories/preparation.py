@@ -86,6 +86,31 @@ def add_event(
     )
 
 
+def model_resources(session: Session, task_id: UUID) -> dict[str, Any]:
+    rows = session.exec(select(PreparationTaskEventEntity).where(
+        PreparationTaskEventEntity.task_id == task_id,
+        PreparationTaskEventEntity.action == "model_resources_selected",
+    ).order_by(col(PreparationTaskEventEntity.revision))).all()
+    return {row.changes["base"]: row.changes["resources"] for row in rows}
+
+
+def latest_publication(
+    session: Session, task_id: UUID, request_id: str | None = None
+) -> PreparationTaskEventEntity | None:
+    query = select(PreparationTaskEventEntity).where(
+        PreparationTaskEventEntity.task_id == task_id,
+        PreparationTaskEventEntity.action == "published",
+    )
+    if request_id is not None:
+        query = query.where(col(PreparationTaskEventEntity.changes)["request"].as_string() == request_id)
+    return session.exec(query.order_by(col(PreparationTaskEventEntity.revision).desc()).limit(1)).first()
+
+
+def publication_receipt(session: Session, task_id: UUID, request_id: str | None = None) -> dict[str, Any] | None:
+    event = latest_publication(session, task_id, request_id)
+    return event.changes if event else None
+
+
 def events(session: Session, task_id: UUID, limit: int, offset: int) -> list[PreparationTaskEventEntity]:
     return list(
         session.exec(

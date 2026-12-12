@@ -1,6 +1,8 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 
+const { hashFile } = require("./s3-client");
+
 function within(root, file) {
   const relative = path.relative(root, file);
   return (
@@ -10,7 +12,7 @@ function within(root, file) {
       !path.isAbsolute(relative))
   );
 }
-async function planUpload(sources, roots, prefix, signal) {
+async function planUpload(sources, roots, prefix, signal, maxFileBytes = 5 * 1024 ** 3) {
   const realRoots = await Promise.all(roots.map((root) => fs.realpath(root)));
   const result = [];
   const keys = new Set();
@@ -29,7 +31,7 @@ async function planUpload(sources, roots, prefix, signal) {
       for (const name of names)
         await walk(path.join(file, name), `${key}/${name}`);
     } else if (stat.isFile()) {
-      if (stat.size > 5 * 1024 ** 3)
+      if (stat.size > maxFileBytes)
         throw new Error("Files over 5 GiB require multipart upload.");
       if (keys.has(key))
         throw new Error(
@@ -50,4 +52,14 @@ async function planUpload(sources, roots, prefix, signal) {
   }
   return result;
 }
-module.exports = { planUpload, within };
+async function matchesReceipt(files, prefix, receipt) {
+  if (files.length !== receipt.objects.length) return false;
+  const objects = new Map(receipt.objects.map(obj => [obj.key, obj]));
+  for (const file of files) {
+    const obj = objects.get(receipt.prefix + "/" + file.key.slice(prefix.length));
+    if (!obj || obj.size !== file.size || obj.sha256 !== await hashFile(file.file)) return false;
+  }
+  return true;
+}
+
+module.exports = { planUpload, within, matchesReceipt };

@@ -8,6 +8,7 @@ from pydantic import SecretStr, ValidationError
 from sqlmodel import Session
 
 from app.core import installation_policy
+from app.core.canonical import digest
 from app.core.crypto import decrypt_secret, encrypt_secret
 from app.core.identity import require_user_entity
 from app.db.entities import PublishConnectionEntity, PublishDestinationEntity, S3ProfileEntity
@@ -29,7 +30,7 @@ from app.schemas.publish_destinations import (
     WriterOptions,
 )
 from app.services.builds.access import task_scope
-from app.services.materialization.startup import VERIFIED_STARTUP_ARGS
+from app.services.materialization.startup import REPOSITORY_STARTUP_ARGS
 from app.services.preparation import authorize_task_access, can_select_destination
 from app.services.publication import connections
 from app.services.publication.storage import target_document_name
@@ -227,15 +228,18 @@ def probe(session: Session, claims: Claims, data: DestinationInput, *, saving: b
     current = model
     try:
         keys = PublishCredentials.model_validate_json(decrypt_secret(model.credential_enc))
-        connections.check_s3(details(model), keys, data.models, "models")
+        connections.check_s3(details(model), keys, data.models, "models", require_versions=data.require_s3_versioning)
         current = metadata
         keys = PublishCredentials.model_validate_json(decrypt_secret(metadata.credential_enc))
         if data.metadata:
-            connections.check_s3(details(metadata), keys, data.metadata, "", verify_update=True)
+            connections.check_s3(
+                details(metadata), keys, data.metadata, "", verify_update=True,
+                require_versions=data.require_s3_versioning,
+            )
         else:
             data = data.model_copy(update={"branch": connections.check_git(details(metadata), keys, data.branch)})
     except connections.ProbeRejected as error:
-        raise BadRequestError(f"Connection {current.name}: {error} Edit the destination and retest.") from None
+        raise BadRequestError(f"Connection {current.name}: {error} Then test the connection again.") from None
     except Exception:
         raise BadRequestError(
             f"Connection {current.name} failed. Edit its credentials, folder or branch, then retest."
@@ -261,18 +265,29 @@ def probe(session: Session, claims: Claims, data: DestinationInput, *, saving: b
 def save(session: Session, claims: Claims, data: DestinationInput, key: UUID | None = None) -> Destination:
     checked = probe(session, claims, data, saving=True)
     fields = checked.model_dump(include={"team_id", "name", "model_connection", "metadata_connection"})
-    fields["location"] = checked.model_dump(mode="json", include={"models", "metadata", "branch", "target_name"})
+    fields["location"] = checked.model_dump(
+        mode="json", include={"models", "metadata", "branch", "target_name", "require_s3_versioning",
+                              "materializer_image", "serving_resources", "model_storage_binding", "registry_binding"},
+    )
+    if checked.serving_resources:
+        fields["location"]["serving_resources"] = checked.serving_resources.model_dump(by_alias=True)
     saved = registry.save_destination(session, key, fields)
     return destination(saved, registry.profile_ids(session, [saved]))
 
 
 def select_destination(session: Session, claims: Claims, task_id: UUID, key: UUID) -> Preview:
+    preview = preview_destination(session, claims, task_id, key)
+    registry.select_destination(session, task_id, key)
+    return preview
+
+
+def preview_destination(session: Session, claims: Claims, task_id: UUID, key: UUID) -> Preview:
     allowed = choices(session, claims, task_id, lock=True)
     selected = next((item for item in allowed.destinations if item.id == key), None)
     if not selected:
         raise ForbiddenError("Ask the assigned team administrator for this destination")
     target = selected.target_name
-    filename = target_document_name(target or "<target-name>")
+    filename = target_document_name(target or "task-" + task_id.hex)
     metadata = selected.metadata
     if metadata:
         metadata_uri = "/".join(filter(None, ("s3://" + metadata.bucket, metadata.prefix, filename)))
@@ -280,13 +295,14 @@ def select_destination(session: Session, claims: Claims, task_id: UUID, key: UUI
         metadata_uri = registry.connection(session, selected.metadata_connection).endpoint + " · " + filename
     else:
         raise BadRequestError("Select a saved Git profile for release metadata")
-    registry.select_destination(session, task_id, key)
+    revision = digest(_plan(session, selected).model_dump(mode="json"))
     return Preview(
+        destination_revision=revision,
         target=target,
         model_location="/".join(filter(None, ("s3://" + selected.models.bucket, selected.models.prefix, "models"))),
         metadata_location=metadata_uri,
         ref="refs/heads/" + selected.branch if selected.branch else None,
-        startup_args=list(VERIFIED_STARTUP_ARGS),
+        startup_args=list(REPOSITORY_STARTUP_ARGS),
     )
 
 
@@ -295,6 +311,10 @@ def publication_plan(session: Session, claims: Claims, task_id: UUID) -> Publica
     selected = next((item for item in allowed.destinations if item.id == allowed.selected), None)
     if selected is None:
         raise BadRequestError("Choose a publish destination on the task first")
+    return _plan(session, selected)
+
+
+def _plan(session: Session, selected: Destination) -> PublicationPlan:
     return PublicationPlan(
         destination=selected,
         model_writer=details(resolve_storage(session, selected.model_connection)),

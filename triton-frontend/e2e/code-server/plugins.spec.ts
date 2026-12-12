@@ -611,8 +611,7 @@ test.describe.serial("code-server plugin workflows", () => {
           dataset: artifact("dataset"),
           baseline: artifact("baseline"),
           expected_behavior: "Read task build history using managed workspace credentials.",
-          acceptance_criteria:
-            "The assignee can select a Dockerfile and cancel without submitting a build.",
+          acceptance_criteria: "accuracy >= 0.95",
         },
       }),
     );

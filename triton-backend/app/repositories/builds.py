@@ -83,12 +83,18 @@ def for_task(session: Session, task_id: str, actor_id: int | None, limit: int, o
                             .offset(offset).limit(limit)).all())
 
 
-def validation_images(session: Session, task_id: str) -> list[str]:
+def published_image_labels(session: Session, task_id: str) -> dict[str, str]:
     query = select(BuildAttemptEntity, OperationEntity).where(
         BuildAttemptEntity.operation_id == OperationEntity.id, OperationEntity.target == task_id,
         OperationEntity.kind == "build.image", OperationEntity.state == "succeeded",
         BuildAttemptEntity.state == "succeeded",
     )
-    return sorted({operation.payload["request"]["repository"] + "@" + attempt.final_digest
-                   for attempt, operation in session.exec(query)
-                   if attempt.final_digest and not operation.result.get("archive")})
+    return {
+        operation.payload["request"]["repository"] + "@" + attempt.final_digest: attempt.destination
+        for attempt, operation in session.exec(query)
+        if attempt.final_digest and not operation.result.get("archive")
+    }
+
+
+def validation_images(session: Session, task_id: str) -> list[str]:
+    return sorted(published_image_labels(session, task_id))

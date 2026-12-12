@@ -31,18 +31,18 @@ def fixture(name):
     return json.loads((FIXTURES / (name + ".json")).read_text())
 
 
-class LocalBindingTests(unittest.TestCase):
-    def setUp(self):
+class BindingEnvironment:
+    def initialize(self, add_cleanup):
         self.env = patch.dict(
             os.environ, {"SESSION_SECRET": "local-binding-test-key", "TRITON_CONTROL_MODE": "development"}
         )
         self.env.start()
-        self.addCleanup(self.env.stop)
+        add_cleanup(self.env.stop)
         self.engine = self.make_engine()
-        self.addCleanup(self.engine.dispose)
+        add_cleanup(self.engine.dispose)
         create_tables(self.engine)
         self.session = Session(self.engine)
-        self.addCleanup(self.session.close)
+        add_cleanup(self.session.close)
         self.admin = UserEntity(email="admin@example.invalid", name="Admin", role="admin")
         self.member = UserEntity(email="member@example.invalid", name="Member", role="member")
         self.viewer = UserEntity(email="viewer@example.invalid", name="Viewer", role="viewer")
@@ -142,6 +142,11 @@ class LocalBindingTests(unittest.TestCase):
 
     def admit(self, data=None, claims=None):
         return service.admit(self.session, self.claims if claims is None else claims, self.request(data))
+
+
+class LocalBindingTests(BindingEnvironment, unittest.TestCase):
+    def setUp(self):
+        self.initialize(self.addCleanup)
 
     def test_default_denies_without_policy(self):
         with self.assertRaises(ForbiddenError):
