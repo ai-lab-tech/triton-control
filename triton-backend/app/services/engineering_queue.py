@@ -80,7 +80,8 @@ def overview(session: Session, claims: dict[str, Any], task_id: UUID) -> TaskOve
     entry = _entries(session, claims, [task])[0]
     rows = repository.candidates(session, task_id)
     candidates = [CandidateSummary(installation_id=row.installation_id, record_id=row.record_id,
-                                   candidate_digest=row.candidate_digest, created_at=row.created_at)
+                                   candidate_digest=row.candidate_digest, created_at=row.created_at,
+                                   models=row.result.get("models", []))
                   for row in rows]
     conversions = [ConversionSummary.model_validate(row) for row in conversion_exports.statuses(session, task_id)]
     destination = publish_destinations.selected_name(session, task_id)

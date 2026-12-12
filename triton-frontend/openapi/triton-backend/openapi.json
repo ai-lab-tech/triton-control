@@ -10979,8 +10979,36 @@
         "type": "object",
         "title": "BuilderImage"
       },
+      "CandidateModelSummary": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "versions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Versions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "versions"
+        ],
+        "title": "CandidateModelSummary"
+      },
       "CandidateSummary": {
         "properties": {
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/CandidateModelSummary"
+            },
+            "type": "array",
+            "title": "Models"
+          },
           "installation_id": {
             "type": "string",
             "title": "Installation Id"

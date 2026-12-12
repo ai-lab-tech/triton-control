@@ -70,6 +70,7 @@ export interface Overview extends QueueEntry {
     prefix: string | null;
   }[];
   candidates: {
+    models?: { name: string; versions: string[] }[];
     installation_id: string;
     record_id: string;
     candidate_digest: string;

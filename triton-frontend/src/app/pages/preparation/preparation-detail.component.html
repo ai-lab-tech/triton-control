@@ -484,16 +484,20 @@
           <p class="muted-note">
             These records do not establish production validation or deployment approval.
           </p>
-          <h3>Retained candidates</h3>
+          <h3>Saved model candidates</h3>
           @for (
             candidate of item.candidates;
             track candidate.installation_id + candidate.record_id
           ) {
             <p>
-              {{ candidate.installation_id }} / {{ candidate.record_id }} ·
-              {{ candidate.created_at | date: "medium" }}<br /><code>{{
-                candidate.candidate_digest
-              }}</code>
+              @for (model of candidate.models; track model.name) {
+                <strong>{{ model.name }}</strong>
+                · {{ model.versions.length === 1 ? "Version" : "Versions" }}
+                {{ model.versions.join(", ") }}<br />
+              } @empty {
+                Saved candidate<br />
+              }
+              Saved {{ candidate.created_at | date: "medium" }}
             </p>
           } @empty {
             <p class="muted-note">No candidates linked to this task.</p>

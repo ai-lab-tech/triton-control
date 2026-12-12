@@ -33,7 +33,13 @@ class QueueEntry(BaseModel):
     assignee_name: str | None
     actions: TaskActions
 
+class CandidateModelSummary(BaseModel):
+    name: str
+    versions: list[str]
+
+
 class CandidateSummary(BaseModel):
+    models: list[CandidateModelSummary] = Field(default_factory=list)
     installation_id: str
     record_id: str
     candidate_digest: str

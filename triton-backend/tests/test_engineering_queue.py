@@ -86,10 +86,12 @@ class EngineeringQueueTests(PreparationFixture, unittest.TestCase):
             self.session.flush()
             self.session.add(CandidateImportEntity(installation_id="fixture", record_id=record_id,
                 candidate_digest="sha256:" + "a" * 64, import_digest="sha256:" + "b" * 64,
-                owner_user_id=2, task_id=task.id))
+                owner_user_id=2, task_id=task.id, result={"models": [{"name": "smollm", "versions": ["1"]}]} if index else {}))
         self.session.commit()
         result = engineering_queue.overview(self.session, self.engineer, task.id)
         self.assertEqual([item.record_id for item in result.candidates], ["candidate-0", "candidate-1"])
+        self.assertEqual(result.candidates[0].models, [])
+        self.assertEqual(result.candidates[1].models[0].model_dump(), {"name": "smollm", "versions": ["1"]})
         self.assertEqual(result.task.state, "queued")
         self.assertEqual(preparation.get_task(self.session, self.engineer, task.id).revision, task.revision)
 

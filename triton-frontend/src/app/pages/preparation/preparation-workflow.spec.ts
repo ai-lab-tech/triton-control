@@ -171,6 +171,7 @@ describe("Engineering preparation workflow", () => {
       candidates: [1, 2].map((n) => ({
         installation_id: "dev",
         record_id: `candidate-${n}`,
+        models: n === 1 ? [{ name: "smollm", versions: ["1", "3"] }] : [],
         candidate_digest: `digest-${n}`,
         created_at: entry.task.created_at,
       })),
@@ -196,8 +197,10 @@ describe("Engineering preparation workflow", () => {
     fixture.detectChanges();
     // Assert
     const text = fixture.nativeElement.textContent;
-    expect(text).toContain("candidate-1");
-    expect(text).toContain("candidate-2");
+    expect(text).toMatch(/smollm\s*· Versions\s+1, 3/);
+    expect(text).toContain("Saved candidate");
+    expect(text).not.toContain("candidate-1");
+    expect(text).not.toContain("digest-1");
     expect(text).toContain("conversion");
     expect(text).toContain("Queued");
     expect(text).toContain(
