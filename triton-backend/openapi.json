@@ -5837,6 +5837,64 @@
         ]
       }
     },
+    "/api/preparation/handoff-source-check": {
+      "post": {
+        "tags": [
+          "handoffs"
+        ],
+        "summary": "Check Source",
+        "operationId": "check_source_api_preparation_handoff_source_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/S3RepositoryInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/S3Input"
+                  }
+                ],
+                "title": "Source"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "type": "object",
+                  "title": "Response Check Source Api Preparation Handoff Source Check Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/preparation/handoff-captures": {
       "post": {
         "tags": [
