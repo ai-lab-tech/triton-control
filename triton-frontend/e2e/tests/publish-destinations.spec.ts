@@ -7,6 +7,10 @@ const s3 = process.env.PUBLISH_TEST_S3_ENDPOINT;
 const git = process.env.PUBLISH_TEST_GIT_REPOSITORY;
 const ca = process.env.PUBLISH_TEST_CA_PEM;
 
+function s3ProfileName() {
+  return "Publication " + test.info().testId + "-" + test.info().retry;
+}
+
 test.beforeEach(async ({ page, request }) => {
   test.skip(
     !task || !s3 || !git,
@@ -24,7 +28,7 @@ test.beforeEach(async ({ page, request }) => {
   const profile = await request.post("/api/s3-profiles", {
     headers: { Authorization: "Bearer " + access_token },
     data: {
-      name: "Publication " + test.info().testId + "-" + test.info().retry,
+      name: s3ProfileName(),
       publication_only: true,
       endpoint: s3,
       bucket: process.env.PUBLISH_TEST_S3_BUCKET ?? "models",
@@ -42,7 +46,7 @@ test.beforeEach(async ({ page, request }) => {
 });
 
 async function selectProfile(page: Page) {
-  const name = "Publication " + test.info().testId + "-" + test.info().retry;
+  const name = s3ProfileName();
   await page
     .getByLabel("S3 profile", { exact: true })
     .selectOption({ label: name + " · " + (process.env.PUBLISH_TEST_S3_BUCKET ?? "models") });
@@ -104,26 +108,37 @@ for (const provider of ["GitHub", "GitLab"]) {
     await expect(page.getByRole("region", { name: "Git profile details" })).toContainText(name);
     await page.goto(frontend + "/s3-profiles");
     const s3Profile = page.getByRole("button", {
-      name: new RegExp("Publication " + test.info().testId),
+      name: s3ProfileName() + " Publish destination",
+      exact: true,
     });
     await expect(s3Profile).toContainText("Publish destination");
     await s3Profile.click();
     await expect(page.locator(".profile-usage")).toContainText(name);
     await page.goto(frontend + "/preparation/tasks/" + task);
-    await page.getByRole("button", { name: "Choose publish destination", exact: true }).click();
+    await page.getByRole("button", { name: /^(Choose|Change) publish destination$/ }).click();
     const dialog = page.getByRole("dialog", { name: "Choose publish destination" });
     await dialog.getByLabel("Publish destination", { exact: true }).selectOption({ label: name });
-    await dialog.getByRole("button", { name: "Use destination and preview" }).click();
+
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
 
     // Assert
-    await expect(dialog.getByText("Publish preview", { exact: true })).toBeVisible();
-    await expect(dialog).toContainText("--model-control-mode=none");
-    await expect(dialog).toContainText("--exit-on-error=true");
-    await expect(dialog).toContainText("refs/heads/");
+    await expect(
+      dialog.getByRole("heading", { name: "Where your model will be published" }),
+    ).toBeVisible();
+    await dialog.getByText("Triton startup options", { exact: true }).click();
+    await expect(
+      dialog
+        .locator("details")
+        .filter({ has: page.getByText("Triton startup options", { exact: true }) })
+        .locator("code"),
+    ).toHaveText("--repository-poll-secs=0 --strict-readiness=true --exit-on-error=true");
+    await expect(dialog).toContainText("Git branch");
     await expect(dialog.getByText("Read binding", { exact: true })).toHaveCount(0);
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
     await expect(page.getByText("Publish destination: " + name, { exact: true })).toBeVisible();
+    await expect(page.locator(".assignment").getByText(name, { exact: true })).toBeVisible();
     await page.reload();
+    await expect(page.locator(".assignment").getByText(name, { exact: true })).toBeVisible();
     await expect(page.getByText("Publish destination: " + name, { exact: true })).toBeVisible();
   });
 }
@@ -134,21 +149,23 @@ test("configures a private S3 destination inline and previews the versioned meta
   // Arrange
   const name = "S3 publication " + randomUUID();
   await page.goto(frontend + "/preparation/tasks/" + task);
-  await page.getByRole("button", { name: "Choose publish destination", exact: true }).click();
+  await page.getByRole("button", { name: /^(Choose|Change) publish destination$/ }).click();
   const dialog = page.getByRole("dialog", { name: "Choose publish destination" });
   // Act
+  await dialog.getByText("Manage destinations", { exact: true }).click();
   await dialog.getByRole("button", { name: "Add destination" }).click();
   await dialog.getByLabel("Destination name").fill(name);
   await selectProfile(page);
   await dialog.getByText("Storage folders", { exact: true }).click();
   await dialog.getByLabel("Metadata folder").fill("connection-tests/metadata");
   await dialog.getByRole("button", { name: "Save destination" }).click();
-  await dialog.getByRole("button", { name: "Use destination and preview" }).click();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await dialog.getByText("Manage destinations", { exact: true }).click();
   await dialog.getByRole("button", { name: "Edit destination" }).click();
   await dialog.getByText("Storage folders", { exact: true }).click();
   await dialog.getByLabel("Metadata folder").fill("connection-tests/rotated");
   await dialog.getByRole("button", { name: "Save destination", exact: true }).click();
-  await dialog.getByRole("button", { name: "Use destination and preview" }).click();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
   // Assert
   await expect(dialog).toContainText("/connection-tests/rotated/target-");
   await expect(dialog).not.toContainText("refs/heads/");
@@ -173,7 +190,7 @@ test("keeps a workspace source error visible when choosing a publish destination
   await page.getByRole("button", { name: "Open task workspace" }).click();
   const assignment = page.locator("section.assignment");
   await expect(assignment.getByRole("alert")).toContainText("S3 profile");
-  await page.getByRole("button", { name: "Choose publish destination" }).click();
+  await page.getByRole("button", { name: /^(Choose|Change) publish destination$/ }).click();
 
   // Assert
   const dialog = page.getByRole("dialog", { name: "Choose publish destination" });

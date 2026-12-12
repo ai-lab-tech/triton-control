@@ -28,7 +28,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     BACKEND_PORT=8000
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends nginx ca-certificates \
+    && apt-get install -y --no-install-recommends nginx ca-certificates git \
     && rm -rf /var/lib/apt/lists/* \
     && rm -f /etc/nginx/sites-enabled/default
 
@@ -56,6 +56,9 @@ RUN sed -i 's/\r$//' /usr/local/bin/start-triton-admin.sh
 RUN chmod +x /usr/local/bin/start-triton-admin.sh
 
 USER 10001:10001
+
+# Git-backed publish destinations run this client as the backend user.
+RUN git --version && test -x "$(git --exec-path)/git-remote-https"
 
 EXPOSE 8080 8000
 

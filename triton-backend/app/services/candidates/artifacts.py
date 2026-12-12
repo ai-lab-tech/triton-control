@@ -25,6 +25,7 @@ from app.core.canonical import canonical_bytes, inventory_digest
 from app.exceptions import BadRequestError, ConflictError, ServiceUnavailableError
 from app.schemas.candidate_import import ArtifactLocation
 from app.schemas.lineage import FileEntry, InventoryV1
+from app.schemas.preparation_settings import PreparationLimits
 
 CHUNK_SIZE = 1024 * 1024
 MAX_MANIFEST_BYTES = 64 * 1024**2
@@ -38,6 +39,11 @@ class CaptureLimits:
     max_depth: int = 32
     max_config_bytes: int = 1024**2
     deadline_seconds: float = 120
+
+    @classmethod
+    def from_policy(cls, policy: PreparationLimits) -> CaptureLimits:
+        size = policy.max_workspace_storage_gib * 1024**3
+        return cls(max_bytes=size, max_file_bytes=size, deadline_seconds=policy.transfer_timeout_seconds)
 
     def __post_init__(self) -> None:
         if any(value <= 0 for value in vars(self).values()):

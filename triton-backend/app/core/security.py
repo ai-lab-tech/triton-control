@@ -34,7 +34,7 @@ async def _get_claims_with_access_policy(
         # This credential is accepted only on task-scoped build and validation routes.
         allowed_path = (r"/api/(?:builds(?:/options|/[a-f0-9]{32}(?:/logs|/cancel|/retry)?)?"
                         r"|preparation-tasks/[a-f0-9-]{36}/workspace-validation"
-                        r"|publish-destinations/tasks/[a-f0-9-]{36}/(?:choices|selection)"
+                        r"|publish-destinations/tasks/[a-f0-9-]{36}/(?:choices|images|selection|publish|folder-uploads|publish-folder|preview/[a-f0-9-]{36})"
                         r"|build-contexts(?:/[a-f0-9]{32}(?:/archive)?)?)")
         if not re.fullmatch(allowed_path, request.url.path):
             raise HTTPException(status_code=403, detail="Workspace credential cannot access this API")

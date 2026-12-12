@@ -11,21 +11,28 @@
       <select
         aria-label="Publish destination"
         [(ngModel)]="selected"
-        (ngModelChange)="preview.set(null)"
+        (ngModelChange)="preview.set(null); message.set(''); error.set('')"
         [disabled]="busy()"
       >
-        <option value="">Choose destination</option>
+        <option value="" disabled>Choose destination</option>
         @for (item of entries(); track item.id) {
           <option [value]="item.id">{{ item.name }}</option>
         }
       </select>
     </label>
-    <button mat-flat-button type="button" [disabled]="!selected || busy()" (click)="choose()">
-      Use destination and preview
-    </button>
+    @if (!preview()) {
+      <button
+        mat-flat-button
+        type="button"
+        [disabled]="!selected || busy()"
+        (click)="choose(selected)"
+      >
+        Save
+      </button>
+    }
     @if (preview(); as plan) {
       <section aria-label="Publish preview">
-        <h3>Publish preview</h3>
+        <h3>Where your model will be published</h3>
         <p>
           Model files <code>{{ plan.model_location }}</code>
         </p>
@@ -34,12 +41,17 @@
         </p>
         @if (plan.ref) {
           <p>
-            Git reference <code>{{ plan.ref }}</code>
+            Git branch <code>{{ plan.ref.replace("refs/heads/", "") }}</code>
           </p>
         }
-        <p>Verified startup arguments</p>
-        <code>{{ plan.startup_args.join(" ") }}</code>
-        <p>The frozen model configuration and version policy are preserved.</p>
+        <p>
+          Close this dialog and open the task workspace. Choose <strong>Publish model</strong> when
+          the model is ready.
+        </p>
+        <details>
+          <summary>Triton startup options</summary>
+          <code>{{ plan.startup_args.join(" ") }}</code>
+        </details>
       </section>
     }
   } @else {
@@ -111,21 +123,24 @@
   }
   @if (canManage()) {
     @if (task()) {
-      <button
-        mat-stroked-button
-        type="button"
-        [disabled]="connectionEditor || busy()"
-        (click)="edit()"
-      >
-        Add destination
-      </button>
-      @for (item of entries(); track item.id) {
-        @if (item.id === selected) {
-          <button type="button" [disabled]="connectionEditor || busy()" (click)="edit(item)">
-            Edit destination
-          </button>
+      <details>
+        <summary>Manage destinations</summary>
+        <button
+          mat-stroked-button
+          type="button"
+          [disabled]="connectionEditor || busy()"
+          (click)="edit()"
+        >
+          Add destination
+        </button>
+        @for (item of entries(); track item.id) {
+          @if (item.id === selected) {
+            <button type="button" [disabled]="connectionEditor || busy()" (click)="edit(item)">
+              Edit destination
+            </button>
+          }
         }
-      }
+      </details>
     }
     @if (legacyWriters().length) {
       <details>
@@ -261,6 +276,20 @@
         }
       </datalist>
     }
+    <details>
+      <summary>Deployment defaults</summary>
+      <label
+        >Production model storage binding <input [(ngModel)]="form.model_storage_binding"
+      /></label>
+      <label>Production image registry binding <input [(ngModel)]="form.registry_binding" /></label>
+      <label>CPU request <input [(ngModel)]="serving.requests.cpu" placeholder="500m" /></label>
+      <label>CPU limit <input [(ngModel)]="serving.limits.cpu" placeholder="1" /></label>
+      <label
+        >Memory request <input [(ngModel)]="serving.requests.memory" placeholder="1Gi"
+      /></label>
+      <label>Memory limit <input [(ngModel)]="serving.limits.memory" placeholder="2Gi" /></label>
+      <label>GPUs per replica <input type="number" min="0" [(ngModel)]="serving.gpuCount" /></label>
+    </details>
     <details [open]="storageOptionsOpen">
       <summary>Storage folders</summary>
       <label

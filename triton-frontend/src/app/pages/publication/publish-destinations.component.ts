@@ -61,6 +61,7 @@ export class PublishDestinationsComponent implements OnInit {
   legacyModel = "";
   legacyMetadata = "";
   storageOptionsOpen = false;
+  serving = { requests: { cpu: "", memory: "" }, limits: { cpu: "", memory: "" }, gpuCount: 0 };
   metadataBucket = "";
   metadataFolder = "";
 
@@ -103,6 +104,15 @@ export class PublishDestinationsComponent implements OnInit {
   async edit(item?: Destination) {
     this.editingId = item?.id ?? "";
     this.form = item ? { ...item, models: { ...item.models } } : this.blank();
+    this.serving = structuredClone(
+      item?.serving_resources ?? {
+        requests: { cpu: "", memory: "" },
+        limits: { cpu: "", memory: "" },
+        gpuCount: 0,
+      },
+    );
+    this.form.model_storage_binding ??= "production-models";
+    this.form.registry_binding ??= "serving-registry";
     this.form.require_s3_versioning ??= true;
     this.form.team_id ||= this.teams()[0]?.id ?? "";
     this.metadataId =
@@ -187,7 +197,18 @@ export class PublishDestinationsComponent implements OnInit {
       !this.form.name.trim() ||
       !this.form.team_id ||
       !this.form.model_connection ||
-      !this.form.models.bucket.trim()
+      !this.form.models.bucket.trim() ||
+      !this.form.model_storage_binding?.trim() ||
+      !this.form.registry_binding?.trim() ||
+      ((Object.values(this.serving.requests).some(Boolean) ||
+        Object.values(this.serving.limits).some(Boolean) ||
+        !!this.serving.gpuCount) &&
+        (!this.serving.requests.cpu.trim() ||
+          !this.serving.requests.memory.trim() ||
+          !this.serving.limits.cpu.trim() ||
+          !this.serving.limits.memory.trim() ||
+          !Number.isInteger(this.serving.gpuCount) ||
+          this.serving.gpuCount < 0))
     );
   }
 
@@ -200,6 +221,9 @@ export class PublishDestinationsComponent implements OnInit {
       model_connection,
       models,
       require_s3_versioning: this.form.require_s3_versioning ?? true,
+      model_storage_binding: this.form.model_storage_binding,
+      registry_binding: this.form.registry_binding,
+      serving_resources: this.serving.requests.cpu.trim() ? this.serving : null,
       target_name: this.form.target_name?.trim() || null,
       metadata_connection: this.metadataId || model_connection,
       metadata: s3
@@ -244,20 +268,25 @@ export class PublishDestinationsComponent implements OnInit {
       this.message.set("Destination deleted.");
     });
   }
-  async choose() {
+  async choose(id: string) {
     const task = this.task();
-    if (!task || !this.selected) return;
+    if (!task || !id || this.busy()) return;
+    this.selected = id;
+    this.preview.set(null);
     await this.run(async () => {
       this.preview.set(
         await firstValueFrom(
           this.api.selectDestinationApiPublishDestinationsTasksTaskIdSelectionPut(
-            { destination_id: this.selected },
+            { destination_id: id },
             task,
           ),
         ),
       );
       const choice = this.entries().find((item) => item.id === this.selected);
-      if (choice) this.destinationChosen.emit(choice.name);
+      if (choice) {
+        this.destinationChosen.emit(choice.name);
+        this.message.set(`Task destination saved: ${choice.name}.`);
+      }
     });
   }
   private async run(action: () => Promise<void>) {

@@ -17,6 +17,7 @@ from botocore.exceptions import ClientError
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from app.core.canonical import canonical_bytes
+from app.exceptions import AppError
 from app.schemas.materialization import MaterializationPlan, StorageBinding
 from app.schemas.publication import PublicationReceipt
 from app.schemas.validation import EvidenceEnvelope, ValidationManifest, ValidationReport
@@ -25,9 +26,10 @@ from app.services.materialization.kubernetes import manifests
 from app.services.materialization.normalization import MaterializationError
 from app.services.materialization.s3 import VersionedS3
 from app.services.publication.cli import main
-from app.services.publication.models import _upload
+from app.services.publication.errors import publication_errors
+from app.services.publication.models import _upload, model_prefix, promote_models
 from app.services.publication.service import publish
-from app.services.publication.storage import S3Store, checksum
+from app.services.publication.storage import S3Store, checksum, run_git
 from app.services.serving_metadata import load_metadata
 from app.services.validation import artifact_subjects, document_digest
 from tests.materialization_fixtures import IMAGE, LIMITS, policy
@@ -41,6 +43,27 @@ class ReceiptSchemaTest(unittest.TestCase):
     def test_export_matches_schema(self):
         schema = ROOT / "contracts/publication/v1/PublicationReceipt.schema.json"
         self.assertEqual(json.loads(schema.read_bytes()), PublicationReceipt.model_json_schema())
+
+
+class PublicationErrorsTest(unittest.TestCase):
+    def test_missing_git_reaches_the_publisher(self):
+        with patch("shutil.which", return_value=None), self.assertRaisesRegex(AppError, "backend image is missing Git"):
+            with publication_errors():
+                run_git("clone", "repository")
+
+    def test_provider_errors_identify_the_operation_without_echoing_credentials(self):
+        failures = (
+            (ClientError({"Error": {"Code": "AccessDenied", "Message": "private-token"}}, "PutObject"),
+             "S3 PutObject failed (AccessDenied)."),
+            (subprocess.CalledProcessError(128, ["git", "-c", "hooks", "clone", "repository"],
+                                           stderr=b"fatal: Authentication failed for https://private-token@host"),
+             "Git clone failed (authentication failed)."),
+        )
+        for failure, message in failures:
+            with self.subTest(message=message), self.assertRaises(AppError) as exc:
+                with publication_errors():
+                    raise failure
+            self.assertEqual(exc.exception.detail, message)
 
 
 class TransferDeadlineTest(unittest.TestCase):
@@ -149,6 +172,77 @@ class PublicationTest(unittest.TestCase):
 
         self.assertEqual(load_metadata(self.get(self.pointer_key)).digest, result)
 
+    def test_direct_release_omits_empty_fields_and_accepts_legacy_retry(self):
+        release = json.loads((self.root / "release.json").read_bytes())
+        release["spec"]["repository"]["materializerImage"] = None
+        release["spec"]["validation"] = {"status": "not_tested"}
+        self.write("release", release)
+        self.point_target()
+        plan = json.loads((self.root / "plan.json").read_bytes())
+        self.write("plan", {**plan, "materializer_image": None})
+
+        def publish_direct():
+            return publish(self.root, self.store, self.client, self.destination, "published", LIMITS, None,
+                           allow_untested=True)
+
+        pointer = publish_direct()
+        reference = load_metadata(self.get(self.pointer_key)).document.spec.release
+        key = "metadata/" + reference.uri
+        raw = self.get(key)
+        spec = json.loads(raw)["spec"]
+        self.assertEqual(spec["repositoryAccess"], "direct-s3")
+        self.assertNotIn("materializerImage", spec["repository"])
+        self.assertNotIn("security", spec)
+        self.assertNotIn("lineage", spec)
+        self.assertNotIn("preparedInventoryDigest", spec["repository"])
+        metadata = load_metadata(raw)
+        self.assertEqual(reference.digest, metadata.digest)
+
+        legacy = self.client.put_object(Bucket=self.destination, Key=key, Body=metadata.canonical)
+        self.assertEqual(publish_direct(), pointer)
+        self.assertEqual(self.client.head_object(Bucket=self.destination, Key=key)["VersionId"], legacy["VersionId"])
+
+    def test_retry_resumes_an_immutable_inline_lineage_release_from_a_compact_bundle(self):
+        self.run_publish()
+        key = "release-toy.r1.json"
+        identity_key = "identity-" + key
+        original = json.loads((self.root / "release.json").read_bytes())
+        legacy = json.loads(self.get("metadata/" + key))
+        legacy["spec"]["lineage"] = original["spec"]["lineage"]
+        legacy["spec"]["repository"]["preparedInventoryDigest"] = original["spec"]["repository"]["inventoryDigest"]
+        legacy_raw = canonical_bytes(load_metadata(canonical_bytes(legacy)).document.model_dump(
+            mode="json", by_alias=True, exclude_none=True
+        ))
+        legacy_digest = load_metadata(legacy_raw).digest
+        identity = json.loads(self.get("metadata/" + identity_key))
+        identity["release_digest"] = legacy_digest
+        identity["origin_release"] = "artifact-" + load_metadata(canonical_bytes(original)).digest[7:] + ".json"
+        store = S3Store(self.client, self.destination, "interrupted")
+        store.write(identity_key, canonical_bytes(identity))
+        store.write(key, legacy_raw)
+
+        del original["spec"]["lineage"]
+        del original["spec"]["repository"]["preparedInventoryDigest"]
+        original["spec"]["repositoryAccess"] = "direct-s3"
+        self.write("release", original)
+        self.point_target()
+        self.run_publish(store)
+
+        target = load_metadata(self.get("interrupted/target-toy-production.json"))
+        self.assertEqual(target.document.spec.release.digest, legacy_digest)
+        self.assertEqual(self.get("interrupted/" + key), legacy_raw)
+
+    def test_compact_release_requires_matching_lineage_artifact(self):
+        release = json.loads((self.root / "release.json").read_bytes())
+        lineage = release["spec"].pop("lineage")
+        lineage["runtime_image"] = "registry.example/test@" + "sha256:" + "1" * 64
+        self.write("lineage", lineage)
+        release["spec"]["lineageManifest"]["digest"] = checksum((self.root / "lineage.json").read_bytes())
+        self.write("release", release)
+        self.point_target()
+        with self.assertRaisesRegex(ValueError, "Lineage manifest differs"):
+            self.run_publish()
+
     def test_completed_publication_is_idempotent(self):
         expected = self.run_publish()
         version = self.client.head_object(Bucket=self.destination, Key=self.pointer_key)["VersionId"]
@@ -163,7 +257,8 @@ class PublicationTest(unittest.TestCase):
         self.client.put_object(Bucket=self.source, Key="source/unrelated", Body=b"new")
         self.client.delete_object(Bucket=self.source, Key="source/" + plan["objects"][0]["path"])
 
-        result = self.run_publish()
+        with patch("app.services.publication.models.TemporaryDirectory", side_effect=AssertionError("model staging")):
+            result = self.run_publish()
 
         receipt = PublicationReceipt.model_validate_json(self.get("metadata/receipt-" + result[7:] + ".json"))
         copied = MaterializationPlan.model_validate_json(self.get("metadata/" + receipt.published_plan))
@@ -171,6 +266,7 @@ class PublicationTest(unittest.TestCase):
         prefix = release.spec.repository.uri.removeprefix(f"s3://{self.destination}/").rstrip("/")
         reference = copied.objects[0]
         self.assertEqual(self.get(prefix + "/" + reference.path, VersionId=reference.version_id), self.weights)
+        assert receipt.validation_archive is not None
         self.assertEqual(self.get("metadata/" + receipt.validation_archive),
                          (self.root / "validation-archive.json").read_bytes())
         binding = StorageBinding(bucket=self.destination, prefix=prefix, secret_name="storage")
@@ -199,6 +295,19 @@ class PublicationTest(unittest.TestCase):
         self.client.put_object(Bucket=bucket, Key=prefix + "/" + path, Body=bytes(len(self.weights)))
         with self.assertRaisesRegex(MaterializationError, "content differs"):
             reader.download(plan, self.root / "changed", LIMITS)
+
+    def test_direct_release_rejects_replaced_destination_version(self):
+        plan = MaterializationPlan.model_validate_json((self.root / "plan.json").read_bytes())
+        entry, = plan.source_inventory.files
+        prefix = model_prefix("published", plan)
+        location = {"Bucket": self.destination, "Key": prefix + "/" + entry.path}
+        version = self.client.put_object(**location, Body=self.weights)["VersionId"]
+        self.client.put_object(**location, Body=b"later destination version")
+        plan = plan.model_copy(update={"objects": (plan.objects[0].model_copy(update={"version_id": version}),)})
+
+        with self.assertRaisesRegex(ValueError, "version differs"):
+            promote_models(self.client, f"s3://{self.destination}/{prefix}", self.destination,
+                           "published", plan, LIMITS, source_client=self.client)
 
     def test_missing_materializer_fails_before_model_transfer(self):
         release = json.loads((self.root / "release.json").read_bytes())

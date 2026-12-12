@@ -11,14 +11,14 @@ from kubernetes import client  # type: ignore[import-untyped]
 from kubernetes.client.rest import ApiException  # type: ignore[import-untyped]
 
 from app.core import installation_policy
-from app.core.identity import claims_from_user
+from app.core.identity import TOKEN_USE_CLAIM, claims_from_user
 from app.db.database import session_factory
 from app.exceptions import BadGatewayError, ForbiddenError, UnauthorizedError
 from app.repositories import developments, users
 from app.services.kubernetes_client import api_client
 
-TOKEN_KEY = "TRITON_CONTROL_TOKEN"  # nosec B105 - environment variable name
-TOKEN_PREFIX = "workspace-deployment:"  # nosec B105 -- token format marker
+TOKEN_KEY = "TRITON_CONTROL_TOKEN"  # nosec B105  # environment variable name
+TOKEN_PREFIX = "workspace-deployment:"  # nosec B105  # token format marker
 
 
 def create_token(namespace: str, workspace_name: str) -> str:
@@ -60,7 +60,7 @@ def authenticate_token(token: str) -> dict[str, Any]:
         else:
             raise ForbiddenError("Workspace no longer exists")
         return claims_from_user(owner, {
-            "token_use": "workspace_deployment",  # nosec B105 - credential purpose
+            TOKEN_USE_CLAIM: "workspace_deployment",
             **({"preparation_task_id": str(task_id)} if task_id else {}),
             "credential_version": owner.credential_version,
         })

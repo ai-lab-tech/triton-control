@@ -60,11 +60,19 @@
           class="destination-dialog"
           #publishDialog
           aria-label="Choose publish destination"
+          (cancel)="publishPicker?.busy() && $event.preventDefault()"
           (close)="publishOpen = false"
         >
           <div class="dialog-heading">
             <h2>Choose publish destination</h2>
-            <button type="button" mat-stroked-button (click)="publishDialog.close()">Close</button>
+            <button
+              type="button"
+              mat-stroked-button
+              [disabled]="publishPicker?.busy()"
+              (click)="publishDialog.close()"
+            >
+              Close
+            </button>
           </div>
           @if (publishOpen) {
             <ng-container [ngTemplateOutlet]="workspaceAlert" />
@@ -80,26 +88,77 @@
 
     <div class="task-grid">
       <div class="task-body card">
-        @if (item.actions.read_validation) {
-          <section class="detail-section">
-            <div class="section-heading">
-              <h2>Validate model</h2>
+        @let progress = releaseProgress(item);
+        <section class="detail-section release-status" aria-label="Release status">
+          <div class="section-heading">
+            <h2>Release status</h2>
+            <span>{{ progress.completed }} of {{ progress.steps.length }} complete</span>
+          </div>
+          <ol class="release-steps" aria-label="Release progress">
+            @for (step of progress.steps; track step.label) {
+              <li [class.done]="step.done" [attr.data-status]="step.status">
+                <span aria-hidden="true">{{ step.done ? "✓" : "○" }}</span>
+                {{ step.label }}<small>{{ step.status }}</small>
+              </li>
+            }
+          </ol>
+          @if (item.published_release; as release) {
+            <strong
+              >{{ item.release_current === false ? "Previous release" : "Published" }} to
+              {{ release.destination }}</strong
+            >
+            @if (release.validation === "not_tested") {
+              <span> · Not tested</span>
+            }
+            @if (item.release_current !== false && item.workspace_state === "deleted") {
+              <p>Task workspace deleted.</p>
+            }
+            <div class="release-link">
+              @if (release.release_link.startsWith("https://")) {
+                <a [href]="release.release_link" target="_blank" rel="noopener noreferrer"
+                  >Open release</a
+                >
+              } @else {
+                <code>{{ release.release_link }}</code>
+              }
+              <button mat-stroked-button type="button" [cdkCopyToClipboard]="release.release_link">
+                Copy release link
+              </button>
+            </div>
+          }
+          @if (!item.published_release || item.release_current === false) {
+            @if (progress.next) {
+              <p>{{ progress.next }}</p>
+            }
+            @if (progress.waiting && item.source.handoff_id) {
+              <a [routerLink]="['/preparation/handoffs', item.source.handoff_id]">Open handoff</a>
+            }
+            @if (progress.skipped) {
+              <p class="muted-note">Validation is off.</p>
+            }
+            @if (!validation() && validating()) {
+              <p role="status">Loading release status…</p>
+            }
+          }
+          @if (validationError()) {
+            <p class="task-alert" role="alert">{{ validationError() }}</p>
+          }
+          @if (validation(); as state) {
+            @if (
+              state.validationRequired === false && !optionalTests && item.actions.submit_validation
+            ) {
               <button
                 mat-stroked-button
                 type="button"
-                [disabled]="validating()"
-                (click)="checkValidation()"
+                (click)="optionalTests = true; checkValidation()"
               >
-                Refresh validation
+                Open optional tests
               </button>
-            </div>
-            @if (validationError()) {
-              <p class="task-alert" role="alert">{{ validationError() }}</p>
             }
-            @if (validation(); as state) {
-              @for (message of state.missing; track message) {
-                <p class="muted-note">{{ message }}</p>
-              }
+            @if (
+              (!item.published_release || item.release_current === false) &&
+              (state.validationRequired !== false || optionalTests)
+            ) {
               @if (state.choices.length) {
                 <label>
                   Model and evaluation
@@ -127,15 +186,45 @@
                       <p>
                         Runtime image <code>{{ choice.manifest.image }}</code>
                       </p>
-                      <p>
-                        Dataset <code>{{ choice.manifest.dataset.uri }}</code> · Expected outputs
-                        <code>{{ choice.manifest.expectedOutputs.uri }}</code>
-                      </p>
-                      @for (criterion of choice.manifest.criteria; track criterion.metric) {
-                        <p class="criterion-line">
-                          {{ criterion.metric }} {{ criterion.operator }} {{ criterion.threshold }}
-                          {{ criterion.unit }}
+                      @if (pendingReview(); as review) {
+                        <h3>Review model answers</h3>
+                        @for (example of review.examples; track $index) {
+                          <strong>Test input</strong>
+                          <pre>{{ reviewText(example.input) }}</pre>
+                          <strong>Model answer</strong>
+                          <pre>{{ reviewText(example.answer) }}</pre>
+                        }
+                        @if (choice.canReview) {
+                          <button
+                            mat-flat-button
+                            type="button"
+                            [disabled]="validating()"
+                            (click)="decideReview(true)"
+                          >
+                            Passed
+                          </button>
+                          <button
+                            mat-stroked-button
+                            type="button"
+                            [disabled]="validating()"
+                            (click)="decideReview(false)"
+                          >
+                            Failed
+                          </button>
+                        }
+                      }
+                      @if (choice.manifest.expectedOutputs.uri !== "builtin/engineer-review") {
+                        <p>
+                          Dataset <code>{{ choice.manifest.dataset.uri }}</code> · Expected outputs
+                          <code>{{ choice.manifest.expectedOutputs.uri }}</code>
                         </p>
+                        @for (criterion of choice.manifest.criteria; track criterion.metric) {
+                          <p class="criterion-line">
+                            {{ criterion.metric }} {{ criterion.operator }}
+                            {{ criterion.threshold }}
+                            {{ criterion.unit }}
+                          </p>
+                        }
                       }
                       @if (choice.passingAttempt) {
                         <details>
@@ -150,7 +239,7 @@
                     </div>
                   }
                 }
-                @if (item.actions.submit_validation) {
+                @if (item.actions.submit_validation && !pendingReview()) {
                   <div class="section-actions">
                     <button
                       mat-flat-button
@@ -167,7 +256,12 @@
               @for (run of state.attempts; track run.id) {
                 <details class="attempt-disclosure">
                   <summary class="app-disclosure">
-                    {{ run.state }} · {{ run.id }}
+                    {{
+                      run.result["outcome"] === "awaiting_review"
+                        ? "Awaiting review"
+                        : run.result["outcome"] || run.state
+                    }}
+                    · {{ run.id }}
                     @if (
                       run.result["manifestDigest"] &&
                       run.result["manifestDigest"] !== selectedValidation
@@ -182,8 +276,8 @@
                 </details>
               }
             }
-          </section>
-        }
+          }
+        </section>
 
         <section class="review detail-section">
           <h2>Input readiness</h2>
@@ -390,16 +484,20 @@
           <p class="muted-note">
             These records do not establish production validation or deployment approval.
           </p>
-          <h3>Retained candidates</h3>
+          <h3>Saved model candidates</h3>
           @for (
             candidate of item.candidates;
             track candidate.installation_id + candidate.record_id
           ) {
             <p>
-              {{ candidate.installation_id }} / {{ candidate.record_id }} ·
-              {{ candidate.created_at | date: "medium" }}<br /><code>{{
-                candidate.candidate_digest
-              }}</code>
+              @for (model of candidate.models; track model.name) {
+                <strong>{{ model.name }}</strong>
+                · {{ model.versions.length === 1 ? "Version" : "Versions" }}
+                {{ model.versions.join(", ") }}<br />
+              } @empty {
+                Saved candidate<br />
+              }
+              Saved {{ candidate.created_at | date: "medium" }}
             </p>
           } @empty {
             <p class="muted-note">No candidates linked to this task.</p>
@@ -448,9 +546,9 @@
           <dd>{{ item.assignee_name || "Unassigned" }}</dd>
           <dt>Team</dt>
           <dd>{{ item.team_name }}</dd>
-          @if (item.publish_destination) {
-            <dt>Destination</dt>
-            <dd>{{ item.publish_destination }}</dd>
+          @if (item.actions.select_destination || item.publish_destination) {
+            <dt>Publish destination</dt>
+            <dd>{{ item.publish_destination || "None selected" }}</dd>
           }
         </dl>
         <div class="task-actions">
@@ -493,7 +591,11 @@
           }
           @if (item.actions.select_destination) {
             <button type="button" mat-stroked-button (click)="openPublishDestinationDialog()">
-              Choose publish destination
+              {{
+                item.publish_destination
+                  ? "Change publish destination"
+                  : "Choose publish destination"
+              }}
             </button>
           }
           <a mat-stroked-button [routerLink]="['/preparation/tasks', item.task.id, 'builds']">

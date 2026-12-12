@@ -7,6 +7,8 @@ consumers of this service.
 
 For the steps in the UI, see [Prepare a serving model](production-preparation/prepare-serving-model.md).
 
+In the task details, **Saved model candidates** lists the model names, versions and save time for each candidate.
+
 ## Persistence and integration
 
 Tasks use UUIDs, an installation engineering team, an optional individual assignee,

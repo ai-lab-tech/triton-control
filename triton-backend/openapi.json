@@ -840,6 +840,116 @@
         }
       }
     },
+    "/api/publish-destinations/tasks/{task_id}/images": {
+      "get": {
+        "tags": [
+          "publish-destinations"
+        ],
+        "summary": "Production Images",
+        "operationId": "production_images_api_publish_destinations_tasks__task_id__images_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProductionImage"
+                  },
+                  "title": "Response Production Images Api Publish Destinations Tasks  Task Id  Images Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/publish-destinations/tasks/{task_id}/preview/{key}": {
+      "get": {
+        "tags": [
+          "publish-destinations"
+        ],
+        "summary": "Preview Destination",
+        "operationId": "preview_destination_api_publish_destinations_tasks__task_id__preview__key__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/publish-destinations/tasks/{task_id}/selection": {
       "put": {
         "tags": [
@@ -929,6 +1039,255 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PublicationPlan"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/publish-destinations/tasks/{task_id}/publish": {
+      "post": {
+        "tags": [
+          "publish-destinations"
+        ],
+        "summary": "Workspace Publish",
+        "operationId": "workspace_publish_api_publish_destinations_tasks__task_id__publish_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspacePublish"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PublicationResult"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PreparedUploads"
+                    }
+                  ],
+                  "title": "Response Workspace Publish Api Publish Destinations Tasks  Task Id  Publish Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/publish-destinations/tasks/{task_id}/folder-preflight": {
+      "post": {
+        "tags": [
+          "publish-destinations"
+        ],
+        "summary": "Folder Preflight",
+        "operationId": "folder_preflight_api_publish_destinations_tasks__task_id__folder_preflight_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FolderPreflight"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean",
+                  "title": "Response Folder Preflight Api Publish Destinations Tasks  Task Id  Folder Preflight Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/publish-destinations/tasks/{task_id}/folder-uploads": {
+      "post": {
+        "tags": [
+          "publish-destinations"
+        ],
+        "summary": "Folder Uploads",
+        "operationId": "folder_uploads_api_publish_destinations_tasks__task_id__folder_uploads_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FolderPublish"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PublicationResult"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PreparedUploads"
+                    }
+                  ],
+                  "title": "Response Folder Uploads Api Publish Destinations Tasks  Task Id  Folder Uploads Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/publish-destinations/tasks/{task_id}/publish-folder": {
+      "post": {
+        "tags": [
+          "publish-destinations"
+        ],
+        "summary": "Publish Uploaded Folder",
+        "operationId": "publish_uploaded_folder_api_publish_destinations_tasks__task_id__publish_folder_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FolderPublish"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationResult"
                 }
               }
             }
@@ -5173,6 +5532,16 @@
               "format": "uuid",
               "title": "Task Id"
             }
+          },
+          {
+            "name": "manual_test",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Manual Test"
+            }
           }
         ],
         "responses": {
@@ -5184,6 +5553,66 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Workspace Validation Options Api Preparation Tasks  Task Id  Workspace Validation Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "preparation"
+        ],
+        "summary": "Select Model Resources",
+        "operationId": "select_model_resources_api_preparation_tasks__task_id__workspace_validation_put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResourceSelection"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Select Model Resources Api Preparation Tasks  Task Id  Workspace Validation Put"
                 }
               }
             }
@@ -5246,6 +5675,73 @@
         },
         "responses": {
           "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/preparation-tasks/{task_id}/workspace-validation/{run_id}/review": {
+      "post": {
+        "tags": [
+          "preparation"
+        ],
+        "summary": "Review Model Answer",
+        "operationId": "review_model_answer_api_preparation_tasks__task_id__workspace_validation__run_id__review_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewDecision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
@@ -5421,6 +5917,64 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HandoffReceipt"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/preparation/handoffs/{handoff_id}/evaluation": {
+      "put": {
+        "tags": [
+          "handoffs"
+        ],
+        "summary": "Update Evaluation",
+        "operationId": "update_evaluation_api_preparation_handoffs__handoff_id__evaluation_put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "handoff_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Handoff Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluationUpdate"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -10083,6 +10637,17 @@
       },
       "BuildOptions": {
         "properties": {
+          "workspace_image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Image"
+          },
           "task_id": {
             "type": "string",
             "format": "uuid",
@@ -10414,8 +10979,36 @@
         "type": "object",
         "title": "BuilderImage"
       },
+      "CandidateModelSummary": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "versions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Versions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "versions"
+        ],
+        "title": "CandidateModelSummary"
+      },
       "CandidateSummary": {
         "properties": {
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/CandidateModelSummary"
+            },
+            "type": "array",
+            "title": "Models"
+          },
           "installation_id": {
             "type": "string",
             "title": "Installation Id"
@@ -10639,6 +11232,18 @@
       },
       "CodeServerDeleteResponse": {
         "properties": {
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
           "status": {
             "type": "string",
             "title": "Status"
@@ -12454,6 +13059,45 @@
       },
       "Destination": {
         "properties": {
+          "materializer_image": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512,
+                "pattern": "^[a-z0-9][a-z0-9.:-]*(/[a-z0-9][a-z0-9._-]*)+@sha256:[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Materializer Image"
+          },
+          "serving_resources": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Resources"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model_storage_binding": {
+            "type": "string",
+            "maxLength": 63,
+            "minLength": 1,
+            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+            "title": "Model Storage Binding",
+            "default": "production-models"
+          },
+          "registry_binding": {
+            "type": "string",
+            "maxLength": 63,
+            "minLength": 1,
+            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+            "title": "Registry Binding",
+            "default": "serving-registry"
+          },
           "require_s3_versioning": {
             "type": "boolean",
             "title": "Require S3 Versioning",
@@ -12555,6 +13199,45 @@
       },
       "DestinationInput": {
         "properties": {
+          "materializer_image": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512,
+                "pattern": "^[a-z0-9][a-z0-9.:-]*(/[a-z0-9][a-z0-9._-]*)+@sha256:[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Materializer Image"
+          },
+          "serving_resources": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Resources"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model_storage_binding": {
+            "type": "string",
+            "maxLength": 63,
+            "minLength": 1,
+            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+            "title": "Model Storage Binding",
+            "default": "production-models"
+          },
+          "registry_binding": {
+            "type": "string",
+            "maxLength": 63,
+            "minLength": 1,
+            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+            "title": "Registry Binding",
+            "default": "serving-registry"
+          },
           "require_s3_versioning": {
             "type": "boolean",
             "title": "Require S3 Versioning",
@@ -12650,6 +13333,42 @@
           "models"
         ],
         "title": "DestinationInput"
+      },
+      "DirectRepository": {
+        "properties": {
+          "uri": {
+            "type": "string",
+            "maxLength": 2048,
+            "minLength": 1,
+            "pattern": "^(s3|https)://[A-Za-z0-9][A-Za-z0-9./:_-]*$",
+            "title": "Uri"
+          },
+          "inventoryDigest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Inventorydigest"
+          },
+          "materializerImage": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512,
+                "pattern": "^[a-z0-9][a-z0-9.:-]*(/[a-z0-9][a-z0-9._-]*)+@sha256:[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Materializerimage"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "uri",
+          "inventoryDigest"
+        ],
+        "title": "DirectRepository"
       },
       "EmailOperationResponse": {
         "properties": {
@@ -12996,6 +13715,54 @@
         ],
         "title": "ErrorEventDTO"
       },
+      "EvaluationUpdate": {
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Revision"
+          },
+          "dataset": {
+            "$ref": "#/components/schemas/S3Input"
+          },
+          "baseline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/S3Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "acceptance_criteria": {
+            "type": "string",
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Acceptance Criteria"
+          },
+          "expected_behavior": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 8000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Behavior"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_revision",
+          "dataset",
+          "acceptance_criteria"
+        ],
+        "title": "EvaluationUpdate"
+      },
       "EvaluatorIdentity": {
         "properties": {
           "name": {
@@ -13211,6 +13978,104 @@
           "digest"
         ],
         "title": "FileEntry"
+      },
+      "FolderPreflight": {
+        "properties": {
+          "serving_resources": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Resources"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "destination_revision": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Destination Revision"
+          },
+          "image": {
+            "type": "string",
+            "maxLength": 512,
+            "pattern": "^[a-z0-9][a-z0-9.:-]*(/[a-z0-9][a-z0-9._-]*)+@sha256:[0-9a-f]{64}$",
+            "title": "Image"
+          },
+          "runtime_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "destination_revision",
+          "image"
+        ],
+        "title": "FolderPreflight"
+      },
+      "FolderPublish": {
+        "properties": {
+          "serving_resources": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Resources"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "destination_revision": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Destination Revision"
+          },
+          "image": {
+            "type": "string",
+            "maxLength": 512,
+            "pattern": "^[a-z0-9][a-z0-9.:-]*(/[a-z0-9][a-z0-9._-]*)+@sha256:[0-9a-f]{64}$",
+            "title": "Image"
+          },
+          "runtime_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime Version"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FileEntry"
+            },
+            "type": "array",
+            "maxItems": 10000,
+            "minItems": 1,
+            "title": "Files"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "destination_revision",
+          "image",
+          "files"
+        ],
+        "title": "FolderPublish"
       },
       "ForgotPasswordRequest": {
         "properties": {
@@ -13635,6 +14500,11 @@
       },
       "HandoffReceipt": {
         "properties": {
+          "can_update_test_data": {
+            "type": "boolean",
+            "title": "Can Update Test Data",
+            "default": false
+          },
           "schema_version": {
             "type": "integer",
             "const": 1,
@@ -13827,6 +14697,11 @@
       },
       "HandoffSubmissionPolicy": {
         "properties": {
+          "require_model_validation": {
+            "type": "boolean",
+            "title": "Require Model Validation",
+            "default": true
+          },
           "require_s3_versioning": {
             "type": "boolean",
             "title": "Require S3 Versioning"
@@ -15215,6 +16090,68 @@
         ],
         "title": "ModelState"
       },
+      "MultipartFileUpload": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Size"
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Digest"
+          },
+          "multipart": {
+            "$ref": "#/components/schemas/MultipartUpload"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "path",
+          "size",
+          "digest",
+          "multipart"
+        ],
+        "title": "MultipartFileUpload"
+      },
+      "MultipartUpload": {
+        "properties": {
+          "part_size": {
+            "type": "integer",
+            "title": "Part Size"
+          },
+          "part_urls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Part Urls"
+          },
+          "complete_url": {
+            "type": "string",
+            "title": "Complete Url"
+          },
+          "abort_url": {
+            "type": "string",
+            "title": "Abort Url"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "part_size",
+          "part_urls",
+          "complete_url",
+          "abort_url"
+        ],
+        "title": "MultipartUpload"
+      },
       "NeutralRecoveryResponse": {
         "properties": {
           "message": {
@@ -15289,6 +16226,21 @@
           "endpoint"
         ],
         "title": "NewConnection"
+      },
+      "NotTested": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "not_tested",
+            "title": "Status"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "NotTested"
       },
       "NotificationDTO": {
         "properties": {
@@ -15985,6 +16937,11 @@
             "title": "Transfer Timeout Seconds",
             "default": 3600
           },
+          "require_model_validation": {
+            "type": "boolean",
+            "title": "Require Model Validation",
+            "default": true
+          },
           "require_s3_versioning": {
             "type": "boolean",
             "title": "Require S3 Versioning",
@@ -16197,8 +17154,49 @@
         ],
         "title": "PreparationSettings"
       },
+      "PreparedUploads": {
+        "properties": {
+          "uploads": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SingleFileUpload"
+                },
+                {
+                  "$ref": "#/components/schemas/MultipartFileUpload"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Uploads"
+          },
+          "ca_pem": {
+            "type": "string",
+            "title": "Ca Pem"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "uploads",
+          "ca_pem"
+        ],
+        "title": "PreparedUploads"
+      },
       "Preview": {
         "properties": {
+          "destination_revision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Revision"
+          },
           "target": {
             "anyOf": [
               {
@@ -16271,6 +17269,36 @@
         "type": "object",
         "title": "ProbeResult"
       },
+      "ProductionImage": {
+        "properties": {
+          "image": {
+            "type": "string",
+            "maxLength": 512,
+            "pattern": "^[a-z0-9][a-z0-9.:-]*(/[a-z0-9][a-z0-9._-]*)+@sha256:[0-9a-f]{64}$",
+            "title": "Image"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "Workspace",
+              "Task build"
+            ],
+            "title": "Source"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "image",
+          "label",
+          "source"
+        ],
+        "title": "ProductionImage"
+      },
       "PublicationPlan": {
         "properties": {
           "destination": {
@@ -16291,6 +17319,41 @@
           "metadata_writer"
         ],
         "title": "PublicationPlan"
+      },
+      "PublicationResult": {
+        "properties": {
+          "request": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Request"
+          },
+          "release_link": {
+            "type": "string",
+            "title": "Release Link"
+          },
+          "validation": {
+            "type": "string",
+            "title": "Validation"
+          },
+          "destination": {
+            "type": "string",
+            "title": "Destination"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "request",
+          "release_link",
+          "validation",
+          "destination",
+          "version"
+        ],
+        "title": "PublicationResult"
       },
       "PublishCredentials": {
         "properties": {
@@ -16329,6 +17392,35 @@
           "destination_id"
         ],
         "title": "PublishSelection"
+      },
+      "PublishedRelease": {
+        "properties": {
+          "release_link": {
+            "type": "string",
+            "title": "Release Link"
+          },
+          "destination": {
+            "type": "string",
+            "title": "Destination"
+          },
+          "validation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Validation"
+          }
+        },
+        "type": "object",
+        "required": [
+          "release_link",
+          "destination"
+        ],
+        "title": "PublishedRelease"
       },
       "Quantities": {
         "properties": {
@@ -16677,7 +17769,38 @@
         "title": "ReleaseSourceUpdate"
       },
       "ReleaseSpec": {
+        "if": {
+          "properties": {
+            "repositoryAccess": {
+              "const": "direct-s3"
+            }
+          },
+          "required": [
+            "repositoryAccess"
+          ]
+        },
+        "else": {
+          "properties": {
+            "repository": {
+              "required": [
+                "preparedInventoryDigest"
+              ]
+            }
+          }
+        },
         "properties": {
+          "repositoryAccess": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "direct-s3"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repositoryaccess"
+          },
           "image": {
             "type": "string",
             "maxLength": 512,
@@ -16685,7 +17808,14 @@
             "title": "Image"
           },
           "repository": {
-            "$ref": "#/components/schemas/Repository"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Repository"
+              },
+              {
+                "$ref": "#/components/schemas/DirectRepository"
+              }
+            ]
           },
           "models": {
             "items": {
@@ -16697,16 +17827,38 @@
             "title": "Models"
           },
           "resourcesPerReplica": {
-            "$ref": "#/components/schemas/Resources"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Resources"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "lineage": {
-            "$ref": "#/components/schemas/ReleaseLineageV1"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReleaseLineageV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "lineageManifest": {
             "$ref": "#/components/schemas/Reference"
           },
           "validation": {
-            "$ref": "#/components/schemas/Evidence"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Evidence"
+              },
+              {
+                "$ref": "#/components/schemas/NotTested"
+              }
+            ],
+            "title": "Validation"
           },
           "security": {
             "anyOf": [
@@ -16726,7 +17878,6 @@
           "repository",
           "models",
           "resourcesPerReplica",
-          "lineage",
           "lineageManifest",
           "validation"
         ],
@@ -16914,6 +18065,25 @@
         ],
         "title": "ResolvedRepository"
       },
+      "ResourceSelection": {
+        "properties": {
+          "identity": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Identity"
+          },
+          "resources": {
+            "$ref": "#/components/schemas/Resources"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "identity",
+          "resources"
+        ],
+        "title": "ResourceSelection"
+      },
       "Resources": {
         "properties": {
           "requests": {
@@ -16937,6 +18107,32 @@
           "gpuCount"
         ],
         "title": "Resources"
+      },
+      "ReviewDecision": {
+        "properties": {
+          "identity": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Identity"
+          },
+          "passed": {
+            "type": "boolean",
+            "title": "Passed"
+          },
+          "response_digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Response Digest"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "identity",
+          "passed",
+          "response_digest"
+        ],
+        "title": "ReviewDecision"
       },
       "Rollout": {
         "properties": {
@@ -17655,6 +18851,37 @@
           "spec"
         ],
         "title": "ServingTarget"
+      },
+      "SingleFileUpload": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Size"
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Digest"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "path",
+          "size",
+          "digest",
+          "url"
+        ],
+        "title": "SingleFileUpload"
       },
       "Snapshot": {
         "properties": {
@@ -18543,6 +19770,58 @@
           },
           "actions": {
             "$ref": "#/components/schemas/TaskActions"
+          },
+          "workspace_state": {
+            "type": "string",
+            "enum": [
+              "not_created",
+              "created",
+              "deleted"
+            ],
+            "title": "Workspace State",
+            "default": "not_created"
+          },
+          "last_test_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Test State"
+          },
+          "test_valid_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Test Valid Until"
+          },
+          "release_current": {
+            "type": "boolean",
+            "title": "Release Current",
+            "default": true
+          },
+          "validation_required": {
+            "type": "boolean",
+            "title": "Validation Required",
+            "default": true
+          },
+          "published_release": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublishedRelease"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "publish_destination": {
             "anyOf": [
@@ -20141,6 +21420,55 @@
           "files"
         ],
         "title": "WorkspaceInput"
+      },
+      "WorkspacePublish": {
+        "properties": {
+          "transfer_from_candidate": {
+            "type": "boolean",
+            "title": "Transfer From Candidate",
+            "default": false
+          },
+          "serving_resources": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Resources"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "identity": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Identity"
+          },
+          "attempt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt"
+          },
+          "destination_revision": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Destination Revision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "identity",
+          "destination_revision"
+        ],
+        "title": "WorkspacePublish"
       },
       "WorkspaceSizing": {
         "properties": {

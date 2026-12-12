@@ -1,5 +1,6 @@
 """Durable, UID-fenced validation using a dedicated Kubernetes namespace."""
 
+import json
 import os
 from contextlib import closing
 from datetime import timedelta
@@ -18,6 +19,7 @@ from app.repositories import preparation, teams
 from app.schemas.operations import ReconcileResult
 from app.schemas.serving_metadata import Name
 from app.schemas.validation import ValidationManifest, ValidationReport
+from app.services.candidate_validation.attestation import attest
 from app.services.candidate_validation.workload import Inputs, render
 from app.services.contract_io import MetadataError
 from app.services.kubernetes_client import api_client
@@ -57,7 +59,9 @@ def owned(metadata: Any, uid: str, kind: str) -> bool:
     return any(ref.controller and ref.uid == uid and ref.kind == kind for ref in metadata.owner_references or [])
 
 
-def read_result(core: Any, job: Any, namespace: str, manifest: ValidationManifest) -> ValidationReport:
+def read_result(
+    core: Any, job: Any, namespace: str, manifest: ValidationManifest, review_result: dict[str, Any] | None = None
+) -> ValidationReport:
     pods = core.list_namespaced_pod(
         namespace,
         label_selector=f"batch.kubernetes.io/controller-uid={job.metadata.uid}",
@@ -71,12 +75,15 @@ def read_result(core: Any, job: Any, namespace: str, manifest: ValidationManifes
         raise ValueError("Unverified runner")
     spec = pod.spec
     images = {c.name: c.image for c in spec.init_containers or []}
+    materializer = manifest.repository.materializer_image
+    expected_images = {
+        "materialize-models": materializer, "verify-inputs": materializer,
+        "triton": manifest.image, "release-readiness": materializer,
+    }
+    if manifest.evaluator.code.uri == "builtin/perf_runner.py" and manifest.startup.resources_per_replica.gpu_count:
+        expected_images["measure-gpu"] = manifest.evaluator.image
     if (
-        not manifest.repository.materializer_image
-        or images.get("verify-inputs") != manifest.repository.materializer_image
-        or images.get("triton") != manifest.image
-        or images.get("release-readiness") != manifest.repository.materializer_image
-        or images.get("materialize-models") != manifest.repository.materializer_image
+        not materializer or images != expected_images
         or len(spec.containers) != 1
         or spec.containers[0].image != manifest.evaluator.image
     ):
@@ -107,6 +114,25 @@ def read_result(core: Any, job: Any, namespace: str, manifest: ValidationManifes
     current = core.read_namespaced_pod(pod.metadata.name, namespace, _request_timeout=TIMEOUT)
     if current.metadata.uid != pod.metadata.uid or len(raw) > MAX_REPORT:
         raise ValueError("Invalid report source or size")
+    examples = None
+    if manifest.expected_outputs.uri == "builtin/engineer-review":
+        document = json.loads(raw)
+        if not isinstance(document, dict):
+            raise ValueError("Invalid review document")
+        if document.get("status") in {"passed", "failed"}:
+            raise ValueError("Only the assigned engineer can decide this review")
+        if document.get("status") == "awaiting_review":
+            examples = document.pop("reviewExamples", None)
+            if (
+                review_result is None
+                or not isinstance(examples, list)
+                or not 1 <= len(examples) <= 100
+                or not isinstance(document.get("engineerReview"), dict)
+                or document["engineerReview"].get("responseDigest") != digest(examples)
+                or any(not isinstance(case, dict) or set(case) != {"input", "answer"} for case in examples)
+            ):
+                raise ValueError("Invalid review responses")
+        raw = json.dumps(document).encode()
     report = load_validation(raw, format="json").document
     if not isinstance(report, ValidationReport):
         raise ValueError("Expected a validation report")
@@ -121,6 +147,8 @@ def read_result(core: Any, job: Any, namespace: str, manifest: ValidationManifes
     ):
         raise MetadataError("report-outside-runner-lifetime")
     check_report(manifest, report)
+    if review_result is not None and examples is not None:
+        review_result["reviewExamples"] = examples
     return report
 
 
@@ -185,20 +213,25 @@ def reconcile(operation: OperationEntity, context: ExecutionContext, core: Any, 
             return ReconcileResult(result=result, retry_after=1)
         if "Complete" in conditions:
             try:
-                report = read_result(core, job, ns, manifest)
+                report = read_result(core, job, ns, manifest, result)
             except ApiException as exc:
                 if exc.status != 404:
                     raise
                 raise MetadataError("completed-runner-evidence-missing") from exc
             result.update(report=report.model_dump(mode="json", by_alias=True), reportDigest=document_digest(report))
-            result.update(finishedState="succeeded" if report.status == "passed" else "failed", outcome=report.status)
+            result.update(attest(report))
+            result.update(
+                finishedState="succeeded" if report.status in {"passed", "awaiting_review"} else "failed",
+                outcome=report.status,
+            )
             return ReconcileResult(result=result, retry_after=1)
         return ReconcileResult(result=result)
     approved = approved_binding(core, UUID(operation.target), ns)
     if not approved or not approved.immutable:
         raise ValueError("Immutable validation input binding required")
-    if approved.metadata.name == "validation-defaults":
-        from app.services.candidate_validation.workspace import available
+    handoff_dataset = manifest.dataset.uri == f"handoffs/{operation.target}/dataset"
+    if approved.metadata.name == "validation-defaults" or handoff_dataset:
+        from app.services.candidate_validation.options_resolver import available
 
         with context.sessions() as session:
             options, _ = available(session, UUID(operation.target), approved)

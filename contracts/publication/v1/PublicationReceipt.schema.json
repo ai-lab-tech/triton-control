@@ -57,11 +57,18 @@
       "type": "string"
     },
     "validation_archive": {
-      "maxLength": 1024,
-      "minLength": 1,
-      "pattern": "^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$",
-      "title": "Validation Archive",
-      "type": "string"
+      "anyOf": [
+        {
+          "maxLength": 1024,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Validation Archive"
     }
   },
   "required": [

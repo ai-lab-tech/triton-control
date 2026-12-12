@@ -66,6 +66,43 @@
       "title": "ArtifactSubjects",
       "type": "object"
     },
+    "DirectRepository": {
+      "additionalProperties": false,
+      "properties": {
+        "inventoryDigest": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Inventorydigest",
+          "type": "string"
+        },
+        "materializerImage": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "pattern": "^[a-z0-9][a-z0-9.:-]*(/[a-z0-9][a-z0-9._-]*)+@sha256:[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Materializerimage"
+        },
+        "uri": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "pattern": "^(s3|https)://[A-Za-z0-9][A-Za-z0-9./:_-]*$",
+          "title": "Uri",
+          "type": "string"
+        }
+      },
+      "required": [
+        "uri",
+        "inventoryDigest"
+      ],
+      "title": "DirectRepository",
+      "type": "object"
+    },
     "Evidence": {
       "additionalProperties": false,
       "properties": {
@@ -101,6 +138,21 @@
         "subjects"
       ],
       "title": "Evidence",
+      "type": "object"
+    },
+    "NotTested": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "not_tested",
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "title": "NotTested",
       "type": "object"
     },
     "Origin": {
@@ -255,6 +307,25 @@
     },
     "ReleaseSpec": {
       "additionalProperties": false,
+      "else": {
+        "properties": {
+          "repository": {
+            "required": [
+              "preparedInventoryDigest"
+            ]
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "repositoryAccess": {
+            "const": "direct-s3"
+          }
+        },
+        "required": [
+          "repositoryAccess"
+        ]
+      },
       "properties": {
         "image": {
           "maxLength": 512,
@@ -263,7 +334,15 @@
           "type": "string"
         },
         "lineage": {
-          "$ref": "#/$defs/ReleaseLineageV1"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReleaseLineageV1"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "lineageManifest": {
           "$ref": "#/$defs/Reference"
@@ -278,10 +357,37 @@
           "type": "array"
         },
         "repository": {
-          "$ref": "#/$defs/Repository"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Repository"
+            },
+            {
+              "$ref": "#/$defs/DirectRepository"
+            }
+          ]
+        },
+        "repositoryAccess": {
+          "anyOf": [
+            {
+              "const": "direct-s3",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Repositoryaccess"
         },
         "resourcesPerReplica": {
-          "$ref": "#/$defs/Resources"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Resources"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "security": {
           "anyOf": [
@@ -295,7 +401,15 @@
           "default": null
         },
         "validation": {
-          "$ref": "#/$defs/Evidence"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Evidence"
+            },
+            {
+              "$ref": "#/$defs/NotTested"
+            }
+          ],
+          "title": "Validation"
         }
       },
       "required": [
@@ -303,7 +417,6 @@
         "repository",
         "models",
         "resourcesPerReplica",
-        "lineage",
         "lineageManifest",
         "validation"
       ],

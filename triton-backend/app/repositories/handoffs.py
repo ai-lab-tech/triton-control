@@ -1,11 +1,12 @@
 """Handoff receipt and recipient-scoped notification persistence."""
 
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from sqlmodel import Session, col, select
 
-from app.db.entities import HandoffEntity, HandoffNotificationEntity
+from app.db.entities import HandoffEntity, HandoffEvaluationEntity, HandoffNotificationEntity
 from app.exceptions import NotFoundError
 
 
@@ -58,17 +59,37 @@ def find_identity(session: Session, identity: str) -> HandoffEntity | None:
     return session.exec(select(HandoffEntity).where(HandoffEntity.identity_digest == identity)).first()
 
 
+def with_evaluation(row: HandoffEntity, evaluation: HandoffEvaluationEntity | None) -> HandoffEntity:
+    if evaluation is None:
+        return row
+    values = evaluation.payload
+    payload = {**row.payload, "request": {**row.payload["request"], **values["request"]},
+               "dataset": values["dataset"], "baseline": values["baseline"]}
+    payload["request_digest"] = values["request_digest"]
+    return HandoffEntity(**{**row.model_dump(), "payload": payload})
+
+
+def save_evaluation(session: Session, handoff_id: UUID, payload: dict[str, Any]) -> None:
+    supplement = session.get(HandoffEvaluationEntity, handoff_id) or HandoffEvaluationEntity(handoff_id=handoff_id)
+    supplement.payload = payload
+    session.add(supplement)
+    session.flush()
+
+
 def for_tasks(session: Session, task_ids: list[UUID]) -> list[HandoffEntity]:
     if not task_ids:
         return []
-    return list(session.exec(select(HandoffEntity).where(col(HandoffEntity.task_id).in_(task_ids))).all())
+    rows = session.exec(select(HandoffEntity, HandoffEvaluationEntity).outerjoin(
+        HandoffEvaluationEntity, col(HandoffEvaluationEntity.handoff_id) == col(HandoffEntity.id)
+    ).where(col(HandoffEntity.task_id).in_(task_ids))).all()
+    return [with_evaluation(row, evaluation) for row, evaluation in rows]
 
 
 def get(session: Session, handoff_id: UUID) -> HandoffEntity:
     row = session.get(HandoffEntity, handoff_id)
     if row is None:
         raise NotFoundError("Handoff not found")
-    return row
+    return with_evaluation(row, session.get(HandoffEvaluationEntity, row.id))
 
 
 def add(session: Session, row: HandoffEntity, recipients: list[int]) -> None:
@@ -76,6 +97,13 @@ def add(session: Session, row: HandoffEntity, recipients: list[int]) -> None:
     session.flush()
     session.add_all([HandoffNotificationEntity(handoff_id=row.id, user_id=user) for user in recipients])
     session.flush()
+
+
+def notify_ready(session: Session, handoff_id: UUID, recipients: list[int]) -> None:
+    known = set(session.exec(select(HandoffNotificationEntity.user_id).where(
+        HandoffNotificationEntity.handoff_id == handoff_id)).all())
+    session.add_all([HandoffNotificationEntity(handoff_id=handoff_id, user_id=user) for user in recipients
+                     if user not in known])
 
 
 def notifications(session: Session, actor: int, limit: int, offset: int) -> list[HandoffNotificationEntity]:
