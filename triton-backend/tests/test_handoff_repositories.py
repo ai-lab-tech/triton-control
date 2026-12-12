@@ -49,6 +49,23 @@ class RepositoryTests(HandoffFixture, unittest.TestCase):
         self.enterContext(patch.object(repositories, "build_s3_client", return_value=self.client))
         self.enterContext(patch.object(handoff_sources, "build_s3_client", return_value=self.client))
 
+    def test_source_check_reads_only_metadata_and_rejects_null_versions(self):
+        source = self.repository_request().source
+        self.assertTrue(repositories.check_source(self.session, source))
+        self.client.head_object.side_effect = None
+        self.client.head_object.return_value = {"ContentLength": 1, "VersionId": "null"}
+        with self.assertRaises(repositories.MissingVersionError):
+            repositories.check_source(self.session, source)
+        self.client.get_object.assert_not_called()
+
+    def test_single_file_version_check_uses_only_metadata(self):
+        source = self.repository_request().dataset
+        self.assertTrue(handoff_sources.check_source(self.session, source))
+        self.client.head_object.side_effect = None
+        self.client.head_object.return_value = {"VersionId": "null", "ETag": "abc"}
+        self.assertFalse(handoff_sources.check_source(self.session, source))
+        self.client.get_object.assert_not_called()
+
     def pages(self, **kwargs):
         entries = [{"Key": "allowed/" + path, "Size": len(data)}
                    for path, data in self.contents.items() if ("allowed/" + path).startswith(kwargs["Prefix"])]

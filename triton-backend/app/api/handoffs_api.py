@@ -15,9 +15,11 @@ from app.schemas.handoffs import (
     HandoffRequest,
     HandoffSubmissionPolicy,
     NotificationDTO,
+    S3Input,
+    S3RepositoryInput,
 )
 from app.schemas.operations import OperationResponse
-from app.services import handoff_capture, handoffs
+from app.services import handoff_capture, handoff_repositories, handoff_sources, handoffs
 
 router = APIRouter(prefix="/api/preparation", tags=["handoffs"])
 
@@ -27,6 +29,21 @@ router = APIRouter(prefix="/api/preparation", tags=["handoffs"])
 def submission_policy(session: Session = Depends(get_session),
                       claims: dict[str, Any] = Depends(get_claims)) -> HandoffSubmissionPolicy:
     return handoffs.submission_policy(session, claims)
+
+
+@router.post("/handoff-source-check")
+@translate_app_errors
+def check_source(source: S3RepositoryInput | S3Input, session: Session = Depends(get_session),
+                 claims: dict[str, Any] = Depends(get_claims)) -> dict[str, bool]:
+    policy = handoffs.submission_policy(session, claims)
+    try:
+        if isinstance(source, S3Input):
+            versioned = handoff_sources.check_source(session, source)
+        else:
+            versioned = handoff_repositories.check_source(session, source)
+    except handoff_repositories.MissingVersionError:
+        versioned = False
+    return {"versioned": versioned, "require_s3_versioning": policy.require_s3_versioning}
 
 
 @router.post("/handoff-captures", response_model=OperationResponse, status_code=202)

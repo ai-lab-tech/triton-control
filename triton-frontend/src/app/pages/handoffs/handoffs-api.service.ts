@@ -28,7 +28,12 @@ export interface CaptureOperation {
   id: string;
   state: string;
   message: string;
-  result: { handoff_id?: string; bytes_verified?: number };
+  result: {
+    error_code?: string;
+    profile_id?: number;
+    handoff_id?: string;
+    bytes_verified?: number;
+  };
 }
 export interface SourceInput {
   kind: "s3";
@@ -102,6 +107,12 @@ export interface SourceProfile {
 export class HandoffsApiService {
   private readonly http = inject(HttpClient);
   private readonly base = `${inject(BASE_PATH, { optional: true }) ?? ""}`.replace(/\/$/, "");
+  checkSource(source: RepositoryInput | SourceInput) {
+    return this.http.post<{ versioned: boolean; require_s3_versioning: boolean }>(
+      this.base + "/api/preparation/handoff-source-check",
+      source,
+    );
+  }
   submit(request: HandoffRequest, submissionId: string) {
     return this.http.post<CaptureOperation>(
       this.base + "/api/preparation/handoff-captures",

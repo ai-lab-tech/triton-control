@@ -60,6 +60,36 @@ def version_id(metadata: dict[str, Any]) -> str | None:
     return value if isinstance(value, str) and value not in {"", "null"} else None
 
 
+def check_source(session: Session, source: S3Input) -> bool:
+    config, bucket, key = authorize(session, source)
+    client = None
+    try:
+        client = build_s3_client(
+            config, client_config=Config(connect_timeout=3, read_timeout=10, retries={"max_attempts": 1})
+        )
+        args = {"Bucket": bucket, "Key": key}
+        if source.version_id:
+            args["VersionId"] = source.version_id
+        head = client.head_object(**args)
+        version = version_id(head)
+        if source.version_id and version != source.version_id:
+            raise ConflictError("The selected file version is unavailable")
+        if not version and not head.get("ETag") and not effective(session).require_s3_versioning:
+            raise BadRequestError("Source storage must provide an ETag for unversioned handoff inputs")
+        return version is not None
+    except ClientError as error:
+        if str(error.response.get("Error", {}).get("Code")) in {
+            "AccessDenied", "403", "NoSuchKey", "NoSuchVersion", "404",
+        }:
+            raise ForbiddenError("Source object is unavailable or access is denied") from None
+        raise BadGatewayError("Source storage could not be read") from None
+    except (BotoCoreError, OSError, RuntimeError):
+        raise BadGatewayError("Source storage could not be read") from None
+    finally:
+        if client is not None:
+            client.close()
+
+
 def resolve(session: Session, source: S3Input, *, deadline: float | None = None,
             allow_empty: bool = False, expected_etag: str | None = None,
             checkpoint: Callable[[int], None] = lambda _: None) -> ResolvedInput:

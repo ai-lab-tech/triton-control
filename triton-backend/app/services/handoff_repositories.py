@@ -67,7 +67,7 @@ def _scan(client: Any, bucket: str, prefix: str, deadline: float, max_bytes: int
             head = client.head_object(Bucket=bucket, Key=key)
             version, size = handoff_sources.version_id(head), head["ContentLength"]
             if version is None and require_versioning:
-                raise BadRequestError("Enable S3 bucket versioning before submitting a repository")
+                raise MissingVersionError("Enable S3 bucket versioning before submitting a repository")
             etag = head.get("ETag") if version is None else None
             if version is None and not etag:
                 raise BadRequestError("Source storage must provide an ETag for unversioned repository files")
@@ -90,8 +90,25 @@ def _scan(client: Any, bucket: str, prefix: str, deadline: float, max_bytes: int
     return files
 
 
+class MissingVersionError(BadRequestError):
+    """The repository contains at least one unversioned file."""
+
+
+def check_source(session: Session, source: S3RepositoryInput) -> bool:
+    result = _read_repository(session, source, lambda _: None, metadata_only=True)
+    assert isinstance(result, bool)
+    return result
+
+
 def resolve(session: Session, source: S3RepositoryInput, *,
             checkpoint: Callable[[int], None] = lambda _: None) -> ResolvedRepository:
+    result = _read_repository(session, source, checkpoint, metadata_only=False)
+    assert isinstance(result, ResolvedRepository)
+    return result
+
+
+def _read_repository(session: Session, source: S3RepositoryInput, checkpoint: Callable[[int], None],
+                     *, metadata_only: bool) -> ResolvedRepository | bool:
     config, bucket, key = handoff_sources.authorize(session, source)
     limits = effective(session)
     deadline = time.monotonic() + limits.transfer_timeout_seconds
@@ -112,6 +129,8 @@ def resolve(session: Session, source: S3RepositoryInput, *,
         prefix = root_prefix + model_folder
         selected = _scan(client, bucket, prefix, deadline, max_bytes, checkpoint,
                          require_versioning=limits.require_s3_versioning, model=source.model)
+        if metadata_only:
+            return all(item.version is not None for item in selected.values())
         captured = []
         for relative, (version, size, etag) in sorted(selected.items()):
             local_path = f"{source.model.name}/{relative}" if source.model else relative

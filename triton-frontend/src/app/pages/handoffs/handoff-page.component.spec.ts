@@ -115,6 +115,9 @@ describe("HandoffPageComponent", () => {
       { id: 2, name: "Team", bucket: "models", endpoint: "https://storage.test", prefix: "team" },
     ]);
     await fixture.whenStable();
+    http
+      .expectOne("/api/preparation/handoff-source-check")
+      .flush({ versioned: true, require_s3_versioning: true });
     fixture.detectChanges();
     http.expectNone("/api/preparation/handoff-captures");
 
@@ -152,6 +155,9 @@ describe("HandoffPageComponent", () => {
         { id: 1, name: "Models", bucket: "models", endpoint: "https://s3.test", prefix: "" },
       ]);
     await fixture.whenStable();
+    http
+      .expectOne("/api/preparation/handoff-source-check")
+      .flush({ versioned: true, require_s3_versioning: true });
     const page = fixture.componentInstance;
     const firstRevision = page.revision;
 
@@ -326,7 +332,63 @@ describe("HandoffPageComponent", () => {
     http.expectNone("/api/preparation/handoff-captures");
   });
 
-  it("warns about overwritten or deleted files when unversioned inputs are allowed", async () => {
+  it("checks the latest repository and preserves the draft when the policy changes", async () => {
+    const fixture = await setup(null, "admin");
+    http.expectOne("/api/s3-profiles").flush([{ id: 1, name: "Lab", bucket: "test", prefix: "" }]);
+    await fixture.whenStable();
+    const page = fixture.componentInstance;
+    page.title = "My model";
+    page.sourceKind = "s3_repository";
+    page.profileId = 1;
+    page.sourcePath = "old";
+    page.checkSource();
+    page.sourcePath = "repo";
+    page.checkSource(0);
+    await fixture.whenStable();
+    const check = http.expectOne("/api/preparation/handoff-source-check");
+    expect(check.request.body.path).toBe("repo");
+    check.flush({ versioned: false, require_s3_versioning: true });
+    fixture.detectChanges();
+    expect(page.sourceBlocked).toBeTrue();
+    expect(fixture.nativeElement.textContent).toContain("Settings → Model preparation");
+    await page.submit();
+    http.expectNone("/api/preparation/handoff-captures");
+    page.checkSource(0);
+    await fixture.whenStable();
+    http
+      .expectOne("/api/preparation/handoff-source-check")
+      .flush({ versioned: false, require_s3_versioning: false });
+    expect(page.sourceBlocked).toBeFalse();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain("Model source verified.");
+    expect(
+      fixture.nativeElement.querySelector('[aria-label="Model object path help"]'),
+    ).toBeTruthy();
+    expect(page.title).toBe("My model");
+  });
+
+  it("defers verification on older servers without showing a versioning error", async () => {
+    const fixture = await setup(null, "member", false);
+    http.expectOne("/api/s3-profiles").flush([{ id: 1, name: "Lab", bucket: "test", prefix: "" }]);
+    await fixture.whenStable();
+    const page = fixture.componentInstance;
+    page.profileId = 1;
+    page.sourcePath = "iris.onnx";
+    page.checkSource(0);
+    http
+      .expectOne("/api/preparation/handoff-source-check")
+      .flush({ detail: "Not Found" }, { status: 404, statusText: "Not Found" });
+    fixture.detectChanges();
+    expect(page.sourceBlocked).toBeFalse();
+    expect(fixture.nativeElement.textContent).toContain("when you submit");
+    expect(fixture.nativeElement.textContent).not.toContain("Enable versioning");
+    page.sourcePath = "model_repository/";
+    page.checkSource(0);
+    expect(page.sourceBlocked).toBeTrue();
+    expect(page.checkError()).toContain("Triton repository folder");
+  });
+
+  it("shows the unversioned policy before source verification", async () => {
     // Arrange
     const fixture = await setup(null, "member", false);
     http.expectOne("/api/s3-profiles").flush([]);
@@ -336,8 +398,8 @@ describe("HandoffPageComponent", () => {
     fixture.detectChanges();
 
     // Assert
-    expect(fixture.nativeElement.textContent).toContain("Unversioned S3 inputs are allowed.");
-    expect(fixture.nativeElement.textContent).toContain("engineering may need a new handoff.");
+    expect(fixture.nativeElement.textContent).toContain("Unversioned files are allowed.");
+    expect(fixture.nativeElement.textContent).not.toContain("Model source verified.");
   });
 
   it("shows the source form with no team picker", async () => {
@@ -380,6 +442,19 @@ describe("HandoffPageComponent", () => {
       input.value = value;
       input.dispatchEvent(new Event("input"));
     }
+    fixture.detectChanges();
+    expect(button.disabled).toBeTrue();
+    fixture.componentInstance.checkSource(0);
+    const check = http.expectOne("/api/preparation/handoff-source-check");
+    expect(check.request.body.kind).toBe("s3");
+    check.flush({ versioned: false, require_s3_versioning: true });
+    fixture.detectChanges();
+    expect(form.textContent).toContain("Ask an administrator");
+    expect(button.disabled).toBeTrue();
+    fixture.componentInstance.checkSource(0);
+    http
+      .expectOne("/api/preparation/handoff-source-check")
+      .flush({ versioned: true, require_s3_versioning: true });
     fixture.detectChanges();
     expect(button.disabled).toBeFalse();
     button.click();
@@ -476,6 +551,10 @@ describe("HandoffPageComponent", () => {
     fixture.detectChanges();
     const link = Array.from(fixture.nativeElement.querySelectorAll("a")) as HTMLAnchorElement[];
     link.find((item) => item.textContent?.trim() === "New submission")!.click();
+    page.checkSource(0);
+    http
+      .expectOne("/api/preparation/handoff-source-check")
+      .flush({ versioned: true, require_s3_versioning: true });
     pending = page.submit();
     const fresh = http.expectOne("/api/preparation/handoff-captures");
     expect(fresh.request.body).toEqual(body);
@@ -749,6 +828,10 @@ describe("HandoffPageComponent", () => {
     page.title = "Generated Triton repository";
     page.sourceKind = "s3_repository";
     page.sourcePath = " repositories/iris/ ";
+    page.checkSource(0);
+    http
+      .expectOne("/api/preparation/handoff-source-check")
+      .flush({ versioned: true, require_s3_versioning: true });
     page.datasetPath = "evaluation/data.csv";
     page.baselinePath = "evaluation/baseline.json";
     const navigate = spyOn(TestBed.inject(Router), "navigate").and.resolveTo(true);

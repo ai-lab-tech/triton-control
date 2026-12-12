@@ -84,6 +84,15 @@ export class SettingsPageComponent {
   readonly installation = inject(InstallationService);
   private readonly queryParams = toSignal(inject(ActivatedRoute).queryParamMap);
   readonly initialTabIndex = computed(() => {
+    if (this.queryParams()?.get("tab") === "preparation") {
+      if (!this.installation.allows("development_jobs")) return 0;
+      const credentials = this.installation.allows("credential_admin");
+      return (
+        3 +
+        Number(credentials) +
+        Number(credentials && this.installation.snapshot()?.mode === "production")
+      );
+    }
     if (
       this.queryParams()?.get("tab") !== "registries" ||
       !this.installation.allows("trust_admin")
