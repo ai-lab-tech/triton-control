@@ -3,7 +3,7 @@
 import hashlib
 import os
 import shutil
-import subprocess  # nosec B404 - Git CLI is required for branch publication.
+import subprocess  # nosec B404  # Git CLI is required for branch publication.
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any
@@ -23,7 +23,7 @@ def run_git(*args: str, cwd: Path | None = None, environment: dict[str, str] | N
         )
     # Only built-in publication transports are allowed. All arguments stay separate.
     env = {**os.environ, "GIT_ALLOW_PROTOCOL": "file:https:ssh", **(environment or {})}
-    return subprocess.run(  # nosec B603 - system executable, fixed subcommands, no shell.
+    return subprocess.run(  # nosec B603  # system executable, fixed subcommands, no shell.
         [executable, *args], cwd=cwd, env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
     ).stdout
 

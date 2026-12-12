@@ -37,6 +37,7 @@ from app.services.workflows import workspace_access
 
 logger = logging.getLogger(__name__)
 
+_CODE_SERVER_RUNTIME = "/tmp/triton-control-code-server"  # nosec B108  # Workspace volume mount.
 _DEFAULT_CODE_SERVER_VERSION = "4.125.0"
 
 
@@ -401,7 +402,7 @@ def _statefulset_manifest(
         "fi; "
     ) if request.install_hf_builder or request.install_mlflow else ""
     startup_command = (
-        "CODE_SERVER_RUNTIME=/tmp/triton-control-code-server; "
+        f"CODE_SERVER_RUNTIME={_CODE_SERVER_RUNTIME}; "
         "CODE_SERVER_EXTENSIONS=$CODE_SERVER_RUNTIME/extensions; "
         "mkdir -p \"$HOME/.local/bin\"; "
         "export PATH=\"$HOME/.local/bin:$PATH\"; "
@@ -584,7 +585,7 @@ def _statefulset_manifest(
                         "volumeMounts": [
                             {"name": "workspace", "mountPath": "/workspace"},
                             # Kubernetes emptyDir mount, not a host temp file.
-                            {"name": "code-server-runtime", "mountPath": "/tmp/triton-control-code-server"},  # nosec B108
+                            {"name": "code-server-runtime", "mountPath": _CODE_SERVER_RUNTIME},
                             {
                                 "name": "triton-deploy-extension",
                                 "mountPath": "/opt/triton-control/extensions/triton-deploy",

@@ -138,7 +138,7 @@ def update_email_settings(
     ).items():
         setattr(entity, key, value)
     if request.clear_smtp_password:
-        entity.smtp_password_enc = ""  # nosec B105 - intentionally clears persisted secret
+        entity.smtp_password_enc = ""  # nosec B105  # intentionally clears persisted secret
     elif request.smtp_password is not None:
         entity.smtp_password_enc = encrypt_email_secret(request.smtp_password)
     entity.updated_at = datetime.utcnow()

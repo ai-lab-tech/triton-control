@@ -17,6 +17,7 @@ from app.services.perf_analyzer.commands import inference_command
 from app.services.perf_analyzer.jobs_kubernetes import default_image
 from app.services.validation import document_digest
 
+_PERF_TMP = "/tmp"  # nosec B108  # Pod-local emptyDir for the evaluator.
 PERF_RUNNER = Path(__file__).with_name("perf_runner.py")
 SDK_TAG = "nvcr.io/nvidia/tritonserver:26.06-py3-sdk"
 SDK_PIN = "nvcr.io/nvidia/tritonserver@sha256:425cdeb34b99ade253a0c85c7200dc46bc9fa1517910d50e32245fc03b033883"
@@ -251,7 +252,7 @@ def render(
                     "1",
                     1,
                     mode == "grpc",
-                    "/tmp/case.json",  # nosec B108 - private emptyDir in the evaluator pod
+                    f"{_PERF_TMP}/case.json",
                 )
             ).decode()
         runner = spec["containers"][0]
@@ -259,7 +260,7 @@ def render(
         runner["volumeMounts"] = [
             {"name": "verified", "mountPath": "/verified", "readOnly": True},
             {"name": "materialization-plan", "mountPath": "/plan", "readOnly": True},
-            {"name": "perf-temp", "mountPath": "/tmp"},  # nosec B108 - pod-local emptyDir
+            {"name": "perf-temp", "mountPath": _PERF_TMP},
         ]
         spec["volumes"].append({"name": "perf-temp", "emptyDir": {"sizeLimit": "512Mi"}})
     if sum(len(value.encode()) for value in config["data"].values()) > 950 * 1024:

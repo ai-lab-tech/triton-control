@@ -26,6 +26,10 @@ from app.services.materialization.runtime import receipt_for
 from app.services.materialization.startup import REPOSITORY_STARTUP_ARGS, VERIFIED_STARTUP_ARGS
 from app.services.triton.s3_ca import SYSTEM_CA_BUNDLE, add_s3_ca_bundle
 
+# Kubernetes mounts these pod-local emptyDir volumes into the Triton container.
+_RUNTIME_TMP = "/tmp"  # nosec B108
+_RUNTIME_SHM = "/dev/shm"  # nosec B108
+
 
 @dataclass(frozen=True)
 class ReleaseApproval:
@@ -71,9 +75,9 @@ def triton_container(
         },
         "args": args,
         "env": [
-            {"name": "HOME", "value": "/tmp"},  # nosec B108
-            {"name": "XDG_CACHE_HOME", "value": "/tmp/.cache"},  # nosec B108
-            {"name": "TORCHINDUCTOR_CACHE_DIR", "value": "/tmp/torchinductor"},  # nosec B108
+            {"name": "HOME", "value": _RUNTIME_TMP},
+            {"name": "XDG_CACHE_HOME", "value": f"{_RUNTIME_TMP}/.cache"},
+            {"name": "TORCHINDUCTOR_CACHE_DIR", "value": f"{_RUNTIME_TMP}/torchinductor"},
         ],
         "securityContext": security,
         "resources": resources,
@@ -140,8 +144,8 @@ def _storage_env(binding: StorageBinding) -> list[dict[str, Any]]:
 
 def _runtime_mounts() -> list[dict[str, Any]]:
     return [
-        {"name": "runtime-tmp", "mountPath": "/tmp"},  # nosec B108
-        {"name": "dshm", "mountPath": "/dev/shm"},
+        {"name": "runtime-tmp", "mountPath": _RUNTIME_TMP},
+        {"name": "dshm", "mountPath": _RUNTIME_SHM},
     ]
 
 

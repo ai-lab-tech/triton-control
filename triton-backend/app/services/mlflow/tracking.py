@@ -20,7 +20,7 @@ from app.repositories import developments, users
 from app.services.kubernetes_client import api_client
 
 CREATOR_TAG = "mlflow.user"
-TRACKING_TOKEN_KEY = "MLFLOW_TRACKING_TOKEN"  # nosec B105 - environment variable name
+TRACKING_TOKEN_KEY = "MLFLOW_TRACKING_TOKEN"  # nosec B105  # environment variable name
 WORKFLOW_OWNER_ANNOTATION = "triton-control.ai/mlflow-owner-user-id"
 _HEADER = "x-triton-mlflow-gateway"
 

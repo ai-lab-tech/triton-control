@@ -16,7 +16,7 @@ from kubernetes.client.rest import ApiException  # type: ignore[import-untyped]
 from starlette.responses import Response, StreamingResponse
 
 from app.core import installation_policy
-from app.core.identity import claims_from_user
+from app.core.identity import TOKEN_USE_CLAIM, claims_from_user
 from app.db.database import session_factory
 from app.exceptions import BadGatewayError, BadRequestError, ForbiddenError, NotFoundError, UnauthorizedError
 from app.repositories import developments, users
@@ -24,7 +24,7 @@ from app.services.kubernetes_client import api_client, in_cluster_namespace
 from app.services.mlflow.tracking import WORKFLOW_OWNER_ANNOTATION, control_url
 from app.services.workflows.config import get_config
 
-TOKEN_KEY = "TRITON_CONTROL_ARGO_TOKEN"  # nosec B105 - environment variable name
+TOKEN_KEY = "TRITON_CONTROL_ARGO_TOKEN"  # nosec B105  # environment variable name
 OWNER_LABEL = "triton-control.ai/workflow-owner-user-id"
 
 
@@ -92,7 +92,7 @@ def authenticate_workspace(namespace: str, name: str, token: str) -> dict[str, A
             guard(session, current_workspace)
         else:
             raise ForbiddenError("Workspace no longer exists")
-        return claims_from_user(owner, {"token_use": "workspace_argo"})  # nosec B105 - credential purpose
+        return claims_from_user(owner, {TOKEN_USE_CLAIM: "workspace_argo"})
 
 
 def workflow_path(workflow_name: str, action: str, claims: dict[str, Any]) -> str:
