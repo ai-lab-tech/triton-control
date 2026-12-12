@@ -25,6 +25,7 @@ from app.schemas.validation import ValidationManifest
 from app.services import engineering_queue, preparation
 from app.services.candidate_validation import attempts as validation
 from app.services.candidate_validation import workspace as workspace_validation
+from app.services.candidate_validation.review import ReviewDecision, Selection
 
 router = APIRouter(prefix="/api/preparation-tasks", tags=["preparation"])
 
@@ -194,7 +195,7 @@ def select_model_resources(task_id: UUID, selection: workspace_validation.Resour
 
 @router.post("/{task_id}/workspace-validation", status_code=202, response_model=OperationResponse)
 @translate_app_errors
-def validate_workspace_model(task_id: UUID, selection: workspace_validation.Selection, response: Response,
+def validate_workspace_model(task_id: UUID, selection: Selection, response: Response,
                              idempotency_key: str = Header(min_length=1, max_length=128),
                              session: Session = Depends(get_session), claims: dict[str, Any] = Depends(get_claims)
                              ) -> OperationResponse:
@@ -205,7 +206,7 @@ def validate_workspace_model(task_id: UUID, selection: workspace_validation.Sele
 
 @router.post("/{task_id}/workspace-validation/{run_id}/review", response_model=OperationResponse)
 @translate_app_errors
-def review_model_answer(task_id: UUID, run_id: str, decision: workspace_validation.ReviewDecision,
+def review_model_answer(task_id: UUID, run_id: str, decision: ReviewDecision,
                         session: Session = Depends(get_session), claims: dict[str, Any] = Depends(get_claims)
                         ) -> OperationResponse:
     return workspace_validation.decide(session, claims, task_id, run_id, decision)

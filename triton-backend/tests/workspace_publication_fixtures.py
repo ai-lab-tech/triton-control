@@ -444,7 +444,7 @@ class PublicationFixtures:
         )
         writer = publish_destinations.add_connection(self.session, self.admin, config)
         metadata_id = writer.id
-        headers = []
+        headers: list[str] = []
         if git:
             metadata_id = self.arrange_git(headers)
         with patch.object(publish_destinations.connections, "check_s3"):

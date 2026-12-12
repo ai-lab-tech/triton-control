@@ -16,7 +16,9 @@ from app.services.publication import folder
 
 
 class FolderChecksTests(unittest.TestCase):
-    def config_fixture(self, data, root_helper=False):
+    def config_fixture(
+        self, data: bytes, root_helper: bool = False
+    ) -> tuple[Mock, str, str, MaterializationPlan, tuple[ModelInventory, ...], str]:
         path = "m/config.pbtxt"
         config = FileEntry(path=path, size=len(data), digest="sha256:" + hashlib.sha256(data).hexdigest())
         files = [config]

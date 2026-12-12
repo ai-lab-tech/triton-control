@@ -23,7 +23,8 @@ class EvaluatorTests(unittest.TestCase):
 
     def test_cases_reject_missing_expected_output(self):
         # Arrange
-        inputs, expected = {"data": ["one"]}, {"validation_data": []}
+        inputs = {"data": ["one"]}
+        expected: dict[str, list[int]] = {"validation_data": []}
 
         # Act
         with self.assertRaises(ValueError) as error:
