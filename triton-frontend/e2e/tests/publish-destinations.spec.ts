@@ -7,6 +7,10 @@ const s3 = process.env.PUBLISH_TEST_S3_ENDPOINT;
 const git = process.env.PUBLISH_TEST_GIT_REPOSITORY;
 const ca = process.env.PUBLISH_TEST_CA_PEM;
 
+function s3ProfileName() {
+  return "Publication " + test.info().testId + "-" + test.info().retry;
+}
+
 test.beforeEach(async ({ page, request }) => {
   test.skip(
     !task || !s3 || !git,
@@ -24,7 +28,7 @@ test.beforeEach(async ({ page, request }) => {
   const profile = await request.post("/api/s3-profiles", {
     headers: { Authorization: "Bearer " + access_token },
     data: {
-      name: "Publication " + test.info().testId + "-" + test.info().retry,
+      name: s3ProfileName(),
       publication_only: true,
       endpoint: s3,
       bucket: process.env.PUBLISH_TEST_S3_BUCKET ?? "models",
@@ -42,7 +46,7 @@ test.beforeEach(async ({ page, request }) => {
 });
 
 async function selectProfile(page: Page) {
-  const name = "Publication " + test.info().testId + "-" + test.info().retry;
+  const name = s3ProfileName();
   await page
     .getByLabel("S3 profile", { exact: true })
     .selectOption({ label: name + " · " + (process.env.PUBLISH_TEST_S3_BUCKET ?? "models") });
@@ -104,7 +108,8 @@ for (const provider of ["GitHub", "GitLab"]) {
     await expect(page.getByRole("region", { name: "Git profile details" })).toContainText(name);
     await page.goto(frontend + "/s3-profiles");
     const s3Profile = page.getByRole("button", {
-      name: new RegExp("Publication " + test.info().testId),
+      name: s3ProfileName() + " Publish destination",
+      exact: true,
     });
     await expect(s3Profile).toContainText("Publish destination");
     await s3Profile.click();
@@ -121,8 +126,12 @@ for (const provider of ["GitHub", "GitLab"]) {
       dialog.getByRole("heading", { name: "Where your model will be published" }),
     ).toBeVisible();
     await dialog.getByText("Triton startup options", { exact: true }).click();
-    await expect(dialog).toContainText("--model-control-mode=none");
-    await expect(dialog).toContainText("--exit-on-error=true");
+    await expect(
+      dialog
+        .locator("details")
+        .filter({ has: page.getByText("Triton startup options", { exact: true }) })
+        .locator("code"),
+    ).toHaveText("--repository-poll-secs=0 --strict-readiness=true --exit-on-error=true");
     await expect(dialog).toContainText("Git branch");
     await expect(dialog.getByText("Read binding", { exact: true })).toHaveCount(0);
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
