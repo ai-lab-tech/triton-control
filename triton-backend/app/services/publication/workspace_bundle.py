@@ -58,7 +58,6 @@ def freeze(
             "uri": f"s3://{reference['bucket']}/{repository_prefix(reference)}",
             "inventoryDigest": imported.candidate.output_inventory,
             "preparedInventoryDigest": imported.candidate.output_inventory,
-            "materializerImage": None,
         }
         models = [model.model_dump(include={"name", "versions"}) for model in imported.models]
         resources = quotas.model_dump(by_alias=True)
@@ -91,13 +90,13 @@ def freeze(
         (root / "validation-archive.json").write_bytes(archive)
         image = manifest.image
         plan = option.inputs.plan
-        repository = manifest.repository.model_dump(mode="json", by_alias=True)
+        repository = manifest.repository.model_dump(mode="json", by_alias=True, exclude_none=True)
         models = [model.model_dump(mode="json") for model in manifest.startup.models]
         if selected_resources and selected_resources != manifest.startup.resources_per_replica:
             raise ConflictError("Validate this model with the selected CPU, RAM and GPUs before publishing.")
         resources = manifest.startup.resources_per_replica.model_dump(mode="json", by_alias=True)
         validation = {"uri": "evidence.json", "digest": document_digest(envelope),
-                      "subjects": envelope.subjects.model_dump(mode="json", by_alias=True)}
+                      "subjects": envelope.subjects.model_dump(mode="json", by_alias=True, exclude_none=True)}
     candidate = imported.candidate
     record = lineage.find(session, candidate.origin.installation_id, candidate.origin.record_id)
     if not record or record.digest != imported.candidate_digest:
@@ -124,7 +123,6 @@ def write_bundle(
         "candidate": origin,
         "candidate_digest": digest(candidate.model_dump(mode="json")),
         "runtime_image": image,
-        "replaces_release": None,
     }
 
     def write(filename: str, data: Any) -> bytes:
@@ -136,6 +134,8 @@ def write_bundle(
     write("plan.json", plan.model_dump(mode="json"))
     for number, inventory in enumerate(inventories):
         write(f"inventory-{number}.json", inventory)
+    # Preserve the lineage artifact digest used by already published bundles.
+    lineage_bytes = write("lineage.json", {**ancestry, "replaces_release": None})
     release = write(
         "release.json",
         {
@@ -148,7 +148,7 @@ def write_bundle(
                 "models": models,
                 "resourcesPerReplica": resources,
                 "lineage": ancestry,
-                "lineageManifest": {"uri": "lineage.json", "digest": checksum(write("lineage.json", ancestry))},
+                "lineageManifest": {"uri": "lineage.json", "digest": checksum(lineage_bytes)},
                 "validation": validation,
             },
         },

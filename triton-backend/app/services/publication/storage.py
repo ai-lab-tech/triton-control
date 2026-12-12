@@ -50,6 +50,9 @@ class MetadataStore(ABC):
 def _requires_write(key: str, current: bytes | None, data: bytes, previous: str | None) -> bool:
     if current == data:
         return False
+    # Older publishers stored the expanded canonical form of the same release.
+    if current is not None and key.startswith("release-") and current == load_metadata(data).canonical:
+        return False
     if current is None:
         if previous is None:
             return True

@@ -77,7 +77,7 @@ def publish(
         artifacts[key] = data
         return key
 
-    release_data = release.model_dump(mode="json", by_alias=True)
+    release_data = release.model_dump(mode="json", by_alias=True, exclude_none=True)
     output = release_data["spec"]
     lineage_bytes = read_file(bundle / "lineage.json")
     if (checksum(lineage_bytes) != spec.lineage_manifest.digest
@@ -87,8 +87,8 @@ def publish(
         prior = prior_release.spec.lineage
         predecessor = prior.replaces_release if prior.origin == lineage.origin else prior.origin
         lineage = lineage.model_copy(update={"replaces_release": predecessor})
-        output["lineage"] = lineage.model_dump(mode="json")
-        lineage_bytes = canonical_bytes(output["lineage"])
+        output["lineage"] = lineage.model_dump(mode="json", exclude_none=True)
+        lineage_bytes = canonical_bytes(lineage.model_dump(mode="json"))
         output["lineageManifest"]["digest"] = checksum(lineage_bytes)
         original = load_metadata(canonical_bytes(release_data))
     output["lineageManifest"]["uri"] = retain(lineage_bytes)
@@ -120,7 +120,8 @@ def publish(
     output["repository"]["uri"] = destination
     if plan.normalization.version == "identity/v1":
         output["repositoryAccess"] = "direct-s3"
-    published = load_metadata(canonical_bytes(release_data))
+    release_bytes = canonical_bytes(release_data)
+    published = load_metadata(release_bytes)
     release_key = f"release-{release.metadata.name}.{release.metadata.release}.json"
     target_data = target.model_dump(mode="json", by_alias=True)
     target_data["spec"]["release"] = {"uri": release_key, "digest": published.digest}
@@ -140,7 +141,7 @@ def publish(
     store.write("identity-" + release_key, canonical_bytes(identity))
     origin_key = digest(lineage.origin.model_dump(mode="json"))[7:]
     store.write(f"origin-{origin_key}.json", canonical_bytes(published.digest))
-    store.write(release_key, published.canonical)
+    store.write(release_key, release_bytes)
     store.write("receipt-" + pointer.digest[7:] + ".json", receipt_bytes)
     store.write_target(target_document_name(target.metadata.name), pointer.canonical, previous)
     return pointer.digest

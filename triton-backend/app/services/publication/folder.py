@@ -117,7 +117,6 @@ def publish_folder(
                 "uri": f"s3://{folder.bucket}/{prefix}/",
                 "inventoryDigest": inventory_digest(inventory),
                 "preparedInventoryDigest": inventory_digest(inventory),
-                "materializerImage": None,
             },
             [m.model_dump(include={"name", "versions"}) for m in models],
             resources.model_dump(by_alias=True),

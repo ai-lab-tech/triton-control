@@ -172,6 +172,35 @@ class PublicationTest(unittest.TestCase):
 
         self.assertEqual(load_metadata(self.get(self.pointer_key)).digest, result)
 
+    def test_direct_release_omits_empty_fields_and_accepts_legacy_retry(self):
+        release = json.loads((self.root / "release.json").read_bytes())
+        release["spec"]["repository"]["materializerImage"] = None
+        release["spec"]["validation"] = {"status": "not_tested"}
+        self.write("release", release)
+        self.point_target()
+        plan = json.loads((self.root / "plan.json").read_bytes())
+        self.write("plan", {**plan, "materializer_image": None})
+
+        def publish_direct():
+            return publish(self.root, self.store, self.client, self.destination, "published", LIMITS, None,
+                           allow_untested=True)
+
+        pointer = publish_direct()
+        reference = load_metadata(self.get(self.pointer_key)).document.spec.release
+        key = "metadata/" + reference.uri
+        raw = self.get(key)
+        spec = json.loads(raw)["spec"]
+        self.assertEqual(spec["repositoryAccess"], "direct-s3")
+        self.assertNotIn("materializerImage", spec["repository"])
+        self.assertNotIn("security", spec)
+        self.assertNotIn("replaces_release", spec["lineage"])
+        metadata = load_metadata(raw)
+        self.assertEqual(reference.digest, metadata.digest)
+
+        legacy = self.client.put_object(Bucket=self.destination, Key=key, Body=metadata.canonical)
+        self.assertEqual(publish_direct(), pointer)
+        self.assertEqual(self.client.head_object(Bucket=self.destination, Key=key)["VersionId"], legacy["VersionId"])
+
     def test_completed_publication_is_idempotent(self):
         expected = self.run_publish()
         version = self.client.head_object(Bucket=self.destination, Key=self.pointer_key)["VersionId"]
