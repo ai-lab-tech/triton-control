@@ -4,7 +4,9 @@ import base64
 import os
 import re
 import shutil
+import signal
 import subprocess  # nosec B404
+from contextlib import suppress
 from pathlib import Path
 from time import monotonic
 
@@ -66,19 +68,26 @@ class GitSnapshot:
     def _run(self, *args: str, prefix: tuple[str, ...] = ()) -> bytes:
         try:
             # Only trusted system executables are used; credentials stay out of argv.
-            result = subprocess.run(  # nosec B603
+            with subprocess.Popen(  # nosec B603
                 [*prefix, self.git, *args],
                 cwd=self.directory,
                 env=self.env,
                 stdin=subprocess.DEVNULL,
-                capture_output=True,
-                timeout=max(0.01, self.deadline - monotonic()),
-                check=False,
-            )
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                start_new_session=True,
+            ) as process:
+                try:
+                    stdout, stderr = process.communicate(timeout=max(0.01, self.deadline - monotonic()))
+                except subprocess.TimeoutExpired:
+                    # Include Git's HTTPS and pack helpers in timeout cleanup.
+                    with suppress(ProcessLookupError):
+                        os.killpg(process.pid, signal.SIGKILL)
+                    raise
         except (OSError, subprocess.TimeoutExpired):
             raise BadGatewayError("Git metadata source is unavailable") from None
-        if result.returncode:
-            error = result.stderr.lower()
+        if process.returncode:
+            error = stderr.lower()
             if b"couldn't find remote ref" in error or b"not our ref" in error:
                 raise IncompletePublication("The selected Git revision is unavailable")
             if any(
@@ -87,7 +96,7 @@ class GitSnapshot:
             ):
                 raise ForbiddenError("Check read access to the configured Git repository")
             raise BadGatewayError("Could not read the configured Git source")
-        return result.stdout
+        return stdout
 
     def read(self, path: str) -> MetadataObject:
         entry = self._run("ls-tree", "-z", self.commit, "--", path)

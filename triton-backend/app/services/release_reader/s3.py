@@ -1,5 +1,6 @@
 """Read bounded S3 objects through the source's read-only connection."""
 
+from contextlib import closing
 from typing import Any
 
 from botocore.config import Config
@@ -41,13 +42,16 @@ def read_object(client: Any, binding: ResolvedCredential, key: str, version_id: 
     try:
         # A single GET returns the bytes and their version together. No HEAD/GET race.
         response = client.get_object(**args)
-        with response["Body"] as stream:
-            size = response["ContentLength"]
-            if not 0 <= size <= MAX_BYTES:
+        # StreamingBody.__enter__ exposes the raw socket and bypasses error translation.
+        with closing(response["Body"]) as stream:
+            size = response.get("ContentLength")
+            if size is not None and not 0 <= size <= MAX_BYTES:
                 raise MetadataIntegrityError("S3 metadata exceeds the document size limit")
-            data = stream.read(size + 1)
+            data = stream.read(MAX_BYTES + 1)
+            if len(data) > MAX_BYTES:
+                raise MetadataIntegrityError("S3 metadata exceeds the document size limit")
         actual = response.get("VersionId")
-        if len(data) != size or (version_id is not None and actual != version_id):
+        if (size is not None and len(data) != size) or (version_id is not None and actual != version_id):
             raise MetadataIntegrityError("The selected S3 object size or version does not match")
         return MetadataObject.from_bytes(key, data, actual if actual != "null" else None)
     except ClientError as error:

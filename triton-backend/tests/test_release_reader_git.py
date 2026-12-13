@@ -2,6 +2,7 @@
 
 import base64
 import os
+import signal
 import ssl
 import subprocess
 import threading
@@ -14,7 +15,7 @@ from urllib.parse import urlsplit
 
 from pydantic import SecretStr
 
-from app.exceptions import ForbiddenError
+from app.exceptions import BadGatewayError, ForbiddenError
 from app.schemas.serving_metadata import MetadataSource
 from app.services.local_bindings import ResolvedCredential
 from app.services.release_reader import read_bound_release
@@ -122,6 +123,16 @@ class PrivateGitTests(unittest.TestCase):
         env = patch.dict(os.environ, {"GIT_SSL_CAINFO": str(cert)})
         env.start()
         self.addCleanup(env.stop)
+
+    def test_timeout_kills_git_process_group(self):
+        with patch("subprocess.Popen") as popen, patch("os.killpg") as kill_group:
+            process = popen.return_value.__enter__.return_value
+            process.communicate.side_effect = subprocess.TimeoutExpired("git", 60)
+            with self.assertRaises(BadGatewayError):
+                read_bound_release(self.source, self.binding)
+            self.assertTrue(popen.call_args.kwargs["start_new_session"])
+            kill_group.assert_called_once_with(process.pid, signal.SIGKILL)
+            popen.return_value.__exit__.assert_called_once()
 
     def test_move_after_target_read_preserves_release_from_original_commit(self):
         # Arrange

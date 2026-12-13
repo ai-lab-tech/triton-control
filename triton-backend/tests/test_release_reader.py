@@ -12,8 +12,9 @@ import boto3
 from botocore.response import StreamingBody
 from botocore.stub import Stubber
 from pydantic import SecretStr
+from urllib3.exceptions import ProtocolError
 
-from app.exceptions import ForbiddenError
+from app.exceptions import BadGatewayError, ForbiddenError
 from app.schemas.serving_metadata import MetadataSource
 from app.services import release_reader
 from app.services.local_bindings import ResolvedCredential
@@ -58,6 +59,28 @@ class S3ReadTests(unittest.TestCase):
         if requested is not None:
             args["VersionId"] = requested
         self.stub.add_response("get_object", response, args)
+
+    def test_interrupted_stream_is_a_provider_error(self):
+        raw = Mock()
+        raw.read.side_effect = ProtocolError("interrupted")
+        self.stub.add_response("get_object", {"Body": StreamingBody(raw, 4), "ContentLength": 4})
+
+        with self.assertRaises(BadGatewayError):
+            release_reader.read_bound_release(self.source, self.binding)
+        raw.close.assert_called_once()
+
+    def test_missing_content_length_still_enforces_size_limit(self):
+        for data in (TARGET, b"x" * (MAX_BYTES + 1)):
+            with self.subTest(size=len(data)):
+                body = StreamingBody(io.BytesIO(data), None)
+                self.stub.add_response("get_object", {"Body": body})
+                if data == TARGET:
+                    self.queue(self.release_key, RELEASE)
+                    release_reader.read_bound_release(self.source, self.binding)
+                else:
+                    with self.assertRaises(MetadataIntegrityError):
+                        release_reader.read_bound_release(self.source, self.binding)
+                self.stub.assert_no_pending_responses()
 
     def test_manual_and_scheduled_reads_return_the_same_pinned_publication(self):
         # Arrange
