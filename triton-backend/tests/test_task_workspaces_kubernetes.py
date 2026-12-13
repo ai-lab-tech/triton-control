@@ -78,19 +78,30 @@ HTTPServer(('0.0.0.0', 8080), Handler).serve_forever()
         main["command"] = ["/bin/sh", "-ec"]
         probe = """
 from pathlib import Path
-import errno, json, time
+import errno, json, os, subprocess, time
 p = Path('/inputs/verified/source/model.bin')
 assert p.read_bytes() == b'model'
-try:
-    p.write_bytes(b'changed')
-except OSError as exc:
-    assert exc.errno == errno.EROFS, exc
-else:
-    raise RuntimeError('input mount is writable')
+alias = Path('/workspace/inputs')
+assert (alias / 'task.json').samefile('/inputs/verified/task.json')
+for model in (p, alias / 'source/model.bin'):
+    assert model.samefile(p)
+    try:
+        model.write_bytes(b'changed')
+    except OSError as exc:
+        assert exc.errno == errno.EROFS, exc
+    else:
+        raise RuntimeError('input mount is writable')
 folders = json.loads(Path('/workspace/.triton-control/workspace.code-workspace').read_text())['folders']
 assert folders[0]['path'] == '/workspace/conversion'
 assert folders[1]['path'] == '/inputs/verified'
-Path(folders[0]['path'], 'output').write_bytes(b'converted')
+output = Path(folders[0]['path'], 'source/model.bin')
+if os.environ['ATTEMPT'] == '0':
+    subprocess.run(['cp', '-r', '../inputs/source', '.'], cwd=folders[0]['path'], check=True)
+    assert output.read_bytes() == b'model'
+    assert output.stat().st_mode & 0o200
+    output.write_bytes(b'converted')
+assert output.read_bytes() == b'converted'
+assert p.read_bytes() == b'model'
 print('READ_ONLY_INPUTS_AND_WRITABLE_CONVERSION_OK', flush=True)
 time.sleep(300)
 """
@@ -100,13 +111,20 @@ time.sleep(300)
         main["env"] = []
         main["volumeMounts"] = [m for m in main["volumeMounts"] if m["name"] in {"workspace", "task-inputs"}]
         spec["volumes"] = [v for v in spec["volumes"] if v["name"] in {"task-inputs", "task-stager"}]
-        spec["volumes"].append({"name": "workspace", "emptyDir": {}})
+        spec["volumes"].append({"name": "workspace", "persistentVolumeClaim": {"claimName": name}})
+        self.core.create_namespaced_persistent_volume_claim(self.namespace, {
+            "metadata": {"name": name},
+            "spec": {"accessModes": ["ReadWriteOnce"], "resources": {"requests": {"storage": "64Mi"}}},
+        })
         spec["restartPolicy"] = "Never"
         return {"metadata": {"name": name}, "spec": spec}
 
     def test_successful_staging_is_readonly_after_pod_recreation(self):
+        # Arrange
         pod = self.pod("verified")
         for attempt in range(2):
+            # Act
+            pod["spec"]["containers"][0]["env"] = [{"name": "ATTEMPT", "value": str(attempt)}]
             self.core.create_namespaced_pod(self.namespace, pod)
             self.wait("verified", lambda item: item.status.phase == "Running")
             deadline = time.monotonic() + 30
@@ -115,6 +133,7 @@ time.sleep(300)
                 if "READ_ONLY_INPUTS_AND_WRITABLE_CONVERSION_OK" in logs:
                     break
                 time.sleep(1)
+            # Assert
             self.assertIn("READ_ONLY_INPUTS_AND_WRITABLE_CONVERSION_OK", logs)
             if attempt == 0:
                 self.core.delete_namespaced_pod("verified", self.namespace, grace_period_seconds=0)

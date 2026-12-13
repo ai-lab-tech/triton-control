@@ -42,6 +42,9 @@ def configure(manifests: list[dict[str, Any]], document: dict[str, Any], namespa
     ]})
     container["args"][0] = (
         "mkdir -p /workspace/conversion /workspace/.triton-control; "
+        # Keep Explorer on the trusted mount even if a PVC already has its own inputs.
+        "if [ ! -e /workspace/inputs ] && [ ! -L /workspace/inputs ]; then "
+        "ln -sT /inputs/verified /workspace/inputs; fi; "
         + "printf '%s' " + shlex.quote(folders) + " > /workspace/.triton-control/workspace.code-workspace; "
         + container["args"][0]
     )

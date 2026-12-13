@@ -191,6 +191,18 @@ class ClaimRetentionTests(unittest.TestCase):
         # Assert
         self.assertIn("notes", inventory)
 
+    def test_inventory_skips_only_the_verified_inputs_shortcut(self):
+        # Arrange
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "inputs").symlink_to("/inputs/verified")
+        (root / "notes").write_text("mine")
+
+        # Act
+        inventory = claim_inventory.inventory(root)
+
+        # Assert
+        self.assertEqual(list(inventory), ["notes"])
+
     def test_inventory_rejects_symlinks(self):
         # Arrange
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

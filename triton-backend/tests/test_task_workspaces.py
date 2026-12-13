@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import shlex
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -634,6 +635,63 @@ class TaskStagerTests(unittest.TestCase):
             "triton-control.io/workspace-name": "task-1", "triton-control.io/task-id": "task-id",
             "triton-control.io/installation-id": "dev.example",
         })
+
+    def run_workspace_setup(self, home: Path, inputs: Path) -> None:
+        manifests = k8s._manifests(OpenTaskWorkspace().workspace, "test", "task-1", "task-1-svc", "task-1-secret")
+        configure(manifests, self.document(), "test", "task-1", "task-1-secret")
+        spec = next(item for item in manifests if item["kind"] == "StatefulSet")["spec"]["template"]["spec"]
+        startup = spec["containers"][0]["args"][0].split("CODE_SERVER_RUNTIME=", 1)[0]
+        startup = startup.replace("/workspace/", f"{home}/").replace("/inputs/verified", str(inputs / "verified"))
+        subprocess.run(["/bin/sh", "-ec", startup], check=True)
+
+    def test_inputs_alias_survives_restaging_and_conversion_is_independent(self):
+        # Arrange
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        home, inputs = root / "home", root / "staging"
+        inputs.mkdir()
+        stage(inputs, self.document(), lambda _: io.BytesIO(b"model"))
+        self.run_workspace_setup(home, inputs)
+        conversion = home / "conversion"
+
+        # Act
+        subprocess.run(["cp", "-r", "../inputs/source", "."], cwd=conversion, check=True)
+        copy = conversion / "source/model.bin"
+        copy.write_bytes(b"edited")
+        (inputs / "verified/source/model.bin").unlink()
+        stage(inputs, self.document(), lambda _: io.BytesIO(b"model"))
+        self.run_workspace_setup(home, inputs)
+
+        # Assert
+        self.assertTrue((home / "inputs/task.json").samefile(inputs / "verified/task.json"))
+        self.assertEqual((home / "inputs/source/model.bin").read_bytes(), b"model")
+        self.assertEqual(copy.read_bytes(), b"edited")
+        self.assertTrue(copy.stat().st_mode & 0o200)
+
+    def test_existing_inputs_are_preserved(self):
+        for kind in ("directory", "file", "dangling_link"):
+            with self.subTest(kind=kind):
+                # Arrange
+                home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+                entry = home / "inputs"
+                if kind == "directory":
+                    entry.mkdir()
+                    (entry / "notes").write_text("mine")
+                elif kind == "file":
+                    entry.write_text("mine")
+                else:
+                    entry.symlink_to("missing")
+
+                # Act
+                self.run_workspace_setup(home, home / "staging")
+
+                # Assert
+                if kind == "directory":
+                    self.assertEqual(list(entry.iterdir()), [entry / "notes"])
+                    self.assertEqual((entry / "notes").read_text(), "mine")
+                elif kind == "file":
+                    self.assertEqual(entry.read_text(), "mine")
+                else:
+                    self.assertEqual(entry.readlink(), Path("missing"))
 
     def test_editor_default_output_root_is_writable_conversion_folder(self):
         manifests = k8s._manifests(OpenTaskWorkspace().workspace, "test", "task-1", "task-1-svc", "task-1-secret")
