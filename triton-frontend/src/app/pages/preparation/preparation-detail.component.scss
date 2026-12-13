@@ -287,9 +287,19 @@ dt {
 }
 
 .blocked-hint {
-  font-size: 0.825rem;
+  border-inline-start: 3px solid var(--amber-500);
+  border-radius: 0 8px 8px 0;
+  background: #fffbeb;
+  padding: 0.75rem;
+  font-size: 0.95rem;
   line-height: 1.45;
-  color: var(--ink-500);
+  color: var(--ink-700);
+  overflow-wrap: anywhere;
+
+  strong {
+    display: block;
+    margin-bottom: 0.25rem;
+  }
 }
 
 .blockers {

@@ -330,9 +330,14 @@ describe("Engineering preparation workflow", () => {
     fixture.detectChanges();
     // Assert
     const page: HTMLElement = fixture.nativeElement;
-    expect(page.querySelector("#workspace-blocked-reason")?.textContent).toContain(
-      "assigned engineer (Alex)",
-    );
+    const notice = page.querySelector("#workspace-blocked-reason");
+    expect(notice?.querySelector("strong")?.textContent).toBe("Workspace access restricted");
+    expect(notice?.textContent).toContain("This task is assigned to Alex.");
+    expect(notice?.textContent).toContain("Only the assigned engineer can open this workspace.");
+    expect(
+      page.querySelector<HTMLButtonElement>('[aria-describedby="workspace-blocked-reason"]')
+        ?.disabled,
+    ).toBeTrue();
     expect(page.textContent).not.toContain("required inputs");
     expect(page.textContent).not.toContain("Identical test files");
     expect(page.textContent).not.toContain("Right-click");

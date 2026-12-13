@@ -630,7 +630,8 @@
               Open task workspace
             </button>
             @if (!item.actions.open_workspace) {
-              <p id="workspace-blocked-reason" class="blocked-hint">
+              <p id="workspace-blocked-reason" class="blocked-hint" role="status">
+                <strong>Workspace access restricted</strong>
                 {{ workspaceBlockedReason(item) }}
               </p>
             }

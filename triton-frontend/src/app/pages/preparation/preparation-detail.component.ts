@@ -229,7 +229,7 @@ export class PreparationDetailComponent {
     )
       return "Provide the required inputs listed under Input readiness before opening the workspace.";
     return item.assignee_name
-      ? `Only the assigned engineer (${item.assignee_name}) can open this workspace with active team access.`
+      ? `This task is assigned to ${item.assignee_name}. Only the assigned engineer can open this workspace.`
       : "An eligible engineer must claim this task before opening the workspace.";
   }
 
