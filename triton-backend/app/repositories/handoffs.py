@@ -6,7 +6,13 @@ from uuid import UUID
 
 from sqlmodel import Session, col, select
 
-from app.db.entities import HandoffEntity, HandoffEvaluationEntity, HandoffNotificationEntity
+from app.db.entities import (
+    HandoffEntity,
+    HandoffEvaluationEntity,
+    HandoffNotificationEntity,
+    PreparationTaskEntity,
+    PreparationTaskEventEntity,
+)
 from app.exceptions import NotFoundError
 
 
@@ -97,6 +103,27 @@ def add(session: Session, row: HandoffEntity, recipients: list[int]) -> None:
     session.flush()
     session.add_all([HandoffNotificationEntity(handoff_id=row.id, user_id=user) for user in recipients])
     session.flush()
+
+
+def requested_evaluations(session: Session, actor: int, ids: list[UUID]) -> set[UUID]:
+    if not ids:
+        return set()
+    return set(session.exec(select(HandoffEntity.id)
+        .join(PreparationTaskEntity, col(PreparationTaskEntity.id) == col(HandoffEntity.task_id))
+        .join(PreparationTaskEventEntity, col(PreparationTaskEventEntity.task_id) == col(HandoffEntity.task_id))
+        .where(col(HandoffEntity.id).in_(ids), PreparationTaskEntity.submitter_user_id == actor,
+               PreparationTaskEventEntity.action == "test_data_requested")).all())
+
+
+def request_evaluation(session: Session, handoff_id: UUID, submitter: int) -> None:
+    notification = session.exec(select(HandoffNotificationEntity).where(
+        HandoffNotificationEntity.handoff_id == handoff_id, HandoffNotificationEntity.user_id == submitter,
+    )).first()
+    if not notification:
+        notification = HandoffNotificationEntity(handoff_id=handoff_id, user_id=submitter)
+    notification.read_at = None
+    notification.created_at = datetime.utcnow()
+    session.add(notification)
 
 
 def notify_ready(session: Session, handoff_id: UUID, recipients: list[int]) -> None:

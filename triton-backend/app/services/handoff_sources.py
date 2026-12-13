@@ -120,15 +120,20 @@ def _inspect(session: Session, source: S3Input, limits: PreparationLimits, *,
             client.close()
 
 
-def check_source(session: Session, source: S3Input) -> bool:
-    with _inspect(session, source, effective(session)) as metadata:
+def check_source(session: Session, source: S3Input, *, require_versioning: bool | None = None) -> bool:
+    limits = effective(session)
+    if require_versioning is not None:
+        limits.require_s3_versioning = require_versioning
+    with _inspect(session, source, limits) as metadata:
         return metadata.version is not None
 
 
 def resolve(session: Session, source: S3Input, *, deadline: float | None = None,
-            allow_empty: bool = False, expected_etag: str | None = None,
+            require_versioning: bool | None = None, allow_empty: bool = False, expected_etag: str | None = None,
             checkpoint: Callable[[int], None] = lambda _: None) -> ResolvedInput:
     limits = effective(session)
+    if require_versioning is not None:
+        limits.require_s3_versioning = require_versioning
     started = time.monotonic()
     checkpoint(0)
     with _inspect(session, source, limits, allow_empty=allow_empty) as metadata:

@@ -27,7 +27,7 @@ class RepositoryPostgresTests(fixtures.RepositoryTests):
         captured = handoff_repositories.resolve(self.session, request.source)
         barrier = Barrier(2)
 
-        def resolve(session, source):
+        def resolve(session, source, **options):
             barrier.wait(timeout=15)
             return captured
 

@@ -225,7 +225,7 @@ def _source(
     bucket, prefix = instance.s3_bucket, instance.s3_prefix or ""
     stack.callback(client.close)
     return SelectedModels(client, bucket, prefix, request.models,
-                          require_versioning=preparation_settings.effective(session).require_s3_versioning)
+                          require_versioning=preparation_settings.effective(session).require_s3_versioning is not False)
 
 
 def _observe(instance: Any, request: PreparationRequest) -> RuntimeObservation:

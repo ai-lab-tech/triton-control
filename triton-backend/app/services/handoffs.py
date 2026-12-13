@@ -29,7 +29,7 @@ from app.schemas.lineage import InventoryV1, Origin, Snapshot
 from app.schemas.preparation import TaskCreate
 from app.services import handoff_repositories, handoff_sources, preparation
 from app.services.lineage import digest, inventory_digest
-from app.services.preparation_settings import effective
+from app.services.preparation_settings import effective, recorded, requirements
 
 
 def _actor(session: Session, claims: dict[str, Any]) -> int:
@@ -43,7 +43,7 @@ def _actor(session: Session, claims: dict[str, Any]) -> int:
 
 def _receipt(session: Session, claims: dict[str, Any], row: HandoffEntity) -> HandoffReceipt:
     task = preparation.get_task(session, claims, row.task_id)
-    payload = row.payload
+    payload = {**row.payload, "requirements": recorded(session, effective(session), row.payload)}
     can_update = task.state != "cancelled" and task.submitter_user_id == _actor(session, claims)
     return HandoffReceipt(id=row.id, task=task, created_at=row.created_at, can_update_test_data=can_update, **payload)
 
@@ -53,12 +53,16 @@ def get(session: Session, claims: dict[str, Any], handoff_id: UUID) -> HandoffRe
     return _receipt(session, claims, repository.get(session, handoff_id))
 
 
-def submission_policy(session: Session, claims: dict[str, Any]) -> HandoffSubmissionPolicy:
+def submission_policy(session: Session, claims: dict[str, Any],
+                      versioning: bool | None = None) -> HandoffSubmissionPolicy:
     installation_policy.require("development_jobs")
     _actor(session, claims)
     limits = effective(session)
-    return HandoffSubmissionPolicy(require_s3_versioning=limits.require_s3_versioning,
-                                   require_model_validation=limits.require_model_validation)
+    return HandoffSubmissionPolicy(
+        versioning_optional=limits.require_s3_versioning == "optional",
+        validation_optional=limits.require_model_validation == "optional",
+        **requirements(limits, versioning).model_dump(),
+    )
 
 
 def evaluation_signature(payload: dict[str, Any]) -> str:
@@ -75,12 +79,14 @@ def update_evaluation(
     task = tasks.get(session, row.task_id)
     if task.submitter_user_id != actor:
         raise ForbiddenError("Only the submitter can update the handoff test data")
-    if effective(session).require_model_validation and not passing_criterion(data.acceptance_criteria):
+    policy = recorded(session, effective(session), row.payload)
+    if policy.require_model_validation and not passing_criterion(data.acceptance_criteria):
         raise BadRequestError("Enter a passing criterion such as accuracy >= 0.95.")
-    dataset = handoff_sources.resolve(session, data.dataset)
+    dataset = handoff_sources.resolve(session, data.dataset, require_versioning=policy.require_s3_versioning)
     if data.baseline is None and data.acceptance_criteria != MANUAL_REVIEW:
         raise BadRequestError("Supply the expected results or choose engineer review.")
-    baseline = handoff_sources.resolve(session, data.baseline) if data.baseline else None
+    baseline = (handoff_sources.resolve(session, data.baseline, require_versioning=policy.require_s3_versioning)
+                if data.baseline else None)
     task = tasks.get(session, row.task_id, lock=True)
     session.refresh(task)
     if task.revision != data.expected_revision or task.state == "cancelled":
@@ -200,10 +206,12 @@ def submit(session: Session, claims: dict[str, Any], request: HandoffRequest, *,
         if existing is not None:
             return _reuse(session, claims, existing, selectors)
         # Capture checksums without holding a database write lock across provider reads.
-        if (request.acceptance_criteria and effective(session).require_model_validation
+        policy = requirements(effective(session), request.require_s3_versioning, request.require_model_validation)
+        if (request.acceptance_criteria and policy.require_model_validation
                 and not passing_criterion(request.acceptance_criteria)):
             raise BadRequestError("Enter a passing criterion such as accuracy >= 0.95.")
         options: dict[str, Any] = {"checkpoint": checkpoint} if checkpoint else {}
+        options["require_versioning"] = policy.require_s3_versioning
         source = (
             handoff_repositories.resolve(session, request.source, **options)
             if isinstance(request.source, S3RepositoryInput)
@@ -281,6 +289,7 @@ def submit(session: Session, claims: dict[str, Any], request: HandoffRequest, *,
             request_digest=content,
             task_id=task.id,
             payload={
+                "requirements": policy.model_dump(),
                 "request_digest": content,
                 "request": request.model_dump(mode="json"),
                 "source_snapshot": snapshot.model_dump(mode="json"),
@@ -289,8 +298,7 @@ def submit(session: Session, claims: dict[str, Any], request: HandoffRequest, *,
                 "baseline": value(baseline),
             },
         )
-        waiting = effective(session).require_model_validation and set(missing) - {"expected_behavior"}
-        recipients = [] if waiting else teams.eligible_user_ids(session, teams.INSTALLATION_TEAM_ID)
+        recipients = teams.eligible_user_ids(session, teams.INSTALLATION_TEAM_ID)
         repository.add(session, row, recipients)
         if publish:
             publish(session, row.id)
@@ -301,14 +309,21 @@ def submit(session: Session, claims: dict[str, Any], request: HandoffRequest, *,
         raise
 
 
-def _notification(row: HandoffNotificationEntity) -> NotificationDTO:
-    return NotificationDTO(id=row.id, handoff_id=row.handoff_id, created_at=row.created_at, read_at=row.read_at)
+def _notification(row: HandoffNotificationEntity, requested: set[UUID]) -> NotificationDTO:
+    result = NotificationDTO(id=row.id, handoff_id=row.handoff_id, created_at=row.created_at, read_at=row.read_at)
+    if row.handoff_id in requested:
+        result.message = "Engineering requested test data for your handoff."
+    return result
 
 
 def notifications(session: Session, claims: dict[str, Any], limit: int, offset: int) -> list[NotificationDTO]:
     actor = _actor(session, claims)
-    return [_notification(row) for row in repository.notifications(session, actor, limit, offset)]
+    rows = repository.notifications(session, actor, limit, offset)
+    requested = repository.requested_evaluations(session, actor, [row.handoff_id for row in rows])
+    return [_notification(row, requested) for row in rows]
 
 
 def read_notification(session: Session, claims: dict[str, Any], notification_id: UUID) -> NotificationDTO:
-    return _notification(repository.mark_read(session, _actor(session, claims), notification_id))
+    actor = _actor(session, claims)
+    row = repository.mark_read(session, actor, notification_id)
+    return _notification(row, repository.requested_evaluations(session, actor, [row.handoff_id]))

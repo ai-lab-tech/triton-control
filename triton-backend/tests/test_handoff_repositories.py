@@ -246,6 +246,26 @@ class RepositoryTests(HandoffFixture, unittest.TestCase):
         self.assertIn("versioning", str(error.exception))
         self.assertEqual(self.session.exec(select(PreparationTaskEntity)).all(), [])
 
+    def test_optional_versioning_applies_to_every_file_and_preflight(self):
+        # Arrange
+        preparation_settings.update(self.session, self.admin, PreparationLimits(require_s3_versioning="optional"))
+        def unversioned(**kwargs):
+            return {**self.head(**kwargs), "VersionId": "null", "ETag": '"etag"'}
+        self.client.head_object.side_effect = unversioned
+        self.client.get_object.side_effect = lambda **kwargs: {**self.get_object(**kwargs), "VersionId": "null"}
+        request = self.repository_request()
+        # Act
+        with self.assertRaises(repositories.MissingVersionError):
+            handoffs.submit(self.session, self.submitter, request)
+        versioned = repositories.check_source(self.session, request.source, require_versioning=False)
+        receipt = handoffs.submit(
+            self.session, self.submitter, request.model_copy(update={"require_s3_versioning": False})
+        )
+        # Assert
+        self.assertFalse(versioned)
+        self.assertFalse(receipt.requirements.require_s3_versioning)
+        self.assertTrue(all(call.kwargs["IfMatch"] == '"etag"' for call in self.client.get_object.call_args_list))
+
     def test_opt_in_repository_keeps_pinned_versions_and_hashes_unversioned_files(self):
         # Arrange
         preparation_settings.update(self.session, self.admin, PreparationLimits(require_s3_versioning=False))

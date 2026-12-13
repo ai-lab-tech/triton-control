@@ -18,7 +18,7 @@ from app.schemas.handoffs import HandoffRequest
 from app.schemas.operations import OperationRequest, OperationResponse, ReconcileResult
 from app.services import handoff_repositories, handoffs
 from app.services.operations import Action, ExecutionContext, service
-from app.services.preparation_settings import effective
+from app.services.preparation_settings import effective, requirements
 
 KIND = HANDOFF_CAPTURE_KIND
 HEARTBEAT_SECONDS = 5
@@ -68,6 +68,7 @@ class CaptureAdapter:
     def normalize(self, session: Session, payload: dict[str, Any]) -> dict[str, Any]:
         try:
             request = HandoffRequest.model_validate(payload)
+            requirements(effective(session), request.require_s3_versioning, request.require_model_validation)
             normalized = request.model_dump(mode="json")
             if request.lineage is None:
                 # Preserve idempotency hashes for captures admitted before lineage support.

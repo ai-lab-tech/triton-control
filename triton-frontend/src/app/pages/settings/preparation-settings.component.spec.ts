@@ -2,7 +2,7 @@ import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { TestbedHarnessEnvironment } from "@angular/cdk/testing/testbed";
 import { TestBed } from "@angular/core/testing";
-import { MatCheckboxHarness } from "@angular/material/checkbox/testing";
+import { MatSelectHarness } from "@angular/material/select/testing";
 import { PreparationSettingsComponent } from "./preparation-settings.component";
 
 const url = "/api/settings/model-preparation";
@@ -68,17 +68,17 @@ describe("PreparationSettingsComponent", () => {
     expect(component.message()).toContain("saved");
   });
 
-  it("saves the unchecked versioning requirement and displays the warning", async () => {
+  it("disables the versioning requirement and displays the warning", async () => {
     // Arrange
     const fixture = TestBed.createComponent(PreparationSettingsComponent);
     http.expectOne(url).flush({ limits, defaults: limits, source: "deployment" });
     await fixture.whenStable();
     fixture.detectChanges();
     const loader = TestbedHarnessEnvironment.loader(fixture);
-    const checkbox = await loader.getHarness(MatCheckboxHarness);
+    const select = await loader.getHarness(MatSelectHarness);
 
     // Act
-    await checkbox.uncheck();
+    await select.clickOptions({ text: "Disabled" });
     const pending = fixture.componentInstance.save();
     const put = http.expectOne({ method: "PUT", url });
     put.flush({ limits: put.request.body, defaults: limits, source: "admin" });
@@ -90,16 +90,33 @@ describe("PreparationSettingsComponent", () => {
     expect(fixture.nativeElement.textContent).toContain("Engineers can receive unversioned files");
   });
 
+  it("saves optional versioning independently from required validation", async () => {
+    // Arrange
+    const fixture = TestBed.createComponent(PreparationSettingsComponent);
+    http.expectOne(url).flush({ limits, defaults: limits, source: "deployment" });
+    await fixture.whenStable();
+    const select = await TestbedHarnessEnvironment.loader(fixture).getHarness(MatSelectHarness);
+    // Act
+    await select.clickOptions({ text: "Optional" });
+    const save = fixture.componentInstance.save();
+    const put = http.expectOne({ method: "PUT", url });
+    put.flush({ limits: put.request.body, defaults: limits, source: "admin" });
+    await save;
+    // Assert
+    expect(put.request.body.require_s3_versioning).toBe("optional");
+    expect(put.request.body.require_model_validation).toBeTrue();
+  });
+
   it("lets an admin turn off the publication test requirement", async () => {
     const fixture = TestBed.createComponent(PreparationSettingsComponent);
     http.expectOne(url).flush({ limits, defaults: limits, source: "deployment" });
     await fixture.whenStable();
     const loader = TestbedHarnessEnvironment.loader(fixture);
-    const checkbox = await loader.getHarness(
-      MatCheckboxHarness.with({ label: "Validate model before publishing" }),
+    const select = await loader.getHarness(
+      MatSelectHarness.with({ selector: "#require_model_validation" }),
     );
-    expect(await checkbox.isChecked()).toBeTrue();
-    await checkbox.uncheck();
+    expect(await select.getValueText()).toBe("Required");
+    await select.clickOptions({ text: "Disabled" });
     const save = fixture.componentInstance.save();
     const put = http.expectOne({ method: "PUT", url });
     expect(put.request.body.require_model_validation).toBeFalse();

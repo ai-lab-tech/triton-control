@@ -15,7 +15,7 @@ export class HandoffSourceCheck {
   >("idle");
   readonly checkError = signal("");
 
-  check(source: HandoffRequest["source"] | null, delay: number) {
+  check(source: HandoffRequest["source"] | null, delay: number, versioning?: boolean) {
     this.sourceCheck?.unsubscribe();
     this.checkState.set("idle");
     this.checkError.set("");
@@ -30,7 +30,7 @@ export class HandoffSourceCheck {
     this.checkState.set("checking");
     this.sourceCheck = (delay ? timer(delay) : of(0))
       .pipe(
-        switchMap(() => this.api.checkSource(source)),
+        switchMap(() => this.api.checkSource(source, versioning)),
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe({

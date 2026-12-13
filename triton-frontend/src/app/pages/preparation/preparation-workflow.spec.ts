@@ -398,7 +398,16 @@ describe("Engineering preparation workflow", () => {
       task: {
         ...entry.task,
         missing_inputs: ["evaluation_dataset", "baseline", "acceptance_criteria"],
-        blocked_reasons: ["missing_input:baseline"],
+        blocked_reasons: [],
+      },
+      actions: { ...entry.actions, request_information: true },
+      versioning_required: false,
+      handoff_inputs: {
+        ...verifiedInputs,
+        dataset: null,
+        baseline: null,
+        acceptance_criteria: null,
+        test_inputs_provided: false,
       },
     });
 
@@ -408,7 +417,10 @@ describe("Engineering preparation workflow", () => {
 
     // Assert
     expect(status.textContent).toContain("1 of 8 complete");
-    expect(status.textContent).toContain("Waiting for the submitter");
+    expect(status.textContent).toContain("Publication is blocked");
+    expect(status.textContent).toContain("Preparation can continue");
+    expect(status.textContent).toContain("Request test data");
+    expect(fixture.nativeElement.textContent).toContain("S3 input versioning");
     fixture.destroy();
   });
   it("shows that an engineer can claim a handoff with complete test inputs", async () => {

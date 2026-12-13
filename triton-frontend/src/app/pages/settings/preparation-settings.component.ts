@@ -2,7 +2,7 @@ import { Component, inject, signal } from "@angular/core";
 import { HttpClient } from "@angular/common/http";
 import { FormsModule } from "@angular/forms";
 import { MatButtonModule } from "@angular/material/button";
-import { MatCheckboxModule } from "@angular/material/checkbox";
+import { MatSelectModule } from "@angular/material/select";
 import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatInputModule } from "@angular/material/input";
 import { firstValueFrom } from "rxjs";
@@ -16,8 +16,8 @@ interface NumericLimits {
 }
 
 interface Limits extends NumericLimits {
-  require_s3_versioning: boolean;
-  require_model_validation: boolean;
+  require_s3_versioning: boolean | "optional";
+  require_model_validation: boolean | "optional";
 }
 
 interface Settings {
@@ -29,7 +29,7 @@ interface Settings {
 @Component({
   selector: "app-preparation-settings",
   standalone: true,
-  imports: [FormsModule, MatButtonModule, MatCheckboxModule, MatFormFieldModule, MatInputModule],
+  imports: [FormsModule, MatButtonModule, MatSelectModule, MatFormFieldModule, MatInputModule],
   styleUrl: "./settings-form.scss",
   template: `
     <h2 class="card-title">Model preparation</h2>
@@ -56,28 +56,41 @@ interface Settings {
             </div>
           }
         </div>
-        <mat-checkbox
-          name="require_s3_versioning"
-          [(ngModel)]="values.require_s3_versioning"
-          [disabled]="busy()"
-        >
-          Require versioned S3 files when submitting a model for preparation
-        </mat-checkbox>
-        @if (!values.require_s3_versioning) {
-          <p role="status">
-            Engineers can receive unversioned files. If those files change or are deleted, submit
-            them again.
-          </p>
+        <div class="limits-grid">
+          @for (policy of policies; track policy.key) {
+            <div>
+              <label [for]="policy.key">{{ policy.label }}</label>
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-select
+                  [id]="policy.key"
+                  [name]="policy.key"
+                  [attr.aria-label]="policy.label"
+                  [(ngModel)]="values[policy.key]"
+                  [disabled]="busy()"
+                >
+                  <mat-option [value]="true">Required</mat-option>
+                  <mat-option value="optional">Optional</mat-option>
+                  <mat-option [value]="false">Disabled</mat-option>
+                </mat-select>
+              </mat-form-field>
+            </div>
+          }
+        </div>
+        <p>Changes apply to new handoffs. Existing handoffs keep their requirements.</p>
+        @if (
+          values.require_s3_versioning === "optional" ||
+          values.require_model_validation === "optional"
+        ) {
+          <p>For optional requirements, the submitter chooses per handoff.</p>
         }
-        <mat-checkbox
-          name="require_model_validation"
-          [(ngModel)]="values.require_model_validation"
-          [disabled]="busy()"
-        >
-          Validate model before publishing
-        </mat-checkbox>
+        @if (!values.require_s3_versioning) {
+          <p>Engineers can receive unversioned files. Keep those files available and unchanged.</p>
+        }
         @if (!values.require_model_validation) {
-          <p>Releases published without validation are marked “Not tested”.</p>
+          <p>
+            Engineers can still run tests. Releases published without validation are marked “Not
+            tested”.
+          </p>
         }
         <details open>
           <summary class="app-disclosure">How preparation limits apply</summary>
@@ -138,6 +151,10 @@ export class PreparationSettingsComponent {
   readonly message = signal("");
   readonly source = signal<"deployment" | "admin">("deployment");
   draft: Limits | null = null;
+  readonly policies = [
+    { key: "require_s3_versioning", label: "S3 input versioning" },
+    { key: "require_model_validation", label: "Validation before publishing" },
+  ] as const;
   readonly fields: { key: keyof NumericLimits; label: string; min: number; max: number }[] = [
     { key: "max_input_gib", label: "Maximum total task inputs (GiB)", min: 1, max: 8192 },
     {

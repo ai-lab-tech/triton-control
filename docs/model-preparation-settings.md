@@ -7,11 +7,30 @@ Administrators configure model capture in **Settings → Model preparation**.
 | Maximum total task inputs (model, dataset and baseline) | 15 GiB |
 | Maximum writable workspace storage | 50 GiB |
 | Shared transfer timeout | 3,600 seconds (1 hour) |
-| Require versioned S3 files when submitting a model for preparation | On |
-| Validate model before publishing | On |
+| S3 input versioning | Required |
+| Validation before publishing | Required |
 
-To publish without a model test, clear **Validate model before publishing**
-and click **Save settings**. Engineers can then publish a saved model candidate with
+## Requirements per handoff
+
+Choose each setting independently. **Required** applies to every new handoff.
+**Optional** lets the submitter decide on the submission form. Both choices
+start checked. **Disabled** removes the requirement. Engineers can still run
+voluntary tests. For example, with both settings optional, a prototype can
+use unversioned inputs and skip validation while a production candidate requires both.
+
+The handoff records both requirements. Saving or resetting the admin settings
+affects future submissions only. Older handoffs keep the settings in force
+before the first change. To change the requirements, submit a new revision.
+Existing API clients can keep sending booleans. The settings API accepts
+`true` (Required), `false` (Disabled) or `"optional"` for each requirement.
+
+Engineers can claim, release, reclaim and open the task workspace before test
+data is available. Use **Request test data** on the task to notify the submitter.
+The submitter can add data to the same handoff. Run **Validate Model** again on
+the same prepared folder to include the new evaluation files. Required validation
+blocks publication until a current test passes or a supported review is approved.
+
+When validation is not required, engineers can publish a saved model candidate with
 its serving image without configuring a validation namespace or providing test data.
 The release metadata records this as `not_tested`. Under **Settings → Publish destinations →
 Edit destination → Deployment settings**, set the qualified materializer image by digest,
@@ -52,7 +71,7 @@ replicas read it; no restart is required. **Reset to deployment defaults** remov
 the override and restores the current Helm/environment values. A Helm upgrade does
 not silently overwrite saved admin settings. The UI shows which source is active.
 
-Turn off **Require versioned S3 files when submitting a model for preparation** to allow submissions from
+Set **S3 input versioning** to **Disabled** to allow submissions from
 unversioned S3. The form warns users to keep their files available. Workspaces
 verify the original checksums before staging files. If a file changes or
 disappears, submit a new handoff revision. Resetting the setting requires
@@ -60,7 +79,7 @@ versioning for new captures. Existing handoffs retain their original checksums
 and version IDs where available.
 
 Only administrators can read, save or reset these settings through
-`/api/settings/model-preparation` (GET, PUT, DELETE). Values must be whole numbers;
+`/api/settings/model-preparation` (GET, PUT, DELETE). Size and timeout values must be whole numbers;
 the writable storage maximum must be at least 6 GiB. Helm and backend validation
 reject invalid configuration.
 Lowering limits can block larger existing task inputs; restore sufficient limits
