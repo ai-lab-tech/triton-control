@@ -11,7 +11,7 @@ import {
   inject,
   signal,
 } from "@angular/core";
-import { DatePipe, JsonPipe, NgTemplateOutlet } from "@angular/common";
+import { DatePipe, DecimalPipe, JsonPipe, NgTemplateOutlet } from "@angular/common";
 import { FormsModule } from "@angular/forms";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
@@ -41,6 +41,7 @@ import { TaskWorkspaceOptionsComponent } from "../handoffs/task-workspace-option
     ClipboardModule,
     PublishDestinationsComponent,
     DatePipe,
+    DecimalPipe,
     JsonPipe,
     NgTemplateOutlet,
     FormsModule,
@@ -219,6 +220,19 @@ export class PreparationDetailComponent {
         void this.load();
       });
   }
+  workspaceBlockedReason(item: Overview): string {
+    if (item.task.blocked_reasons.includes("assignee_ineligible"))
+      return "The assigned engineer no longer has team access. Restore access or reassign this task.";
+    if (
+      item.task.blocked_reasons.some((reason) => reason.startsWith("missing_input:")) &&
+      !item.source.snapshot_id
+    )
+      return "Provide the required inputs listed under Input readiness before opening the workspace.";
+    return item.assignee_name
+      ? `Only the assigned engineer (${item.assignee_name}) can open this workspace with active team access.`
+      : "An eligible engineer must claim this task before opening the workspace.";
+  }
+
   label(value: string): string {
     if (value === "claimed") return "Assigned";
     if (value.startsWith("missing_input:")) {

@@ -59,7 +59,23 @@ class PublishedRelease(BaseModel):
     validation: str | None = None
 
 
+class CapturedFile(BaseModel):
+    path: str
+    size: int
+
+
+class HandoffInputs(BaseModel):
+    model_files: list[CapturedFile]
+    dataset: CapturedFile | None
+    baseline: CapturedFile | None
+    acceptance_criteria: str | None
+    manual_review: bool
+    identical_files: bool
+    test_inputs_provided: bool
+
+
 class TaskOverview(QueueEntry):
+    handoff_inputs: HandoffInputs | None = None
     workspace_state: Literal["not_created", "created", "deleted"] = "not_created"
     last_test_state: str | None = None
     test_valid_until: str | None = None

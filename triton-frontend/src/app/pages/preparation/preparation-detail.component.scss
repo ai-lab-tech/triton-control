@@ -211,6 +211,34 @@ section > h2 {
   font-size: 0.9rem;
 }
 
+.input-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 10rem) minmax(0, 1fr);
+  gap: 0.6rem 1rem;
+  overflow-wrap: anywhere;
+
+  dt {
+    font-weight: 600;
+  }
+  dd {
+    margin: 0;
+  }
+  summary {
+    cursor: pointer;
+  }
+  details div {
+    margin-block-start: 0.4rem;
+  }
+
+  @media (max-width: 600px) {
+    grid-template-columns: 1fr;
+    gap: 0.25rem;
+    dd {
+      margin-bottom: 0.5rem;
+    }
+  }
+}
+
 .ready-note {
   margin: 0;
   color: var(--ink-700);

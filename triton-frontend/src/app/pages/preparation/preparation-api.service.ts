@@ -50,7 +50,21 @@ export interface QueueEntry {
     open_workspace: boolean;
   };
 }
+interface CapturedFile {
+  path: string;
+  size: number;
+}
+
 export interface Overview extends QueueEntry {
+  handoff_inputs?: {
+    model_files: CapturedFile[];
+    dataset: CapturedFile | null;
+    baseline: CapturedFile | null;
+    acceptance_criteria: string | null;
+    manual_review: boolean;
+    identical_files: boolean;
+    test_inputs_provided: boolean;
+  } | null;
   workspace_state?: "not_created" | "created" | "deleted";
   validation_required?: boolean;
   release_current?: boolean;

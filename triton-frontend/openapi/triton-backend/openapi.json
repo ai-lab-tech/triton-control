@@ -11217,6 +11217,24 @@
         ],
         "title": "Capacity"
       },
+      "CapturedFile": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "size"
+        ],
+        "title": "CapturedFile"
+      },
       "Choices": {
         "properties": {
           "destinations": {
@@ -14602,6 +14620,71 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "HandoffInputs": {
+        "properties": {
+          "model_files": {
+            "items": {
+              "$ref": "#/components/schemas/CapturedFile"
+            },
+            "type": "array",
+            "title": "Model Files"
+          },
+          "dataset": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapturedFile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "baseline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapturedFile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "acceptance_criteria": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acceptance Criteria"
+          },
+          "manual_review": {
+            "type": "boolean",
+            "title": "Manual Review"
+          },
+          "identical_files": {
+            "type": "boolean",
+            "title": "Identical Files"
+          },
+          "test_inputs_provided": {
+            "type": "boolean",
+            "title": "Test Inputs Provided"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model_files",
+          "dataset",
+          "baseline",
+          "acceptance_criteria",
+          "manual_review",
+          "identical_files",
+          "test_inputs_provided"
+        ],
+        "title": "HandoffInputs"
       },
       "HandoffReceipt": {
         "properties": {
@@ -19903,6 +19986,16 @@
           },
           "actions": {
             "$ref": "#/components/schemas/TaskActions"
+          },
+          "handoff_inputs": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HandoffInputs"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "workspace_state": {
             "type": "string",
