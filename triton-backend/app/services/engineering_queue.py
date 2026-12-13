@@ -5,28 +5,33 @@ from uuid import UUID
 from sqlmodel import Session
 
 from app.core import installation_policy
+from app.db.entities import HandoffEntity
 from app.repositories import conversion_exports, handoffs, operations, publish_destinations, task_workspaces
 from app.repositories import engineering_queue as repository
 from app.repositories import preparation as tasks
 from app.schemas.engineering_queue import (
     CandidateSummary,
+    CapturedFile,
     ConversionSummary,
+    HandoffInputs,
     PublishedRelease,
     QueueEntry,
     TaskActions,
     TaskOverview,
     TaskSource,
 )
+from app.schemas.handoffs import MANUAL_REVIEW, missing_evaluation_inputs, passing_criterion
 from app.schemas.preparation import TaskDTO
-from app.services import preparation
+from app.services import preparation, task_workspace_access
 from app.services.handoffs import evaluation_signature
 from app.services.preparation_settings import effective
 
 
-def _entries(session: Session, claims: dict[str, Any], rows: list[TaskDTO]) -> list[QueueEntry]:
+def _entries(session: Session, claims: dict[str, Any], rows: list[TaskDTO],
+             handoff_rows: list[HandoffEntity]) -> list[QueueEntry]:
     actor, admin, role = preparation._actor(session, claims)
     eligible = tasks.eligible_members(session, {row.assigned_team_id for row in rows})
-    receipts = {row.task_id: row for row in handoffs.for_tasks(session, [row.id for row in rows])}
+    receipts = {row.task_id: row for row in handoff_rows}
     snapshots = repository.snapshots(session, [row.source_snapshot_id for row in rows if row.source_snapshot_id])
     user_ids = {row.submitter_user_id for row in rows} | {row.assignee_user_id for row in rows if row.assignee_user_id}
     users, teams = repository.names(session, user_ids, {row.assigned_team_id for row in rows})
@@ -47,11 +52,14 @@ def _entries(session: Session, claims: dict[str, Any], rows: list[TaskDTO]) -> l
         assigned = member and task.assignee_user_id == actor
         mutable = task.state != "cancelled" and role in {"admin", "member"}
         team = teams.get(task.assigned_team_id)
+        assignee = users.get(task.assignee_user_id, str(task.assignee_user_id)) if task.assignee_user_id else None
+        denial = task_workspace_access.workspace_denial(
+            task, assigned=assigned, has_snapshot=snapshot is not None, assignee_name=assignee,
+        )
         result.append(QueueEntry(
             task=task, source=source, team_name=team.name if team else str(task.assigned_team_id),
             submitter_name=users.get(task.submitter_user_id, str(task.submitter_user_id)),
-            assignee_name=(users.get(task.assignee_user_id, str(task.assignee_user_id))
-                           if task.assignee_user_id else None),
+            assignee_name=assignee,
             actions=TaskActions(claim=mutable and member and task.assignee_user_id is None
                                 and not (handoff and
                                          preparation.REQUIRED_EVALUATION_BLOCKERS.intersection(task.blocked_reasons)),
@@ -62,8 +70,8 @@ def _entries(session: Session, claims: dict[str, Any], rows: list[TaskDTO]) -> l
                                 read_validation=admin or assigned,
                                 submit_validation=(admin and task.state not in {"cancelled", "awaiting_information"}
                                                    or assigned and task.state == "claimed"),
-                                open_workspace=(mutable and assigned
-                                                and (snapshot is not None or not task.has_blocking_inputs))),
+                                open_workspace=denial is None,
+                                workspace_blocked_reason=denial.detail if denial else None),
         ))
     return result
 
@@ -71,13 +79,32 @@ def _entries(session: Session, claims: dict[str, Any], rows: list[TaskDTO]) -> l
 def queue(session: Session, claims: dict[str, Any], limit: int = 50, offset: int = 0, *,
           view: str | None = None, search: str = "") -> list[QueueEntry]:
     installation_policy.require("development_jobs")
-    return _entries(session, claims, preparation.list_tasks(session, claims, limit, offset, view=view, search=search))
+    rows = preparation.list_tasks(session, claims, limit, offset, view=view, search=search)
+    return _entries(session, claims, rows, handoffs.for_tasks(session, [row.id for row in rows]))
+
+
+def _handoff_inputs(payload: dict[str, Any]) -> HandoffInputs:
+    source = payload["source"]
+    dataset, baseline = payload.get("dataset"), payload.get("baseline")
+    criteria = payload["request"].get("acceptance_criteria")
+    return HandoffInputs(
+        model_files=[CapturedFile.model_validate(item["file"]) for item in source.get("files", [source])],
+        dataset=CapturedFile.model_validate(dataset["file"]) if dataset else None,
+        baseline=CapturedFile.model_validate(baseline["file"]) if baseline else None,
+        acceptance_criteria=criteria,
+        invalid_criteria=criteria is not None and passing_criterion(criteria) is None,
+        manual_review=criteria == MANUAL_REVIEW,
+        identical_files=bool(dataset and baseline and dataset["file"]["digest"] == baseline["file"]["digest"]),
+        test_inputs_provided=not missing_evaluation_inputs(dataset, baseline, criteria),
+    )
 
 
 def overview(session: Session, claims: dict[str, Any], task_id: UUID) -> TaskOverview:
     installation_policy.require("development_jobs")
     task = preparation.get_task(session, claims, task_id)
-    entry = _entries(session, claims, [task])[0]
+    receipts = handoffs.for_tasks(session, [task.id])
+    entry = _entries(session, claims, [task], receipts)[0]
+    handoff = receipts[0] if entry.source.handoff_id else None
     rows = repository.candidates(session, task_id)
     candidates = [CandidateSummary(installation_id=row.installation_id, record_id=row.record_id,
                                    candidate_digest=row.candidate_digest, created_at=row.created_at,
@@ -90,8 +117,7 @@ def overview(session: Session, claims: dict[str, Any], task_id: UUID) -> TaskOve
     required = effective(session).require_model_validation
     latest = rows[-1] if rows else None
     current_inputs = True
-    if latest and entry.source.handoff_id:
-        handoff = handoffs.get(session, entry.source.handoff_id)
+    if latest and handoff:
         captured = latest.result.get("source_receipt", {}).get("evaluation", {})
         current_inputs = captured.get("signature") == evaluation_signature(handoff.payload)
     current = not publication or (
@@ -108,6 +134,7 @@ def overview(session: Session, claims: dict[str, Any], task_id: UUID) -> TaskOve
     workspace = task_workspaces.get(session, task_id)
     return TaskOverview(workspace_state=("not_created" if workspace is None else
                                          "deleted" if workspace.workspace_id is None else "created"),
+                        handoff_inputs=_handoff_inputs(handoff.payload) if handoff else None,
                         validation_required=required, release_current=current,
                         last_test_state=last_test_state, test_valid_until=envelope.get("validUntil"),
                         published_release=PublishedRelease.model_validate(receipt) if receipt else None,

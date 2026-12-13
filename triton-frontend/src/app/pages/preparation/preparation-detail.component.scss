@@ -211,6 +211,34 @@ section > h2 {
   font-size: 0.9rem;
 }
 
+.input-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 10rem) minmax(0, 1fr);
+  gap: 0.6rem 1rem;
+  overflow-wrap: anywhere;
+
+  dt {
+    font-weight: 600;
+  }
+  dd {
+    margin: 0;
+  }
+  summary {
+    cursor: pointer;
+  }
+  details div {
+    margin-block-start: 0.4rem;
+  }
+
+  @media (max-width: 600px) {
+    grid-template-columns: 1fr;
+    gap: 0.25rem;
+    dd {
+      margin-bottom: 0.5rem;
+    }
+  }
+}
+
 .ready-note {
   margin: 0;
   color: var(--ink-700);
@@ -259,9 +287,19 @@ dt {
 }
 
 .blocked-hint {
-  font-size: 0.825rem;
+  border-inline-start: 3px solid var(--amber-500);
+  border-radius: 0 8px 8px 0;
+  background: #fffbeb;
+  padding: 0.75rem;
+  font-size: 0.95rem;
   line-height: 1.45;
-  color: var(--ink-500);
+  color: var(--ink-700);
+  overflow-wrap: anywhere;
+
+  strong {
+    display: block;
+    margin-bottom: 0.25rem;
+  }
 }
 
 .blockers {

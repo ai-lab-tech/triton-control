@@ -17,7 +17,11 @@ export function releaseProgress(
     ? receipt.validation === "not_tested"
     : (state?.validationRequired ?? item.validation_required) === false;
   const handoff = !!item.source.handoff_id;
-  const waiting = handoff && !skipped && waitingForTestData(item.task);
+  const waiting =
+    handoff &&
+    !skipped &&
+    item.task.state !== "cancelled" &&
+    (item.handoff_inputs?.test_inputs_provided === false || waitingForTestData(item.task));
   const assigned = !!item.task.assignee_user_id;
   const model = item.candidates.length > 0;
   const destination = !!item.publish_destination;
@@ -44,7 +48,11 @@ export function releaseProgress(
     status: receipt || done ? "Complete" : status,
   });
   const steps = [step("Model submitted", true)];
-  if (handoff && !skipped) steps.push(step("Test data", !waiting, "Missing"));
+  if (handoff && !skipped) {
+    const provided = item.handoff_inputs?.test_inputs_provided ?? !waiting;
+    const done = provided && !waiting;
+    steps.push({ label: "Test data", done, status: done ? "Inputs provided" : "Missing" });
+  }
   steps.push(
     step("Engineering assignment", assigned),
     step(
@@ -55,7 +63,11 @@ export function releaseProgress(
     step("Prepared model", model),
     step("Publish destination", destination),
   );
-  if (!skipped) steps.push(step("Validation", passed, testStatus));
+  if (!skipped) {
+    const validation = step("Validation", passed, testStatus);
+    if (passed) validation.status = "Passed";
+    steps.push(validation);
+  }
   steps.push(step("Publication", false));
   let next = "";
   if (!receipt) {
@@ -78,6 +90,8 @@ export function releaseProgress(
         : "The assigned engineer can open a new task workspace.";
     else if (item.workspace_state === "not_created" && item.actions.open_workspace)
       next = "Open the task workspace to continue.";
+    else if (!model && item.workspace_state === "created" && !item.actions.open_workspace)
+      next = "The assigned engineer can continue in the task workspace.";
     else if (!model)
       next = skipped
         ? "Right-click the model folder under Conversion and choose Publish model."

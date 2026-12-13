@@ -1,0 +1,88 @@
+<div class="registry-header">
+  <div class="registry-title">
+    <h2 class="card-title">Pull images for workloads</h2>
+    <span
+      class="chip"
+      role="status"
+      [attr.data-tone]="
+        configured() === true ? 'ok' : configured() === null && !busy() ? 'warn' : null
+      "
+    >
+      @if (configured() === true) {
+        <span aria-hidden="true">✓</span> Credentials saved
+      } @else if (configured() === false) {
+        No credentials saved
+      } @else if (busy()) {
+        Loading status…
+      } @else {
+        Status unavailable
+      }
+    </span>
+  </div>
+  @if (configured() === null) {
+    @if (!busy()) {
+      <button mat-stroked-button type="button" (click)="load()">Retry</button>
+    }
+  } @else if (!editing()) {
+    <button mat-stroked-button type="button" (click)="editing.set(true); message.set('')">
+      {{ configured() ? "Edit pull credentials" : "Add pull credentials" }}
+    </button>
+  }
+</div>
+<p>
+  New deployments, workspaces, MLflow installations and profiling jobs use these credentials to pull
+  private images.
+</p>
+@if (configured()) {
+  <div>
+    <p><strong>Registry addresses</strong></p>
+    @if (registryAddresses().length) {
+      <ul class="registry-addresses">
+        @for (address of registryAddresses(); track address) {
+          <li>
+            <code>{{ address }}</code>
+          </li>
+        }
+      </ul>
+    } @else {
+      <p>Registry addresses unavailable.</p>
+    }
+  </div>
+}
+@if (editing()) {
+  <form (ngSubmit)="save(false)">
+    <label for="registry-config">Pull credentials (Docker config JSON)</label>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <textarea
+        id="registry-config"
+        name="registry-config"
+        matInput
+        rows="8"
+        [(ngModel)]="draft"
+        autocomplete="off"
+        spellcheck="false"
+      ></textarea>
+      <mat-hint>Paste a Docker config JSON with read access to the private registry.</mat-hint>
+    </mat-form-field>
+    <div class="actions form-actions">
+      @if (configured()) {
+        <button
+          mat-stroked-button
+          type="button"
+          (click)="save(true)"
+          [disabled]="busy() || !configured()"
+          color="warn"
+        >
+          Remove pull credentials
+        </button>
+      }
+      <button mat-button type="button" [disabled]="busy()" (click)="closeEditor()">Cancel</button>
+      <button mat-flat-button type="submit" [disabled]="busy() || !draft.trim()" color="primary">
+        Save pull credentials
+      </button>
+    </div>
+  </form>
+}
+@if (message()) {
+  <p role="status">{{ message() }}</p>
+}

@@ -11,9 +11,9 @@ import {
 import { HttpErrorResponse } from "@angular/common/http";
 import { DomSanitizer, SafeResourceUrl } from "@angular/platform-browser";
 import { FormsModule } from "@angular/forms";
-import { NavigationEnd, Router } from "@angular/router";
+import { NavigationEnd, Router, RouterLink } from "@angular/router";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import { filter, firstValueFrom } from "rxjs";
+import { filter, firstValueFrom, switchMap, timer } from "rxjs";
 
 import { MatButtonModule } from "@angular/material/button";
 import { MatCardModule } from "@angular/material/card";
@@ -34,6 +34,9 @@ import {
 import { mapApiErrorMessage } from "../../shared/api-error-message";
 import { ChromeService } from "../../shared/chrome.service";
 import { AuthService } from "../../shared/auth/auth.service";
+import { AuthStore } from "../../shared/auth/auth.store";
+import { InstallationService } from "../../shared/installation/installation.service";
+import { RegistrySettingsService } from "../../shared/registry-settings.service";
 import {
   TASK_WORKSPACE_DELETED,
   WorkspaceDirectory,
@@ -41,11 +44,22 @@ import {
 
 type CodeServer = CodeServerDTO;
 
+const workspaceStatuses = {
+  creating: { label: "Creating", starting: true, pullFailed: false },
+  ready: { label: "Ready", starting: true, pullFailed: false },
+  cleanup_only: { label: "Cleanup only", starting: false, pullFailed: false },
+  pulling_image: { label: "Downloading image", starting: true, pullFailed: false },
+  starting_editor: { label: "Starting editor", starting: true, pullFailed: false },
+  image_pull_failed: { label: "Image pull failed", starting: false, pullFailed: true },
+  image_pull_auth_failed: { label: "Image pull failed", starting: false, pullFailed: true },
+} as const;
+
 @Component({
   selector: "app-workspaces-page",
   standalone: true,
   imports: [
     FormsModule,
+    RouterLink,
     MatButtonModule,
     MatCardModule,
     MatExpansionModule,
@@ -69,6 +83,9 @@ export class WorkspacesPageComponent implements OnDestroy {
   private readonly sanitizer = inject(DomSanitizer);
   private readonly chrome = inject(ChromeService);
   private readonly auth = inject(AuthService);
+  private readonly authState = inject(AuthStore);
+  private readonly installation = inject(InstallationService);
+  private readonly registrySettings = inject(RegistrySettingsService);
   private readonly router = inject(Router);
   readonly directory = inject(WorkspaceDirectory);
   private readonly basePath = `${inject(BASE_PATH, { optional: true }) ?? ""}`
@@ -86,7 +103,7 @@ export class WorkspacesPageComponent implements OnDestroy {
   @ViewChild("codeServerFrame") private codeServerFrame?: ElementRef<HTMLIFrameElement>;
 
   name = "workspace";
-  image = "nvcr.io/nvidia/tritonserver:26.06-py3";
+  readonly image = signal("nvcr.io/nvidia/tritonserver:26.06-py3");
   theme: CreateCodeServerRequest["theme"] = "Default Dark+";
   storageSize = "20Gi";
   cpu = "";
@@ -105,6 +122,23 @@ export class WorkspacesPageComponent implements OnDestroy {
   readonly hasPersonalWorkspace = computed(() =>
     this.workspaces().some((item) => !item.task_title && item.status !== "cleanup_only"),
   );
+  readonly showCreateForm = computed(
+    () =>
+      this.workspaces().length === 0 || (this.creatingPersonal() && !this.hasPersonalWorkspace()),
+  );
+  readonly canManagePullCredentials = computed(
+    () => this.authState.isAdmin() && this.installation.allows("trust_admin"),
+  );
+  private readonly knownRegistryAddresses = signal<string[] | null>(null);
+  private readonly imageRequiringCredentials = signal<string | null>(null);
+  readonly registryCredentialsNotice = computed(() => {
+    if (!this.canManagePullCredentials()) return null;
+    const image = this.image().trim();
+    const registry = this.imageRegistry(image);
+    if (!registry) return null;
+    const saved = this.registryCredentialsSaved(registry);
+    return saved || image === this.imageRequiringCredentials() ? { registry, saved } : null;
+  });
   readonly selectedWorkspaceId = signal<number | null>(null);
   readonly embeddedWorkspaceUrl = signal<SafeResourceUrl | null>(null);
   readonly frameLoading = signal(false);
@@ -113,6 +147,39 @@ export class WorkspacesPageComponent implements OnDestroy {
   readonly messageTone = signal<"info" | "success" | "error">("info");
 
   constructor() {
+    effect((onCleanup) => {
+      this.imageRequiringCredentials.set(null);
+      if (!this.canManagePullCredentials() || !this.initialLoaded() || !this.showCreateForm()) {
+        return;
+      }
+      const image = this.image().trim();
+      const registry = this.imageRegistry(image);
+      if (!registry || this.registryCredentialsSaved(registry)) return;
+      const request = timer(350)
+        .pipe(switchMap(() => this.registrySettings.checkImageAccess(image)))
+        .subscribe({
+          next: (access) => {
+            if (access === "credentials_required") this.imageRequiringCredentials.set(image);
+          },
+          error: () => this.imageRequiringCredentials.set(null),
+        });
+      onCleanup(() => request.unsubscribe());
+    });
+    effect((onCleanup) => {
+      if (!this.canManagePullCredentials() || !this.initialLoaded() || !this.showCreateForm()) {
+        this.knownRegistryAddresses.set(null);
+        return;
+      }
+      const request = this.registrySettings.getStatus().subscribe({
+        next: (status) => {
+          this.knownRegistryAddresses.set(
+            status.configured ? (status.registry_addresses ?? null) : [],
+          );
+        },
+        error: () => this.knownRegistryAddresses.set(null),
+      });
+      onCleanup(() => request.unsubscribe());
+    });
     effect(() => {
       if (this.selectedWorkspaceId() !== null) {
         this.chrome.hideTopbar();
@@ -138,6 +205,31 @@ export class WorkspacesPageComponent implements OnDestroy {
     window.addEventListener("message", this.handleCodeServerMessage);
     this.startDeploymentNavigationPolling();
     void this.load();
+  }
+
+  private imageRegistry(image: string): string {
+    if (!image || /\s/.test(image) || image.includes("://")) return "";
+    const slash = image.indexOf("/");
+    const first = slash >= 0 ? image.slice(0, slash).toLowerCase() : "";
+    return first === "localhost" || first.includes(".") || first.includes(":")
+      ? first
+      : "docker.io";
+  }
+
+  private registryCredentialsSaved(registry: string): boolean | null {
+    const addresses = this.knownRegistryAddresses();
+    if (!addresses) return null;
+    return addresses.some(
+      (address) =>
+        address === registry ||
+        (registry === "docker.io" && ["index.docker.io", "registry-1.docker.io"].includes(address)),
+    );
+  }
+
+  workspaceStatus(status: string) {
+    return Object.hasOwn(workspaceStatuses, status)
+      ? workspaceStatuses[status as keyof typeof workspaceStatuses]
+      : { label: status, starting: false, pullFailed: false };
   }
 
   ngOnDestroy(): void {
@@ -284,7 +376,7 @@ export class WorkspacesPageComponent implements OnDestroy {
       await this.auth.refreshSession().catch(() => undefined);
       const payload: CreateCodeServerRequest = {
         name: this.name.trim(),
-        image: this.image.trim(),
+        image: this.image().trim(),
         theme: this.theme,
         storage_size: this.storageSize.trim() || "20Gi",
         cpu: this.cpu.trim() || undefined,
@@ -413,7 +505,7 @@ export class WorkspacesPageComponent implements OnDestroy {
   canCreate(): boolean {
     return (
       this.name.trim().length > 0 &&
-      this.image.trim().length > 0 &&
+      this.image().trim().length > 0 &&
       this.hasValidMemoryGi() &&
       !this.saving()
     );

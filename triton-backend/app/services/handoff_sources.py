@@ -3,8 +3,10 @@
 import hashlib
 import shutil
 import time
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, NamedTuple
 from unicodedata import normalize
 
 from botocore.config import Config
@@ -15,6 +17,7 @@ from app.exceptions import BadGatewayError, BadRequestError, ConflictError, Forb
 from app.repositories import s3_profiles
 from app.schemas.handoffs import ResolvedInput, S3Input, S3RepositoryInput
 from app.schemas.lineage import FileEntry
+from app.schemas.preparation_settings import PreparationLimits
 from app.services.preparation_settings import effective
 from app.services.storage.s3_client import S3Config, build_s3_client
 
@@ -60,74 +63,43 @@ def version_id(metadata: dict[str, Any]) -> str | None:
     return value if isinstance(value, str) and value not in {"", "null"} else None
 
 
-def resolve(session: Session, source: S3Input, *, deadline: float | None = None,
-            allow_empty: bool = False, expected_etag: str | None = None,
-            checkpoint: Callable[[int], None] = lambda _: None) -> ResolvedInput:
+class ObjectMetadata(NamedTuple):
+    client: Any
+    bucket: str
+    key: str
+    endpoint: str
+    version: str | None
+    etag: str | None
+    size: int
+
+
+@contextmanager
+def _inspect(session: Session, source: S3Input, limits: PreparationLimits, *,
+             allow_empty: bool = False) -> Iterator[ObjectMetadata]:
     if source.version_id == "null":
         raise BadRequestError("Omit the version ID when submitting an unversioned object")
-    limits = effective(session)
-    max_bytes = limits.max_input_gib * 1024**3
     config, bucket, key = authorize(session, source)
-    client: Any = None
-    started = time.monotonic()
-    body: Any = None
+    client = None
     try:
         client = build_s3_client(
             config, client_config=Config(connect_timeout=3, read_timeout=10, retries={"max_attempts": 1})
         )
-        args: dict[str, Any] = {"Bucket": bucket, "Key": key}
+        args = {"Bucket": bucket, "Key": key}
         if source.version_id:
             args["VersionId"] = source.version_id
-        checkpoint(0)
         head = client.head_object(**args)
         version = version_id(head)
-        if version is None and limits.require_s3_versioning:
-            raise BadRequestError("Enable S3 bucket versioning before submitting immutable handoff inputs")
-        if source.version_id is not None and source.version_id != version:
+        if source.version_id and version != source.version_id:
             raise ConflictError("Handoff input version changed during capture")
-        get_args: dict[str, Any] = {"Bucket": bucket, "Key": key}
-        if version is not None:
-            get_args["VersionId"] = version
-        else:
-            etag = head.get("ETag")
-            if not etag:
-                raise BadRequestError("Source storage must provide an ETag for unversioned handoff inputs")
-            if expected_etag is not None and etag != expected_etag:
-                raise ConflictError("Repository source changed during capture; retry after publishing finishes")
-            get_args["IfMatch"] = etag
         size = head["ContentLength"]
-        if size < (0 if allow_empty else 1) or size > max_bytes:
+        if size < (0 if allow_empty else 1) or size > limits.max_input_gib * 1024**3:
             raise BadRequestError(
                 f"Handoff input exceeds the configured {limits.max_input_gib} GiB total input limit or is empty"
             )
-        checkpoint(0)
-        response = client.get_object(**get_args)
-        body = response["Body"]
-        measured, checksum = 0, hashlib.sha256()
-        while True:
-            if time.monotonic() > (deadline if deadline is not None else started + limits.transfer_timeout_seconds):
-                raise BadRequestError("Handoff input capture exceeded its time limit")
-            chunk = body.read(1024 * 1024)
-            if not chunk:
-                break
-            measured += len(chunk)
-            if measured > max_bytes or measured > size:
-                raise BadRequestError("Handoff input exceeded its size limit")
-            checksum.update(chunk)
-            checkpoint(len(chunk))
-        actual = "sha256:" + checksum.hexdigest()
-        if measured != size or version_id(response) != version:
-            raise BadRequestError("Handoff input changed during capture")
-        if source.expected_digest is not None and actual != source.expected_digest:
-            raise BadRequestError("Handoff input checksum does not match")
-        return ResolvedInput(
-            source=source,
-            bucket=bucket,
-            key=key,
-            endpoint=config["s3_endpoint"] or "",
-            version_id=version,
-            file=FileEntry(path=source.path, size=measured, digest=actual),
-        )
+        etag = head.get("ETag")
+        if not version and not etag and not limits.require_s3_versioning:
+            raise BadRequestError("Source storage must provide an ETag for unversioned handoff inputs")
+        yield ObjectMetadata(client, bucket, key, config["s3_endpoint"] or "", version, etag, size)
     except ClientError as exc:
         code = str(exc.response.get("Error", {}).get("Code"))
         if code in {"PreconditionFailed", "412"}:
@@ -144,10 +116,61 @@ def resolve(session: Session, source: S3Input, *, deadline: float | None = None,
     except (BotoCoreError, OSError, RuntimeError):
         raise BadGatewayError("Source storage could not be read") from None
     finally:
-        if body is not None:
-            body.close()
         if client is not None:
             client.close()
+
+
+def check_source(session: Session, source: S3Input) -> bool:
+    with _inspect(session, source, effective(session)) as metadata:
+        return metadata.version is not None
+
+
+def resolve(session: Session, source: S3Input, *, deadline: float | None = None,
+            allow_empty: bool = False, expected_etag: str | None = None,
+            checkpoint: Callable[[int], None] = lambda _: None) -> ResolvedInput:
+    limits = effective(session)
+    started = time.monotonic()
+    checkpoint(0)
+    with _inspect(session, source, limits, allow_empty=allow_empty) as metadata:
+        client, bucket, key, endpoint, version, etag, size = metadata
+        if version is None and limits.require_s3_versioning:
+            raise BadRequestError("Enable S3 bucket versioning before submitting immutable handoff inputs")
+        get_args: dict[str, Any] = {"Bucket": bucket, "Key": key}
+        if version is not None:
+            get_args["VersionId"] = version
+        else:
+            if expected_etag is not None and etag != expected_etag:
+                raise ConflictError("Repository source changed during capture; retry after publishing finishes")
+            get_args["IfMatch"] = etag
+        checkpoint(0)
+        response = client.get_object(**get_args)
+        with closing(response["Body"]) as body:
+            measured, checksum = 0, hashlib.sha256()
+            while True:
+                if time.monotonic() > (deadline if deadline is not None else started + limits.transfer_timeout_seconds):
+                    raise BadRequestError("Handoff input capture exceeded its time limit")
+                chunk = body.read(1024 * 1024)
+                if not chunk:
+                    break
+                measured += len(chunk)
+                if measured > size:
+                    raise BadRequestError("Handoff input exceeded its size limit")
+                checksum.update(chunk)
+                checkpoint(len(chunk))
+        actual = "sha256:" + checksum.hexdigest()
+        if measured != size or version_id(response) != version:
+            raise BadRequestError("Handoff input changed during capture")
+        if source.expected_digest is not None and actual != source.expected_digest:
+            raise BadRequestError("Handoff input checksum does not match")
+        return ResolvedInput(
+            source=source,
+            bucket=bucket,
+            key=key,
+            endpoint=endpoint,
+            version_id=version,
+            file=FileEntry(path=source.path, size=measured, digest=actual),
+        )
+
 
 
 def _changed_input(artifact: ResolvedInput) -> ConflictError:

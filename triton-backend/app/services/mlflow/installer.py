@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from threading import Lock
 from typing import Any
 
@@ -26,6 +26,11 @@ from app.services.mlflow import kubernetes as k8s
 from app.services.registry_settings import apply_registry_settings
 
 _install_lock = Lock()
+_DELETE_RETRY_AFTER = timedelta(minutes=5)
+
+
+def _deletion_stalled(entity: MlflowEntity) -> bool:
+    return entity.status == "deleting" and datetime.utcnow() - entity.last_transition_at >= _DELETE_RETRY_AFTER
 
 
 def get_mlflow_status(session: Session) -> MlflowStatusResponse:
@@ -42,11 +47,16 @@ def get_mlflow_status(session: Session) -> MlflowStatusResponse:
             base_path=config.base_path(),
         )
 
-    ready, message = k8s.read_installation_readiness(entity.namespace, entity.deployment_name)
     status = (entity.status or "").strip() or "creating"
-    if status == "upgrading":
+    if _deletion_stalled(entity):
+        status = "delete_failed"
+        ready = False
+        message = "MLflow removal has not finished. An administrator can retry uninstall."
+    elif status in {"upgrading", "deleting", "delete_failed"}:
         ready = False
         message = entity.status_message
+    else:
+        ready, message = k8s.read_installation_readiness(entity.namespace, entity.deployment_name)
     if status == "ready" and not ready:
         status = "creating"
     return MlflowStatusResponse(
@@ -123,9 +133,20 @@ def install_mlflow(request: InstallMlflowRequest, session: Session, claims: dict
 def uninstall_mlflow(session: Session) -> MlflowDeleteResponse:
     """Delete singleton MLflow workload and clear installation record."""
     installation_policy.require("development_tools")
-    entity = mlflow.get(session)
+    if not _install_lock.acquire(blocking=False):
+        raise ConflictError("An MLflow installation change is already in progress")
+    try:
+        return _uninstall(session)
+    finally:
+        _install_lock.release()
+
+
+def _uninstall(session: Session) -> MlflowDeleteResponse:
+    entity = mlflow.get(session, lock=True)
     if entity is None:
         raise BadRequestError("MLflow is not installed")
+    if entity.status == "deleting" and not _deletion_stalled(entity):
+        raise ConflictError("MLflow removal is already in progress")
 
     namespace = entity.namespace
     entity.status = "deleting"
@@ -133,12 +154,18 @@ def uninstall_mlflow(session: Session) -> MlflowDeleteResponse:
     entity.last_transition_at = datetime.utcnow()
     mlflow.save(session, entity)
 
-    message = k8s.delete_installation_resources(
-        namespace=namespace,
-        deployment_name=entity.deployment_name,
-        service_name=entity.service_name,
-    )
-
+    try:
+        message = k8s.delete_installation_resources(
+            namespace=namespace,
+            deployment_name=entity.deployment_name,
+            service_name=entity.service_name,
+        )
+    except Exception:
+        entity.status = "delete_failed"
+        entity.status_message = "MLflow removal failed. Check Kubernetes access and retry uninstall."
+        entity.last_transition_at = datetime.utcnow()
+        mlflow.save(session, entity)
+        raise
     mlflow.delete(session, entity)
     return MlflowDeleteResponse(status="deleted", message=message, namespace=namespace)
 

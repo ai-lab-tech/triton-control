@@ -102,30 +102,101 @@
       {{ detail() ? "Loading handoff…" : "Verifying source versions and checksums. Please wait…" }}
     </p>
   }
+  <ng-template #versionHelp>
+    <p>
+      Triton Control requires versioned S3 files by default so engineering can retrieve the exact
+      files you submit.
+    </p>
+    <p><strong>Choose one of the following options</strong></p>
+    <ul>
+      <li>
+        <strong>Use versioned files.</strong> Enable versioning on the S3 bucket and upload any
+        unversioned files again.
+      </li>
+      <li>
+        <strong>Or allow unversioned files.</strong>
+        @if (isAdmin()) {
+          Turn off “Require versioned S3 files when submitting a model for preparation” in
+          <a
+            routerLink="/settings"
+            [queryParams]="{ tab: 'preparation' }"
+            target="_blank"
+            rel="noopener"
+            >Settings → Model preparation ↗</a
+          >.
+        } @else {
+          Ask an administrator to turn off the versioning requirement under Settings → Model
+          preparation.
+        }
+      </li>
+    </ul>
+  </ng-template>
   @if (capture(); as operation) {
-    <section class="notice" aria-live="polite">
-      <strong>Model capture: {{ operation.state }}</strong>
-      <p>{{ operation.message || "Queued for source verification" }}</p>
-      <p>
-        {{ (operation.result.bytes_verified || 0) / 1073741824 | number: "1.0-2" }} GiB verified
-        this attempt.
-      </p>
-      <p>You can leave this page. Save its URL to resume progress after reopening.</p>
-      @if (operation.state === "failed") {
-        <button mat-stroked-button (click)="captureAction('retry')" [disabled]="busy()">
-          Retry capture
-        </button>
-      } @else if (operation.state !== "succeeded" && operation.state !== "cancelled") {
-        <button mat-stroked-button (click)="captureAction('cancel')" [disabled]="busy()">
-          Cancel capture
-        </button>
-      }
-      @if (operation.state === "failed" || operation.state === "cancelled") {
-        <a mat-stroked-button routerLink="/preparation/handoffs/new" (click)="newSubmission()"
-          >New submission</a
-        >
-      }
-    </section>
+    @if (operation.state === "failed") {
+      <section class="notice error" role="alert">
+        <strong>Model submission failed</strong>
+        @if (
+          operation.result.error_code === "repository_version_missing" ||
+          operation.message?.includes("Enable S3 bucket versioning")
+        ) {
+          <p>Some files are missing S3 version IDs.</p>
+          @if (selectedProfile; as profile) {
+            <dl>
+              <dt>Model S3 profile</dt>
+              <dd>{{ profile.name }}</dd>
+              <dt>Bucket</dt>
+              <dd>{{ profile.bucket }}</dd>
+              <dt>Requirement</dt>
+              <dd>Versioned S3 files</dd>
+            </dl>
+          }
+          <ng-container *ngTemplateOutlet="versionHelp" />
+        } @else {
+          <p>{{ operation.message || "Check your model source and try again." }}</p>
+        }
+        <p>No engineering task has been created.</p>
+        <details>
+          <summary>Technical details</summary>
+          <p>{{ operation.message }}</p>
+          <p>
+            Capture ID <code>{{ operation.id }}</code> ·
+            {{ operation.result.bytes_verified || 0 | number }} bytes verified
+          </p>
+        </details>
+        <div class="source-actions">
+          <a
+            mat-stroked-button
+            routerLink="/preparation/handoffs/new"
+            [queryParams]="{ capture: null }"
+            queryParamsHandling="merge"
+            (click)="newSubmission()"
+            >Edit submission</a
+          >
+          <button mat-flat-button (click)="captureAction('retry')" [disabled]="busy()">
+            Retry submission
+          </button>
+        </div>
+      </section>
+    } @else {
+      <section class="notice" aria-live="polite">
+        <strong>Model capture: {{ operation.state }}</strong>
+        <p>{{ operation.message || "Queued for source verification" }}</p>
+        @if (operation.state === "cancelled") {
+          <a mat-stroked-button routerLink="/preparation/handoffs/new" (click)="newSubmission()"
+            >New submission</a
+          >
+        } @else if (operation.state !== "succeeded") {
+          <p>
+            {{ (operation.result.bytes_verified || 0) / 1073741824 | number: "1.0-2" }} GiB verified
+            this attempt.
+          </p>
+          <p>You can leave this page. Save its URL to resume progress after reopening.</p>
+          <button mat-stroked-button (click)="captureAction('cancel')" [disabled]="busy()">
+            Cancel capture
+          </button>
+        }
+      </section>
+    }
   }
   @if (!canSubmit()) {
     <p class="notice">
@@ -194,14 +265,23 @@
               @if (!servingInstance) {
                 <mat-form-field appearance="outline">
                   <mat-label>Model source type</mat-label>
-                  <mat-select name="sourceKind" [(ngModel)]="sourceKind">
+                  <mat-select
+                    name="sourceKind"
+                    [(ngModel)]="sourceKind"
+                    (ngModelChange)="checkSource()"
+                  >
                     <mat-option value="s3">Single file or archive</mat-option>
                     <mat-option value="s3_repository">Triton repository folder</mat-option>
                   </mat-select>
                 </mat-form-field>
                 <mat-form-field appearance="outline">
                   <mat-label>S3 profile</mat-label>
-                  <mat-select name="profile" [(ngModel)]="profileId" required>
+                  <mat-select
+                    name="profile"
+                    [(ngModel)]="profileId"
+                    (ngModelChange)="checkSource()"
+                    required
+                  >
                     @for (profile of profiles(); track profile.id) {
                       <mat-option [value]="profile.id"
                         >{{ profile.name }} · {{ profile.bucket }}/{{ profile.prefix }}</mat-option
@@ -215,6 +295,7 @@
                     matInput
                     name="source"
                     [(ngModel)]="sourcePath"
+                    (ngModelChange)="checkSource()"
                     required
                     maxlength="1024"
                     [placeholder]="
@@ -223,32 +304,94 @@
                         : 'models/iris/model.onnx'
                     "
                   />
+                  @if (sourceKind === "s3_repository") {
+                    <button
+                      mat-icon-button
+                      matSuffix
+                      type="button"
+                      aria-label="Model object path help"
+                      matTooltip="Select the folder containing model-name/config.pbtxt and its version folders."
+                    >
+                      <span class="material-icons" aria-hidden="true">help_outline</span>
+                    </button>
+                  }
                   <mat-hint>Relative to your S3 profile’s prefix.</mat-hint>
                 </mat-form-field>
               }
             </div>
-            <div class="source-note">
-              <span class="material-icons" aria-hidden="true">verified_user</span>
-              @if (requireS3Versioning()) {
-                <p>
-                  Enable bucket versioning and finish uploading before submitting. Source versions
-                  and checksums are recorded with your handoff.
-                </p>
-              } @else {
-                <p role="status">
-                  <strong>Unversioned S3 inputs are allowed.</strong> Finish uploading before
-                  submitting and keep the files available. If anyone overwrites or deletes them,
-                  engineering may need a new handoff.
-                </p>
+            <div aria-live="polite">
+              @switch (checkState()) {
+                @case ("checking") {
+                  <div class="source-note">
+                    <mat-spinner diameter="18" aria-label="Checking model source" /> Checking model
+                    source…
+                  </div>
+                }
+                @case ("verified") {
+                  <div class="source-note">
+                    <span class="material-icons" aria-hidden="true">check_circle</span>
+                    <p><strong>Model source verified.</strong></p>
+                  </div>
+                }
+                @case ("unversioned") {
+                  <div class="source-note">
+                    <span class="material-icons" aria-hidden="true">check_circle</span>
+                    <p><strong>Model source verified.</strong> Unversioned files are allowed.</p>
+                  </div>
+                }
+                @case ("blocked") {
+                  <section class="notice">
+                    <strong>S3 versioning required</strong>
+                    <p>
+                      {{ sourceKind === "s3" ? "The selected file" : "At least one file" }} in
+                      bucket <b>{{ selectedProfile?.bucket }}</b> has no version ID.
+                    </p>
+                    <ng-container *ngTemplateOutlet="versionHelp" />
+                    <div class="source-actions">
+                      <button type="button" mat-stroked-button (click)="checkSource(0)">
+                        Check again
+                      </button>
+                      <details>
+                        <summary>Learn more</summary>
+                        <p>
+                          Enabling versioning only affects future uploads. Existing files keep their
+                          old version IDs. You can upload the same files again without retraining
+                          the model.
+                        </p>
+                      </details>
+                    </div>
+                  </section>
+                }
+                @case ("unavailable") {
+                  <div class="source-note">
+                    <span class="material-icons" aria-hidden="true">info</span>
+                    <p>The server will check the model source when you submit.</p>
+                  </div>
+                }
+                @case ("error") {
+                  <section class="notice">
+                    <strong>Could not verify model source</strong>
+                    <p>{{ checkError() }}</p>
+                    <button type="button" mat-stroked-button (click)="checkSource(0)">
+                      Check again
+                    </button>
+                  </section>
+                }
+                @default {
+                  <div class="source-note">
+                    <span class="material-icons" aria-hidden="true">info</span>
+                    @if (requireS3Versioning()) {
+                      <div>
+                        <strong>S3 versioning required</strong
+                        ><ng-container *ngTemplateOutlet="versionHelp" />
+                      </div>
+                    } @else {
+                      <p>Unversioned files are allowed.</p>
+                    }
+                  </div>
+                }
               }
             </div>
-            @if (sourceKind === "s3_repository") {
-              <p class="repository-note">
-                Use the folder containing <code>model-name/config.pbtxt</code> and its version
-                folders. MLflow, HF Builder and manually created repositories are supported. No ZIP
-                needed.
-              </p>
-            }
             @if (!profiles().length && !error()) {
               <p class="notice">
                 No source profiles available. Ask an administrator to configure an S3 profile.
@@ -460,6 +603,7 @@
             type="submit"
             [disabled]="
               busy() ||
+              sourceBlocked ||
               form.invalid ||
               !profiles().length ||
               unavailableRevisionProfile() ||

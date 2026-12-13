@@ -103,12 +103,18 @@ export class UsersPageComponent {
   }
 
   openDetails(template: TemplateRef<unknown>, user: UserRow): void {
-    this.dialog.open(template, {
+    this.detailsUserId = user.id;
+    this.clearRoleDraft();
+    const ref = this.dialog.open(template, {
       position: { right: "0", top: "0" },
       width: "min(28rem, 100vw)",
       maxWidth: "100vw",
       height: "100dvh",
       ariaLabel: "Account details for " + user.name,
+    });
+    ref.afterClosed().subscribe(() => {
+      this.detailsUserId = null;
+      this.clearRoleDraft();
     });
   }
 
@@ -169,6 +175,10 @@ export class UsersPageComponent {
   // Local per-row form state ([(ngModel)] per row)
   pendingInstanceByEmail: Record<string, string> = {};
   pendingRoleByUserId: Record<number, string> = {};
+  private detailsUserId: number | null = null;
+  readonly roleDraft = signal("");
+  readonly roleChangeError = signal("");
+  readonly savingRoleFor = signal<number | null>(null);
   readonly lifecycleMessage = signal("");
   readonly manualLink = signal("");
   readonly lifecycleActionRunning = signal(false);
@@ -194,12 +204,16 @@ export class UsersPageComponent {
       .pipe(ofType(updateUserRoleSucceeded), takeUntilDestroyed())
       .subscribe(({ userId, role }) => {
         this.pendingRoleByUserId = { ...this.pendingRoleByUserId, [userId]: role };
+        this.savingRoleFor.set(null);
+        if (this.detailsUserId === userId) this.clearRoleDraft();
       });
 
     actions$
       .pipe(ofType(updateUserRoleFailed), takeUntilDestroyed())
-      .subscribe(({ userId, prevRole }) => {
+      .subscribe(({ userId, prevRole, message }) => {
         this.pendingRoleByUserId = { ...this.pendingRoleByUserId, [userId]: prevRole };
+        this.savingRoleFor.set(null);
+        if (this.detailsUserId === userId) this.roleChangeError.set(message);
       });
 
     this.store.dispatch(usersPageOpened());
@@ -255,13 +269,25 @@ export class UsersPageComponent {
     this.store.dispatch(deleteUserRequested({ userId: user.id, email: user.email }));
   }
 
+  clearRoleDraft(): void {
+    this.roleDraft.set("");
+    this.roleChangeError.set("");
+  }
+
+  selectRole(user: UserRow, role: string): void {
+    this.roleDraft.set(role === user.role ? "" : role);
+    this.roleChangeError.set("");
+  }
+
   updateRole(user: UserRow, role: string): void {
-    if (!role) {
+    if (!role || this.savingRoleFor() !== null || this.lastActiveAdminId() === user.id) {
       return;
     }
     if (role === user.role && user.isActive) {
       return;
     }
+    this.savingRoleFor.set(user.id);
+    this.roleChangeError.set("");
     this.store.dispatch(updateUserRoleRequested({ userId: user.id, role, prevRole: user.role }));
   }
 

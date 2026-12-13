@@ -264,11 +264,6 @@ code {
     color: #24574d;
   }
 }
-.repository-note {
-  font-size: 13px;
-  line-height: 1.7;
-  color: #64748b;
-}
 .revision-details {
   border-top: 1px solid #e8edf2;
   padding-top: 18px;
@@ -487,4 +482,18 @@ code {
   .submission-footer button {
     width: 100%;
   }
+}
+
+.source-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+.notice summary {
+  cursor: pointer;
+}
+.notice code {
+  overflow-wrap: anywhere;
 }

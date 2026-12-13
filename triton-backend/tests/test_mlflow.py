@@ -2,6 +2,7 @@
 
 import asyncio
 import unittest
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
@@ -215,53 +216,70 @@ class MlflowTests(unittest.TestCase):
         self.assertEqual(saved[-1].status, "failed")
         delete.assert_called_once()
 
-    def test_UninstallMlflow_ControlNamespace_DeletesResources(self) -> None:
-        entity = SimpleNamespace(
-            namespace="triton-control",
-            deployment_name="mlflow",
-            service_name="mlflow-service",
-        )
-        with (
-            patch("app.services.mlflow.installer.mlflow.get", return_value=entity),
-            patch(
-                "app.services.mlflow.installer.mlflow.save",
-            ),
-            patch(
-                "app.services.mlflow.installer.k8s.delete_installation_resources",
-                return_value="Deployment/mlflow",
-            ) as delete_resources,
-            patch("app.services.mlflow.installer.mlflow.delete"),
-        ):
-            result = installer.uninstall_mlflow(SimpleNamespace(get=lambda *args: None))
+    def test_uninstall_records_retryable_kubernetes_failure(self) -> None:
+        # Arrange
+        entity = MlflowEntity(namespace="test", deployment_name="tracking", service_name="tracking", image="test")
+        session = MagicMock()
+        self.enterContext(patch.object(installer.mlflow, "get", return_value=entity))
+        save = self.enterContext(patch.object(installer.mlflow, "save"))
+        self.enterContext(patch.object(k8s, "delete_installation_resources", side_effect=BadGatewayError("denied")))
+        # Act
+        with self.assertRaises(BadGatewayError) as error:
+            installer.uninstall_mlflow(session)
+        # Assert
+        self.assertIn("denied", str(error.exception))
+        save.assert_called_with(session, entity)
+        self.assertEqual(entity.status, "delete_failed")
+        self.assertIn("retry", entity.status_message)
+        session.delete.assert_not_called()
 
-        delete_resources.assert_called_once_with(
-            namespace="triton-control",
-            deployment_name="mlflow",
-            service_name="mlflow-service",
-        )
-        self.assertEqual(result.status, "deleted")
+    def test_deleting_status_after_restart(self):
+        for minutes, expected in [(1, "deleting"), (6, "delete_failed")]:
+            with self.subTest(minutes=minutes):
+                # Arrange
+                session = MagicMock()
+                session.get.return_value = MlflowEntity(
+                    namespace="test", deployment_name="tracking", service_name="tracking", image="fixture",
+                    status="deleting", last_transition_at=datetime.utcnow() - timedelta(minutes=minutes),
+                )
+                # Act
+                status = installer.get_mlflow_status(session)
+                # Assert
+                self.assertEqual(status.status, expected)
+                self.assertFalse(status.ready)
+                session.commit.assert_not_called()
 
-    def test_UninstallMlflow_OtherNamespace_DeletesOnlyInstalledResources(self) -> None:
-        entity = SimpleNamespace(
-            namespace="legacy-mlflow",
-            deployment_name="mlflow",
-            service_name="mlflow-service",
-        )
-        with (
-            patch("app.services.mlflow.installer.mlflow.get", return_value=entity),
-            patch(
-                "app.services.mlflow.installer.mlflow.save",
-            ),
-            patch.object(
-                installer.k8s, "delete_installation_resources", return_value="Deployment/mlflow",
-            ) as delete_resources,
-            patch("app.services.mlflow.installer.mlflow.delete"),
-        ):
-            installer.uninstall_mlflow(SimpleNamespace(get=lambda *args: None))
+    def test_active_uninstall_rejects_duplicate_cleanup(self):
+        # Arrange
+        session = MagicMock()
+        session.get.return_value = MlflowEntity(status="deleting")
+        cleanup = self.enterContext(patch.object(k8s, "delete_installation_resources"))
+        # Act
+        with self.assertRaises(ConflictError) as error:
+            installer.uninstall_mlflow(session)
+        # Assert
+        self.assertIn("already in progress", str(error.exception))
+        cleanup.assert_not_called()
 
-        delete_resources.assert_called_once_with(
-            namespace="legacy-mlflow", deployment_name="mlflow", service_name="mlflow-service",
-        )
+    def test_uninstall_removes_only_installed_resources(self):
+        for namespace, status in [("triton-control", "ready"), ("legacy-mlflow", "ready"), ("test", "deleting")]:
+            with self.subTest(namespace=namespace):
+                # Arrange
+                session = MagicMock()
+                entity = MlflowEntity(
+                    namespace=namespace, deployment_name="mlflow", service_name="mlflow-service", image="fixture",
+                    status=status, last_transition_at=datetime.utcnow() - timedelta(minutes=6),
+                )
+                session.get.return_value = entity
+                with patch.object(k8s, "delete_installation_resources", return_value="Deployment/mlflow") as cleanup:
+                    # Act
+                    result = installer.uninstall_mlflow(session)
+                # Assert
+                cleanup.assert_called_once_with(
+                    namespace=namespace, deployment_name="mlflow", service_name="mlflow-service",
+                )
+                session.delete.assert_called_once_with(entity)
+                self.assertEqual(result.status, "deleted")
 
     def test_Manifests_DockerConfigProvided_AddsImagePullSecret(self) -> None:
         dockerconfigjson = '{"auths":{"registry.example":{"auth":"token"}}}'

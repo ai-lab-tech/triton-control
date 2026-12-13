@@ -11,7 +11,7 @@ import {
   inject,
   signal,
 } from "@angular/core";
-import { DatePipe, JsonPipe, NgTemplateOutlet } from "@angular/common";
+import { DatePipe, DecimalPipe, JsonPipe, NgTemplateOutlet } from "@angular/common";
 import { FormsModule } from "@angular/forms";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
@@ -41,6 +41,7 @@ import { TaskWorkspaceOptionsComponent } from "../handoffs/task-workspace-option
     ClipboardModule,
     PublishDestinationsComponent,
     DatePipe,
+    DecimalPipe,
     JsonPipe,
     NgTemplateOutlet,
     FormsModule,

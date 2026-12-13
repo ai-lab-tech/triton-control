@@ -246,6 +246,15 @@
   grid-column: 1 / -1;
 }
 
+.registry-help {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  color: var(--ink-700);
+  font-size: 0.875rem;
+}
+
 .workspace-options {
   gap: 0;
   border: 1px solid #e2e8f0;
@@ -442,13 +451,13 @@
   color: #cbd5e1;
 }
 
-.frame-loading .deployment-spinner {
+.workspace-spinner {
   width: 2.4rem;
   height: 2.4rem;
   border-radius: 999px;
   border: 3px solid rgba(20, 184, 166, 0.2);
   border-top-color: #14b8a6;
-  animation: deployment-progress-spin 0.9s linear infinite;
+  animation: workspaces-spin 0.9s linear infinite;
 }
 
 .frame-loading-text {
@@ -456,9 +465,9 @@
   color: #94a3b8;
 }
 
-@keyframes deployment-progress-spin {
-  to {
-    transform: rotate(360deg);
+@media (prefers-reduced-motion: reduce) {
+  .workspace-spinner {
+    animation: none;
   }
 }
 
@@ -493,8 +502,18 @@
   font-weight: 800;
 }
 
+.placeholder-status {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.frame-placeholder summary {
+  cursor: pointer;
+}
+
 .placeholder-copy {
   max-width: 28rem;
+  overflow-wrap: anywhere;
   color: #94a3b8;
   font-size: 0.9rem;
 }

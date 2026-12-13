@@ -12,8 +12,10 @@ import { Component, DestroyRef, inject, signal } from "@angular/core";
 import { DOCUMENT, DatePipe, DecimalPipe, NgTemplateOutlet } from "@angular/common";
 import { FormsModule } from "@angular/forms";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
+import { MatTooltipModule } from "@angular/material/tooltip";
 import { MatButtonModule } from "@angular/material/button";
 import { MatFormFieldModule } from "@angular/material/form-field";
+import { MatProgressSpinnerModule } from "@angular/material/progress-spinner";
 import { MatInputModule } from "@angular/material/input";
 import { MatSelectModule } from "@angular/material/select";
 import { combineLatest, distinctUntilChanged, firstValueFrom, forkJoin, map, of } from "rxjs";
@@ -36,7 +38,10 @@ import {
 } from "./handoffs-api.service";
 import { TaskWorkspaceOptionsComponent } from "./task-workspace-options.component";
 
+import { HandoffSourceCheck } from "./handoff-source-check.service";
+
 @Component({
+  providers: [HandoffSourceCheck],
   selector: "app-handoff-page",
   standalone: true,
   imports: [
@@ -46,7 +51,9 @@ import { TaskWorkspaceOptionsComponent } from "./task-workspace-options.componen
     DecimalPipe,
     NgTemplateOutlet,
     MatButtonModule,
+    MatTooltipModule,
     MatFormFieldModule,
+    MatProgressSpinnerModule,
     MatInputModule,
     MatSelectModule,
     TaskWorkspaceOptionsComponent,
@@ -60,6 +67,7 @@ export class HandoffPageComponent {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly document = inject(DOCUMENT);
+  readonly isAdmin = inject(AuthStore).isAdmin;
   readonly canSubmit = inject(AuthStore).canWriteInstances;
   readonly waitingForTestData = waitingForTestData;
   readonly profiles = signal<SourceProfile[]>([]);
@@ -74,7 +82,10 @@ export class HandoffPageComponent {
       (!this.engineerReview && (!this.baselinePath.trim() || !this.criteria.trim()))
     );
   }
-  readonly requireS3Versioning = signal(true);
+  private readonly verification = inject(HandoffSourceCheck);
+  readonly checkState = this.verification.checkState;
+  readonly checkError = this.verification.checkError;
+  readonly requireS3Versioning = this.verification.requireS3Versioning;
   readonly receipt = signal<HandoffReceipt | null>(null);
   readonly busy = signal(false);
   readonly error = signal("");
@@ -158,6 +169,7 @@ export class HandoffPageComponent {
           this.expectedBehavior = this.criteria = this.previousHandoffId = "";
           this.profileId = this.datasetProfileId = this.baselineProfileId = null;
           this.sourceKind = "s3";
+          this.checkSource();
           this.revision = "1";
           this.openHelp.set(null);
           this.submissionId = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
@@ -222,6 +234,7 @@ export class HandoffPageComponent {
         this.criteria = this.engineerReview ? "" : (request.acceptance_criteria ?? "");
         this.revision = `revision-${this.submissionId}`;
       }
+      if (original) this.checkSource(0);
     } catch (error) {
       if (this.destroyed || generation !== this.draftGeneration) return;
       this.draftLoadFailed.set(true);
@@ -277,6 +290,7 @@ export class HandoffPageComponent {
 
   selectServingVersion(value: string): void {
     this.selectedVersion = value;
+    this.checkSource(0);
     this.title = value ? `Prepare ${value} from ${this.servingInstance?.name}`.slice(0, 200) : "";
     this.revision = value ? `revision-${this.submissionId}` : "";
   }
@@ -383,6 +397,64 @@ export class HandoffPageComponent {
       this.busy.set(false);
     }
   }
+  private sameSource(profileId: number, path: string) {
+    const previous = this.original()?.request;
+    return (
+      previous?.source.kind === this.sourceKind &&
+      previous.source.profile_id === profileId &&
+      previous.source.path === path
+    );
+  }
+
+  private repositoryModel(profileId: number, path: string) {
+    const previous = this.original()?.request;
+    const sameSource = this.sameSource(profileId, path);
+    const [name, version] = this.selectedVersion.split(":");
+    const model = this.servingInstance
+      ? { name, versions: [version] }
+      : sameSource && previous?.source.kind === "s3_repository"
+        ? previous.source.model
+        : undefined;
+    return model;
+  }
+
+  get selectedProfile() {
+    const id = this.capture()?.result.profile_id ?? this.profileId;
+    return this.profiles().find((profile) => profile.id === id);
+  }
+
+  get sourceBlocked() {
+    return ["checking", "blocked", "error"].includes(this.checkState());
+  }
+
+  private modelSource(profileId: number, path: string): HandoffRequest["source"] {
+    const original = this.original();
+    const previous = original?.request;
+    const model = this.repositoryModel(profileId, path);
+    return this.sourceKind === "s3_repository"
+      ? { kind: "s3_repository", profile_id: profileId, path, ...(model ? { model } : {}) }
+      : this.objectInput(
+          path,
+          profileId,
+          previous?.source.kind === "s3" ? previous.source : null,
+          original && "version_id" in original.source ? original.source : null,
+        );
+  }
+
+  checkSource(delay = 600) {
+    const path = this.sourcePath?.trim();
+    const profileId = this.profileId;
+    const source =
+      path &&
+      profileId &&
+      !this.editingEvaluation &&
+      !this.capture() &&
+      (!this.servingInstance || this.selectedVersion)
+        ? this.modelSource(profileId, path)
+        : null;
+    this.verification.check(source, delay);
+  }
+
   newSubmission(): void {
     ++this.captureGeneration;
     clearTimeout(this.captureTimer);
@@ -390,10 +462,12 @@ export class HandoffPageComponent {
     if (this.servingInstance) this.revision = `revision-${this.submissionId}`;
     this.capture.set(null);
     this.error.set("");
+    this.checkSource();
   }
   async submit() {
     if (
       this.busy() ||
+      this.sourceBlocked ||
       !this.canSubmit() ||
       (this.originalId && !this.original()) ||
       this.capture() !== null ||
@@ -409,25 +483,8 @@ export class HandoffPageComponent {
     const previous = original?.request;
     const profileId = this.profileId;
     const path = this.sourcePath.trim();
-    const sameSource =
-      previous?.source.kind === this.sourceKind &&
-      previous.source.profile_id === profileId &&
-      previous.source.path === path;
-    const [name, version] = this.selectedVersion.split(":");
-    const model = this.servingInstance
-      ? { name, versions: [version] }
-      : sameSource && previous?.source.kind === "s3_repository"
-        ? previous.source.model
-        : undefined;
-    const source: HandoffRequest["source"] =
-      this.sourceKind === "s3_repository"
-        ? { kind: "s3_repository", profile_id: profileId, path, ...(model ? { model } : {}) }
-        : this.objectInput(
-            path,
-            profileId,
-            previous?.source.kind === "s3" ? previous.source : null,
-            original && "version_id" in original.source ? original.source : null,
-          );
+    const sameSource = this.sameSource(profileId, path);
+    const source = this.modelSource(profileId, path);
     const draft: HandoffRequest = {
       schema_version: 1,
       origin:
@@ -436,7 +493,7 @@ export class HandoffPageComponent {
           : {
               installation_id: previous?.origin.installation_id ?? this.document.location.origin,
               record_id: this.servingInstance
-                ? `instance:${this.servingInstance.id}:${name}`
+                ? `instance:${this.servingInstance.id}:${source.kind === "s3_repository" ? source.model?.name : ""}`
                 : `s3-profile:${profileId}:${bytesToHex(sha256(new TextEncoder().encode(path)))}`,
             },
       previous_handoff_id: original?.id ?? (this.previousHandoffId.trim() || null),
