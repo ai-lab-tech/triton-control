@@ -26,7 +26,7 @@ from app.services.serving_metadata import load_metadata
 from app.services.validation import check_release_binding, check_report, document_digest
 
 RELEASE = re.compile(r"release-[a-z0-9-]+[.][a-z0-9-]+[.]json")
-KEY = TypeAdapter(Key)
+KEY: TypeAdapter[Key] = TypeAdapter(Key)
 
 
 @dataclass(frozen=True)
