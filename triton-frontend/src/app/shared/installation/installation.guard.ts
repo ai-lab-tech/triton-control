@@ -8,6 +8,8 @@ export const installationGuard: CanActivateChildFn = async (route) => {
   if (route.routeConfig?.path === "installation-restricted") return true;
   const loaded = await installation.load();
   const required = route.data["capability"] as string | undefined;
+  if (route.data["productionOnly"] && installation.snapshot()?.mode !== "production")
+    return router.createUrlTree(["/installation-restricted"]);
   if (loaded && (!required || installation.allows(required))) return true;
   return router.createUrlTree(["/installation-restricted"], {
     queryParams: { reason: loaded ? "production-policy" : "policy-unavailable" },

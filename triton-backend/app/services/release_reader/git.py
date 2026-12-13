@@ -98,6 +98,11 @@ class GitSnapshot:
             raise BadGatewayError("Could not read the configured Git source")
         return stdout
 
+    def releases(self) -> list[str]:
+        names = self._run("ls-tree", "-r", "--name-only", "-z", self.commit)
+        return [name.decode("ascii") for name in names.split(b"\0")
+                if re.fullmatch(rb"(?:[a-zA-Z0-9._-]+/)*release-[a-z0-9-]+[.][a-z0-9-]+[.]json", name)]
+
     def read(self, path: str) -> MetadataObject:
         entry = self._run("ls-tree", "-z", self.commit, "--", path)
         if not entry:

@@ -72,6 +72,12 @@ export const APP_ROUTES: Routes = [
         data: { capability: "development_jobs" },
         component: HandoffPageComponent,
       },
+      {
+        path: "models",
+        data: { productionOnly: true },
+        loadComponent: () =>
+          import("./pages/models/models.component").then((m) => m.ModelsComponent),
+      },
       { path: "instances", component: InstancesPageComponent },
       {
         path: "workspaces",

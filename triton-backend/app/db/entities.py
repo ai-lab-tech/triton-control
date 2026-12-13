@@ -733,6 +733,25 @@ class ReleaseSourceEventEntity(SQLModel, table=True):
     document: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))
 
 
+class ImportBindingEntity(SQLModel, table=True):
+    """Production-only read grant. Never used by a publisher or workload."""
+    __tablename__ = "import_bindings"
+    target: str = Field(primary_key=True)
+    name: str = Field(primary_key=True)
+    scope: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))
+    secret_enc: str = Field(repr=False)
+    revision: int = 1
+
+
+class CatalogReleaseEntity(SQLModel, table=True):
+    __tablename__ = "catalog_releases"
+    target: str = Field(primary_key=True)
+    digest: str = Field(primary_key=True)
+    actor_id: int
+    imported_at: datetime = Field(default_factory=datetime.utcnow)
+    snapshot: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))
+
+
 class LocalBindingPolicyEntity(SQLModel, table=True):
     """Versioned local allowlist; never contains credential values."""
 
