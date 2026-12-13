@@ -48,6 +48,7 @@ export interface QueueEntry {
     read_validation: boolean;
     submit_validation: boolean;
     open_workspace: boolean;
+    workspace_blocked_reason?: string | null;
   };
 }
 interface CapturedFile {
@@ -61,6 +62,7 @@ export interface Overview extends QueueEntry {
     dataset: CapturedFile | null;
     baseline: CapturedFile | null;
     acceptance_criteria: string | null;
+    invalid_criteria?: boolean;
     manual_review: boolean;
     identical_files: boolean;
     test_inputs_provided: boolean;

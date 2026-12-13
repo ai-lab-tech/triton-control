@@ -327,6 +327,13 @@
                 }}
               </dd>
             </dl>
+            @if (inputs.invalid_criteria) {
+              <p class="blockers" role="status">
+                <strong>Invalid acceptance criteria.</strong> Automated validation requires a
+                measurable criterion such as <code>accuracy &gt;= 0.95</code>. Ask the submitter to
+                update the test data.
+              </p>
+            }
             @if (inputs.identical_files) {
               <p class="blockers" role="status">
                 <strong>Identical test files.</strong> The test dataset and expected results have
@@ -632,7 +639,10 @@
             @if (!item.actions.open_workspace) {
               <p id="workspace-blocked-reason" class="blocked-hint" role="status">
                 <strong>Workspace access restricted</strong>
-                {{ workspaceBlockedReason(item) }}
+                {{
+                  item.actions.workspace_blocked_reason ||
+                    "Workspace access is unavailable for this account."
+                }}
               </p>
             }
           }

@@ -220,19 +220,6 @@ export class PreparationDetailComponent {
         void this.load();
       });
   }
-  workspaceBlockedReason(item: Overview): string {
-    if (item.task.blocked_reasons.includes("assignee_ineligible"))
-      return "The assigned engineer no longer has team access. Restore access or reassign this task.";
-    if (
-      item.task.blocked_reasons.some((reason) => reason.startsWith("missing_input:")) &&
-      !item.source.snapshot_id
-    )
-      return "Provide the required inputs listed under Input readiness before opening the workspace.";
-    return item.assignee_name
-      ? `This task is assigned to ${item.assignee_name}. Only the assigned engineer can open this workspace.`
-      : "An eligible engineer must claim this task before opening the workspace.";
-  }
-
   label(value: string): string {
     if (value === "claimed") return "Assigned";
     if (value.startsWith("missing_input:")) {

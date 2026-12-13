@@ -14661,6 +14661,10 @@
             ],
             "title": "Acceptance Criteria"
           },
+          "invalid_criteria": {
+            "type": "boolean",
+            "title": "Invalid Criteria"
+          },
           "manual_review": {
             "type": "boolean",
             "title": "Manual Review"
@@ -14680,6 +14684,7 @@
           "dataset",
           "baseline",
           "acceptance_criteria",
+          "invalid_criteria",
           "manual_review",
           "identical_files",
           "test_inputs_provided"
@@ -19807,6 +19812,17 @@
             "type": "boolean",
             "title": "Open Workspace",
             "default": false
+          },
+          "workspace_blocked_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Blocked Reason"
           }
         },
         "type": "object",

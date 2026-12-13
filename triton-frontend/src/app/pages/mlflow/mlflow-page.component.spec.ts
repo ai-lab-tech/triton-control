@@ -445,6 +445,31 @@ describe("MlflowPageComponent", () => {
     expect(fixture.nativeElement.textContent).not.toContain("Uninstalling MLflow…");
   }));
 
+  it("refreshes failed removal even while an earlier status request is pending", async () => {
+    // Arrange
+    isAdmin.and.returnValue(true);
+    spyOn(window, "confirm").and.returnValue(true);
+    const component = TestBed.createComponent(MlflowPageComponent).componentInstance;
+    const ready = { ...creatingStatus, status: "ready", ready: true };
+    await flushMicrotasks();
+    http.expectOne("/api/mlflow").flush(ready);
+    await flushMicrotasks();
+    const earlier = component.load(true);
+    await flushMicrotasks();
+    const stale = http.expectOne("/api/mlflow");
+    // Act
+    const pending = component.uninstall();
+    http.expectOne("/api/mlflow").flush(null, { status: 502, statusText: "Bad Gateway" });
+    await flushMicrotasks();
+    http.expectOne("/api/mlflow").flush({ ...creatingStatus, status: "delete_failed" });
+    await pending;
+    stale.flush(ready);
+    await earlier;
+    // Assert
+    expect(component.status()?.status).toBe("delete_failed");
+    expect(component.frameUrl()).toBeNull();
+  });
+
   it("refreshes the saved failure after an unsuccessful uninstall", async () => {
     // Arrange
     isAdmin.and.returnValue(true);

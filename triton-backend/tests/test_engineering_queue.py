@@ -29,6 +29,24 @@ class EngineeringQueueTests(PreparationFixture, unittest.TestCase):
         app.dependency_overrides[get_claims] = lambda: claims
         return self.enterContext(TestClient(app))
 
+    def test_workspace_reason_for_an_admin_viewing_another_engineers_task(self):
+        # Arrange
+        task = self.claim(self.create())
+        # Act
+        actions = engineering_queue.overview(self.session, self.admin, task.id).actions
+        # Assert
+        self.assertFalse(actions.open_workspace)
+        self.assertIn("assigned to User 2", actions.workspace_blocked_reason or "")
+
+    def test_assignee_sees_missing_input_reason(self):
+        # Arrange
+        task = self.claim(self.create(["license_review"]))
+        # Act
+        actions = engineering_queue.overview(self.session, self.engineer, task.id).actions
+        # Assert
+        self.assertFalse(actions.open_workspace)
+        self.assertIn("required inputs", actions.workspace_blocked_reason or "")
+
     def test_queue_exposes_current_names_and_incomplete_task_claim(self):
         task = self.create(["test_data"])
         response = self.client(self.engineer).get("/api/preparation-tasks/queue")
@@ -161,6 +179,17 @@ class EngineeringQueueTests(PreparationFixture, unittest.TestCase):
 
 
 class HandoffOverviewTests(HandoffFixture, unittest.TestCase):
+    def test_flags_legacy_free_text_criteria(self):
+        # Arrange
+        self.allow_untested_handoffs()
+        receipt = self.submit(self.request(acceptance_criteria="looks fine"))
+        # Act
+        inputs = engineering_queue.overview(self.session, self.engineer, receipt.task.id).handoff_inputs
+        # Assert
+        assert inputs is not None
+        self.assertTrue(inputs.invalid_criteria)
+        self.assertEqual(inputs.acceptance_criteria, "looks fine")
+
     def test_identical_contents_are_detected_across_different_paths(self):
         # Arrange
         receipt = self.submit(self.request(
@@ -173,6 +202,7 @@ class HandoffOverviewTests(HandoffFixture, unittest.TestCase):
         # Assert
         inputs = result.handoff_inputs
         assert inputs and inputs.dataset and inputs.baseline
+        self.assertFalse(inputs.invalid_criteria)
         self.assertTrue(inputs.identical_files)
         self.assertTrue(inputs.test_inputs_provided)
         self.assertEqual(inputs.dataset.model_dump(), {"path": "input.json", "size": 5})
@@ -195,6 +225,7 @@ class HandoffOverviewTests(HandoffFixture, unittest.TestCase):
         inputs = result.handoff_inputs
         assert inputs and inputs.dataset
         self.assertEqual(inputs.dataset.path, "prompts")
+        self.assertFalse(inputs.invalid_criteria)
         self.assertTrue(inputs.manual_review)
         self.assertTrue(inputs.test_inputs_provided)
         self.assertFalse(inputs.identical_files)

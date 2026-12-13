@@ -309,6 +309,26 @@ describe("Engineering preparation workflow", () => {
     expect(validation?.getAttribute("data-status")).toBe("Pending");
   });
 
+  it("warns about invalid saved criteria while preserving the original text", async () => {
+    // Arrange
+    const fixture = TestBed.createComponent(PreparationDetailComponent);
+    await finishDetailLoad({
+      ...entry,
+      handoff_inputs: {
+        ...verifiedInputs,
+        acceptance_criteria: "looks fine",
+        invalid_criteria: true,
+      },
+    });
+    // Act
+    fixture.detectChanges();
+    // Assert
+    const page: HTMLElement = fixture.nativeElement;
+    expect(page.textContent).toContain("looks fine");
+    expect(page.textContent).toContain("Invalid acceptance criteria");
+    expect(page.textContent).toContain("accuracy >= 0.95");
+  });
+
   it("explains assignment restrictions when the workspace has its inputs", async () => {
     // Arrange
     const fixture = TestBed.createComponent(PreparationDetailComponent);
@@ -324,7 +344,13 @@ describe("Engineering preparation workflow", () => {
         missing_inputs: [],
         blocked_reasons: [],
       },
-      actions: { ...entry.actions, claim: false, release: true },
+      actions: {
+        ...entry.actions,
+        claim: false,
+        release: true,
+        workspace_blocked_reason:
+          "This task is assigned to Alex. Only the assigned engineer can open this workspace.",
+      },
     });
     // Act
     fixture.detectChanges();
@@ -670,6 +696,7 @@ describe("Engineering preparation workflow", () => {
         ...entry.actions,
         claim: false,
         release: true,
+        workspace_blocked_reason: "Provide the required inputs before opening the workspace.",
         request_information: true,
         read_validation: true,
         submit_validation: true,

@@ -24,6 +24,7 @@ class TaskActions(BaseModel):
     read_validation: bool = False
     submit_validation: bool = False
     open_workspace: bool = False
+    workspace_blocked_reason: str | None = None
 
 class QueueEntry(BaseModel):
     task: TaskDTO
@@ -69,6 +70,7 @@ class HandoffInputs(BaseModel):
     dataset: CapturedFile | None
     baseline: CapturedFile | None
     acceptance_criteria: str | None
+    invalid_criteria: bool
     manual_review: bool
     identical_files: bool
     test_inputs_provided: bool

@@ -13,26 +13,45 @@ from app.repositories import experiment_snapshots, handoffs, task_workspaces, us
 from app.repositories import preparation as tasks
 from app.schemas.handoffs import ResolvedInput, ResolvedRepository
 from app.schemas.lineage import InventoryV1
+from app.schemas.preparation import TaskDTO
 from app.schemas.task_workspaces import SnapshotFile, WorkspaceInput, WorkspaceInputs
 from app.services import handoff_sources, preparation
 from app.services.lineage import inventory_digest
 from app.services.preparation_settings import effective
 
 
+def workspace_denial(
+    task: TaskDTO, *, assigned: bool, has_snapshot: bool,
+    assignee_name: str | None = None, admin_recovery: bool = False,
+) -> ConflictError | ForbiddenError | None:
+    """Apply the same opening rules to queue actions and workspace requests."""
+    if task.state == "cancelled":
+        return ConflictError("Cancelled tasks cannot open a workspace")
+    if not admin_recovery and not assigned:
+        if "assignee_ineligible" in task.blocked_reasons:
+            return ForbiddenError(
+                "The assigned engineer no longer has team access. Restore access or reassign this task."
+            )
+        if task.assignee_user_id is None:
+            return ForbiddenError("An eligible engineer must claim this task before opening the workspace.")
+        assignment = f"This task is assigned to {assignee_name}. " if assignee_name else ""
+        return ForbiddenError(assignment + "Only the assigned engineer can open this workspace.")
+    if task.has_blocking_inputs and not has_snapshot:
+        return ConflictError("Provide the required inputs listed under Input readiness before opening the workspace.")
+    return None
+
+
 def authorize(session: Session, claims: dict[str, Any], task_id: UUID, *, recovery: bool = False,
               lock: bool = False) -> int:
     actor, admin, eligible = preparation.authorize_task_access(session, claims, task_id, lock=lock)
-    task = tasks.get(session, task_id)
-    if task.state == "cancelled":
-        raise ConflictError("Cancelled tasks cannot open a workspace")
-    if recovery:
-        if not admin:
-            raise ForbiddenError("Admin recovery requires a current administrator")
-    elif not (eligible and task.assignee_user_id == actor):
-        raise ForbiddenError("Only the current eligible assignee may open this task workspace")
+    if recovery and not admin:
+        raise ForbiddenError("Admin recovery requires a current administrator")
+    task = preparation.get_task(session, claims, task_id)
     snapshot = experiment_snapshots.find(session, task.source_snapshot_id) if task.source_snapshot_id else None
-    if preparation.get_task(session, claims, task_id).has_blocking_inputs and snapshot is None:
-        raise ConflictError("Resolve the outstanding task inputs before opening a workspace")
+    denial = workspace_denial(task, assigned=eligible and task.assignee_user_id == actor,
+                              has_snapshot=snapshot is not None, admin_recovery=recovery)
+    if denial:
+        raise denial
     return actor
 
 

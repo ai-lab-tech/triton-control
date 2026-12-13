@@ -20,9 +20,9 @@ from app.schemas.engineering_queue import (
     TaskOverview,
     TaskSource,
 )
-from app.schemas.handoffs import MANUAL_REVIEW, missing_evaluation_inputs
+from app.schemas.handoffs import MANUAL_REVIEW, missing_evaluation_inputs, passing_criterion
 from app.schemas.preparation import TaskDTO
-from app.services import preparation
+from app.services import preparation, task_workspace_access
 from app.services.handoffs import evaluation_signature
 from app.services.preparation_settings import effective
 
@@ -52,11 +52,14 @@ def _entries(session: Session, claims: dict[str, Any], rows: list[TaskDTO],
         assigned = member and task.assignee_user_id == actor
         mutable = task.state != "cancelled" and role in {"admin", "member"}
         team = teams.get(task.assigned_team_id)
+        assignee = users.get(task.assignee_user_id, str(task.assignee_user_id)) if task.assignee_user_id else None
+        denial = task_workspace_access.workspace_denial(
+            task, assigned=assigned, has_snapshot=snapshot is not None, assignee_name=assignee,
+        )
         result.append(QueueEntry(
             task=task, source=source, team_name=team.name if team else str(task.assigned_team_id),
             submitter_name=users.get(task.submitter_user_id, str(task.submitter_user_id)),
-            assignee_name=(users.get(task.assignee_user_id, str(task.assignee_user_id))
-                           if task.assignee_user_id else None),
+            assignee_name=assignee,
             actions=TaskActions(claim=mutable and member and task.assignee_user_id is None
                                 and not (handoff and
                                          preparation.REQUIRED_EVALUATION_BLOCKERS.intersection(task.blocked_reasons)),
@@ -67,8 +70,8 @@ def _entries(session: Session, claims: dict[str, Any], rows: list[TaskDTO],
                                 read_validation=admin or assigned,
                                 submit_validation=(admin and task.state not in {"cancelled", "awaiting_information"}
                                                    or assigned and task.state == "claimed"),
-                                open_workspace=(mutable and assigned
-                                                and (snapshot is not None or not task.has_blocking_inputs))),
+                                open_workspace=denial is None,
+                                workspace_blocked_reason=denial.detail if denial else None),
         ))
     return result
 
@@ -89,6 +92,7 @@ def _handoff_inputs(payload: dict[str, Any]) -> HandoffInputs:
         dataset=CapturedFile.model_validate(dataset["file"]) if dataset else None,
         baseline=CapturedFile.model_validate(baseline["file"]) if baseline else None,
         acceptance_criteria=criteria,
+        invalid_criteria=criteria is not None and passing_criterion(criteria) is None,
         manual_review=criteria == MANUAL_REVIEW,
         identical_files=bool(dataset and baseline and dataset["file"]["digest"] == baseline["file"]["digest"]),
         test_inputs_provided=not missing_evaluation_inputs(dataset, baseline, criteria),

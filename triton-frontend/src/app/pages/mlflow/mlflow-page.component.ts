@@ -92,7 +92,7 @@ export class MlflowPageComponent implements OnDestroy {
   readonly messageTone = signal<"info" | "success" | "error">("info");
   readonly connectionInterrupted = signal(false);
   private statusEpoch = 0;
-  private statusRequestPending = false;
+  private pendingStatusEpoch: number | null = null;
   private reloadNonce = 0;
 
   constructor() {
@@ -119,9 +119,9 @@ export class MlflowPageComponent implements OnDestroy {
   }
 
   async load(silent = false): Promise<void> {
-    if (this.statusRequestPending) return;
     const epoch = this.statusEpoch;
-    this.statusRequestPending = true;
+    if (this.pendingStatusEpoch === epoch || this.uninstalling()) return;
+    this.pendingStatusEpoch = epoch;
     if (!silent) {
       this.loading.set(true);
     }
@@ -151,7 +151,7 @@ export class MlflowPageComponent implements OnDestroy {
         this.setMessage(mapApiErrorMessage(error, "Failed to load MLflow status."), "error");
       }
     } finally {
-      this.statusRequestPending = false;
+      if (this.pendingStatusEpoch === epoch) this.pendingStatusEpoch = null;
       if (!silent) {
         this.loading.set(false);
       }
