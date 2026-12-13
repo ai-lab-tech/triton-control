@@ -228,6 +228,17 @@ class ValidationTests(unittest.TestCase):
         pod = {"spec": {"containers": [{"resources": {"limits": {"nvidia.com/gpu": "2"}}}]},
                "status": {"phase": "Pending", "conditions": [{"type": "PodScheduled", "status": "False",
                           "reason": "Unschedulable", "message": "1 Insufficient nvidia.com/gpu"}]}}
+        with patch.object(self.core.list_namespaced_pod.return_value, "items", []):
+            self.core.list_namespaced_event.return_value.items = [NS(
+                reason="FailedCreate", series=None, last_timestamp=1,
+                message="exceeded quota: team, limited: requests.nvidia.com/gpu=1",
+            )]
+            outcome = execution.reconcile(row, Mock(), self.core, batch)
+            self.assertEqual(outcome.state, "pending")
+            self.assertIn("GPU quota", outcome.message)
+            self.core.list_namespaced_event.assert_called_once_with(
+                "isolated", field_selector=f"involvedObject.uid={self.job.metadata.uid}", _request_timeout=5,
+            )
         self.core.api_client.sanitize_for_serialization.return_value = pod
         outcome = execution.reconcile(row, Mock(), self.core, batch)
         self.assertEqual(outcome.state, "pending")

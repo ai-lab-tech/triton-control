@@ -362,6 +362,11 @@ class DeploymentAdapter:
                                            "deployment_uid": deployment["metadata"]["uid"]})
         message = "Resources created; waiting for configured serving readiness"
         if deployment and gpu_capacity.requested_gpus(deployment["spec"]["template"]["spec"]):
+            # The Deployment mirrors its ReplicaSet's FailedCreate condition even without a pod.
+            if any(c.get("type") == "ReplicaFailure" and c.get("status") == "True"
+                   and c.get("reason") == "FailedCreate" and gpu_capacity.quota_exceeded(c.get("message") or "")
+                   for c in deployment.get("status", {}).get("conditions", [])):
+                message = gpu_capacity.QUOTA_WAIT
             for pod in provider.pods(intent.namespace, operation.id):
                 if waiting := gpu_capacity.waiting_message(pod):
                     message = waiting

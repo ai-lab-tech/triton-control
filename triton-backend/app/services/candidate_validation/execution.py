@@ -198,6 +198,8 @@ def reconcile(operation: OperationEntity, context: ExecutionContext, core: Any, 
             pods = core.list_namespaced_pod(
                 ns, label_selector=f"batch.kubernetes.io/controller-uid={job.metadata.uid}", _request_timeout=TIMEOUT,
             )
+            if not pods.items and gpu_capacity.quota_event(core, ns, job.metadata.uid):
+                return ReconcileResult(result=result, message=gpu_capacity.QUOTA_WAIT)
             for pod in pods.items:
                 if owned(pod.metadata, job.metadata.uid, "Job"):
                     message = gpu_capacity.waiting_message(core.api_client.sanitize_for_serialization(pod))

@@ -270,6 +270,21 @@ class DeploymentOperationTests(unittest.TestCase):
             self.provider.available = True
             self.assertEqual(self.step(result.operation_id).state, "succeeded")
 
+    def test_gpu_quota_before_first_pod_keeps_deployment_pending(self):
+        with patch.object(deploy, "api_client"), patch.object(deploy, "gpu_runtime_class_name", return_value=None):
+            result = self.submit(request=self.request.model_copy(update={"gpu_count": 2}))
+        self.step(result.operation_id)
+        deployment = next(r for r in self.provider.resources.values() if r["kind"] == "Deployment")
+        deployment["status"] = {"conditions": [{
+            "type": "ReplicaFailure", "status": "True", "reason": "FailedCreate",
+            "message": "pods forbidden: exceeded quota: team, limited: requests.nvidia.com/gpu=1",
+        }]}
+        outcome = self.step(result.operation_id)
+        self.assertEqual(outcome.state, "pending")
+        self.assertIn("GPU quota", outcome.message)
+        deployment["status"]["conditions"].clear()
+        self.assertNotIn("GPU quota", self.step(result.operation_id).message)
+
     def test_rejection_retry_and_readiness_deadline(self):
         result = self.submit()
         self.provider.reject = True

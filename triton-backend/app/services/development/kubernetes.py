@@ -206,7 +206,7 @@ def read_status(namespace: str, statefulset_name: str) -> tuple[str, str]:
     selector = f"app=code-server,workspace={statefulset_name}"
     api = api_client()
     try:
-        client.AppsV1Api(api).read_namespaced_stateful_set(
+        controller = client.AppsV1Api(api).read_namespaced_stateful_set(
             name=statefulset_name,
             namespace=namespace,
         )
@@ -214,11 +214,16 @@ def read_status(namespace: str, statefulset_name: str) -> tuple[str, str]:
         if exc.status == 404:
             return "missing", f"StatefulSet '{statefulset_name}' was not found in namespace '{namespace}'."
         raise
-    pods = client.CoreV1Api(api).list_namespaced_pod(
+    core = client.CoreV1Api(api)
+    pods = core.list_namespaced_pod(
         namespace=namespace,
         label_selector=selector,
     ).items
     if not pods:
+        uid = getattr(getattr(controller, "metadata", None), "uid", None)
+        if uid and gpu_capacity.requested_gpus(api.sanitize_for_serialization(controller.spec.template.spec)):
+            if gpu_capacity.quota_event(core, namespace, uid):
+                return "creating", gpu_capacity.QUOTA_WAIT
         return "creating", "Waiting for pod scheduling."
     messages = []
     ready_seen = False

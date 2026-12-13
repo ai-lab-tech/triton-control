@@ -12,6 +12,9 @@ metadata:
   labels:
     {{- include "triton-control.labels" . | nindent 4 }}
 rules:
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["list"]
   - apiGroups: ["metrics.k8s.io"]
     resources: ["pods"]
     verbs: ["list"]
