@@ -22,6 +22,9 @@ metadata:
   name: {{ $name }}
   namespace: {{ .Values.candidateValidation.namespace | quote }}
 rules:
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["list"]
   - apiGroups: ["batch"]
     resources: ["jobs"]
     verbs: ["get", "create", "patch", "delete"]

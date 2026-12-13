@@ -358,6 +358,12 @@
               }
               <div class="placeholder-status" role="status">
                 @switch (workspace.status) {
+                  @case ("creating") {
+                    <div class="placeholder-title">Workspace is starting</div>
+                    <div class="placeholder-copy">
+                      {{ workspace.status_message || "Waiting for the pod to become ready." }}
+                    </div>
+                  }
                   @case ("pulling_image") {
                     <div class="placeholder-title">Downloading workspace image</div>
                     <div class="placeholder-copy">
@@ -386,10 +392,7 @@
                     <div class="placeholder-title">Workspace blocked</div>
                     <div class="placeholder-copy">
                       {{ workspace.status_message }}
-                      <p>
-                        Resolve the input problem and reopen the task workspace from its handoff to
-                        retry.
-                      </p>
+                      <p>Reopen the task workspace from its handoff to retry.</p>
                     </div>
                   }
                   @case ("cleanup_only") {
@@ -407,7 +410,11 @@
                   }
                 }
               </div>
-              @if (workspace.status_message && (starting || state.pullFailed)) {
+              @if (
+                workspace.status !== "creating" &&
+                workspace.status_message &&
+                (starting || state.pullFailed)
+              ) {
                 <details class="placeholder-copy">
                   <summary>Technical details</summary>
                   <p>{{ workspace.status_message }}</p>

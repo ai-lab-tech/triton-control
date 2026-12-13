@@ -12,6 +12,7 @@ from kubernetes.client.rest import ApiException  # type: ignore[import-untyped]
 from kubernetes.utils.quantity import parse_quantity  # type: ignore[import-untyped]
 
 from app.exceptions import BadRequestError, ConflictError
+from app.services import gpu_capacity
 from app.services.deployment.hostname import validate_hostname_available
 from app.services.kubernetes_client import api_client
 
@@ -147,6 +148,8 @@ class DeploymentProvider:
             try:
                 actual = self.call(self.path(manifest), "POST", manifest)
             except ApiException as exc:
+                if manifest["kind"] == "Deployment" and gpu_capacity.capacity_rejection(exc):
+                    raise gpu_capacity.CapacityRejected() from exc
                 if exc.status != 409:
                     raise
                 actual = self.read(manifest)

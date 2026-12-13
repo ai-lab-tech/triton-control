@@ -152,8 +152,30 @@ describe("WorkspacesPageComponent", () => {
     expect(codeServersApi.listCodeServersApiDevelopmentGet).toHaveBeenCalled();
   });
 
+  for (const message of ["Waiting for a GPU.", "Waiting for GPU quota.", ""]) {
+    it(`shows the scheduling message during startup: ${message || "fallback"}`, async () => {
+      // Arrange
+      codeServersApi.listCodeServersApiDevelopmentGet.and.returnValue(
+        of([{ ...creatingWorkspace, status_message: message }]) as any,
+      );
+      const fixture = TestBed.createComponent(WorkspacesPageComponent);
+      // Act
+      await fixture.componentInstance.load();
+      fixture.detectChanges();
+      // Assert
+      const frame: HTMLElement = fixture.nativeElement.querySelector(".frame-placeholder");
+      expect(frame.querySelector(".placeholder-title")?.textContent).toContain(
+        "Workspace is starting",
+      );
+      expect(frame.querySelector(".placeholder-status")?.textContent).toContain(
+        message || "Waiting for the pod to become ready.",
+      );
+      expect(frame.querySelector(".workspace-spinner")).not.toBeNull();
+      expect(frame.querySelector("details")).toBeNull();
+    });
+  }
+
   for (const [status, title, detail, spinner] of [
-    ["creating", "Workspace is starting", "Waiting for the pod to become ready.", true],
     ["pulling_image", "Downloading workspace image", creatingWorkspace.image, true],
     ["starting_editor", "Workspace is starting", "Waiting for the editor to become ready.", true],
     ["image_pull_auth_failed", "Image pull failed", "Back up any work", false],

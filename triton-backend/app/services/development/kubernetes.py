@@ -17,6 +17,7 @@ from typing import Any, Literal
 
 from app.exceptions import BadGatewayError
 from app.schemas import CreateCodeServerRequest
+from app.services import gpu_capacity
 from app.services.development import deployment_access
 from app.services.development.mlflow_setup import setup_command as mlflow_setup_command
 from app.services.development.python_packages import (
@@ -127,11 +128,27 @@ def apply_code_server_resources(
             kind = manifest.get("kind", "Resource")
             name = meta.get("name", "unknown")
             _diag("create.apply.begin")
-            utils.create_from_dict(api, data=manifest, namespace=namespace, verbose=False, apply=True)
+            try:
+                utils.create_from_dict(api, data=manifest, namespace=namespace, verbose=False, apply=True)
+            except (ApiException, FailToCreateError) as error:
+                errors = error.api_exceptions if isinstance(error, FailToCreateError) else [error]
+                if kind == "StatefulSet" and any(gpu_capacity.capacity_rejection(e) for e in errors):
+                    # An apply may also update an existing workspace. Only a missing controller means no queue.
+                    from kubernetes import client
+
+                    try:
+                        client.AppsV1Api(api).read_namespaced_stateful_set(name, namespace, _request_timeout=5)
+                    except ApiException as lookup:
+                        if lookup.status == 404:
+                            raise gpu_capacity.CapacityRejected() from error
+                        raise
+                raise
             _diag("create.apply.success")
             applied.append(f"{kind}/{name}")
         _diag("create.success", resources_count=len(applied))
         return applied
+    except gpu_capacity.CapacityRejected:
+        raise
     except ConfigException as exc:
         _diag("create.failed.config")
         raise BadGatewayError("Kubernetes configuration could not be loaded") from exc
@@ -231,7 +248,7 @@ def read_status(namespace: str, statefulset_name: str) -> tuple[WorkspaceStatus,
     selector = f"app=code-server,workspace={statefulset_name}"
     api = api_client()
     try:
-        client.AppsV1Api(api).read_namespaced_stateful_set(
+        controller = client.AppsV1Api(api).read_namespaced_stateful_set(
             name=statefulset_name,
             namespace=namespace,
         )
@@ -245,6 +262,10 @@ def read_status(namespace: str, statefulset_name: str) -> tuple[WorkspaceStatus,
         label_selector=selector,
     ).items
     if not pods:
+        uid = getattr(getattr(controller, "metadata", None), "uid", None)
+        if uid and gpu_capacity.requested_gpus(api.sanitize_for_serialization(controller.spec.template.spec)):
+            if gpu_capacity.quota_event(core, namespace, uid):
+                return "creating", gpu_capacity.QUOTA_WAIT
         return "creating", "Waiting for pod scheduling."
     messages = []
     ready_seen = False
@@ -281,6 +302,9 @@ def read_status(namespace: str, statefulset_name: str) -> tuple[WorkspaceStatus,
             for c in conditions
         )
         ready_seen = ready_seen or ready
+        if phase == "Pending" and (waiting_gpu := gpu_capacity.waiting_message(api.sanitize_for_serialization(pod))):
+            messages.append(waiting_gpu)
+            continue
         editor = next(
             (container for container in getattr(pod.status, "container_statuses", None) or []
              if container.name == "code-server"),
