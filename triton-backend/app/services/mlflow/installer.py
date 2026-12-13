@@ -42,11 +42,12 @@ def get_mlflow_status(session: Session) -> MlflowStatusResponse:
             base_path=config.base_path(),
         )
 
-    ready, message = k8s.read_installation_readiness(entity.namespace, entity.deployment_name)
     status = (entity.status or "").strip() or "creating"
-    if status == "upgrading":
+    if status in {"upgrading", "deleting", "delete_failed"}:
         ready = False
         message = entity.status_message
+    else:
+        ready, message = k8s.read_installation_readiness(entity.namespace, entity.deployment_name)
     if status == "ready" and not ready:
         status = "creating"
     return MlflowStatusResponse(
@@ -133,12 +134,18 @@ def uninstall_mlflow(session: Session) -> MlflowDeleteResponse:
     entity.last_transition_at = datetime.utcnow()
     mlflow.save(session, entity)
 
-    message = k8s.delete_installation_resources(
-        namespace=namespace,
-        deployment_name=entity.deployment_name,
-        service_name=entity.service_name,
-    )
-
+    try:
+        message = k8s.delete_installation_resources(
+            namespace=namespace,
+            deployment_name=entity.deployment_name,
+            service_name=entity.service_name,
+        )
+    except Exception:
+        entity.status = "delete_failed"
+        entity.status_message = "MLflow removal failed. Check Kubernetes access and retry uninstall."
+        entity.last_transition_at = datetime.utcnow()
+        mlflow.save(session, entity)
+        raise
     mlflow.delete(session, entity)
     return MlflowDeleteResponse(status="deleted", message=message, namespace=namespace)
 

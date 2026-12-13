@@ -215,6 +215,23 @@ class MlflowTests(unittest.TestCase):
         self.assertEqual(saved[-1].status, "failed")
         delete.assert_called_once()
 
+    def test_uninstall_records_retryable_kubernetes_failure(self) -> None:
+        # Arrange
+        entity = MlflowEntity(namespace="test", deployment_name="tracking", service_name="tracking", image="test")
+        session = MagicMock()
+        self.enterContext(patch.object(installer.mlflow, "get", return_value=entity))
+        save = self.enterContext(patch.object(installer.mlflow, "save"))
+        self.enterContext(patch.object(k8s, "delete_installation_resources", side_effect=BadGatewayError("denied")))
+        # Act
+        with self.assertRaises(BadGatewayError) as error:
+            installer.uninstall_mlflow(session)
+        # Assert
+        self.assertIn("denied", str(error.exception))
+        save.assert_called_with(session, entity)
+        self.assertEqual(entity.status, "delete_failed")
+        self.assertIn("retry", entity.status_message)
+        session.delete.assert_not_called()
+
     def test_UninstallMlflow_ControlNamespace_DeletesResources(self) -> None:
         entity = SimpleNamespace(
             namespace="triton-control",

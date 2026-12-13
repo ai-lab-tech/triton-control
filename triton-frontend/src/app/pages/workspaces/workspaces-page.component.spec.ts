@@ -95,56 +95,50 @@ describe("WorkspacesPageComponent", () => {
     }).compileComponents();
   });
 
-  it("shows registry settings when credentials are saved or required for the image", fakeAsync(() => {
-    const fixture = TestBed.createComponent(WorkspacesPageComponent);
-    const component = fixture.componentInstance;
-    const page: HTMLElement = fixture.nativeElement;
-    flushMicrotasks();
-    fixture.detectChanges();
-    tick(350);
-    expect(checkImageAccess).not.toHaveBeenCalled();
-    expect(page.querySelector(".registry-help")).toBeNull();
-
-    TestBed.inject(AuthStore).setAuthenticatedUser({ name: "admin", role: "admin" });
-    TestBed.inject(InstallationService).snapshot.set({
-      mode: "development",
-      explanation: "Development",
-      capabilities: { trust_admin: true },
-    });
-    fixture.detectChanges();
-    tick(350);
-    fixture.detectChanges();
-    expect(checkImageAccess).toHaveBeenCalledOnceWith(component.image());
-    expect(page.querySelector(".registry-help")?.textContent).toContain(
-      "Pull credentials required for nvcr.io.",
-    );
-    expect(page.querySelector(".registry-help a")?.getAttribute("href")).toBe(
-      "/settings?tab=registries",
-    );
-
-    for (const [image, access] of [
-      ["nvcr.io/nvidia/tritonserver:public", "anonymous"],
-      ["nvcr.io/nvidia/tritonserver:missing", "unknown"],
-    ]) {
+  for (const [admin, image, access, notice, probe] of [
+    [false, "nvcr.io/model", "credentials_required", "", false],
+    [true, "nvcr.io/model", "credentials_required", "Pull credentials required for nvcr.io.", true],
+    [true, "nvcr.io/model", "anonymous", "", true],
+    [true, "nvcr.io/model", "unknown", "", true],
+    [
+      true,
+      "registry.example.com/model",
+      "unknown",
+      "Pull credentials saved for registry.example.com.",
+      false,
+    ],
+  ] as const) {
+    it(`checks registry guidance for ${image} with ${access} and admin=${admin}`, fakeAsync(() => {
+      // Arrange
+      if (admin) {
+        TestBed.inject(AuthStore).setAuthenticatedUser({ name: "admin", role: "admin" });
+        TestBed.inject(InstallationService).snapshot.set({
+          mode: "development",
+          explanation: "Development",
+          capabilities: { trust_admin: true },
+        });
+      }
       checkImageAccess.and.returnValue(of(access));
-      component.image.set(image);
+      const fixture = TestBed.createComponent(WorkspacesPageComponent);
+      const page: HTMLElement = fixture.nativeElement;
+      // Act
+      fixture.componentInstance.image.set(image);
+      flushMicrotasks();
       fixture.detectChanges();
-      expect(page.querySelector(".registry-help")).toBeNull();
       tick(350);
       fixture.detectChanges();
-      expect(page.querySelector(".registry-help")).toBeNull();
-    }
-    checkImageAccess.calls.reset();
-    component.image.set("registry.example.com/nvidia/tritonserver:26.06-py3");
-    fixture.detectChanges();
-    tick(350);
-    expect(checkImageAccess).not.toHaveBeenCalled();
-    expect(page.querySelector(".registry-help")?.textContent).toContain(
-      "Pull credentials saved for registry.example.com.",
-    );
-    expect(getRegistryStatus).toHaveBeenCalledTimes(1);
-    fixture.destroy();
-  }));
+      // Assert
+      expect(getRegistryStatus).toHaveBeenCalledTimes(admin ? 1 : 0);
+      if (probe) expect(checkImageAccess).toHaveBeenCalledOnceWith(image);
+      else expect(checkImageAccess).not.toHaveBeenCalled();
+      if (notice) {
+        expect(page.querySelector(".registry-help")?.textContent).toContain(notice);
+        expect(page.querySelector(".registry-help a")?.getAttribute("href")).toBe(
+          "/settings?tab=registries",
+        );
+      } else expect(page.querySelector(".registry-help")).toBeNull();
+    }));
+  }
 
   it("CreateComponent_TestBedInitialized_CreatesComponentInstance", () => {
     // Arrange
@@ -158,44 +152,31 @@ describe("WorkspacesPageComponent", () => {
     expect(codeServersApi.listCodeServersApiDevelopmentGet).toHaveBeenCalled();
   });
 
-  it("uses a spinner while starting or pulling and switches to a registry error when the pull fails", async () => {
-    codeServersApi.listCodeServersApiDevelopmentGet.and.returnValue(of([creatingWorkspace]) as any);
-    const fixture = TestBed.createComponent(WorkspacesPageComponent);
-    const component = fixture.componentInstance;
-    await component.load();
-    fixture.detectChanges();
-
-    const frame: HTMLElement = fixture.nativeElement.querySelector(".frame-placeholder");
-    const title = () => frame.querySelector(".placeholder-title")?.textContent?.trim();
-    expect(title()).toBe("Workspace is starting");
-    expect(frame.querySelector(".placeholder-status")?.textContent).toContain(
-      "Waiting for the pod to become ready.",
-    );
-    expect(frame.querySelector(".workspace-spinner")).not.toBeNull();
-    expect(frame.querySelector("details")?.open).toBeFalse();
-    expect(frame.querySelector("summary")?.textContent).toContain("Technical details");
-
-    component.directory.upsert({ ...creatingWorkspace, status: "pulling_image" });
-    fixture.detectChanges();
-    expect(title()).toBe("Downloading workspace image");
-    expect(frame.querySelector(".placeholder-status code")?.textContent).toBe(
-      creatingWorkspace.image,
-    );
-    expect(frame.querySelector(".workspace-spinner")).not.toBeNull();
-
-    component.directory.upsert({ ...creatingWorkspace, status: "starting_editor" });
-    fixture.detectChanges();
-    expect(title()).toBe("Workspace is starting");
-    expect(frame.querySelector(".placeholder-status")?.textContent).toContain(
-      "Waiting for the editor to become ready.",
-    );
-
-    component.directory.upsert({ ...creatingWorkspace, status: "image_pull_auth_failed" });
-    fixture.detectChanges();
-    expect(title()).toBe("Image pull failed");
-    expect(frame.querySelector(".workspace-spinner")).toBeNull();
-    expect(frame.textContent).toContain("Ask an admin to check the pull credentials");
-  });
+  for (const [status, title, detail, spinner] of [
+    ["creating", "Workspace is starting", "Waiting for the pod to become ready.", true],
+    ["pulling_image", "Downloading workspace image", creatingWorkspace.image, true],
+    ["starting_editor", "Workspace is starting", "Waiting for the editor to become ready.", true],
+    ["image_pull_auth_failed", "Image pull failed", "Back up any work", false],
+    ["image_pull_failed", "Image pull failed", "Check the image name", false],
+  ] as const) {
+    it(`explains workspace status ${status}`, async () => {
+      // Arrange
+      codeServersApi.listCodeServersApiDevelopmentGet.and.returnValue(
+        of([{ ...creatingWorkspace, status }]) as any,
+      );
+      const fixture = TestBed.createComponent(WorkspacesPageComponent);
+      // Act
+      await fixture.componentInstance.load();
+      fixture.detectChanges();
+      // Assert
+      const frame: HTMLElement = fixture.nativeElement.querySelector(".frame-placeholder");
+      expect(frame.querySelector(".placeholder-title")?.textContent?.trim()).toBe(title);
+      expect(frame.querySelector(".placeholder-status")?.textContent).toContain(detail);
+      expect(!!frame.querySelector(".workspace-spinner")).toBe(spinner);
+      expect(frame.querySelector("details")?.open).toBeFalse();
+      expect(frame.querySelector("summary")?.textContent).toContain("Technical details");
+    });
+  }
 
   it("OpenInNewTab_ReadyWorkspace_OpensProxiedUrlInNewTab", () => {
     // Arrange

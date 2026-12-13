@@ -1,6 +1,8 @@
 """Capture bounded Triton repository prefixes as inventories of verified bytes."""
 
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any, Callable, NamedTuple
 
 from botocore.config import Config
@@ -94,23 +96,19 @@ class MissingVersionError(BadRequestError):
     """The repository contains at least one unversioned file."""
 
 
-def check_source(session: Session, source: S3RepositoryInput) -> bool:
-    result = _read_repository(session, source, lambda _: None, metadata_only=True)
-    if not isinstance(result, bool):
-        raise TypeError("Expected a boolean from the repository metadata check")
-    return result
+class RepositoryInventory(NamedTuple):
+    endpoint: str
+    bucket: str
+    key: str
+    model_folder: str
+    prefix: str
+    deadline: float
+    scan: Callable[[], dict[str, ListedObject]]
 
 
-def resolve(session: Session, source: S3RepositoryInput, *,
-            checkpoint: Callable[[int], None] = lambda _: None) -> ResolvedRepository:
-    result = _read_repository(session, source, checkpoint, metadata_only=False)
-    if not isinstance(result, ResolvedRepository):
-        raise TypeError("Expected a resolved repository from the full repository read")
-    return result
-
-
-def _read_repository(session: Session, source: S3RepositoryInput, checkpoint: Callable[[int], None],
-                     *, metadata_only: bool) -> ResolvedRepository | bool:
+@contextmanager
+def _inventory(session: Session, source: S3RepositoryInput,
+               checkpoint: Callable[[int], None]) -> Iterator[RepositoryInventory]:
     config, bucket, key = handoff_sources.authorize(session, source)
     limits = effective(session)
     deadline = time.monotonic() + limits.transfer_timeout_seconds
@@ -129,32 +127,12 @@ def _read_repository(session: Session, source: S3RepositoryInput, checkpoint: Ca
             if any(item["Key"] == root_config for item in page.get("Contents", [])):
                 model_folder = ""
         prefix = root_prefix + model_folder
-        selected = _scan(client, bucket, prefix, deadline, max_bytes, checkpoint,
+
+        def scan() -> dict[str, ListedObject]:
+            return _scan(client, bucket, prefix, deadline, max_bytes, checkpoint,
                          require_versioning=limits.require_s3_versioning, model=source.model)
-        if metadata_only:
-            return all(item.version is not None for item in selected.values())
-        captured = []
-        for relative, (version, size, etag) in sorted(selected.items()):
-            local_path = f"{source.model.name}/{relative}" if source.model else relative
-            source_file = model_folder + relative
-            path = source_file if source.path == "." else source.path + "/" + source_file
-            _check_deadline(deadline)
-            artifact = handoff_sources.resolve(session, S3Input(
-                profile_id=source.profile_id, path=path, version_id=version,
-            ), deadline=deadline, allow_empty=True, expected_etag=etag, checkpoint=checkpoint)
-            if (artifact.endpoint, artifact.bucket, artifact.key, artifact.file.size, artifact.version_id) != (
-                config["s3_endpoint"], bucket, prefix + relative, size, version,
-            ):
-                raise ConflictError("Repository source changed during capture; retry after publishing finishes")
-            captured.append(artifact.model_copy(update={"file": artifact.file.model_copy(update={"path": local_path})}))
-        if _scan(client, bucket, prefix, deadline, max_bytes, checkpoint,
-                 require_versioning=limits.require_s3_versioning, model=source.model) != selected:
-            raise ConflictError("Repository changed during capture; retry after publishing finishes")
-        result = ResolvedRepository(source=source, endpoint=config["s3_endpoint"] or "",
-                                    bucket=bucket, key=key, files=captured)
-        if len(result.model_dump_json().encode("utf-8")) > MAX_MANIFEST_BYTES:
-            raise BadRequestError("Repository inventory exceeds the 512 KiB metadata limit")
-        return result
+
+        yield RepositoryInventory(config["s3_endpoint"] or "", bucket, key, model_folder, prefix, deadline, scan)
     except ValidationError:
         raise BadRequestError("Repository contains an invalid object path") from None
     except ClientError as error:
@@ -166,3 +144,35 @@ def _read_repository(session: Session, source: S3RepositoryInput, checkpoint: Ca
     finally:
         if client is not None:
             client.close()
+
+
+def check_source(session: Session, source: S3RepositoryInput) -> bool:
+    with _inventory(session, source, lambda _: None) as inventory:
+        return all(item.version is not None for item in inventory.scan().values())
+
+
+def resolve(session: Session, source: S3RepositoryInput, *,
+            checkpoint: Callable[[int], None] = lambda _: None) -> ResolvedRepository:
+    with _inventory(session, source, checkpoint) as inventory:
+        selected = inventory.scan()
+        captured = []
+        for relative, (version, size, etag) in sorted(selected.items()):
+            local_path = f"{source.model.name}/{relative}" if source.model else relative
+            source_file = inventory.model_folder + relative
+            path = source_file if source.path == "." else source.path + "/" + source_file
+            _check_deadline(inventory.deadline)
+            artifact = handoff_sources.resolve(session, S3Input(
+                profile_id=source.profile_id, path=path, version_id=version,
+            ), deadline=inventory.deadline, allow_empty=True, expected_etag=etag, checkpoint=checkpoint)
+            if (artifact.endpoint, artifact.bucket, artifact.key, artifact.file.size, artifact.version_id) != (
+                inventory.endpoint, inventory.bucket, inventory.prefix + relative, size, version,
+            ):
+                raise ConflictError("Repository source changed during capture; retry after publishing finishes")
+            captured.append(artifact.model_copy(update={"file": artifact.file.model_copy(update={"path": local_path})}))
+        if inventory.scan() != selected:
+            raise ConflictError("Repository changed during capture; retry after publishing finishes")
+        result = ResolvedRepository(source=source, endpoint=inventory.endpoint,
+                                    bucket=inventory.bucket, key=inventory.key, files=captured)
+        if len(result.model_dump_json().encode("utf-8")) > MAX_MANIFEST_BYTES:
+            raise BadRequestError("Repository inventory exceeds the 512 KiB metadata limit")
+        return result

@@ -49,22 +49,54 @@ class RepositoryTests(HandoffFixture, unittest.TestCase):
         self.enterContext(patch.object(repositories, "build_s3_client", return_value=self.client))
         self.enterContext(patch.object(handoff_sources, "build_s3_client", return_value=self.client))
 
-    def test_source_check_reads_only_metadata_and_rejects_null_versions(self):
+    def test_repository_check_uses_only_metadata(self):
+        # Arrange
         source = self.repository_request().source
-        self.assertTrue(repositories.check_source(self.session, source))
+        # Act
+        versioned = repositories.check_source(self.session, source)
+        # Assert
+        self.assertTrue(versioned)
+        self.client.get_object.assert_not_called()
+
+    def test_repository_check_rejects_null_versions(self):
+        # Arrange
+        source = self.repository_request().source
         self.client.head_object.side_effect = None
         self.client.head_object.return_value = {"ContentLength": 1, "VersionId": "null"}
-        with self.assertRaises(repositories.MissingVersionError):
+        # Act
+        with self.assertRaises(repositories.MissingVersionError) as error:
             repositories.check_source(self.session, source)
+        # Assert
+        self.assertIn("versioning", str(error.exception))
         self.client.get_object.assert_not_called()
 
     def test_single_file_version_check_uses_only_metadata(self):
-        source = self.repository_request().dataset
-        self.assertTrue(handoff_sources.check_source(self.session, source))
-        self.client.head_object.side_effect = None
-        self.client.head_object.return_value = {"VersionId": "null", "ETag": "abc"}
-        self.assertFalse(handoff_sources.check_source(self.session, source))
-        self.client.get_object.assert_not_called()
+        for version, expected in [("v1", True), ("null", False)]:
+            with self.subTest(version=version):
+                # Arrange
+                source = self.repository_request().dataset
+                self.client.head_object.side_effect = None
+                self.client.head_object.return_value = {"ContentLength": 1, "VersionId": version, "ETag": "abc"}
+                # Act
+                versioned = handoff_sources.check_source(self.session, source)
+                # Assert
+                self.assertEqual(versioned, expected)
+                self.client.get_object.assert_not_called()
+
+    def test_single_file_rejects_invalid_size_before_download(self):
+        for size in (0, 2**60):
+            for action in (handoff_sources.check_source, handoff_sources.resolve):
+                with self.subTest(size=size, action=action):
+                    # Arrange
+                    source = self.repository_request().dataset
+                    self.client.head_object.side_effect = None
+                    self.client.head_object.return_value = {"ContentLength": size, "VersionId": "v1"}
+                    # Act
+                    with self.assertRaises(BadRequestError) as error:
+                        action(self.session, source)
+                    # Assert
+                    self.assertIn("limit or is empty", str(error.exception))
+                    self.client.get_object.assert_not_called()
 
     def pages(self, **kwargs):
         entries = [{"Key": "allowed/" + path, "Size": len(data)}

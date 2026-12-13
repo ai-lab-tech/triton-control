@@ -91,6 +91,7 @@ export class MlflowPageComponent implements OnDestroy {
   readonly message = signal("");
   readonly messageTone = signal<"info" | "success" | "error">("info");
   readonly connectionInterrupted = signal(false);
+  private statusEpoch = 0;
   private statusRequestPending = false;
   private reloadNonce = 0;
 
@@ -104,7 +105,9 @@ export class MlflowPageComponent implements OnDestroy {
         if (
           !this.installing() &&
           !this.uninstalling() &&
-          ((current?.installed && !current.ready) || this.connectionInterrupted())
+          (current?.status === "deleting" ||
+            (current?.installed && !current.ready && current.status !== "delete_failed") ||
+            this.connectionInterrupted())
         ) {
           void this.load(true);
         }
@@ -117,6 +120,7 @@ export class MlflowPageComponent implements OnDestroy {
 
   async load(silent = false): Promise<void> {
     if (this.statusRequestPending) return;
+    const epoch = this.statusEpoch;
     this.statusRequestPending = true;
     if (!silent) {
       this.loading.set(true);
@@ -126,6 +130,7 @@ export class MlflowPageComponent implements OnDestroy {
       const status = await firstValueFrom(
         this.http.get<MlflowStatusResponse>(`${this.basePath}/api/mlflow`),
       );
+      if (this.uninstalling() || epoch !== this.statusEpoch) return;
       this.status.set(status);
       this.connectionInterrupted.set(false);
       if (!status.installed) {
@@ -139,6 +144,7 @@ export class MlflowPageComponent implements OnDestroy {
         this.frameLoading.set(false);
       }
     } catch (error) {
+      if (epoch !== this.statusEpoch) return;
       if (this.isTransportError(error)) {
         this.connectionInterrupted.set(true);
       } else {
@@ -233,6 +239,7 @@ export class MlflowPageComponent implements OnDestroy {
       return;
     }
 
+    this.statusEpoch++;
     this.uninstalling.set(true);
     this.message.set("");
     try {
@@ -254,10 +261,11 @@ export class MlflowPageComponent implements OnDestroy {
       this.setMessage("MLflow uninstalled.", "success");
     } catch (error) {
       this.setMessage(mapApiErrorMessage(error, "Failed to uninstall MLflow."), "error");
-      return;
-    } finally {
       this.uninstalling.set(false);
+      await this.load(true);
+      return;
     }
+    this.uninstalling.set(false);
     try {
       await this.loadS3Profiles();
     } catch (error) {

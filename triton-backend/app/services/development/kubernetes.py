@@ -13,7 +13,7 @@ import shlex
 import sys
 import zipfile
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from app.exceptions import BadGatewayError
 from app.schemas import CreateCodeServerRequest
@@ -218,7 +218,13 @@ def _latest_editor_event_reason(core: Any, namespace: str, pod_uid: str) -> str 
     return latest.reason if latest is not None else None
 
 
-def read_status(namespace: str, statefulset_name: str) -> tuple[str, str]:
+WorkspaceStatus = Literal[
+    "missing", "creating", "blocked", "ready", "pulling_image", "starting_editor",
+    "image_pull_failed", "image_pull_auth_failed",
+]
+
+
+def read_status(namespace: str, statefulset_name: str) -> tuple[WorkspaceStatus, str]:
     from kubernetes import client
     from kubernetes.client.rest import ApiException
 

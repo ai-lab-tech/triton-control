@@ -44,6 +44,16 @@ import {
 
 type CodeServer = CodeServerDTO;
 
+const workspaceStatuses = {
+  creating: { label: "Creating", starting: true, pullFailed: false },
+  ready: { label: "Ready", starting: true, pullFailed: false },
+  cleanup_only: { label: "Cleanup only", starting: false, pullFailed: false },
+  pulling_image: { label: "Downloading image", starting: true, pullFailed: false },
+  starting_editor: { label: "Starting editor", starting: true, pullFailed: false },
+  image_pull_failed: { label: "Image pull failed", starting: false, pullFailed: true },
+  image_pull_auth_failed: { label: "Image pull failed", starting: false, pullFailed: true },
+} as const;
+
 @Component({
   selector: "app-workspaces-page",
   standalone: true,
@@ -216,20 +226,10 @@ export class WorkspacesPageComponent implements OnDestroy {
     );
   }
 
-  workspaceStatusLabel(status: string): string {
-    switch (status) {
-      case "cleanup_only":
-        return "Cleanup only";
-      case "pulling_image":
-        return "Downloading image";
-      case "starting_editor":
-        return "Starting editor";
-      case "image_pull_failed":
-      case "image_pull_auth_failed":
-        return "Image pull failed";
-      default:
-        return status;
-    }
+  workspaceStatus(status: string) {
+    return Object.hasOwn(workspaceStatuses, status)
+      ? workspaceStatuses[status as keyof typeof workspaceStatuses]
+      : { label: status, starting: false, pullFailed: false };
   }
 
   ngOnDestroy(): void {

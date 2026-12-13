@@ -1,6 +1,6 @@
 import { InstallationService } from "../../shared/installation/installation.service";
 import { S3ProfileLabelComponent } from "../../shared/s3-profile-label.component";
-import { Component, inject, signal } from "@angular/core";
+import { Component, HostListener, inject, signal } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { HttpClient } from "@angular/common/http";
 import { firstValueFrom } from "rxjs";
@@ -133,6 +133,11 @@ export class S3ProfilesPageComponent {
 
   hasChanges(): boolean {
     return this.mode !== "view" && JSON.stringify(this.draft) !== this.baseline;
+  }
+
+  @HostListener("window:beforeunload", ["$event"])
+  preventDraftLoss(event: BeforeUnloadEvent): void {
+    if (this.hasChanges()) event.preventDefault();
   }
 
   canLeave(): boolean {

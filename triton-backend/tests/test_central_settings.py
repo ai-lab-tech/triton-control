@@ -8,8 +8,8 @@ from pydantic import ValidationError
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
-from app.core.crypto import encrypt_secret
 from app.api.registry_api import get_registry_settings, put_registry_settings
+from app.core.crypto import encrypt_secret
 from app.db.entities import RegistryConfigEntity, S3ProfileEntity, TritonInstanceEntity, UserEntity
 from app.exceptions import BadRequestError, ConflictError, ForbiddenError
 from app.repositories import s3_profiles as profile_repository

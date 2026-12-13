@@ -18,20 +18,35 @@ class RegistryAccessTests(unittest.TestCase):
             (429, "unknown"),
         ]:
             with self.subTest(manifest_status=manifest_status):
-                self.assertEqual(self.check_manifest_access(manifest_status), expected)
+                # Arrange
+                requests: list[httpx.Request] = []
+                respond = self.manifest_handler(manifest_status, requests)
+                # Act
+                access = self.run_probe("alpine:3.22", "8.8.8.8", respond)
+                # Assert
+                self.assertEqual(access, expected)
+                self.assertEqual(len(requests), 3)
+                initial, token, retry = requests
+                for request in requests:
+                    self.assertEqual(request.url.host, "8.8.8.8")
+                    self.assertEqual(request.extensions["sni_hostname"], request.headers["Host"])
+                self.assertEqual(token.url.params["scope"], "repository:library/alpine:pull")
+                self.assertNotIn("Authorization", token.headers)
+                self.assertNotIn("Authorization", initial.headers)
+                self.assertEqual(retry.headers["Authorization"], "Bearer anonymous-token")
+                for manifest in (initial, retry):
+                    self.assertEqual(manifest.method, "HEAD")
+                    self.assertEqual(manifest.url.path, "/v2/library/alpine/manifests/3.22")
 
-    def check_manifest_access(self, manifest_status: int) -> registry_access.Access:
+    @staticmethod
+    def manifest_handler(
+        manifest_status: int, requests: list[httpx.Request],
+    ) -> Callable[[httpx.Request], httpx.Response]:
         def respond(request: httpx.Request) -> httpx.Response:
-            self.assertEqual(request.url.host, "8.8.8.8")
-            self.assertEqual(request.extensions["sni_hostname"], request.headers["Host"])
+            requests.append(request)
             if request.headers["Host"] == "auth.example.org":
-                self.assertEqual(request.url.params["scope"], "repository:library/alpine:pull")
-                self.assertNotIn("Authorization", request.headers)
                 return httpx.Response(200, json={"token": "anonymous-token"})
-            self.assertEqual(request.method, "HEAD")
-            self.assertEqual(request.url.path, "/v2/library/alpine/manifests/3.22")
             if "Authorization" in request.headers:
-                self.assertEqual(request.headers["Authorization"], "Bearer anonymous-token")
                 return httpx.Response(
                     manifest_status,
                     headers={"Content-Type": registry_access._MANIFEST_TYPES[0]},
@@ -43,16 +58,17 @@ class RegistryAccessTests(unittest.TestCase):
                 },
             )
 
-        return self.run_probe("alpine:3.22", "8.8.8.8", respond)
+        return respond
 
     def test_internal_registry_is_not_contacted(self) -> None:
-        def respond(_request: httpx.Request) -> httpx.Response:
-            self.fail("The registry probe must not connect to a private address")
-
-        self.assertEqual(
-            self.run_probe("127.0.0.1:5000/triton:dev", "127.0.0.1", respond),
-            "unknown",
-        )
+        # Arrange
+        requests: list[httpx.Request] = []
+        respond = self.manifest_handler(200, requests)
+        # Act
+        access = self.run_probe("127.0.0.1:5000/triton:dev", "127.0.0.1", respond)
+        # Assert
+        self.assertEqual(access, "unknown")
+        self.assertEqual(requests, [])
 
     @staticmethod
     def run_probe(

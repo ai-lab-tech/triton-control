@@ -177,7 +177,7 @@
               color="warn"
             >
               <span class="material-icons">delete</span>
-              Uninstall
+              {{ current.status === "delete_failed" ? "Retry uninstall" : "Uninstall" }}
             </button>
           }
         </div>
@@ -201,7 +201,10 @@
           </section>
         } @else {
           <div class="state-card" role="status">
-            @if (current.status === "failed") {
+            @if (current.status === "delete_failed") {
+              <div class="state-title">MLflow could not be uninstalled</div>
+              <div class="state-message">{{ current.status_message }}</div>
+            } @else if (current.status === "failed") {
               <div class="state-title">MLflow could not start</div>
               <div class="state-message">{{ current.status_message }}</div>
             } @else {

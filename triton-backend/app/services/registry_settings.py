@@ -15,6 +15,7 @@ from app.core.access_control import require_admin
 from app.exceptions import BadRequestError
 from app.repositories import registry_config
 from app.schemas.registry import RegistryStatus, RegistryUpdate
+from app.services import registry_access
 
 RequestT = TypeVar("RequestT", bound=SQLModel)
 
@@ -59,6 +60,12 @@ def _registry_addresses(config: str) -> list[str]:
             address = f"[{host}]" if ":" in host else host
             addresses.add(f"{address}:{port}" if port is not None else address)
     return sorted(addresses)
+
+
+async def check_image_access(image: str, claims: dict[str, Any]) -> registry_access.Access:
+    require_admin(claims)
+    installation_policy.require("trust_admin")
+    return await registry_access.check_image_access(image)
 
 
 def get_settings(session: Session, claims: dict[str, Any]) -> RegistryStatus:

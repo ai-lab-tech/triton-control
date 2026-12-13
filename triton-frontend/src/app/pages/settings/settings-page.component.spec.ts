@@ -25,21 +25,28 @@ describe("SettingsPageComponent", () => {
     saveOidcSettings: jasmine.Spy;
   };
 
-  it("resolves the Registries deep link when optional settings tabs are hidden", () => {
-    const fixture = TestBed.createComponent(SettingsPageComponent);
-    const installation = TestBed.inject(InstallationService);
-    settingsQuery.next(convertToParamMap({ tab: "registries" }));
-    expect(fixture.componentInstance.initialTabIndex()).toBe(6);
-
-    installation.snapshot.set({
-      mode: "production",
-      explanation: "Production",
-      capabilities: { trust_admin: true, credential_admin: true },
+  for (const [mode, index] of [
+    ["development", 6],
+    ["production", 4],
+    ["unknown", 0],
+  ] as const) {
+    it(`resolves the Registries deep link in ${mode} mode`, () => {
+      // Arrange
+      const fixture = TestBed.createComponent(SettingsPageComponent);
+      const installation = TestBed.inject(InstallationService);
+      if (mode === "production")
+        installation.snapshot.set({
+          mode,
+          explanation: "Production",
+          capabilities: { trust_admin: true, credential_admin: true },
+        });
+      if (mode === "unknown") installation.snapshot.set(null);
+      // Act
+      settingsQuery.next(convertToParamMap({ tab: "registries" }));
+      // Assert
+      expect(fixture.componentInstance.initialTabIndex()).toBe(index);
     });
-    expect(fixture.componentInstance.initialTabIndex()).toBe(4);
-    installation.snapshot.set(null);
-    expect(fixture.componentInstance.initialTabIndex()).toBe(0);
-  });
+  }
 
   async function openEmailTab(fixture: ComponentFixture<SettingsPageComponent>): Promise<void> {
     fixture.detectChanges();

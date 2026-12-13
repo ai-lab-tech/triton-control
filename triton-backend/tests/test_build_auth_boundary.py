@@ -33,13 +33,16 @@ class BuildAuthenticationTests(unittest.TestCase):
             normal_auth.assert_not_called()
 
     def test_folder_preflight_uses_workspace_authentication(self):
+        # Arrange
         task = "12345678-1234-1234-1234-123456789abc"
         handler = MagicMock(return_value={"build_task_id": task})
         request = self.request(f"/api/publish-destinations/tasks/{task}/folder-preflight", handler)
         request.scope["method"] = "POST"
         token = HTTPAuthorizationCredentials(scheme="Bearer", credentials="fixture")
         with patch.object(security, "session_factory"):
+            # Act
             claims = asyncio.run(security.get_claims(request, token))
+        # Assert
         self.assertEqual(claims["build_task_id"], task)
         handler.assert_called_once()
 

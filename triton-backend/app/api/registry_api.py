@@ -6,8 +6,6 @@ from fastapi import APIRouter, Depends, Query
 from sqlmodel import Session
 
 from app.api.errors import translate_app_errors
-from app.core import installation_policy
-from app.core.access_control import require_admin
 from app.core.security import get_claims
 from app.db.database import get_session
 from app.schemas.registry import RegistryStatus, RegistryUpdate
@@ -22,9 +20,7 @@ async def get_image_access(
     image: str = Query(min_length=1, max_length=512),
     claims: dict[str, Any] = Depends(get_claims),
 ) -> registry_access.Access:
-    require_admin(claims)
-    installation_policy.require("trust_admin")
-    return await registry_access.check_image_access(image)
+    return await registry_settings.check_image_access(image, claims)
 
 
 @router.get("")

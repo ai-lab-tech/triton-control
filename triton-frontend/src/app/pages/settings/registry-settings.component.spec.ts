@@ -48,11 +48,12 @@ describe("RegistrySettingsComponent", () => {
   });
 
   it("shows an unavailable status after a load failure and updates the badge on retry", async () => {
+    // Arrange
     const fixture = TestBed.createComponent(RegistrySettingsComponent);
     const http = TestBed.inject(HttpTestingController);
     const card: HTMLElement = fixture.nativeElement;
     fixture.detectChanges();
-    expect(card.querySelector(".chip")?.textContent).toContain("Loading status");
+    const loading = card.querySelector(".chip")?.textContent;
 
     http.expectOne("/api/settings/registry").flush(null, {
       status: 503,
@@ -60,14 +61,18 @@ describe("RegistrySettingsComponent", () => {
     });
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(card.querySelector(".chip")?.textContent).toContain("Status unavailable");
+    const unavailable = card.querySelector(".chip")?.textContent;
     const retry = card.querySelector("button");
-    expect(retry?.textContent).toContain("Retry");
+    // Act
 
     retry?.click();
     http.expectOne("/api/settings/registry").flush({ configured: false });
     await fixture.whenStable();
     fixture.detectChanges();
+    // Assert
+    expect(loading).toContain("Loading status");
+    expect(unavailable).toContain("Status unavailable");
+    expect(retry?.textContent).toContain("Retry");
     expect(card.querySelector(".chip")?.textContent).toContain("No credentials saved");
     expect(card.querySelector("button")?.textContent).toContain("Add pull credentials");
   });

@@ -273,7 +273,7 @@
           <div class="workspace-title-row">
             <div class="workspace-title">{{ directory.label(workspace) }}</div>
             <span class="status-chip" [attr.data-status]="workspace.status">
-              {{ workspaceStatusLabel(workspace.status) }}
+              {{ workspaceStatus(workspace.status).label }}
             </span>
           </div>
           <div class="workspace-subtitle">
@@ -348,11 +348,8 @@
               sandbox="allow-downloads allow-forms allow-modals allow-pointer-lock allow-popups allow-popups-to-escape-sandbox allow-same-origin allow-scripts allow-top-navigation-by-user-activation"
             ></iframe>
           } @else {
-            @let starting =
-              workspace.status === "creating" ||
-              workspace.status === "pulling_image" ||
-              workspace.status === "starting_editor" ||
-              workspace.status === "ready";
+            @let state = workspaceStatus(workspace.status);
+            @let starting = state.starting;
             <div class="frame-placeholder">
               @if (starting) {
                 <span class="workspace-spinner" aria-hidden="true"></span>
@@ -375,7 +372,8 @@
                     <div class="placeholder-title">Image pull failed</div>
                     <div class="placeholder-copy">
                       The registry rejected the image pull. Ask an admin to check the pull
-                      credentials in Settings → Registries.
+                      credentials in Settings → Registries. Updated credentials apply to new
+                      workspaces. Back up any work before recreating this workspace.
                     </div>
                   }
                   @case ("image_pull_failed") {
@@ -409,12 +407,7 @@
                   }
                 }
               </div>
-              @if (
-                workspace.status_message &&
-                (starting ||
-                  workspace.status === "image_pull_failed" ||
-                  workspace.status === "image_pull_auth_failed")
-              ) {
+              @if (workspace.status_message && (starting || state.pullFailed)) {
                 <details class="placeholder-copy">
                   <summary>Technical details</summary>
                   <p>{{ workspace.status_message }}</p>

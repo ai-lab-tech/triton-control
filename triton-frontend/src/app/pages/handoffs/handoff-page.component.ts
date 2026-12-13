@@ -18,17 +18,7 @@ import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatProgressSpinnerModule } from "@angular/material/progress-spinner";
 import { MatInputModule } from "@angular/material/input";
 import { MatSelectModule } from "@angular/material/select";
-import {
-  Subscription,
-  switchMap,
-  timer,
-  combineLatest,
-  distinctUntilChanged,
-  firstValueFrom,
-  forkJoin,
-  map,
-  of,
-} from "rxjs";
+import { combineLatest, distinctUntilChanged, firstValueFrom, forkJoin, map, of } from "rxjs";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { InstancesService } from "../../api/generated";
 import { dtoToInstance } from "../../state/instances.utils";
@@ -48,7 +38,10 @@ import {
 } from "./handoffs-api.service";
 import { TaskWorkspaceOptionsComponent } from "./task-workspace-options.component";
 
+import { HandoffSourceCheck } from "./handoff-source-check.service";
+
 @Component({
+  providers: [HandoffSourceCheck],
   selector: "app-handoff-page",
   standalone: true,
   imports: [
@@ -89,7 +82,10 @@ export class HandoffPageComponent {
       (!this.engineerReview && (!this.baselinePath.trim() || !this.criteria.trim()))
     );
   }
-  readonly requireS3Versioning = signal(true);
+  private readonly verification = inject(HandoffSourceCheck);
+  readonly checkState = this.verification.checkState;
+  readonly checkError = this.verification.checkError;
+  readonly requireS3Versioning = this.verification.requireS3Versioning;
   readonly receipt = signal<HandoffReceipt | null>(null);
   readonly busy = signal(false);
   readonly error = signal("");
@@ -147,7 +143,6 @@ export class HandoffPageComponent {
   constructor() {
     inject(DestroyRef).onDestroy(() => {
       this.destroyed = true;
-      this.sourceCheck?.unsubscribe();
       clearTimeout(this.captureTimer);
     });
     const captureId = this.route.snapshot.queryParamMap.get("capture");
@@ -239,7 +234,7 @@ export class HandoffPageComponent {
         this.criteria = this.engineerReview ? "" : (request.acceptance_criteria ?? "");
         this.revision = `revision-${this.submissionId}`;
       }
-      if (original && this.sourceKind === "s3_repository") this.checkSource(0);
+      if (original) this.checkSource(0);
     } catch (error) {
       if (this.destroyed || generation !== this.draftGeneration) return;
       this.draftLoadFailed.set(true);
@@ -423,12 +418,6 @@ export class HandoffPageComponent {
     return model;
   }
 
-  private sourceCheck?: Subscription;
-  readonly checkState = signal<
-    "idle" | "checking" | "verified" | "unversioned" | "blocked" | "error" | "unavailable"
-  >("idle");
-  readonly checkError = signal("");
-
   get selectedProfile() {
     const id = this.capture()?.result.profile_id ?? this.profileId;
     return this.profiles().find((profile) => profile.id === id);
@@ -453,51 +442,17 @@ export class HandoffPageComponent {
   }
 
   checkSource(delay = 600) {
-    this.sourceCheck?.unsubscribe();
-    this.checkState.set("idle");
     const path = this.sourcePath?.trim();
     const profileId = this.profileId;
-    if (
-      !path ||
-      !profileId ||
-      this.editingEvaluation ||
-      this.capture() ||
-      (this.servingInstance && !this.selectedVersion)
-    )
-      return;
-    if (this.sourceKind === "s3" && path.endsWith("/")) {
-      this.checkError.set(
-        "This path points to a folder. Select “Triton repository folder” under Model source type or enter a file path.",
-      );
-      this.checkState.set("error");
-      return;
-    }
-    const source = this.modelSource(profileId, path);
-    this.checkState.set("checking");
-    this.sourceCheck = (delay ? timer(delay) : of(0))
-      .pipe(switchMap(() => this.api.checkSource(source)))
-      .subscribe({
-        next: (result) => {
-          this.requireS3Versioning.set(result.require_s3_versioning);
-          this.checkState.set(
-            result.versioned
-              ? "verified"
-              : result.require_s3_versioning
-                ? "blocked"
-                : "unversioned",
-          );
-        },
-        error: (error) => {
-          if (error.status === 404 && error.error?.detail === "Not Found") {
-            this.checkState.set("unavailable");
-            return;
-          }
-          this.checkError.set(
-            mapApiErrorMessage(error, "Check the profile and model path, then try again."),
-          );
-          this.checkState.set("error");
-        },
-      });
+    const source =
+      path &&
+      profileId &&
+      !this.editingEvaluation &&
+      !this.capture() &&
+      (!this.servingInstance || this.selectedVersion)
+        ? this.modelSource(profileId, path)
+        : null;
+    this.verification.check(source, delay);
   }
 
   newSubmission(): void {

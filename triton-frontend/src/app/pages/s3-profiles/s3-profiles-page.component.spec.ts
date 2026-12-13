@@ -95,13 +95,16 @@ describe("S3ProfilesPageComponent", () => {
   }
 
   it("shows MLflow usage separately from the editable profile name", async () => {
+    // Arrange
     const fixture = createComponent([
       { id: 7, name: "dev", used_by_mlflow: true, endpoint: "https://s3", bucket: "models" },
     ]);
+    // Act
     await fixture.whenStable();
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
+    // Assert
     expect(fixture.nativeElement.querySelector("#s3-profile-name")).toBeNull();
     expect(fixture.nativeElement.querySelector(".profile-summary").textContent).toContain("dev");
     expect(fixture.nativeElement.querySelector(".profile-usage dt").textContent).toBe("Usage");
@@ -113,7 +116,36 @@ describe("S3ProfilesPageComponent", () => {
     expect(trigger.querySelector(".usage-badge")).not.toBeNull();
   });
 
+  it("protects a dirty profile on browser refresh", async () => {
+    // Arrange
+    const fixture = createComponent();
+    await fixture.whenStable();
+    fixture.componentInstance.newProfile();
+    fixture.componentInstance.draft.name = "unsaved";
+    const event = new Event("beforeunload", { cancelable: true }) as BeforeUnloadEvent;
+    // Act
+    fixture.componentInstance.preventDraftLoss(event);
+    // Assert
+    expect(event.defaultPrevented).toBeTrue();
+  });
+
+  it("keeps edits when route navigation is declined", async () => {
+    // Arrange
+    const fixture = createComponent();
+    await fixture.whenStable();
+    const page = fixture.componentInstance;
+    page.newProfile();
+    page.draft.name = "unsaved";
+    spyOn(window, "confirm").and.returnValue(false);
+    // Act
+    const allowed = page.canLeave();
+    // Assert
+    expect(allowed).toBeFalse();
+    expect(page.hasChanges()).toBeTrue();
+  });
+
   it("opens a saved profile in view mode and discards draft edits on cancel", async () => {
+    // Arrange
     const fixture = createComponent([
       { id: 8, name: "minio-test", endpoint: "https://minio", prefix: "" },
     ]);
@@ -121,10 +153,13 @@ describe("S3ProfilesPageComponent", () => {
     const component = fixture.componentInstance;
     component.editProfile();
     component.draft.prefix = "team-a";
-    expect(component.hasChanges()).toBeTrue();
+    const dirty = component.hasChanges();
     spyOn(window, "confirm").and.returnValue(true);
+    // Act
     component.cancelChanges();
     fixture.detectChanges();
+    // Assert
+    expect(dirty).toBeTrue();
     expect(component.mode).toBe("view");
     expect(component.draft.prefix).toBe("");
     expect(component.selectedId).toBe("8");
@@ -182,6 +217,7 @@ describe("S3ProfilesPageComponent", () => {
   });
 
   it("SaveProfile_HttpEndpoint_PreservesPrefixAndClearsCertificate", async () => {
+    // Arrange
     const fixture = createComponent();
     await fixture.whenStable();
     const component = fixture.componentInstance;
@@ -199,11 +235,20 @@ describe("S3ProfilesPageComponent", () => {
       ca_certificate: "stale-cert",
     };
 
+    // Act
     const savePromise = component.saveProfile();
     const http = TestBed.inject(HttpTestingController);
     const saveRequest = http.expectOne(
       (req) => req.url === "http://localhost:8000/api/s3-profiles",
     );
+    saveRequest.flush({ ...component.draft, id: 9, name: "local" });
+    await Promise.resolve();
+    http
+      .expectOne((req) => req.url === "http://localhost:8000/api/s3-profiles")
+      .flush([{ ...component.draft, id: 9, name: "local" }]);
+    await savePromise;
+
+    // Assert
     expect(saveRequest.request.method).toBe("POST");
     expect(saveRequest.request.body).toEqual({
       publication_only: false,
@@ -217,19 +262,13 @@ describe("S3ProfilesPageComponent", () => {
       force_path_style: true,
       ca_certificate: "",
     });
-    saveRequest.flush({ ...component.draft, id: 9, name: "local" });
-    await Promise.resolve();
-    http
-      .expectOne((req) => req.url === "http://localhost:8000/api/s3-profiles")
-      .flush([{ ...component.draft, id: 9, name: "local" }]);
-    await savePromise;
-
     expect(component.selectedId).toBe("9");
     expect(component.message()).toBe("Profile created.");
     expect(component.messageTone()).toBe("success");
   });
 
   it("SaveProfile_ShowsCertificateValidationErrorAndPreservesDraft", async () => {
+    // Arrange
     const fixture = createComponent();
     await fixture.whenStable();
     const component = fixture.componentInstance;
@@ -246,12 +285,12 @@ describe("S3ProfilesPageComponent", () => {
       force_path_style: true,
       ca_certificate: "----BEGIN CERTIFICATE-----",
     };
-    expect(component.usesHttpsS3()).toBeTrue();
+    // Act
     const saving = component.saveProfile();
     const request = TestBed.inject(HttpTestingController).expectOne(
       (req) => req.url === "http://localhost:8000/api/s3-profiles",
     );
-    expect(request.request.body.ca_certificate).toBe(component.draft.ca_certificate);
+
     request.flush(
       {
         detail: [
@@ -264,6 +303,9 @@ describe("S3ProfilesPageComponent", () => {
       { status: 422, statusText: "Unprocessable Entity" },
     );
     await saving;
+    // Assert
+    expect(component.usesHttpsS3()).toBeTrue();
+    expect(request.request.body.ca_certificate).toBe(component.draft.ca_certificate);
     expect(component.message()).toContain("use five dashes");
     expect(component.messageTone()).toBe("error");
     expect(component.draft.ca_certificate).toBe("----BEGIN CERTIFICATE-----");
