@@ -262,6 +262,9 @@
                         : run.result["outcome"] || run.state
                     }}
                     · {{ run.id }}
+                    @if (run.message) {
+                      · {{ run.message }}
+                    }
                     @if (
                       run.result["manifestDigest"] &&
                       run.result["manifestDigest"] !== selectedValidation
@@ -269,7 +272,6 @@
                       · Different inputs
                     }
                   </summary>
-                  <p>{{ run.message }}</p>
                   @if (run.result["report"]; as report) {
                     <pre class="code-panel">{{ report | json }}</pre>
                   }

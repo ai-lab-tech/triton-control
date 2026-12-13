@@ -945,6 +945,28 @@ class CodeServerTests(unittest.TestCase):
             self.assertNotIn(sensitive, stderr.getvalue())
             self.assertNotIn(sensitive, raised.exception.detail)
 
+    def test_capacity_denial_only_says_retry_when_workspace_is_absent(self) -> None:
+        from kubernetes.utils.create_from_yaml import FailToCreateError  # type: ignore[import-untyped]
+
+        denied = ApiException(status=403)
+        denied.body = json.dumps({"message": "admission denied: insufficient GPU capacity"})
+        self.enterContext(patch.object(k8s, "api_client"))
+        self.enterContext(patch.object(k8s, "_ensure_namespace"))
+        self.enterContext(patch.object(k8s, "gpu_runtime_class_name", return_value=None))
+        apply = self.enterContext(patch("kubernetes.utils.create_from_dict"))
+        read = self.enterContext(patch("kubernetes.client.AppsV1Api")).return_value.read_namespaced_stateful_set
+
+        for missing in (True, False):
+            with self.subTest(missing=missing):
+                apply.side_effect = [None, None, FailToCreateError([denied])]
+                read.side_effect = ApiException(status=404) if missing else None
+                with self.assertRaises((BadRequestError, BadGatewayError)) as raised:
+                    k8s.apply_code_server_resources(
+                        self._request(), namespace="test", statefulset_name="workspace",
+                        service_name="workspace-svc", secret_name="workspace-secret",
+                    )
+                self.assertEqual("Try again later" in raised.exception.detail, missing)
+
     def test_ReadStatus_PodsReadyAndMissing_ReturnsStatus(self) -> None:
         ready_pod = SimpleNamespace(
             metadata=SimpleNamespace(name="code-0"),

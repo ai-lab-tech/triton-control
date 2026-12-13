@@ -200,7 +200,7 @@ function registerServingBuild(context, vscode) {
       const passing = state.choices.find(choice => choice.passingAttempt === run.id);
       const changed = run.result.manifestDigest && !state.choices.some(choice => choice.identity === run.result.manifestDigest);
       const status = run.result.outcome === "awaiting_review" ? "Awaiting review" : run.state;
-      options.push({label: status + " · " + run.id, description: passing ? "Passing report · " + passing.label : changed ? "Previous inputs" : "", run});
+      options.push({label: status + " · " + run.id, description: passing ? "Passing report · " + passing.label : changed ? "Previous inputs" : "", detail: run.message, run});
     }
     if (state.missing.length) await vscode.window.showInformationMessage(state.missing.join(" "));
     if (!options.length) {
