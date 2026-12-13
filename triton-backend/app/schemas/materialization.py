@@ -55,7 +55,7 @@ class ObjectVersion(Contract):
 
 class MaterializationPlan(Contract):
     schema_version: Literal[1] = 1
-    materializer_image: Image
+    materializer_image: Image | None
     source_inventory: InventoryV1
     prepared_inventory: InventoryV1
     objects: tuple[ObjectVersion, ...] = Field(min_length=1, max_length=10000)

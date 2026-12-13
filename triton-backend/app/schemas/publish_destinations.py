@@ -8,7 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, m
 from typing_extensions import Self
 
 from app.schemas.certificates import validate_ca_certificate
-from app.schemas.serving_metadata import GitRef, Name, Path, Uri
+from app.schemas.lineage import Digest, FileEntry
+from app.schemas.serving_metadata import GitRef, Image, Name, Path, Resources, Uri
 
 
 class Contract(BaseModel):
@@ -77,6 +78,10 @@ class StorageFolder(Contract):
 
 
 class DestinationInput(Contract):
+    materializer_image: Image | None = None
+    serving_resources: Resources | None = None
+    model_storage_binding: Name = "production-models"
+    registry_binding: Name = "serving-registry"
     require_s3_versioning: bool = True
     target_name: Name | None = None
     name: Label
@@ -118,7 +123,27 @@ class Choices(Contract):
     can_manage: bool
 
 
+class FolderPreflight(Contract):
+    serving_resources: Resources | None = None
+    destination_revision: Digest
+    image: Image
+    runtime_version: str | None = Field(default=None, max_length=128)
+
+
+class FolderPublish(FolderPreflight):
+    files: list[FileEntry] = Field(min_length=1, max_length=10000)
+
+
+class WorkspacePublish(Contract):
+    transfer_from_candidate: bool = False
+    serving_resources: Resources | None = None
+    identity: Digest
+    attempt: str | None = Field(default=None, min_length=1, max_length=64)
+    destination_revision: Digest
+
+
 class Preview(Contract):
+    destination_revision: Digest | None = None
     target: Name | None = None
     model_location: str
     metadata_location: str
@@ -130,3 +155,36 @@ class PublicationPlan(Contract):
     destination: Destination
     model_writer: WriterConnection
     metadata_writer: WriterConnection
+
+class ProductionImage(Contract):
+    image: Image
+    label: str
+    source: Literal["Workspace", "Task build"]
+
+
+class PublicationResult(Contract):
+    request: Digest
+    release_link: str
+    validation: str
+    destination: str
+    version: str
+
+
+class MultipartUpload(Contract):
+    part_size: int
+    part_urls: list[str]
+    complete_url: str
+    abort_url: str
+
+
+class SingleFileUpload(FileEntry):
+    url: str
+
+
+class MultipartFileUpload(FileEntry):
+    multipart: MultipartUpload
+
+
+class PreparedUploads(Contract):
+    uploads: list[SingleFileUpload | MultipartFileUpload]
+    ca_pem: str

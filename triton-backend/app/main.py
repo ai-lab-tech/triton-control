@@ -24,6 +24,7 @@ import asyncio
 import logging
 import os
 import secrets
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -185,12 +186,9 @@ async def capture_unhandled_backend_errors(request: Request, call_next: Any) -> 
         return await call_next(request)
     except Exception as exc:
         if not request.url.path.startswith("/api/admin/error-logs"):
-            try:
-                with session_factory() as session:
-                    error_logs.create_backend_exception_event(session, request, exc)
-            # Error capture must not replace the original request exception.
-            except Exception:  # nosec B110
-                pass
+            # Preserve the request exception if writing the diagnostic fails.
+            with suppress(Exception), session_factory() as session:
+                error_logs.create_backend_exception_event(session, request, exc)
         raise
 
 

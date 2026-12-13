@@ -679,6 +679,13 @@ class HandoffEntity(SQLModel, table=True):
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 
+class HandoffEvaluationEntity(SQLModel, table=True):
+    """Current verified evaluation supplement; the original handoff stays immutable."""
+    __tablename__ = "handoff_evaluations"
+    handoff_id: UUID = Field(foreign_key="preparation_handoffs.id", primary_key=True)
+    payload: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))
+
+
 class HandoffNotificationEntity(SQLModel, table=True):
     __tablename__ = "handoff_notifications"
     __table_args__ = (UniqueConstraint("handoff_id", "user_id"),)

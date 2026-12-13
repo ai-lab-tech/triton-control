@@ -100,7 +100,7 @@ class ModelStateProvider(PodProvider):
             else:
                 release = DevelopmentStartupRelease.model_validate(value)
             plan = MaterializationPlan.model_validate(binding["plan"])
-            policy = MaterializerPolicy.model_validate(binding["policy"])
+
             storage = StorageBinding.model_validate(binding["storage"])
             if release_digest != digest(release.model_dump(mode="json", by_alias=True)):
                 raise MaterializationError("Prepared release digest differs from the request")
@@ -132,12 +132,15 @@ class ModelStateProvider(PodProvider):
                     approval = ReleaseApproval(
                         archive.encode("utf-8"), HardwareRuntime.model_validate(evidence["target"]), evidence["binding"]
                     )
-                config, pod = manifests(
+                policy = (None if release.spec.repository_access == "direct-s3"
+                          else MaterializerPolicy.model_validate(binding["policy"]))
+                *configs, pod = manifests(
                     release, plan, policy, storage,
                     name=pod_name, namespace=namespace, limits=limits, approval=approval,
                 )
             else:
-                config, pod = serving_manifests(
+                policy = MaterializerPolicy.model_validate(binding["policy"])
+                *configs, pod = serving_manifests(
                     plan, policy, storage, name=pod_name, namespace=namespace, limits=limits,
                     identity_digest=release_digest, image=release.spec.image,
                     repository=release.spec.repository, models=release.spec.models,
@@ -149,7 +152,8 @@ class ModelStateProvider(PodProvider):
         old = deployment["spec"]["template"]
         old_spec = old["spec"]
         rollback_name = self.save_interactive_template(deployment)
-        self.ensure_config(deployment, config)
+        for config in configs:
+            self.ensure_config(deployment, config)
         template = {"metadata": deepcopy(old["metadata"]), "spec": pod["spec"]}
         template["metadata"]["annotations"] = {
             **(old["metadata"].get("annotations") or {}),

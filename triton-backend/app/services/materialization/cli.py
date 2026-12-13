@@ -80,7 +80,7 @@ def main() -> int:
             binding = StorageBinding(
                 bucket=args.bucket,
                 prefix=args.prefix,
-                secret_name="local-runtime",  # nosec B106 - resource name, not a credential
+                secret_name="local-runtime",  # nosec B106  # resource name, not a credential
                 endpoint=args.endpoint,
                 allow_http=args.allow_http,
             )

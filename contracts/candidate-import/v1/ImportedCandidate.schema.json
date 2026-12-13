@@ -125,8 +125,15 @@
       "additionalProperties": false,
       "properties": {
         "backend": {
-          "title": "Backend",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Backend"
         },
         "name": {
           "title": "Name",

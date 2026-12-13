@@ -35,7 +35,7 @@ function header(name, size, executable) {
   block.write(checksum.toString(8).padStart(6, "0") + "\0 ", 148, 8);
   return block;
 }
-async function snapshot(folder, dockerfile, maxBytes, baseImages = [], dependencies = [], selectedFilesOnly = false) {
+async function snapshot(folder, dockerfile, maxBytes, baseImages = [], dependencies = [], selectedFilesOnly = false, {excludeModelVersions = false} = {}) {
   safePath(dockerfile); dependencies.forEach(safePath);
   const root = await fs.realpath(folder);
   const limit = Math.min(maxBytes, 64 * 1024 * 1024);
@@ -53,7 +53,9 @@ async function snapshot(folder, dockerfile, maxBytes, baseImages = [], dependenc
   async function visit(relative = "") {
     const directory = path.join(root, relative);
     if (await fs.realpath(directory) !== directory) throw new Error("Context directories must not be symlinks.");
-    for (const name of (await fs.readdir(directory)).sort()) {
+    const children = (await fs.readdir(directory)).sort();
+    const modelFolder = excludeModelVersions && !relative.includes("/") && children.includes("config.pbtxt");
+    for (const name of children) {
       const entry = relative ? `${relative}/${name}` : name;
       if (selectedFilesOnly && !included.has(entry) && !ancestors.has(entry)) continue;
       if (++entries > 10000) throw new Error("Context contains too many entries.");
@@ -61,7 +63,11 @@ async function snapshot(folder, dockerfile, maxBytes, baseImages = [], dependenc
       if (secretPath(entry)) continue;
       const file = path.join(root, entry), info = await fs.lstat(file);
       if (info.isSymbolicLink()) throw new Error("Context must not contain symlinks.");
-      if (info.isDirectory()) { await visit(entry); continue; }
+      if (info.isDirectory()) {
+        if (modelFolder && /^\d+$/.test(name)) continue;
+        await visit(entry);
+        continue;
+      }
       if (!info.isFile()) throw new Error("Context must contain only regular files.");
       if (await fs.realpath(file) !== file) throw new Error("Context path changed while capturing.");
       bytes += 512 + Math.ceil(info.size / 512) * 512;

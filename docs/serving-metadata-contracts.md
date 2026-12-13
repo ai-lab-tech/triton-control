@@ -34,6 +34,35 @@ UTF-8 bytes and digest. Validation performs no network access and never resolves
 credentials, executes manifests or checks report authenticity. Do not use direct
 model construction as the untrusted-document entry point.
 
+## Read a published target and release
+
+For manual import, call `app.services.release_reader.read_release(session, claims, source_id)`
+with the registered source name and a fresh session. The service resolves the caller's
+current source-read grant. It reads the target, checks its allowed target name, then
+validates the referenced release against the target's canonical release digest.
+Use this operation to inspect metadata before making any catalog or workload changes.
+
+Git reads the configured HTTPS ref once and opens both files at the resulting commit.
+The backend image includes Git and util-linux. The Git reader allows 60 seconds
+for a read and bounds its temporary pack file to 64 MiB. Both providers enforce
+the contract’s 1 MiB document limit.
+S3 reads the configured target key and records each GET's version ID when available.
+The returned snapshot identifies the source, paths, SHA-256 of each file's exact
+bytes, and both canonical document digests. For versioned S3, supply the saved
+`s3_version_id` and `s3_release_version_id` to replay the same objects.
+On unversioned storage, `expected_target_hash` detects replacement of the pointer.
+Old bytes can only be reread if the provider retained them. Relative release paths
+are resolved beside the target. An absolute S3 release URI must stay in the same
+bound bucket and prefix.
+
+A scheduled discovery worker that has independently authorized an enabled source
+can pass its freshly resolved source-read binding to `read_bound_release`, the same
+provider operation used by manual import. Scheduling, approval, validation of
+release evidence, and applying a release belong to the consumer. Report
+`ForbiddenError` for denied access, `IncompletePublication` for missing files or
+revisions, and `MetadataIntegrityError` for invalid documents or digest mismatches.
+A provider outage raises `BadGatewayError` and can be retried.
+
 ## Wire contracts
 
 Every document explicitly contains `apiVersion: serving.triton-control/v1alpha1`,
@@ -44,7 +73,7 @@ length bounds and allowed values.
 
 | Kind | Required payload |
 | --- | --- |
-| `ServingRelease` | `metadata.name` and publisher label `metadata.release`; pinned `spec.image`; `repository` URI, source `inventoryDigest`, `preparedInventoryDigest` and optional pinned `materializerImage`; `models` with explicit versions; `resourcesPerReplica`; `lineage`, `lineageManifest` reference; `validation` evidence reference. `security` is optional. |
+| `ServingRelease` | Release name and version, pinned runtime image, repository, model versions, resources, lineage reference and validation status or evidence. |
 | `ServingTarget` | `metadata.name` is the target ID. `spec.release` selects a URI and exact release digest. `replicas` is a positive integer; `capacityOwner` defaults to `source`. `credentials.modelStorage` and `.imageRegistry` are local logical bindings. `rollout` contains integer `maxSurge` and `maxUnavailable`. |
 | `MetadataSource` | `metadata.name` is the stable source ID. `spec.location` discriminates Git (`type`, HTTPS `repository`, `ref`, relative `path`) from S3 (`type`, `bucket`, relative `key`). `readCredential` is separate from target bindings. `allowedTargets` is a nonempty explicit list. |
 
@@ -80,13 +109,12 @@ Other-language consumers must apply these checks as well as the shared schemas:
   GPU count is a nonnegative integer. Counts are bounded at 1000000, but this
   structural ceiling grants no capacity: quotas and supported hardware are local
   binding and rollout admission decisions.
-- A changed prepared inventory requires a digest-pinned materializer. If one is
-  supplied even for identical inventories, its digest must be bound by evidence.
-- `lineage` is the existing `ReleaseLineageV1` relationship object, retaining its
-  snake_case fields and origin/candidate/replacement meanings. Its runtime image
-  must match `spec.image`, and it cannot replace its own origin. `lineageManifest`
-  identifies the separately archived provenance document; the offline validator
-  does not dereference it or prove it matches the submitted relationships.
+- For `direct-s3`, `repository.inventoryDigest` identifies the files Triton serves.
+  A materialized repository also records `preparedInventoryDigest`. If the files
+  change during preparation, the release must identify the materializer image.
+- `lineageManifest.uri` points to the release’s origin, candidate and predecessor.
+  The publisher verifies the file against `lineageManifest.digest`. Readers also
+  accept older releases with inline `lineage` and both inventory digests.
 - Evidence subjects must match the selected image digest, source/prepared inventory
   digests and materializer digest (or null when absent). Optional source-code and
   validation-input digests are explicit fields. Required validation evidence and

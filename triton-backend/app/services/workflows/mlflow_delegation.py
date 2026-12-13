@@ -12,7 +12,7 @@ from kubernetes import client  # type: ignore[import-untyped]
 from sqlmodel import Session
 
 from app.core.access_control import require_member_or_admin
-from app.core.identity import require_user_entity
+from app.core.identity import TOKEN_USE_CLAIM, require_user_entity
 from app.core.user_auth import issue_access_token
 from app.db.database import session_factory
 from app.exceptions import BadRequestError, NotFoundError
@@ -79,7 +79,7 @@ def prepare_submission(path: str, body: bytes, claims: dict[str, Any]) -> tuple[
     tracking_token = secrets.token_urlsafe(32)
     deployment_token = issue_access_token(
         identity, expires_minutes=60,
-        extra_claims={"token_use": "workflow_deployment"},  # nosec B105 -- credential purpose
+        extra_claims={TOKEN_USE_CLAIM: "workflow_deployment"},
     )
     managed = {
         "MLFLOW_TRACKING_URI", "MLFLOW_TRACKING_TOKEN", "TRITON_CONTROL_URL", "TRITON_CONTROL_TOKEN",
