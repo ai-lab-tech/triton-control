@@ -2,6 +2,8 @@ import { Injectable, inject, signal } from "@angular/core";
 import { firstValueFrom } from "rxjs";
 import { CodeServerDTO, DevelopmentService } from "../api/generated";
 
+export const TASK_WORKSPACE_DELETED = "triton-task-workspace-deleted";
+
 @Injectable({ providedIn: "root" })
 export class WorkspaceDirectory {
   private readonly api = inject(DevelopmentService);

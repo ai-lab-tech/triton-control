@@ -17,6 +17,7 @@ interface NumericLimits {
 
 interface Limits extends NumericLimits {
   require_s3_versioning: boolean;
+  require_model_validation: boolean;
 }
 
 interface Settings {
@@ -32,15 +33,6 @@ interface Settings {
   styleUrl: "./settings-form.scss",
   template: `
     <h2 class="card-title">Model preparation</h2>
-    <p>
-      Limits apply to model submission and verified task inputs. Large files are verified in a
-      background job.
-    </p>
-    <p>
-      Current source:
-      {{ source() === "admin" ? "Saved admin settings" : "Deployment / Helm defaults" }}.
-    </p>
-    <p>Saved settings override Helm defaults. Reset to use the deployment values again.</p>
     @if (draft; as values) {
       <form #form="ngForm" (ngSubmit)="save()">
         <div class="limits-grid">
@@ -69,16 +61,32 @@ interface Settings {
           [(ngModel)]="values.require_s3_versioning"
           [disabled]="busy()"
         >
-          Require S3 versioning for handoff inputs
+          Require versioned S3 files when submitting a model for preparation
         </mat-checkbox>
         @if (!values.require_s3_versioning) {
           <p role="status">
-            Unversioned files can be overwritten or deleted. Engineers will need a new handoff if
-            the submitted bytes can no longer be retrieved.
+            Engineers can receive unversioned files. If those files change or are deleted, submit
+            them again.
           </p>
         }
-        <details>
+        <mat-checkbox
+          name="require_model_validation"
+          [(ngModel)]="values.require_model_validation"
+          [disabled]="busy()"
+        >
+          Validate model before publishing
+        </mat-checkbox>
+        @if (!values.require_model_validation) {
+          <p>Releases published without validation are marked “Not tested”.</p>
+        }
+        <details open>
           <summary class="app-disclosure">How preparation limits apply</summary>
+          <p>
+            {{
+              source() === "admin" ? "Using saved admin settings." : "Using deployment defaults."
+            }}
+          </p>
+          <p>For publishing, set “Require bucket versioning” on the publish destination.</p>
           <p>
             Writable workspace storage is calculated from actual task inputs plus the larger of the
             minimum extra space or percentage allowance, rounded up to GiB. The storage maximum is a
@@ -113,6 +121,8 @@ interface Settings {
           </button>
         </div>
       </form>
+    } @else if (busy()) {
+      <p role="status">Loading settings…</p>
     }
     @if (message()) {
       <p role="status">{{ message() }}</p>

@@ -312,7 +312,8 @@ class MaterializerPodTests(unittest.TestCase):
         self.assertEqual(spec["containers"][1]["image"], IMAGE)
         self.assertNotIn("env", spec["containers"][1])
         self.assertNotIn("pip install", json.dumps(docs))
-        self.assertNotIn("repository-poll", json.dumps(docs))
+        self.assertIn("--repository-poll-secs=0", runtime["args"])
+        self.assertIn("--exit-on-error=true", runtime["args"])
 
     def test_new_release_on_same_plan_gets_distinct_immutable_readiness_expectations(self):
         from app.schemas.serving_metadata import StartupModel

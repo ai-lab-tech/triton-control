@@ -17,7 +17,7 @@ from datetime import datetime
 from typing import List, Literal, Optional
 
 from pydantic import field_validator
-from sqlmodel import SQLModel
+from sqlmodel import Field, SQLModel
 
 from app.schemas.certificates import validate_ca_certificate
 
@@ -51,9 +51,12 @@ class S3DeleteResponse(SQLModel):
 
 
 class S3ProfileDTO(SQLModel):
+    publication_only: bool = False
     id: int
     name: str
     used_by_mlflow: bool = False
+    used_by_publish_destination: bool = False
+    publish_destinations: list[str] = Field(default_factory=list)
     endpoint: str
     bucket: str
     region: str = "us-east-1"
@@ -65,6 +68,7 @@ class S3ProfileDTO(SQLModel):
 
 
 class CreateS3ProfileRequest(SQLModel):
+    publication_only: bool = False
     name: str
     endpoint: str
     bucket: str

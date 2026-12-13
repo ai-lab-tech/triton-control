@@ -12,11 +12,21 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "signingKeyExistingSecret": {"type": "string", "maxLength": 253, "pattern": "^$|^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"},
         "namespace": {
           "type": "string",
           "maxLength": 63,
           "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
         }
+      }
+    },
+    "publishWorkloadIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "endpoint": {"type": "string", "pattern": "^$|^https://[^/@?# ]+/?$"},
+        "roleArn": {"type": "string"}
       }
     },
     "releaseSources": {

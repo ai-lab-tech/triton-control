@@ -36,7 +36,8 @@ class BuildAuthenticationTests(unittest.TestCase):
         # Arrange
         handler = MagicMock()
         token = HTTPAuthorizationCredentials(scheme="Bearer", credentials="fixture")
-        for path in ("/api/operations/" + "a" * 32 + "/retry", "/api/deployments", "/api/users", "/api/builds-evil"):
+        for path in ("/api/operations/" + "a" * 32 + "/retry", "/api/deployments", "/api/users", "/api/builds-evil",
+                     "/api/publish-destinations/connections", "/api/publish-destinations/test"):
             request = self.request(path, handler)
             # Act
             with self.subTest(path=path), self.assertRaises(HTTPException) as error:

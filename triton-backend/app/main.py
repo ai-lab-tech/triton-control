@@ -24,6 +24,7 @@ import asyncio
 import logging
 import os
 import secrets
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -61,6 +62,7 @@ from app.api.perf_analyzer_api import router as perf_analyzer_router
 from app.api.pod_api import router as pod_router
 from app.api.preparation_api import router as preparation_router
 from app.api.preparation_settings_api import router as preparation_settings_router
+from app.api.publish_destinations_api import router as publish_destinations_router
 from app.api.registry_api import router as registry_router
 from app.api.release_sources_api import router as release_sources_router
 from app.api.s3_api import router as s3_router
@@ -184,12 +186,9 @@ async def capture_unhandled_backend_errors(request: Request, call_next: Any) -> 
         return await call_next(request)
     except Exception as exc:
         if not request.url.path.startswith("/api/admin/error-logs"):
-            try:
-                with session_factory() as session:
-                    error_logs.create_backend_exception_event(session, request, exc)
-            # Error capture must not replace the original request exception.
-            except Exception:  # nosec B110
-                pass
+            # Preserve the request exception if writing the diagnostic fails.
+            with suppress(Exception), session_factory() as session:
+                error_logs.create_backend_exception_event(session, request, exc)
         raise
 
 
@@ -265,6 +264,7 @@ async def on_shutdown() -> None:
 
 app.include_router(capabilities_router)
 app.include_router(release_sources_router)
+app.include_router(publish_destinations_router)
 app.include_router(oidc_router)
 app.include_router(registry_router)
 app.include_router(preparation_settings_router)

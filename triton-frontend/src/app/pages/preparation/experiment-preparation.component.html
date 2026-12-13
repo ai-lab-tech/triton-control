@@ -11,9 +11,9 @@
       }
       @if (operation(); as op) {
         <p role="status">Snapshot capture: {{ op.state }} · {{ op.message }}</p>
-        <a [routerLink]="['/instances', instance().id]">Original development experiment</a>
+        <a [routerLink]="['/instances', instance().id]">Open source instance</a>
         @if (taskId()) {
-          <a [routerLink]="['/preparation/tasks', taskId()]">Open preparation task and snapshot</a>
+          <a [routerLink]="['/preparation/tasks', taskId()]">Open task</a>
         }
         @if (op.state === "failed") {
           <button mat-button (click)="act('retry')" [disabled]="busy()">Retry snapshot</button>

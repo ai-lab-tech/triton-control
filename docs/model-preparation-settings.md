@@ -7,7 +7,24 @@ Administrators configure model capture in **Settings → Model preparation**.
 | Maximum total task inputs (model, dataset and baseline) | 15 GiB |
 | Maximum writable workspace storage | 50 GiB |
 | Shared transfer timeout | 3,600 seconds (1 hour) |
-| Require S3 versioning for handoff inputs | On |
+| Require versioned S3 files when submitting a model for preparation | On |
+| Validate model before publishing | On |
+
+To publish without a model test, clear **Validate model before publishing**
+and click **Save settings**. Engineers can then publish a saved model candidate with
+its serving image without configuring a validation namespace or providing test data.
+The release metadata records this as `not_tested`. Under **Settings → Publish destinations →
+Edit destination → Deployment settings**, set the qualified materializer image by digest,
+CPU and memory requests and limits, and GPUs per replica. These values are frozen into
+untested releases. The production storage and registry binding names must match the
+bindings configured in the receiving installation. Production approval is independent
+of the development validation switch.
+
+For GitOps, set `candidateValidation.signingKeyExistingSecret` to an externally managed
+Secret in the chart namespace with a `seed` entry containing the 64 hexadecimal characters
+of a persistent Ed25519 seed. Keep the existing seed when migrating an installation.
+Automatic generation relies on cluster lookup during Helm install or upgrade. Offline
+rendering cannot recover the current key.
 
 The total input ceiling applies to all files combined. There are no separate
 per-file or repository size settings. For a 20 GiB model plus 4 GiB of evaluation
@@ -35,7 +52,7 @@ replicas read it; no restart is required. **Reset to deployment defaults** remov
 the override and restores the current Helm/environment values. A Helm upgrade does
 not silently overwrite saved admin settings. The UI shows which source is active.
 
-Turn off **Require S3 versioning for handoff inputs** to allow submissions from
+Turn off **Require versioned S3 files when submitting a model for preparation** to allow submissions from
 unversioned S3. The form warns users to keep their files available. Workspaces
 verify the original checksums before staging files. If a file changes or
 disappears, submit a new handoff revision. Resetting the setting requires

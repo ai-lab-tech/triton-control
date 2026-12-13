@@ -5,6 +5,9 @@ import { Component, input } from "@angular/core";
   standalone: true,
   template: `
     <span class="profile-name">{{ profile().name }}</span>
+    @if (profile().used_by_publish_destination) {
+      <span class="usage-badge">Publish destination</span>
+    }
     @if (profile().used_by_mlflow) {
       <span class="usage-badge" aria-label="Usage: MLflow artifact store"
         >MLflow artifact store</span
@@ -36,5 +39,9 @@ import { Component, input } from "@angular/core";
   `,
 })
 export class S3ProfileLabelComponent {
-  readonly profile = input.required<{ name: string; used_by_mlflow?: boolean }>();
+  readonly profile = input.required<{
+    name: string;
+    used_by_mlflow?: boolean;
+    used_by_publish_destination?: boolean;
+  }>();
 }

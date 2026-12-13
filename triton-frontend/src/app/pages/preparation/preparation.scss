@@ -1,8 +1,5 @@
 :host {
   display: block;
-  max-width: 1100px;
-  margin: auto;
-  padding: 24px;
 }
 article,
 section {
@@ -13,7 +10,7 @@ section {
 }
 dl {
   display: grid;
-  grid-template-columns: minmax(100px, 180px) 1fr;
+  grid-template-columns: minmax(110px, 180px) 1fr;
   gap: 8px 16px;
 }
 dd {
@@ -28,6 +25,7 @@ form {
 label {
   display: grid;
   gap: 6px;
+  font-weight: 500;
 }
 input:not([type="checkbox"], [type="radio"]),
 textarea,
@@ -38,12 +36,8 @@ select {
   font: inherit;
   color: inherit;
   background: white;
-  border: 1px solid #94a3b8;
+  border: 1px solid #cbd5e1;
   border-radius: 10px;
-}
-button,
-a {
-  margin-right: 8px;
 }
 pre,
 code {
@@ -51,9 +45,6 @@ code {
   overflow-wrap: anywhere;
 }
 @media (max-width: 600px) {
-  :host {
-    padding: 12px;
-  }
   dl {
     grid-template-columns: 1fr;
   }

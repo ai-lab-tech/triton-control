@@ -1,7 +1,7 @@
 """Conversion receipts and fail-closed retirement checks."""
 
+import base64
 import hashlib
-import io
 import tempfile
 import time
 import unittest
@@ -12,7 +12,6 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 from botocore.exceptions import ClientError
-from botocore.response import StreamingBody
 
 from app.exceptions import BadRequestError, ConflictError
 from app.services.builds.contexts_storage import ContextStore
@@ -38,8 +37,8 @@ class ExportVerificationTests(unittest.TestCase):
         )
         self.client = MagicMock()
         self.client.get_bucket_versioning.return_value = {"Status": "Enabled"}
-        self.client.get_object.side_effect = lambda **kwargs: {
-            "Body": StreamingBody(io.BytesIO(b"model"), 5),
+        self.client.head_object.side_effect = lambda **kwargs: {
+            "ChecksumSHA256": base64.b64encode(hashlib.sha256(b"model").digest()).decode(),
             "ContentLength": 5,
             "VersionId": kwargs["VersionId"],
         }
@@ -53,7 +52,8 @@ class ExportVerificationTests(unittest.TestCase):
         verify_objects(self.store, self.export, "exports", deadline)
 
         # Assert
-        calls = self.client.get_object.call_args_list
+        self.client.get_object.assert_not_called()
+        calls = self.client.head_object.call_args_list
         self.assertEqual([call.kwargs["VersionId"] for call in calls], ["v1", "v2"])
 
     def test_rejects_corruption(self):
@@ -97,7 +97,7 @@ class ExportVerificationTests(unittest.TestCase):
 
     def test_reports_missing_object_version_as_conflict(self):
         # Arrange
-        self.client.get_object.side_effect = ClientError({"Error": {"Code": "NoSuchVersion"}}, "GetObject")
+        self.client.head_object.side_effect = ClientError({"Error": {"Code": "NoSuchVersion"}}, "GetObject")
         deadline = time.monotonic() + 60
 
         # Act

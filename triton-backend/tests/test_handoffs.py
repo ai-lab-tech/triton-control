@@ -12,13 +12,13 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlmodel import select
 
-from app.core.crypto import encrypt_secret
 from app.api.handoffs_api import router
+from app.core.crypto import encrypt_secret
 from app.core.security import get_claims
 from app.db.database import get_session
 from app.db.entities import HandoffEntity, HandoffNotificationEntity, PreparationTaskEntity, S3ProfileEntity
 from app.exceptions import BadGatewayError, BadRequestError, ConflictError, ForbiddenError, NotFoundError
-from app.schemas.handoffs import HandoffRequest, ResolvedInput, S3Input
+from app.schemas.handoffs import MANUAL_REVIEW, EvaluationUpdate, HandoffRequest, ResolvedInput, S3Input
 from app.schemas.preparation import InformationRequest, ResolveInputsRequest
 from app.schemas.preparation_settings import PreparationLimits
 from app.services import handoff_sources, handoffs, preparation, preparation_settings, teams
@@ -42,6 +42,9 @@ class HandoffFixture(PreparationFixture):
             )
         )
         self.session.commit()
+
+    def allow_untested_handoffs(self):
+        preparation_settings.update(self.session, self.admin, PreparationLimits(require_model_validation=False))
 
     def request(self, **changes):
         return HandoffRequest.model_validate(
@@ -70,6 +73,51 @@ class HandoffFixture(PreparationFixture):
 
 
 class HandoffTests(HandoffFixture, unittest.TestCase):
+    def seed(self):
+        super().seed()
+        self.allow_untested_handoffs()
+
+    def test_engineer_review_inputs_can_be_supplied_later_without_reference_answers(self):
+        preparation_settings.update(self.session, self.admin, PreparationLimits(require_model_validation=True))
+        receipt = self.submit()
+        data = EvaluationUpdate.model_validate({
+            "expected_revision": receipt.task.revision, "dataset": {"profile_id": 1, "path": "prompts"},
+            "acceptance_criteria": MANUAL_REVIEW,
+        })
+        with patch.object(handoff_sources, "resolve", side_effect=self.resolved):
+            updated = handoffs.update_evaluation(self.session, self.submitter, receipt.id, data)
+        self.assertIsNone(updated.baseline)
+        self.assertEqual(updated.task.missing_inputs, [])
+        self.assertEqual(self.claim(updated.task).state, "claimed")
+
+    def test_submitter_can_supply_required_tests_later_on_the_same_task(self):
+        preparation_settings.update(self.session, self.admin, PreparationLimits(require_model_validation=True))
+        receipt = self.submit()
+        self.assertIsNone(receipt.dataset)
+        self.assertIsNone(receipt.baseline)
+        self.assertTrue(receipt.can_update_test_data)
+        self.assertFalse(handoffs.get(self.session, self.engineer, receipt.id).can_update_test_data)
+        with self.assertRaises(ConflictError):
+            self.claim(receipt.task)
+        self.session.rollback()
+        self.assertIn("missing_input:evaluation_dataset", receipt.task.blocked_reasons)
+        self.assertFalse(self.session.exec(select(HandoffNotificationEntity)).all())
+        data = EvaluationUpdate.model_validate({
+            "expected_revision": receipt.task.revision, "dataset": {"profile_id": 1, "path": "tests"},
+            "baseline": {"profile_id": 1, "path": "answers"}, "acceptance_criteria": "accuracy >= 0.95",
+        })
+        with patch.object(handoff_sources, "resolve", side_effect=self.resolved):
+            with self.assertRaises(ForbiddenError):
+                handoffs.update_evaluation(self.session, self.engineer, receipt.id, data)
+            updated = handoffs.update_evaluation(self.session, self.submitter, receipt.id, data)
+            with self.assertRaises(ConflictError):
+                handoffs.update_evaluation(self.session, self.submitter, receipt.id, data)
+        self.assertEqual((updated.id, updated.task.id), (receipt.id, receipt.task.id))
+        self.assertEqual(updated.dataset.source.path, "tests")
+        self.assertNotIn("missing_input:evaluation_dataset", updated.task.blocked_reasons)
+        self.assertTrue(self.session.exec(select(HandoffNotificationEntity)).all())
+        self.assertEqual(self.claim(updated.task).state, "claimed")
+
     def test_changed_record_label_reuses_source_without_provider_reads(self):
         first = self.submit()
         renamed = self.request(origin={"installation_id": "dev-lab", "record_id": "another-label"})
@@ -160,9 +208,9 @@ class HandoffTests(HandoffFixture, unittest.TestCase):
             self.assertEqual(set(task.missing_inputs), set(receipt.task.missing_inputs))
             self.assertNotIn("missing_input:evaluation_dataset", task.blocked_reasons)
 
-    def test_request_for_immutable_evaluation_input_requires_new_handoff_revision(self):
+    def test_request_for_evaluation_input_directs_user_to_same_handoff(self):
         receipt = self.submit()
-        with self.assertRaisesRegex(ConflictError, "new handoff revision"):
+        with self.assertRaisesRegex(ConflictError, "add test data on this handoff"):
             preparation.request_information(self.session, self.admin, receipt.task.id, InformationRequest(
                 expected_revision=receipt.task.revision, missing_inputs=["evaluation_dataset"], reason="need test data",
             ))
@@ -263,7 +311,7 @@ class HandoffTests(HandoffFixture, unittest.TestCase):
         receipt = self.submit()
         self.assertEqual(
             set(receipt.task.missing_inputs),
-            {"evaluation_dataset", "baseline", "expected_behavior", "acceptance_criteria"},
+            {"evaluation_dataset", "baseline", "acceptance_criteria"},
         )
         self.assertNotIn("missing_input:evaluation_dataset", receipt.task.blocked_reasons)
 

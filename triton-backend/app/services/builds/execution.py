@@ -12,7 +12,7 @@ from app.core import installation_policy
 from app.core.identity import claims_from_user
 from app.db.entities import BuildAttemptEntity, OperationEntity, UserEntity
 from app.exceptions import BadRequestError, ConflictError, ForbiddenError
-from app.repositories import build_config, build_contexts, builds, operations, preparation, users
+from app.repositories import build_config, build_contexts, builds, operations, preparation, task_workspaces, users
 from app.schemas.build_policy import BuildPolicy, LocalArchivePolicy
 from app.schemas.builds import BuildAttemptResponse, BuildLogsResponse, BuildOptions, BuildRequest, BuildResponse
 from app.schemas.operations import OperationRequest, ReconcileResult
@@ -321,7 +321,9 @@ def options(session: Session, claims: dict[str, Any], task_id: UUID) -> BuildOpt
         raise ForbiddenError("Build actor unavailable")
     adapter.authorize(session, actor, str(task_id), "submit")
     settings = qualified(session)
-    return BuildOptions(task_id=task_id, repositories=settings.allowed_repositories,
+    workspace = task_workspaces.get(session, task_id)
+    image = workspace.configuration.get("image") if workspace and workspace.workspace_id else None
+    return BuildOptions(task_id=task_id, workspace_image=image, repositories=settings.allowed_repositories,
                         max_context_bytes=settings.max_context_bytes,
                         local_archive=isinstance(settings, LocalArchivePolicy),
                         staging_profiles=contexts_storage.available_profiles(session)

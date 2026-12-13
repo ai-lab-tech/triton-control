@@ -1,3 +1,11 @@
+import {
+  verifiedInputs,
+  hasBlockingInputs,
+  hasUnversionedInputs,
+  taskStateLabel,
+  inputLabel,
+} from "./handoff-view";
+import { waitingForTestData } from "../preparation/preparation-api.service";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { Component, DestroyRef, inject, signal } from "@angular/core";
@@ -53,7 +61,19 @@ export class HandoffPageComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly document = inject(DOCUMENT);
   readonly canSubmit = inject(AuthStore).canWriteInstances;
+  readonly waitingForTestData = waitingForTestData;
   readonly profiles = signal<SourceProfile[]>([]);
+  readonly validationRequired = signal(false);
+  get editingEvaluation() {
+    return !!this.originalId && this.route.snapshot.queryParamMap.get("evaluation") === "1";
+  }
+  engineerReview = false;
+  get missingTests() {
+    return (
+      !this.datasetPath.trim() ||
+      (!this.engineerReview && (!this.baselinePath.trim() || !this.criteria.trim()))
+    );
+  }
   readonly requireS3Versioning = signal(true);
   readonly receipt = signal<HandoffReceipt | null>(null);
   readonly busy = signal(false);
@@ -64,6 +84,8 @@ export class HandoffPageComponent {
   readonly draftLoadFailed = signal(false);
   readonly original = signal<HandoffReceipt | null>(null);
   originalId = "";
+  private handoffId = "";
+  private receiptGeneration = 0;
   instanceId = "";
   servingInstance: Instance | null = null;
   readyVersions: string[] = [];
@@ -74,11 +96,11 @@ export class HandoffPageComponent {
   readonly evaluationHelp = {
     dataset: {
       label: "Evaluation dataset",
-      text: "Enter the S3 path to a file containing representative inputs the model will be tested with.",
+      text: 'For the standard test, put representative inputs in a JSON file on S3, e.g. {"data":[{"X":[3]}]}. Use your model\'s input names.',
     },
     baseline: {
       label: "Baseline",
-      text: "Enter the S3 path to a file containing reference outputs or measurements for comparison. These can come from an existing model or from reviewed expected results.",
+      text: 'For the standard test, put expected outputs in the same order in a JSON file on S3, e.g. {"validation_data":[{"Y":[6]}]}. For text, use {"Y":{"contains":"Paris"}}. For numbers, use {"Y":{"values":[6],"absoluteTolerance":0.1}}. Replace Y with your output name.',
     },
     behavior: {
       label: "Expected behavior",
@@ -86,7 +108,7 @@ export class HandoffPageComponent {
     },
     criteria: {
       label: "Acceptance criteria",
-      text: "Define what counts as passing. Include measurable thresholds or allowed differences where relevant.",
+      text: "For example, accuracy >= 0.95 requires 95% of the test cases to match their expected outputs.",
     },
   };
   readonly openHelp = signal<keyof HandoffPageComponent["evaluationHelp"] | null>(null);
@@ -132,6 +154,7 @@ export class HandoffPageComponent {
           this.selectedVersion = "";
           this.original.set(null);
           this.title = this.sourcePath = this.datasetPath = this.baselinePath = "";
+          this.engineerReview = false;
           this.expectedBehavior = this.criteria = this.previousHandoffId = "";
           this.profileId = this.datasetProfileId = this.baselineProfileId = null;
           this.sourceKind = "s3";
@@ -140,6 +163,9 @@ export class HandoffPageComponent {
           this.submissionId = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
         }
         const id = params.get("handoffId");
+        this.receiptGeneration++;
+        if (this.handoffId) this.busy.set(false);
+        this.handoffId = id ?? "";
         this.detail.set(!!id);
         this.receipt.set(null);
         this.workspaceSizing.set(null);
@@ -168,6 +194,7 @@ export class HandoffPageComponent {
         }),
       );
       if (this.destroyed || generation !== this.draftGeneration) return;
+      this.validationRequired.set(policy.require_model_validation);
       this.requireS3Versioning.set(policy.require_s3_versioning);
       this.profiles.set(profiles);
       if (serving) {
@@ -191,7 +218,8 @@ export class HandoffPageComponent {
         this.baselinePath = request.baseline?.path ?? "";
         this.baselineProfileId = request.baseline?.profile_id ?? null;
         this.expectedBehavior = request.expected_behavior ?? "";
-        this.criteria = request.acceptance_criteria ?? "";
+        this.engineerReview = request.acceptance_criteria === "human-review == 1";
+        this.criteria = this.engineerReview ? "" : (request.acceptance_criteria ?? "");
         this.revision = `revision-${this.submissionId}`;
       }
     } catch (error) {
@@ -264,9 +292,9 @@ export class HandoffPageComponent {
   unavailableRevisionProfile(): boolean {
     if (!this.original()) return false;
     const selected = [
-      this.profileId,
+      this.editingEvaluation ? null : this.profileId,
       this.datasetPath.trim() ? this.datasetProfileId : null,
-      this.baselinePath.trim() ? this.baselineProfileId : null,
+      !this.engineerReview && this.baselinePath.trim() ? this.baselineProfileId : null,
     ];
     return selected.some(
       (id) => id !== null && !this.profiles().some((profile) => profile.id === id),
@@ -280,40 +308,44 @@ export class HandoffPageComponent {
     captured: ResolvedInput | null | undefined,
   ): SourceInput {
     const input: SourceInput = { kind: "s3", profile_id: profileId, path: path.trim() };
-    if (previous?.profile_id === profileId && previous.path === input.path) {
+    if (
+      !this.editingEvaluation &&
+      previous?.profile_id === profileId &&
+      previous.path === input.path
+    ) {
       input.version_id = captured?.version_id ?? previous.version_id;
       input.expected_digest = captured?.file.digest ?? previous.expected_digest;
     }
     return input;
   }
-  hasUnversionedInputs(receipt: HandoffReceipt): boolean {
-    const source = "files" in receipt.source ? receipt.source.files : [receipt.source];
-    return [...source, receipt.dataset, receipt.baseline].some(
-      (input) => input?.version_id === null,
-    );
-  }
+  readonly hasUnversionedInputs = hasUnversionedInputs;
   private async loadReceipt(id: string) {
+    const generation = this.receiptGeneration;
     this.busy.set(true);
     try {
-      this.receipt.set(await firstValueFrom(this.api.get(id)));
+      const receipt = await firstValueFrom(this.api.get(id));
+      if (generation === this.receiptGeneration) this.receipt.set(receipt);
     } catch (error) {
-      this.error.set(mapApiErrorMessage(error, "Could not load handoff."));
+      if (generation === this.receiptGeneration)
+        this.error.set(mapApiErrorMessage(error, "Could not load handoff."));
     } finally {
-      this.busy.set(false);
+      if (generation === this.receiptGeneration) this.busy.set(false);
     }
   }
   async claimTask() {
     const receipt = this.receipt();
     if (!receipt || receipt.task.revision === undefined || this.busy()) return;
+    const generation = this.receiptGeneration;
     this.busy.set(true);
     this.error.set("");
     try {
       await firstValueFrom(this.api.claim(receipt.task.id, receipt.task.revision));
-      await this.loadReceipt(receipt.id);
+      if (generation === this.receiptGeneration) await this.loadReceipt(receipt.id);
     } catch (error) {
-      this.error.set(mapApiErrorMessage(error, "Could not claim this task."));
+      if (generation === this.receiptGeneration)
+        this.error.set(mapApiErrorMessage(error, "Could not claim this task."));
     } finally {
-      this.busy.set(false);
+      if (generation === this.receiptGeneration) this.busy.set(false);
     }
   }
   async prepareWorkspace() {
@@ -420,20 +452,30 @@ export class HandoffPageComponent {
             original?.dataset,
           )
         : null,
-      baseline: this.baselinePath.trim()
-        ? this.objectInput(
-            this.baselinePath,
-            this.baselineProfileId ?? profileId,
-            previous?.baseline,
-            original?.baseline,
-          )
-        : null,
+      baseline:
+        !this.engineerReview && this.baselinePath.trim()
+          ? this.objectInput(
+              this.baselinePath,
+              this.baselineProfileId ?? profileId,
+              previous?.baseline,
+              original?.baseline,
+            )
+          : null,
       expected_behavior: this.expectedBehavior.trim() || null,
-      acceptance_criteria: this.criteria.trim() || null,
+      acceptance_criteria: this.engineerReview ? "human-review == 1" : this.criteria.trim() || null,
     };
     this.busy.set(true);
     this.error.set("");
     try {
+      if (this.editingEvaluation && original) {
+        if (original.task.revision === undefined)
+          throw new Error("Reload the handoff before updating test data.");
+        const updated = await firstValueFrom(
+          this.api.updateEvaluation(original.id, original.task.revision, draft),
+        );
+        await this.router.navigate(["/preparation/handoffs", updated.id]);
+        return;
+      }
       const operation = await firstValueFrom(this.api.submit(draft, this.submissionId));
       this.capture.set(operation);
       await this.router.navigate([], {
@@ -491,32 +533,17 @@ export class HandoffPageComponent {
     }
   }
 
-  verifiedInputs(item: HandoffReceipt) {
-    const sources =
-      "files" in item.source
-        ? item.source.files.map((file) => ({ label: `Model · ${file.file.path}`, value: file }))
-        : [{ label: "Model", value: item.source }];
-    return [
-      ...sources,
-      { label: "Evaluation dataset", value: item.dataset },
-      { label: "Baseline", value: item.baseline },
-    ];
+  readonly verifiedInputs = verifiedInputs;
+
+  readonly hasBlockingInputs = hasBlockingInputs;
+
+  reloadReceipt(): void {
+    if (!this.handoffId || this.busy()) return;
+    this.error.set("");
+    void this.loadReceipt(this.handoffId);
   }
 
-  hasBlockingInputs(item: HandoffReceipt): boolean {
-    return item.task.blocked_reasons.some((reason) => reason.startsWith("missing_input:"));
-  }
+  readonly taskStateLabel = taskStateLabel;
 
-  inputLabel(name: string) {
-    return (
-      (
-        {
-          evaluation_dataset: "Evaluation dataset",
-          baseline: "Baseline",
-          expected_behavior: "Expected behavior",
-          acceptance_criteria: "Acceptance criteria",
-        } as Record<string, string>
-      )[name] ?? name
-    );
-  }
+  readonly inputLabel = inputLabel;
 }

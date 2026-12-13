@@ -1,10 +1,38 @@
+@use "../preparation/task-status";
+
 :host {
   display: block;
 }
 .handoff-page {
-  max-width: 1240px;
-  margin: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
   color: #243247;
+}
+.header-actions,
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+.actions {
+  margin: 1.25rem 0 0.75rem;
+}
+.workspace-note {
+  color: #64748b;
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
+.inline-link {
+  color: #0f766e;
+  font-weight: 600;
+
+  &:hover,
+  &:focus-visible {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
 }
 header,
 .receipt-heading,
@@ -88,12 +116,6 @@ footer button {
   border-color: #fecaca;
   background: #fff1f2;
   color: #991b1b;
-}
-.status {
-  background: #e6f4f1;
-  color: #0f766e;
-  padding: 6px 12px;
-  border-radius: 20px;
 }
 dl {
   display: grid;

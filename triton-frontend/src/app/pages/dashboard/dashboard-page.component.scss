@@ -66,6 +66,17 @@
   background: transparent;
 }
 
+.instance-row-link {
+  color: #0f766e;
+  font-weight: 600;
+}
+
+.instance-row-link:hover,
+.instance-row-link:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .side {
   display: grid;
   gap: var(--page-gap);

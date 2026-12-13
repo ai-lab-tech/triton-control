@@ -41,7 +41,10 @@ describe("Task serving builds", () => {
     await TestBed.configureTestingModule({
       imports: [TaskBuildsPageComponent],
       providers: [
-        provideRouter([]),
+        provideRouter([
+          { path: "preparation/handoffs/:id", children: [] },
+          { path: "preparation/tasks/:id/builds", children: [] },
+        ]),
         { provide: BuildsApiService, useValue: api },
         { provide: ActivatedRoute, useValue: { paramMap: params } },
       ],
@@ -73,15 +76,33 @@ describe("Task serving builds", () => {
 
     expect(api.action).toHaveBeenCalledOnceWith(failed.id, "retry");
   });
-  it("links back to the task when the build page was opened directly", async () => {
+  it("renders breadcrumbs to Engineering queue and opens the task even when arriving from a receipt", async () => {
+    // Arrange
     const fixture = TestBed.createComponent(TaskBuildsPageComponent);
-    const navigate = spyOn(TestBed.inject(Router), "navigate").and.resolveTo(true);
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl("/preparation/handoffs/receipt-1");
+    await router.navigateByUrl("/preparation/tasks/task-one/builds");
+    const navigate = spyOn(router, "navigateByUrl").and.resolveTo(true);
     await fixture.whenStable();
     fixture.detectChanges();
+    const breadcrumbs = fixture.nativeElement.querySelector(
+      'nav[aria-label="Breadcrumb"]',
+    ) as HTMLElement;
+    const taskLink = breadcrumbs.querySelector<HTMLAnchorElement>("a.task-breadcrumb-link")!;
 
-    fixture.nativeElement.querySelector("a").click();
+    // Act
+    taskLink.click();
 
-    expect(navigate).toHaveBeenCalledWith(["/preparation/tasks", taskId]);
+    // Assert
+    expect(breadcrumbs.querySelector('a[href="/preparation"]')?.textContent?.trim()).toBe(
+      "Engineering queue",
+    );
+    expect(
+      fixture.nativeElement
+        .querySelector('.header-actions a[href="/preparation/tasks/task-one"]')
+        ?.textContent?.trim(),
+    ).toBe("Open task");
+    expect(navigate.calls.mostRecent().args[0].toString()).toBe("/preparation/tasks/task-one");
   });
   it("production or denied options hide build submission", async () => {
     // Arrange

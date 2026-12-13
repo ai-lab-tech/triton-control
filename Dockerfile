@@ -57,6 +57,9 @@ RUN chmod +x /usr/local/bin/start-triton-admin.sh
 
 USER 10001:10001
 
+# Git-backed publish destinations run this client as the backend user.
+RUN git --version && test -x "$(git --exec-path)/git-remote-https"
+
 EXPOSE 8080 8000
 
 CMD ["/usr/local/bin/start-triton-admin.sh"]

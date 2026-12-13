@@ -1,0 +1,32 @@
+name: Triton serving qualification
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  qualify:
+    runs-on: [self-hosted, linux, x64, triton-qualification]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: helm/kind-action@v1.15.2
+        with:
+          install_only: true
+          version: v0.33.0
+          kubectl_version: v1.31.4
+      - name: Install qualification tools
+        run: pip install -e './triton-backend[dev]'
+      - name: Run real direct-S3 inference and perf validation
+        env:
+          PYTHON_BASE_IMAGE: python@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+          MATERIALIZER_EVIDENCE_DIR: ${{ runner.temp }}/triton-materializer-evidence
+          DIRECT_S3_TEST_TRITON: nvcr.io/nvidia/tritonserver@sha256:a40838bb4587d2aceb46b1e7fd144afb24c9016c219dd3eba31716e4e28dbfc7
+          PERF_VALIDATION_TEST_TRITON: nvcr.io/nvidia/tritonserver@sha256:a40838bb4587d2aceb46b1e7fd144afb24c9016c219dd3eba31716e4e28dbfc7
+          PERF_VALIDATION_TEST_VERSION: "2.70.0"
+        run: bash triton-backend/scripts/ci_materializer.sh

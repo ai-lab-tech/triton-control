@@ -11,7 +11,7 @@ def validate_ca_certificate(value: str) -> str:
     if len(cleaned) > 262144:
         raise ValueError("CA certificate bundle must be at most 256 KiB")
     remainder = re.sub(
-        r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", "", cleaned, flags=re.DOTALL,
+        r"-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----", "", cleaned, flags=re.DOTALL,
     )
     if remainder.strip():
         raise ValueError("Invalid PEM CA certificate. Use -----BEGIN CERTIFICATE----- and -----END CERTIFICATE----- "

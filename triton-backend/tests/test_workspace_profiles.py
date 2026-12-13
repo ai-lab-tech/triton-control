@@ -10,8 +10,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
-from app.core.crypto import encrypt_secret
 from app.api.development_api import router
+from app.core.crypto import encrypt_secret
 from app.db.database import get_session
 from app.db.entities import CodeServerEntity, MlflowEntity, S3ProfileEntity, UserEntity
 from app.exceptions import ForbiddenError, UnauthorizedError
@@ -30,7 +30,8 @@ class WorkspaceProfileTests(unittest.TestCase):
                 statefulset_name=f"code-{owner}", service_name=f"code-{owner}-svc",
                 secret_name=f"code-{owner}-secret", image="test"))
             self.session.add(S3ProfileEntity(id=owner, owner_user_id=owner, name=f"profile-{owner}",
-                endpoint="https://s3.example.com", bucket="models", access_key="key", secret_key_enc=encrypt_secret("secret")))
+                endpoint="https://s3.example.com", bucket="models", access_key="key",
+                secret_key_enc=encrypt_secret("secret")))
         self.session.commit()
         patch("app.services.development.profiles.api_client").start()
         self.core = patch("app.services.development.profiles.client.CoreV1Api").start().return_value
@@ -40,6 +41,19 @@ class WorkspaceProfileTests(unittest.TestCase):
         self.addCleanup(patch.stopall)
         self.addCleanup(self.engine.dispose)
         self.addCleanup(self.session.close)
+
+    def test_workspace_never_receives_publication_profile(self):
+        # Arrange
+        self.session.add(S3ProfileEntity(
+            owner_user_id=1, name="publisher", publication_only=True, endpoint="https://s3.example",
+            bucket="production", access_key="publisher", secret_key_enc=encrypt_secret("writer-only"),
+        ))
+        self.session.commit()
+        # Act
+        result = workspace_profiles(self.session, "dev", "code-1", "token-code-1-secret")
+        # Assert
+        self.assertEqual({profile.name for profile in result}, {"profile-1", "profile-2"})
+        self.assertNotIn("writer-only", [profile.secret_key for profile in result])
 
     def test_GlobalProfilesReflectEditsAndDeletion(self) -> None:
         profiles = workspace_profiles(self.session, "dev", "code-1", "token-code-1-secret")

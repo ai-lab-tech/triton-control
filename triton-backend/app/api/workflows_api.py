@@ -45,7 +45,7 @@ def list_s3_profile_choices(
     require_user_entity(session, claims)
     return [WorkflowS3ProfileChoice(
         id=p.id, name=p.name, endpoint=p.endpoint, bucket=p.bucket, region=p.region,
-        used_by_mlflow=p.used_by_mlflow,
+        used_by_mlflow=p.used_by_mlflow, used_by_publish_destination=p.used_by_publish_destination,
     ) for p in profile_dtos(session)]
 
 

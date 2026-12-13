@@ -12,11 +12,11 @@ def snapshots(session: Session, ids: list[UUID]) -> dict[UUID, PreparationSnapsh
     )).all()} if ids else {}
 
 
-def names(session: Session, user_ids: set[int], team_ids: set[UUID]) -> tuple[dict[int, str], dict[UUID, str]]:
+def names(session: Session, user_ids: set[int], team_ids: set[UUID]) -> tuple[dict[int, str], dict[UUID, TeamEntity]]:
     users = {row.id: row.name for row in session.exec(select(UserEntity).where(
         col(UserEntity.id).in_(user_ids),
     )).all() if row.id is not None}
-    teams = {row.id: row.name for row in session.exec(select(TeamEntity).where(
+    teams = {row.id: row for row in session.exec(select(TeamEntity).where(
         col(TeamEntity.id).in_(team_ids),
     )).all()}
     return users, teams

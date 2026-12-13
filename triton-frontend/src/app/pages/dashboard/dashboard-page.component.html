@@ -4,7 +4,7 @@
       <div class="login-header">
         <span class="material-icons login-icon">lock</span>
         <div>
-          <div class="card-title">Sign in to view the command center</div>
+          <div class="card-title">Sign in to view the dashboard</div>
           <div class="card-subtitle">
             Log in to access realtime Triton fleet metrics, alerts, and governance insights.
           </div>
@@ -17,8 +17,8 @@
     </mat-card>
   } @else {
     <header>
-      <h1 class="page-title">Command Center</h1>
-      <p class="page-subtitle">Realtime view of Triton instances.</p>
+      <h1 class="page-title">Dashboard</h1>
+      <p class="page-subtitle">Realtime view of Triton instances and fleet alerts.</p>
     </header>
 
     <div class="stats">
@@ -39,12 +39,15 @@
           <div>
             <div class="card-title">Triton Instances</div>
           </div>
+          <a mat-stroked-button routerLink="/instances">Open instances</a>
         </div>
 
         <table mat-table [dataSource]="instances()" class="fleet-table">
           <ng-container matColumnDef="name">
             <th mat-header-cell *matHeaderCellDef>Instance</th>
-            <td mat-cell *matCellDef="let row">{{ row.name }}</td>
+            <td mat-cell *matCellDef="let row">
+              <a class="instance-row-link" [routerLink]="['/instances', row.id]">{{ row.name }}</a>
+            </td>
           </ng-container>
 
           <ng-container matColumnDef="url">

@@ -16,7 +16,10 @@ import { AuthStore } from "../../shared/auth/auth.store";
 import { mapApiErrorMessage } from "../../shared/api-error-message";
 
 type S3Profile = {
+  publication_only?: boolean;
   used_by_mlflow?: boolean;
+  used_by_publish_destination?: boolean;
+  publish_destinations?: string[];
   id: number;
   name: string;
   endpoint: string;
@@ -73,7 +76,12 @@ export class S3ProfilesPageComponent {
   }
 
   usesHttpsS3(): boolean {
-    return this.isHttpsEndpoint(this.draft.endpoint);
+    const endpoint = this.draft.endpoint.trim().toLowerCase();
+    return (
+      !!this.draft.publication_only ||
+      endpoint.startsWith("https://") ||
+      (!!endpoint && !endpoint.includes("://"))
+    );
   }
 
   async loadProfiles(): Promise<void> {
@@ -81,7 +89,9 @@ export class S3ProfilesPageComponent {
     this.loading.set(true);
     try {
       const profiles = await firstValueFrom(
-        this.http.get<S3Profile[]>(this.apiUrl("/api/s3-profiles")),
+        this.http.get<S3Profile[]>(this.apiUrl("/api/s3-profiles"), {
+          params: this.canManage() ? { include_publication: true } : {},
+        }),
       );
       this.profiles.set(profiles);
       if (profiles.length && !this.selectedId) {
@@ -169,7 +179,12 @@ export class S3ProfilesPageComponent {
                 : payload,
             ),
           )
-        : await firstValueFrom(this.http.post<S3Profile>(this.apiUrl("/api/s3-profiles"), payload));
+        : await firstValueFrom(
+            this.http.post<S3Profile>(this.apiUrl("/api/s3-profiles"), {
+              ...payload,
+              publication_only: !!this.draft.publication_only,
+            }),
+          );
       this.setMessage("S3 profile saved.", "success");
       this.profiles.update((items) =>
         items.some((item) => item.id === saved.id)
@@ -205,6 +220,7 @@ export class S3ProfilesPageComponent {
   private emptyDraft(): S3Profile {
     return {
       id: 0,
+      publication_only: false,
       name: "",
       endpoint: "",
       bucket: "",
@@ -224,9 +240,5 @@ export class S3ProfilesPageComponent {
 
   private apiUrl(path: string): string {
     return `${this.basePath}${path}`;
-  }
-
-  private isHttpsEndpoint(value: string): boolean {
-    return value.trim().toLowerCase().startsWith("https://");
   }
 }

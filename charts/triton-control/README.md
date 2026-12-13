@@ -573,8 +573,10 @@ name. Do not place registry credentials directly in Workflow YAML.
 
 ### Release source registration
 
-Administrators can register Git and S3 metadata sources under **Settings → Release
-sources** or through `/api/release-sources`. Use the same
+Development publishing uses **Settings → Publish destinations**. To configure Git or S3
+release sources for an installation, use Helm or the administrator API at
+`/api/release-sources`. Production administrators can review registered sources
+under **Settings → Release sources**. Use the same
 [`MetadataSource` contract](../../contracts/serving/v1alpha1/MetadataSource.schema.json)
 for API requests and installation configuration. The following values mount a
 read-only JSON file generated from a Helm list:

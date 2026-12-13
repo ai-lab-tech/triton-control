@@ -34,6 +34,7 @@ type ProfileChoice = {
   id: number;
   name: string;
   used_by_mlflow?: boolean;
+  used_by_publish_destination?: boolean;
   endpoint: string;
   bucket: string;
   region: string;
@@ -85,8 +86,8 @@ export class S3CredentialsDialogComponent {
     this.dialogRef.close();
   }
 
-  isMlflowProfile(profileId: number | null | undefined): boolean {
-    return this.profiles().some((profile) => profile.id === profileId && profile.used_by_mlflow);
+  profileUsage(profileId: number | null | undefined) {
+    return this.profiles().find((profile) => profile.id === profileId);
   }
 
   selectedProfile(): ProfileChoice | undefined {

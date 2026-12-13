@@ -1,6 +1,6 @@
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { of, throwError } from "rxjs";
-import { ReleaseSourcesService } from "../../api/generated";
+import { LocalBindingsService, ReleaseSourcesService } from "../../api/generated";
 import { InstallationService } from "../../shared/installation/installation.service";
 import { ReleaseSourceSettingsComponent } from "./release-source-settings.component";
 
@@ -10,11 +10,11 @@ describe("ReleaseSourceSettingsComponent", () => {
     kind: "MetadataSource",
     metadata: { name: "catalog" },
     spec: {
-      location: { type: "s3", bucket: "metadata-bucket", key: "targets/model.json" },
+      location: { type: "s3" as const, bucket: "metadata-bucket", key: "targets/model.json" },
       readCredential: "read-metadata",
       allowedTargets: ["model"],
       intervalSeconds: 86400,
-      approval: { mode: "manual" },
+      approval: { mode: "manual" as const },
       enabled: false,
     },
   };
@@ -36,7 +36,26 @@ describe("ReleaseSourceSettingsComponent", () => {
     ]);
     TestBed.configureTestingModule({
       imports: [ReleaseSourceSettingsComponent],
-      providers: [{ provide: ReleaseSourcesService, useValue: api }],
+      providers: [
+        { provide: ReleaseSourcesService, useValue: api },
+        {
+          provide: LocalBindingsService,
+          useValue: {
+            getPolicyApiLocalBindingsPolicyGet: () =>
+              of({
+                policy: {
+                  sources: {
+                    catalog: { location: source.spec.location, read_binding: "read-metadata" },
+                  },
+                  targets: {
+                    live: { source_ids: ["catalog"] },
+                    other: { source_ids: ["another"] },
+                  },
+                },
+              }),
+          },
+        },
+      ],
     });
     installation = TestBed.inject(InstallationService);
     installation.snapshot.set({
@@ -54,7 +73,7 @@ describe("ReleaseSourceSettingsComponent", () => {
     fixture.detectChanges();
   }
 
-  it("shows file provenance, binding and interval without mutation controls", async () => {
+  it("shows the release file, deployments and check frequency without mutation controls", async () => {
     // Arrange
     await load([configured]);
 
@@ -64,8 +83,8 @@ describe("ReleaseSourceSettingsComponent", () => {
     // Assert
     expect(section?.textContent).toContain("Mounted configuration file");
     expect(section?.textContent).toContain("Disabled");
-    expect(section?.textContent).toContain("read-metadata");
-    expect(section?.textContent).toContain("86400 seconds");
+    expect(section?.textContent).toContain("Can update these deployments: model");
+    expect(section?.textContent).toContain("Check daily");
     expect(section?.querySelector("button")).toBeNull();
   });
 
@@ -94,6 +113,17 @@ describe("ReleaseSourceSettingsComponent", () => {
     expect(fixture.componentInstance.sources()?.length).toBe(1);
   });
 
+  it("uses the chosen file's saved access and lists the deployments it may update", async () => {
+    await load([]);
+    const component = fixture.componentInstance;
+    await component.edit();
+    const draft = component.draft()!;
+    component.selectSource(draft, "catalog");
+    expect(component.targetOptions(draft)).toEqual(["live"]);
+    draft.targets = ["live"];
+    expect(draft.document().spec).toEqual({ ...source.spec, allowedTargets: ["live"] });
+  });
+
   it("sends the original revision when disabling and removing a source", async () => {
     // Arrange
     await load([database]);
@@ -103,8 +133,9 @@ describe("ReleaseSourceSettingsComponent", () => {
       of({ ...database, revision: 3 }),
     );
     api.deleteReleaseSourceApiReleaseSourcesNameDelete.and.returnValue(of(undefined));
-    component.edit(original);
+    await component.edit(original);
     const draft = component.draft()!;
+    expect(component.targetOptions(draft)).toEqual(["live", "model"]);
     draft.enabled = false;
 
     // Act

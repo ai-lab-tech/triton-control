@@ -7,6 +7,9 @@ cluster="materializer-${GITHUB_RUN_ID:-$$}"
 registry="${cluster}-registry"
 work=$(mktemp -d)
 cleanup() {
+  if [[ -n ${qualification_s3:-} ]]; then
+    docker rm -f "$qualification_s3" >/dev/null 2>&1 || true
+  fi
   kind delete cluster --name "$cluster" || true
   docker rm -f "$registry" >/dev/null 2>&1 || true
   rm -rf "$work"
@@ -53,3 +56,28 @@ docker push localhost:5001/validation-runtime:test
 VALIDATION_TEST_RUNTIME=$(docker image inspect localhost:5001/validation-runtime:test --format '{{index .RepoDigests 0}}')
 export VALIDATION_TEST_RUNTIME
 python -m unittest tests.test_candidate_validation_kubernetes -v
+
+
+# The manual Triton qualification also uses this isolated cluster and its exact helper digest.
+if [[ -n ${PERF_VALIDATION_TEST_TRITON:-} ]]; then
+  : "${PERF_VALIDATION_TEST_VERSION:?Set the server version measured by the evaluator}"
+  : "${DIRECT_S3_TEST_TRITON:?Set the direct-S3 runtime image digest}"
+  sdk_image=$(python -c 'from app.services.candidate_validation.workload import perf_evaluator; print(perf_evaluator().image)')
+  for node in $(kind get nodes --name "$cluster"); do
+    for image in "$DIRECT_S3_TEST_TRITON" "$PERF_VALIDATION_TEST_TRITON" "$sdk_image"; do
+      docker exec "$node" crictl pull "$image"
+    done
+  done
+
+  qualification_s3="${cluster}-s3"
+  export AWS_ACCESS_KEY_ID=candidate_test AWS_SECRET_ACCESS_KEY=candidate_test_password
+  bash scripts/ci_s3_start.sh "$qualification_s3"
+  docker network connect kind "$qualification_s3"
+  storage_ip=$(docker inspect --format '{{(index .NetworkSettings.Networks "kind").IPAddress}}' "$qualification_s3")
+  export DIRECT_S3_TEST_ENDPOINT="http://$storage_ip:9000"
+  export CANDIDATE_IMPORT_TEST_S3_ENDPOINT=http://127.0.0.1:9000
+  export DIRECT_S3_TEST_KUBECONFIG="$MATERIALIZER_TEST_KUBECONFIG"
+  python -m unittest -v \
+    tests.test_workspace_publication.WorkspacePublication.test_triton_serves_published_model_directly_from_s3 \
+    tests.test_perf_validation_kubernetes
+fi

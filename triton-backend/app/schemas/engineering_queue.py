@@ -1,5 +1,6 @@
 """Read models for the engineering queue; statuses keep their original meaning."""
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -16,6 +17,7 @@ class TaskSource(BaseModel):
     instance_id: int | None = None
 
 class TaskActions(BaseModel):
+    select_destination: bool = False
     claim: bool = False
     release: bool = False
     request_information: bool = False
@@ -31,7 +33,13 @@ class QueueEntry(BaseModel):
     assignee_name: str | None
     actions: TaskActions
 
+class CandidateModelSummary(BaseModel):
+    name: str
+    versions: list[str]
+
+
 class CandidateSummary(BaseModel):
+    models: list[CandidateModelSummary] = Field(default_factory=list)
     installation_id: str
     record_id: str
     candidate_digest: str
@@ -45,6 +53,19 @@ class ConversionSummary(BaseModel):
     prefix: str | None = None
 
 
+class PublishedRelease(BaseModel):
+    release_link: str
+    destination: str
+    validation: str | None = None
+
+
 class TaskOverview(QueueEntry):
+    workspace_state: Literal["not_created", "created", "deleted"] = "not_created"
+    last_test_state: str | None = None
+    test_valid_until: str | None = None
+    release_current: bool = True
+    validation_required: bool = True
+    published_release: PublishedRelease | None = None
+    publish_destination: str | None = None
     conversions: list[ConversionSummary] = Field(default_factory=list)
     candidates: list[CandidateSummary] = Field(default_factory=list)

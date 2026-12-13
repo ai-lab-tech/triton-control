@@ -19,6 +19,8 @@ from app.db.entities import UserEntity
 from app.exceptions import UnauthorizedError
 from app.repositories import users
 
+TOKEN_USE_CLAIM = "token_use"  # nosec B105  # JWT claim name.
+
 # ---------------------------------------------------------------------------
 # Internal helper — mirrors services/oidc/config.is_env_config_source()
 # without creating a core→services import.

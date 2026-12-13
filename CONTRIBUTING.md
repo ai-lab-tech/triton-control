@@ -54,6 +54,17 @@ npm run generate:api
 npm run start:http
 ```
 
+## User interface acceptance
+
+Apply these criteria to every user-facing change, including pages, dialogs, settings, task workspaces and editor extensions. Read the linked story and walk through the task as the person who will perform it.
+
+- Use the names people already know from the product and its published guides. Label actions with their outcome. Keep internal identifiers, generated paths and protocol details out of the normal workflow.
+- Start from the user's entry point. Reuse an existing profile, team or repository by name. When only one choice is valid, apply it and show the value. When none are available, explain how the user can proceed with their permissions.
+- Use the host interface's existing components for forms, dialogs, navigation, errors and primary actions. Group related inputs, reveal optional settings when relevant, and keep typed values when a recoverable error occurs.
+- Show a profile's actual usage alongside its name. For example, a publish destination can reuse an S3 profile and a Git profile. Show the destination in the profile details so an administrator can understand the effect of changing it.
+- Verify the task in the rendered product from its normal entry point through save and reopen. Check keyboard operation, narrow-screen layout, and relevant empty, failure and permission states. For a reported display mismatch, identify which build the affected URL serves.
+- Include a screenshot or short recording of the changed workflow with test data in the PR. State which build and environment were exercised and which external services were simulated.
+
 ## Validation Before PR
 
 Backend:
@@ -91,7 +102,7 @@ Update docs when behavior changes:
 - Keep PRs focused and scoped.
 - Include a clear description of what changed and why.
 - Reference any related issue or discussion.
-- For UI changes, include screenshots or short notes about visible behavior changes.
+- For UI changes, use the user interface acceptance criteria above.
 - Add or update tests when appropriate.
 - If tests were not run, state that explicitly in the PR description.
 - Keep documentation updated when introducing user-facing changes.

@@ -21,6 +21,11 @@ rbac:
 podAnnotations: {}
 podLabels: {}
 
+publishWorkloadIdentity:
+  enabled: false
+  endpoint: ""
+  roleArn: ""
+
 releaseSources:
   # MetadataSource documents to mount as JSON. Alternatively set
   # TRITON_RELEASE_SOURCES_JSON in app.env. Use logical binding names.
@@ -491,4 +496,6 @@ modelPreparation:
 # Existing, dedicated namespace for isolated development validation Jobs.
 # Empty disables submissions. Provision task inputs before running a validation.
 candidateValidation:
+  # For GitOps, reference a persistent Secret with a seed key (64 hex characters).
+  signingKeyExistingSecret: ""
   namespace: ""

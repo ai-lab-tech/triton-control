@@ -482,6 +482,7 @@ class S3ProfileEntity(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     owner_user_id: int = Field(foreign_key="users.id", index=True)
     name: str = Field(index=True)
+    publication_only: bool = Field(default=False)
     endpoint: str
     bucket: str
     region: str = Field(default="us-east-1")
@@ -678,6 +679,13 @@ class HandoffEntity(SQLModel, table=True):
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 
+class HandoffEvaluationEntity(SQLModel, table=True):
+    """Current verified evaluation supplement; the original handoff stays immutable."""
+    __tablename__ = "handoff_evaluations"
+    handoff_id: UUID = Field(foreign_key="preparation_handoffs.id", primary_key=True)
+    payload: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))
+
+
 class HandoffNotificationEntity(SQLModel, table=True):
     __tablename__ = "handoff_notifications"
     __table_args__ = (UniqueConstraint("handoff_id", "user_id"),)
@@ -856,3 +864,33 @@ class BuildDestinationEntity(SQLModel, table=True):
     push_secret: str | None = None
     push_config_enc: str | None = None
     reuse_pull_credentials: bool = False
+
+
+class PublishConnectionEntity(SQLModel, table=True):
+    """Writer credentials are never registered as workspace storage profiles."""
+
+    __tablename__ = "publish_connections"
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    name: str
+    kind: str
+    endpoint: str
+    options: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))
+    s3_profile_id: int | None = Field(default=None, foreign_key="s3_profiles.id", ondelete="CASCADE")
+    credential_enc: str = Field(sa_column=Column(Text, nullable=False))
+
+
+class PublishDestinationEntity(SQLModel, table=True):
+    __tablename__ = "publish_destinations"
+    __table_args__ = (UniqueConstraint("team_id", "name"),)
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    team_id: UUID = Field(foreign_key="teams.id", index=True)
+    name: str
+    model_connection: UUID = Field(foreign_key="publish_connections.id")
+    metadata_connection: UUID = Field(foreign_key="publish_connections.id")
+    location: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))
+
+
+class TaskPublishDestinationEntity(SQLModel, table=True):
+    __tablename__ = "task_publish_destinations"
+    task_id: UUID = Field(foreign_key="preparation_tasks.id", primary_key=True)
+    destination_id: UUID = Field(foreign_key="publish_destinations.id")

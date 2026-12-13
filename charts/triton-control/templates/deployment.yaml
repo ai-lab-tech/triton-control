@@ -1,5 +1,8 @@
+{{- $validationSigner := and .Values.candidateValidation.namespace (eq (include "triton-control.installationMode" .) "development") -}}
 {{- $development := eq (include "triton-control.installationMode" .) "development" -}}
 {{- $snapshotVolume := include "triton-control.snapshotVolumeEnabled" . -}}
+{{- $identity := .Values.publishWorkloadIdentity -}}
+{{- $mountIdentity := and $development $identity.enabled -}}
 {{- $releaseSourceFile := (default dict .Values.releaseSources).file -}}
 {{- if and .Values.tritonDeployments.ingressTlsSecretName .Values.tritonDeployments.certManagerClusterIssuer }}
 {{- fail "Set either tritonDeployments.ingressTlsSecretName or tritonDeployments.certManagerClusterIssuer, not both" }}
@@ -66,8 +69,18 @@ spec:
             - name: api
               containerPort: {{ .Values.app.ports.backend }}
               protocol: TCP
-          {{- if or .Values.buildQualification.policy $releaseSourceFile $snapshotVolume }}
+          {{- if or .Values.buildQualification.policy $releaseSourceFile $snapshotVolume $mountIdentity $validationSigner }}
           volumeMounts:
+            {{- if $validationSigner }}
+            - name: validation-signer
+              mountPath: /var/run/triton-validation
+              readOnly: true
+            {{- end }}
+            {{- if $mountIdentity }}
+            - name: publication-identity
+              mountPath: /var/run/triton-publication
+              readOnly: true
+            {{- end }}
             {{- if $snapshotVolume }}
             - name: preparation-snapshots
               mountPath: /var/lib/triton-control/preparation
@@ -84,6 +97,14 @@ spec:
             {{- end }}
           {{- end }}
           env:
+            {{- if $mountIdentity }}
+            - name: PUBLISH_IDENTITY_S3_ENDPOINT
+              value: {{ required "Set publishWorkloadIdentity.endpoint" $identity.endpoint | quote }}
+            - name: PUBLISH_ROLE_ARN
+              value: {{ required "Set publishWorkloadIdentity.roleArn" $identity.roleArn | quote }}
+            - name: PUBLISH_WEB_IDENTITY_TOKEN_FILE
+              value: /var/run/triton-publication/token
+            {{- end }}
             - name: TRITON_CONTROL_MODE
               value: {{ include "triton-control.installationMode" . | quote }}
             {{- if $snapshotVolume }}
@@ -114,6 +135,8 @@ spec:
             {{- end }}
             {{- if $development }}
             {{- with .Values.candidateValidation.namespace }}
+            - name: TRITON_VALIDATION_SIGNING_KEY_FILE
+              value: /var/run/triton-validation/seed
             - name: TRITON_VALIDATION_NAMESPACE
               value: {{ . | quote }}
             {{- end }}
@@ -250,8 +273,22 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-      {{- if or .Values.buildQualification.policy $releaseSourceFile $snapshotVolume }}
+      {{- if or .Values.buildQualification.policy $releaseSourceFile $snapshotVolume $mountIdentity $validationSigner }}
       volumes:
+        {{- if $validationSigner }}
+        - name: validation-signer
+          secret:
+            secretName: {{ default (printf "%s-validation-signer" (include "triton-control.fullname" .)) .Values.candidateValidation.signingKeyExistingSecret | quote }}
+        {{- end }}
+        {{- if $mountIdentity }}
+        - name: publication-identity
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: sts.amazonaws.com
+                  expirationSeconds: 3600
+                  path: token
+        {{- end }}
         {{- if $snapshotVolume }}
         - name: preparation-snapshots
           persistentVolumeClaim:

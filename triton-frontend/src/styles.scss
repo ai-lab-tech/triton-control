@@ -421,3 +421,37 @@ details[open] > summary.app-disclosure::before {
   flex-wrap: wrap;
   gap: 0.8rem;
 }
+
+.page-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+}
+
+.page-breadcrumbs {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  font-size: 0.875rem;
+  color: var(--ink-500);
+}
+
+.page-breadcrumbs a {
+  color: #475569;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.page-breadcrumbs a:hover,
+.page-breadcrumbs a:focus-visible {
+  color: var(--ink-900);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.breadcrumb-separator {
+  color: #94a3b8;
+}

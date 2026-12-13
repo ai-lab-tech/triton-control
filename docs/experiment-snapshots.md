@@ -14,7 +14,7 @@ ReadWriteOnce access. Configure `modelPreparation.snapshotVolume` for the desire
 size, storage class and access mode. Use ReadWriteMany when backend replicas run
 on different nodes. Helm retains the claim on uninstall.
 
-**Require S3 versioning for handoff inputs** in Admin settings applies to the
+**Require versioned S3 files when submitting a model for preparation** in Admin settings applies to the
 original serving model files. When cleared, capture reads unversioned files with
 their ETags, hashes their contents, rechecks the source, and retains a separate
 copy for the task. Subsequent changes to the serving files do not change that copy.
