@@ -389,16 +389,17 @@
     "ReleaseIntegrity": {
       "additionalProperties": false,
       "properties": {
-        "lineageDigest": {
+        "lineageFileChecksum": {
           "pattern": "^sha256:[0-9a-f]{64}$",
-          "title": "Lineagedigest",
+          "title": "Lineagefilechecksum",
           "type": "string"
         },
         "notes": {
           "default": [
-            "Release ID: first 40 SHA-256 digits of the workspace task, publication choice, destination and name.",
-            "Lineage digest: SHA-256 of the file that records where the model came from.",
-            "S3 folder: SHA-256 of the model file list, including file sizes and checksums."
+            "The last folder in spec.repository.uri is the model files checksum from paths, sizes and file checksums.",
+            "In the lineage file, candidate_digest covers the model files checksum, origin and preparation history.",
+            "Workspace releases calculate advanced.releaseId from the task, selection, destination and release name.",
+            "advanced.lineageFileChecksum is the SHA-256 checksum of the lineage file."
           ],
           "items": {
             "type": "string"
@@ -406,7 +407,7 @@
           "title": "Notes",
           "type": "array"
         },
-        "preparedInventoryDigest": {
+        "preparedModelFilesChecksum": {
           "anyOf": [
             {
               "pattern": "^sha256:[0-9a-f]{64}$",
@@ -417,19 +418,19 @@
             }
           ],
           "default": null,
-          "title": "Preparedinventorydigest"
+          "title": "Preparedmodelfileschecksum"
         },
-        "release": {
+        "releaseId": {
           "maxLength": 63,
           "minLength": 1,
           "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
-          "title": "Release",
+          "title": "Releaseid",
           "type": "string"
         }
       },
       "required": [
-        "release",
-        "lineageDigest"
+        "releaseId",
+        "lineageFileChecksum"
       ],
       "title": "ReleaseIntegrity",
       "type": "object"

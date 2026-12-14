@@ -11,11 +11,14 @@ Members can add profiles to targets they can access. Other members of that targe
 
 ## How are the IDs calculated?
 
-Suppose you publish `smollm-v1` twice and change only the Triton image. **The model files stay in the same S3 folder, but the release gets a new ID.**
+| JSON field | What it means |
+| --- | --- |
+| `spec.repository.uri` | The last folder in the S3 path is the **model files checksum**. It combines each file’s path, size and SHA-256 checksum. |
+| `advanced.releaseId` | The **release ID** identifies one publication. It includes the task, model or test selection, destination settings and release name. |
+| `advanced.lineageFileChecksum` | The **lineage file checksum** is the SHA-256 of the file that records the release ID, candidate and Triton image. |
 
-Triton Control uses SHA-256 to calculate a checksum for each step.
+Inside the lineage file, `candidate_digest` combines the model files checksum with the model’s origin and preparation history.
 
-1. **Model files.** The S3 folder name comes from each file’s path, size and checksum. Changing the weights or `config.pbtxt` changes the folder name.
-2. **Candidate.** Triton Control combines that folder checksum with the model’s origin and preparation history to calculate `candidate_digest`.
-3. **Release.** For a tested model, Triton Control starts with the test run ID. For an untested model, it starts with the task, candidate digest and Triton image. It then includes the destination settings, release name and any CPU, memory or GPU settings you selected to calculate `advanced.release`.
-4. **History.** Triton Control records the release ID, candidate and image in a history file. Its checksum is `advanced.lineageDigest`.
+For an untested model, the selection combines the task ID, `candidate_digest` and `spec.image`. For a tested model, it uses the test run ID. Explicit CPU, memory and GPU choices in `spec.resourcesPerReplica` also affect the release ID.
+
+**Example** — Change only the Triton image for `smollm-v1`. The model files checksum stays the same. The release ID and lineage file checksum change.

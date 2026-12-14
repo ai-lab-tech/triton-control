@@ -78,7 +78,9 @@ class ServingMetadataTests(unittest.TestCase):
         self.assertEqual(loaded.document, release)
         self.assertEqual(loaded.digest, load_metadata(json.dumps(data).encode()).digest)
         self.assertEqual(raw.count(inventory[7:].encode()), 1)
-        self.assertEqual(set(published["advanced"]), {"release", "lineageDigest", "notes"})
+        self.assertEqual(set(published["advanced"]), {"releaseId", "lineageFileChecksum", "notes"})
+        self.assertEqual(published["advanced"]["releaseId"], release.metadata.release)
+        self.assertEqual(published["advanced"]["lineageFileChecksum"], ref["digest"])
         self.assertNotIn("release", published["metadata"])
         published["spec"]["repository"]["uri"] = "s3://models/prefix/models/invalid/"
         self.reject(published)

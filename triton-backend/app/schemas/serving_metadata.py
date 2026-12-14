@@ -248,13 +248,14 @@ class PublishedSettings(Contract):
 
 
 class ReleaseIntegrity(Contract):
-    release: Name
-    lineage_digest: Digest
-    prepared_inventory_digest: Digest | None = None
+    release_id: Name
+    lineage_file_checksum: Digest
+    prepared_model_files_checksum: Digest | None = None
     notes: tuple[str, ...] = (
-        "Release ID: first 40 SHA-256 digits of the workspace task, publication choice, destination and name.",
-        "Lineage digest: SHA-256 of the file that records where the model came from.",
-        "S3 folder: SHA-256 of the model file list, including file sizes and checksums.",
+        "The last folder in spec.repository.uri is the model files checksum from paths, sizes and file checksums.",
+        "In the lineage file, candidate_digest covers the model files checksum, origin and preparation history.",
+        "Workspace releases calculate advanced.releaseId from the task, selection, destination and release name.",
+        "advanced.lineageFileChecksum is the SHA-256 checksum of the lineage file.",
     )
 
     @field_validator("notes")
@@ -277,13 +278,13 @@ class PublishedRelease(Contract):
     def expanded(self) -> dict[str, object]:
         data = self.model_dump(mode="json", by_alias=True, exclude_none=True)
         details = data.pop("advanced")
-        data["metadata"]["release"] = details.pop("release")
-        lineage = details.pop("lineageDigest")
+        data["metadata"]["release"] = details.pop("releaseId")
+        lineage = details.pop("lineageFileChecksum")
         spec = data["spec"]
         spec["lineageManifest"] = {"uri": f"artifact-{lineage[7:]}.json", "digest": lineage}
         inventory = "sha256:" + self.spec.repository.uri.rstrip("/").rsplit("/", 1)[1]
         spec["repository"]["inventoryDigest"] = inventory
-        spec["repository"]["preparedInventoryDigest"] = details.get("preparedInventoryDigest", inventory)
+        spec["repository"]["preparedInventoryDigest"] = details.get("preparedModelFilesChecksum", inventory)
         return data
 
 
@@ -309,15 +310,15 @@ class ServingRelease(Contract):
             raise ValueError("Expected a published lineage artifact")
         repository = spec["repository"]
         details = {
-            "release": data["metadata"].pop("release"),
-            "lineageDigest": ref["digest"],
+            "releaseId": data["metadata"].pop("release"),
+            "lineageFileChecksum": ref["digest"],
         }
         inventory = repository.pop("inventoryDigest")
         if not repository["uri"].endswith("/models/" + inventory[7:] + "/"):
             raise ValueError("Published S3 path differs from model inventory")
         prepared = repository.pop("preparedInventoryDigest")
         if prepared != inventory:
-            details["preparedInventoryDigest"] = prepared
+            details["preparedModelFilesChecksum"] = prepared
         data["advanced"] = details
         published = PublishedRelease.model_validate(data)
         return published.model_dump_json(by_alias=True, exclude_none=True, indent=2).encode()

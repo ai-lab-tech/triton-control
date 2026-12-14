@@ -117,11 +117,11 @@ class WorkspacePublication(PublicationFixtures, CandidateFixture, unittest.TestC
         document = self.folder_release(state, result)
         self.assertEqual(document["metadata"], {"name": "iris-v1"})
         self.assertNotIn("lineage", document["spec"])
-        self.assertEqual(set(document["advanced"]), {"release", "lineageDigest", "notes"})
+        self.assertEqual(set(document["advanced"]), {"releaseId", "lineageFileChecksum", "notes"})
         self.assertEqual(set(document["spec"]["repository"]), {"uri"})
         release = ServingRelease.model_validate(document)
         lineage = self.folder_bytes(state, "metadata/" + release.spec.lineage_manifest.uri)
-        self.assertEqual("sha256:" + hashlib.sha256(lineage).hexdigest(), document["advanced"]["lineageDigest"])
+        self.assertEqual("sha256:" + hashlib.sha256(lineage).hexdigest(), document["advanced"]["lineageFileChecksum"])
         self.assertEqual(json.loads(lineage)["runtime_image"], document["spec"]["image"])
 
     def test_folder_upload_plan_skips_verified_files(self):
