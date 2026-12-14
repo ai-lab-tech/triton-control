@@ -103,6 +103,65 @@
       "title": "DirectRepository",
       "type": "object"
     },
+    "EmbeddedLineage": {
+      "additionalProperties": false,
+      "properties": {
+        "candidateChecksum": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Candidatechecksum",
+          "type": "string"
+        },
+        "candidateRecordId": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Candidaterecordid",
+          "type": "string"
+        },
+        "previousRelease": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Origin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "schemaVersion": {
+          "const": 1,
+          "title": "Schemaversion",
+          "type": "integer"
+        },
+        "sourceInstallationId": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sourceinstallationid"
+        },
+        "taskId": {
+          "format": "uuid",
+          "title": "Taskid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "taskId",
+        "candidateRecordId",
+        "candidateChecksum"
+      ],
+      "title": "EmbeddedLineage",
+      "type": "object"
+    },
     "Evidence": {
       "additionalProperties": false,
       "properties": {
@@ -200,7 +259,15 @@
       "description": "Human-readable publication format. Keep integrity fields together in the same file.",
       "properties": {
         "advanced": {
-          "$ref": "#/$defs/ReleaseIntegrity"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkspaceIntegrity"
+            },
+            {
+              "$ref": "#/$defs/ReleaseIntegrity"
+            }
+          ],
+          "title": "Advanced"
         },
         "apiVersion": {
           "const": "serving.triton-control/v1alpha1",
@@ -470,6 +537,19 @@
           "default": 1,
           "title": "Schema Version",
           "type": "integer"
+        },
+        "task_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Task Id"
         }
       },
       "required": [
@@ -746,6 +826,59 @@
         "versions"
       ],
       "title": "StartupModel",
+      "type": "object"
+    },
+    "WorkspaceIntegrity": {
+      "additionalProperties": false,
+      "properties": {
+        "lineage": {
+          "$ref": "#/$defs/EmbeddedLineage"
+        },
+        "lineageChecksum": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Lineagechecksum",
+          "type": "string"
+        },
+        "notes": {
+          "default": [
+            "The last folder in spec.repository.uri is the model files checksum from paths, sizes and file checksums.",
+            "candidateChecksum covers the model files checksum, origin and preparation history.",
+            "releaseId comes from the task, selection, destination and release name.",
+            "lineageChecksum covers the full history record, including releaseId and spec.image."
+          ],
+          "items": {
+            "type": "string"
+          },
+          "title": "Notes",
+          "type": "array"
+        },
+        "preparedModelFilesChecksum": {
+          "anyOf": [
+            {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Preparedmodelfileschecksum"
+        },
+        "releaseId": {
+          "maxLength": 63,
+          "minLength": 1,
+          "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+          "title": "Releaseid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "releaseId",
+        "lineageChecksum",
+        "lineage"
+      ],
+      "title": "WorkspaceIntegrity",
       "type": "object"
     }
   },

@@ -10,10 +10,11 @@ import unittest
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
+from uuid import UUID
 
 from jsonschema import Draft202012Validator
 
-from app.schemas.lineage import InventoryV1, ServingCandidateV1
+from app.schemas.lineage import InventoryV1, ReleaseLineageV1, ServingCandidateV1
 from app.schemas.serving_metadata import ServingRelease
 from app.services.lineage import digest, inventory_digest
 from app.services.serving_metadata import MAX_BYTES, MetadataError, load_metadata
@@ -84,6 +85,37 @@ class ServingMetadataTests(unittest.TestCase):
         self.assertNotIn("release", published["metadata"])
         published["spec"]["repository"]["uri"] = "s3://models/prefix/models/invalid/"
         self.reject(published)
+
+    def test_embedded_lineage_preserves_identity_and_detects_changes(self):
+        # Arrange
+        data = fixture("release-manual")
+        spec = data["spec"]
+        ancestry = spec.pop("lineage")
+        installation = "workspace-" + str(UUID(int=1))
+        ancestry["candidate"]["installation_id"] = installation
+        ancestry["origin"] = {"installation_id": installation, "record_id": data["metadata"]["release"]}
+        lineage = ReleaseLineageV1.model_validate(ancestry)
+        checksum = digest(lineage.model_dump(mode="json"))
+        spec["lineageManifest"] = {"uri": f"artifact-{checksum[7:]}.json", "digest": checksum}
+        files = spec["repository"]["inventoryDigest"]
+        spec["repository"]["uri"] = "s3://models/prefix/models/" + files[7:] + "/"
+        reference = load_metadata(json.dumps(data).encode())
+
+        # Act
+        raw = reference.document.publication_bytes(lineage)
+        embedded = load_metadata(raw)
+
+        # Assert
+        self.assertEqual(embedded.digest, reference.digest)
+        self.assertEqual(embedded.document.embedded_lineage, lineage)
+        self.assertEqual(embedded.document.publication_bytes(), raw)
+        self.assertEqual(raw.count(str(UUID(int=1)).encode()), 1)
+        for field, value in (("taskId", str(UUID(int=2))), ("candidateRecordId", "other"),
+                             ("candidateChecksum", digest("other")), ("previousRelease", ancestry["origin"])):
+            with self.subTest(field=field):
+                changed = json.loads(raw)
+                changed["advanced"]["lineage"][field] = value
+                self.reject(changed)
 
     def test_workspace_release_names_keep_versions_and_fit_the_name_limit(self):
         from app.services.publication.workspace_bundle import release_name

@@ -1,6 +1,5 @@
 """A task publication consumes a retained validation result and returns a pinned release."""
 
-import hashlib
 import json
 import os
 import subprocess
@@ -11,15 +10,19 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
+from pydantic import SecretStr
+
 from app.core.canonical import digest
 from app.repositories import preparation as task_records
 from app.schemas.materialization import MaterializationPlan, StorageBinding
 from app.schemas.serving_metadata import ServingRelease
 from app.services.candidates.artifacts import CaptureLimits
+from app.services.local_bindings import ResolvedCredential
 from app.services.materialization.kubernetes import manifests
 from app.services.materialization.s3 import VersionedS3
 from app.services.publication import untested
 from app.services.publication.storage import run_git
+from app.services.release_reader.published import read_published
 from app.services.serving_metadata import load_metadata
 from tests import test_local_bindings
 from tests.test_candidate_import import CandidateFixture
@@ -105,24 +108,32 @@ class WorkspacePublication(PublicationFixtures, CandidateFixture, unittest.TestC
                 self.assertTrue(all(k.startswith("metadata/") for k in writes), writes)
                 state.backend.copy_object.assert_not_called()
 
-    def test_published_folder_references_verified_lineage(self):
+    def test_folder_import_verifies_embedded_lineage_without_a_lineage_file(self):
         # Arrange
         state = self.arrange_folder(True)
         self.upload_selected_files(state)
+        result = self.finalize_folder(state)
+        document = self.folder_release(state, result)
+        binding = ResolvedCredential("s3", {
+            "endpoint": ENDPOINT, "bucket": state.bucket, "prefix": "metadata", "region": "us-east-1",
+            "force_path_style": True, "ca_certificate": "",
+        }, SecretStr("candidate_test"), SecretStr("candidate_test_password"))
 
         # Act
-        result = self.finalize_folder(state)
+        published = read_published(binding, result["release_link"], None)
 
         # Assert
-        document = self.folder_release(state, result)
         self.assertEqual(document["metadata"], {"name": "iris-v1"})
-        self.assertNotIn("lineage", document["spec"])
-        self.assertEqual(set(document["advanced"]), {"releaseId", "lineageFileChecksum", "notes"})
         self.assertEqual(set(document["spec"]["repository"]), {"uri"})
-        release = ServingRelease.model_validate(document)
-        lineage = self.folder_bytes(state, "metadata/" + release.spec.lineage_manifest.uri)
-        self.assertEqual("sha256:" + hashlib.sha256(lineage).hexdigest(), document["advanced"]["lineageFileChecksum"])
-        self.assertEqual(json.loads(lineage)["runtime_image"], document["spec"]["image"])
+        advanced = document["advanced"]
+        self.assertEqual(set(advanced), {"releaseId", "lineage", "lineageChecksum", "notes"})
+        self.assertEqual(advanced["lineage"]["taskId"], state.base.split("/")[-1])
+        self.assertNotIn("sourceInstallationId", advanced["lineage"])
+        lineage = published.release.embedded_lineage
+        self.assertEqual(digest(lineage.model_dump(mode="json")), advanced["lineageChecksum"])
+        self.assertEqual(lineage.runtime_image, document["spec"]["image"])
+        key = "metadata/artifact-" + advanced["lineageChecksum"][7:] + ".json"
+        self.assertEqual(state.client.list_objects_v2(Bucket=state.bucket, Prefix=key)["KeyCount"], 0)
 
     def test_folder_upload_plan_skips_verified_files(self):
         # Arrange
@@ -332,6 +343,8 @@ class WorkspacePublication(PublicationFixtures, CandidateFixture, unittest.TestC
             release = load_metadata(body.read()).document
         self.assertEqual(release.spec.image, case.reference.image)
         self.assertEqual(release.spec.models, case.manifest.startup.models)
+        self.assertEqual(release.embedded_lineage.task_id, case.task.id)
+        self.assertEqual(release.embedded_lineage.runtime_image, case.reference.image)
 
     def test_unversioned_destination_reopens_same_receipt(self):
         # Arrange
@@ -420,8 +433,9 @@ class WorkspacePublication(PublicationFixtures, CandidateFixture, unittest.TestC
 
         # Assert
         updated = ServingRelease.model_validate(self.metadata(case, replacement["version"]))
-        self.assertEqual(self.metadata(case, updated.spec.lineage_manifest.uri)["replaces_release"],
-                         self.metadata(case, original.spec.lineage_manifest.uri)["origin"])
+        self.assertEqual(updated.embedded_lineage.replaces_release, original.embedded_lineage.origin)
+        self.assertEqual(updated.embedded_lineage.task_id, case.task.id)
+        self.assertEqual(updated.embedded_lineage.candidate.installation_id, "fixture-dev")
 
     def test_policy_change_blocks_untested_retry(self):
         # Arrange

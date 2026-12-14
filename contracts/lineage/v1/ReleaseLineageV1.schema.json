@@ -58,6 +58,19 @@
       "default": 1,
       "title": "Schema Version",
       "type": "integer"
+    },
+    "task_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Task Id"
     }
   },
   "required": [

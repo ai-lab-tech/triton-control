@@ -42,7 +42,7 @@ def publish(
     bundle: Path, store: MetadataStore, client: Any, bucket: str, prefix: str,
     limits: CaptureLimits, previous: str | None, *, target_name: str | None = None,
     source_client: Any = None, require_versions: bool = True, allow_untested: bool = False,
-    prior_release: ServingRelease | None = None, metadata_only: bool = False,
+    prior_release: ServingRelease | None = None, metadata_only: bool = False, embed_lineage: bool = False,
 ) -> str:
     original = load_metadata(read_file(bundle / "release.json"))
     target_input = load_metadata(read_file(bundle / "target.json"))
@@ -96,16 +96,18 @@ def publish(
         ref = prior_release.spec.lineage_manifest
         if ref.uri != "artifact-" + ref.digest[7:] + ".json":
             raise PublicationError("Invalid previous lineage reference")
-        prior_bytes = store.read(ref.uri)
-        if prior_bytes is None:
-            raise PublicationError("Missing previous lineage manifest")
-        prior = checked_lineage(prior_release, prior_bytes)
+        prior = prior_release.embedded_lineage
+        if prior is None:
+            prior_bytes = store.read(ref.uri)
+            if prior_bytes is None:
+                raise PublicationError("Missing previous lineage manifest")
+            prior = checked_lineage(prior_release, prior_bytes)
         predecessor = prior.replaces_release if prior.origin == lineage.origin else prior.origin
         lineage = lineage.model_copy(update={"replaces_release": predecessor})
         lineage_bytes = canonical_bytes(lineage.model_dump(mode="json"))
         output["lineageManifest"]["digest"] = checksum(lineage_bytes)
     original = load_metadata(canonical_bytes(release_data))
-    output["lineageManifest"]["uri"] = retain(lineage_bytes)
+    output["lineageManifest"]["uri"] = "artifact-" + checksum(lineage_bytes)[7:] + ".json"
     if archive is not None:
         output["validation"]["uri"] = retain(canonical_bytes(archive.envelope.model_dump(mode="json", by_alias=True)))
     if spec.security:
@@ -159,7 +161,9 @@ def publish(
                 origin_data["spec"].pop("repositoryAccess", None)
                 original = load_metadata(canonical_bytes(origin_data))
     if isinstance(published.document, ServingRelease) and not published.document.spec.lineage:
-        release_bytes = published.document.publication_bytes()
+        release_bytes = published.document.publication_bytes(lineage if embed_lineage else None)
+    if not embed_lineage or output.get("lineage"):
+        retain(lineage_bytes)
     target_data = target.model_dump(mode="json", by_alias=True)
     target_data["spec"]["release"] = {"uri": release_key, "digest": published.digest}
     pointer = load_metadata(canonical_bytes(target_data))

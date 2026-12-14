@@ -137,6 +137,9 @@ def write_bundle(
         "runtime_image": image,
     }
 
+    if origin["installation_id"] != f"workspace-{task}":
+        ancestry["task_id"] = str(task)
+
     def write(filename: str, data: Any) -> bytes:
         raw = canonical_bytes(data)
         (root / filename).write_bytes(raw)

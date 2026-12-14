@@ -18498,6 +18498,18 @@
             "title": "Schema Version",
             "default": 1
           },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
           "origin": {
             "$ref": "#/components/schemas/Origin"
           },

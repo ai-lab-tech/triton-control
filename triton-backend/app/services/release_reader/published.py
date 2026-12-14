@@ -96,7 +96,8 @@ def _bundle(obj: MetadataObject, read: Callable[[str], MetadataObject], commit: 
             raise MetadataIntegrityError("Publication artifact hash changed")
         return item.data
 
-    checked_lineage(release, artifact(release.spec.lineage_manifest.uri))
+    if release.embedded_lineage is None:
+        checked_lineage(release, artifact(release.spec.lineage_manifest.uri))
     plan = MaterializationPlan.model_validate(parse_json_document(artifact(identity.get("published_plan"))))
     repository = release.spec.repository
     if (plan.materializer_image != repository.materializer_image
