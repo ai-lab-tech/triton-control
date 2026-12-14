@@ -44,23 +44,42 @@ describe("Production model imports", () => {
     expect(fixture.nativeElement.textContent).toContain("not_tested");
     expect(fixture.nativeElement.textContent).not.toContain("Import model");
   });
-  it("allows members to retry a failed image check and submit only the verified pin", async () => {
+  it("blocks import when the registry check fails", async () => {
+    // Arrange
     const { fixture, service, page } = await setup("member");
     fixture.nativeElement.querySelector("button").click();
+    page.link = "s3://model-bucket/release-iris.r1.json";
+    service.testImportApiModelsTestPost.and.returnValue(
+      of({ entry, errors: { registry: "Pull denied" } }),
+    );
+    await page.test();
+    fixture.detectChanges();
+
+    // Act
+    await page.submit();
+
+    // Assert
+    expect(fixture.nativeElement.textContent).toContain("Pull denied");
+    expect(fixture.nativeElement.textContent).not.toContain("Add connection");
+    expect(service.importReleaseApiModelsImportPost).not.toHaveBeenCalled();
+  });
+
+  it("submits only the verified pin after a retry", async () => {
+    // Arrange
+    const { service, page } = await setup("member");
     page.link = "s3://model-bucket/release-iris.r1.json";
     service.testImportApiModelsTestPost.and.returnValues(
       of({ entry, errors: { registry: "Pull denied" } }),
       of({ entry, errors: {} }),
     );
     await page.test();
-    fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain("Pull denied");
-    expect(fixture.nativeElement.textContent).not.toContain("Add connection");
-    await page.submit();
-    expect(service.importReleaseApiModelsImportPost).not.toHaveBeenCalled();
     await page.test();
     service.importReleaseApiModelsImportPost.and.returnValue(of({ reused: true }));
+
+    // Act
     await page.submit();
+
+    // Assert
     expect(service.importReleaseApiModelsImportPost).toHaveBeenCalledWith(
       jasmine.objectContaining({
         target: "prod",
@@ -71,6 +90,54 @@ describe("Production model imports", () => {
     );
     expect(page.notice).toContain("Already");
   });
+
+  it("requires a fresh preview after cancelling an import", async () => {
+    // Arrange
+    const { service, page } = await setup("member");
+    page.importing = true;
+    service.testImportApiModelsTestPost.and.returnValue(of({ entry, errors: {} }));
+    await page.test();
+
+    // Act
+    page.cancelImport();
+
+    // Assert
+    expect(page.check).toBeUndefined();
+    expect(page.link).toBe("");
+    expect(page.importing).toBeFalse();
+  });
+
+  it("discards the previous target's credential draft on target change", async () => {
+    // Arrange
+    const { page } = await setup("admin");
+    page.edit("metadata");
+    page.password = "fixture";
+    page.target = "another";
+
+    // Act
+    page.switchTarget();
+
+    // Assert
+    expect(page.editor).toBeUndefined();
+    expect(page.password).toBe("");
+  });
+
+  for (const id of ["1e2", "0x10", "9007199254740993"]) {
+    it(`rejects ambiguous user ID ${id} before saving grants`, async () => {
+      // Arrange
+      const { page, service } = await setup("admin");
+      page.edit("metadata", page.selected("metadata"));
+      page.users = id;
+
+      // Act
+      await page.save();
+
+      // Assert
+      expect(service.saveBindingApiModelsBindingsPut).not.toHaveBeenCalled();
+      expect(page.error).toContain("user IDs");
+    });
+  }
+
   it("clears credentials after an administrator rotates one binding", async () => {
     const { service, page } = await setup("admin");
     page.edit("metadata", page.selected("metadata"));

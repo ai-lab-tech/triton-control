@@ -17,7 +17,7 @@ from app.exceptions import AppError, BadGatewayError, BadRequestError, ConflictE
 from app.repositories.release_sources import lock_registry
 from app.schemas.model_import import ImportPreview, ImportSource
 from app.services.import_bindings import Claims, actor, authorize, resolve
-from app.services.local_bindings import ResolvedCredential, _registry_scope
+from app.services.local_bindings import ResolvedCredential, require_registry_scope
 from app.services.publication.errors import PublicationError
 from app.services.publication.images import MANIFEST_TYPES
 from app.services.publication.models import verify_object
@@ -64,7 +64,7 @@ def verify_image(image: str, binding: ResolvedCredential | None) -> None:
     repository, digest = name.split("@")
     auth = None
     if binding:
-        _registry_scope(binding, image)
+        require_registry_scope(binding, image)
         auth = (binding.username.get_secret_value(), binding.password.get_secret_value())
     elif host not in {"nvcr.io", "ghcr.io", "registry.k8s.io", "docker.io", "quay.io"}:
         raise ForbiddenError("Select registry pull access for this image host.")
@@ -130,7 +130,7 @@ def inspect_release(session: Session, claims: Claims, data: ImportPreview, *, pe
         verify_image(release.spec.image, resolve(rows[data.registry]) if data.registry else None)
     except AppError as exc:
         errors["registry"] = exc.detail
-    except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError, KeyError, TypeError, AttributeError):
         errors["registry"] = "Cannot pull the published manifest. Check image availability and registry access."
 
     identity = publication.identity

@@ -84,38 +84,95 @@ class ImportTests(unittest.TestCase):
         self.save({**self.binding, "prefix": "allowed"})
         self.assertEqual(self.api.post("/api/models/test", json={**SOURCE, "link": LINK}).status_code, 403)
 
-    def test_pull_challenge_checks_scope_and_pinned_bytes(self):
+    def registry_fixture(self):
         manifest = b'{"schemaVersion":2}'
         image = "registry.example.org/org/iris@sha256:" + hashlib.sha256(manifest).hexdigest()
         self.save(dict(name="pull", provider="registry", endpoint="https://registry.example.org",
                        prefix="org", target="production", username="reader", password="token"))
         binding = resolve(self.session.get(ImportBindingEntity, ("production", "pull")))
-        with patch("app.services.model_import.httpx.Client") as factory:
-            get = factory.return_value.__enter__.return_value.get
-            request = httpx.Request("GET", "https://registry.example.org/")
-            get.side_effect = [
-                httpx.Response(401, headers={"WWW-Authenticate": 'Bearer realm="https://registry.example.org/token"'}),
-                httpx.Response(200, json={"token": "short-lived"}, request=request),
-                httpx.Response(200, content=manifest, request=request),
-                httpx.Response(200, content=b"changed", request=request),
-                httpx.Response(401, headers={"WWW-Authenticate": 'Bearer realm="https://other.example.org/token"'}),
-            ]
+        factory = self.enterContext(patch("app.services.model_import.httpx.Client"))
+        return image, binding, manifest, factory.return_value.__enter__.return_value.get
+
+    def test_pull_challenge_requests_only_the_selected_repository(self):
+        # Arrange
+        image, binding, manifest, get = self.registry_fixture()
+        request = httpx.Request("GET", "https://registry.example.org/")
+        get.side_effect = [
+            httpx.Response(401, headers={"WWW-Authenticate": 'Bearer realm="https://registry.example.org/token"'}),
+            httpx.Response(200, json={"token": "short-lived"}, request=request),
+            httpx.Response(200, content=manifest, request=request),
+        ]
+
+        # Act
+        verify_image(image, binding)
+
+        # Assert
+        self.assertEqual(get.call_args_list[1].kwargs["params"]["scope"], "repository:org/iris:pull")
+        self.assertEqual(get.call_args.kwargs["headers"]["Authorization"], "Bearer short-lived")
+
+    def test_registry_rejects_changed_manifest(self):
+        # Arrange
+        image, binding, _, get = self.registry_fixture()
+        request = httpx.Request("GET", "https://registry.example.org/")
+        get.return_value = httpx.Response(200, content=b"changed", request=request)
+
+        # Act
+        with self.assertRaises(ConflictError) as caught:
             verify_image(image, binding)
-            self.assertEqual(get.call_args_list[1].kwargs["params"]["scope"], "repository:org/iris:pull")
-            self.assertEqual(get.call_args.kwargs["headers"]["Authorization"], "Bearer short-lived")
-            with self.assertRaises(ConflictError):
-                verify_image(image, binding)
-            with self.assertRaises(ForbiddenError):
-                verify_image(image, binding)
-            with self.assertRaises(ForbiddenError):
-                verify_image(image.replace("org/iris", "other/iris"), binding)
-            self.assertEqual(get.call_count, 5)
+
+        # Assert
+        self.assertIn("digest", caught.exception.detail)
+
+    def test_registry_rejects_external_token_issuer(self):
+        # Arrange
+        image, binding, _, get = self.registry_fixture()
+        get.return_value = httpx.Response(401, headers={"WWW-Authenticate": 'Bearer realm="https://other.example.org"'})
+
+        # Act
+        with self.assertRaises(ForbiddenError):
+            verify_image(image, binding)
+
+        # Assert
+        get.assert_called_once()
+
+    def test_registry_checks_repository_scope_before_sending_credentials(self):
+        # Arrange
+        image, binding, _, get = self.registry_fixture()
+
+        # Act
+        with self.assertRaises(ForbiddenError):
+            verify_image(image.replace("org/iris", "other/iris"), binding)
+
+        # Assert
+        get.assert_not_called()
 
     def test_storage_only_grant_cannot_browse_metadata(self):
         self.save({**self.binding, "storage_only": True})
         self.uid = 2
         self.assertEqual(self.api.post("/api/models/browse", json=SOURCE).status_code, 403)
         self.assertEqual(self.api.post("/api/models/test", json={**SOURCE, "link": LINK}).status_code, 403)
+
+    @unittest.skipUnless(ENDPOINT.startswith("https://"), "requires disposable private TLS S3")
+    def test_changed_validation_artifact_blocks_preview_even_with_intact_archive(self):
+        # Arrange
+        publication = test_publication.PublicationTest()
+        self.addCleanup(publication.doCleanups)
+        publication.setUp()
+        publication.run_publish()
+        self.save({**self.binding, "endpoint": ENDPOINT, "bucket": publication.destination,
+                   "ca": Path(os.environ["AWS_CA_BUNDLE"]).read_text() if os.getenv("AWS_CA_BUNDLE") else "",
+                   "username": "candidate_test", "password": "candidate_test_password"})
+        release = json.loads(publication.get("metadata/release-toy.r1.json"))
+        key = "metadata/" + release["spec"]["validation"]["uri"]
+        publication.client.put_object(Bucket=publication.destination, Key=key, Body=b"changed")
+        request = {**SOURCE, "link": LINK.replace("release-bucket", publication.destination)}
+
+        # Act
+        response = self.api.post("/api/models/test", json=request)
+
+        # Assert
+        self.assertEqual(response.status_code, 409, response.text)
+        self.assertIn("artifact hash", response.json()["detail"])
 
     @unittest.skipUnless(ENDPOINT.startswith("https://"), "requires disposable private TLS S3")
     def test_untested_release_and_changed_live_model(self):
@@ -163,7 +220,7 @@ class ImportTests(unittest.TestCase):
         self.save({**self.binding, "endpoint": ENDPOINT, "bucket": publication.destination,
                    "ca": Path(os.environ["AWS_CA_BUNDLE"]).read_text() if os.getenv("AWS_CA_BUNDLE") else "",
                    "username": "candidate_test", "password": "candidate_test_password"})
-        self.save(dict(name="git", target="production", provider="git", endpoint=git.binding.scope["repository"],
+        self.save(dict(name="git", target="production", provider="git", endpoint=git.binding.scope["repository"] + "/",
                        username="fixture", password="reader-token", users=[2]))
         self.save(dict(name="pull", target="production", provider="registry",
                        endpoint="https://registry.example.invalid", prefix="synthetic", username="reader",
@@ -174,6 +231,8 @@ class ImportTests(unittest.TestCase):
             listing = self.api.post("/api/models/browse", json=source)
             self.assertEqual(listing.status_code, 200, listing.text)
             link = next(url for url in listing.json() if url.endswith("/release-toy.r1.json"))
+            if name == "git":
+                self.assertIn("/metadata/blob/", link)
             request = {**source, "link": link, "registry": "pull"}
             if name == "git":
                 request["storage"] = "releases"

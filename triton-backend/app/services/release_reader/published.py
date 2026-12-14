@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 from pydantic import TypeAdapter
 
-from app.core.canonical import inventory_digest
+from app.core.canonical import digest, inventory_digest
 from app.exceptions import BadRequestError, ForbiddenError
 from app.schemas.gate_evidence import EvidenceArchive
 from app.schemas.materialization import MaterializationPlan
@@ -44,9 +44,14 @@ def _git(directory: str, binding: ResolvedCredential, ref: str, path: str) -> Gi
     return GitSnapshot(Path(directory), binding, location)
 
 
+def _git_root(binding: ResolvedCredential) -> str:
+    # Match the link format emitted by the publisher, including clone URLs ending in .git/.
+    return str(binding.scope["repository"]).rstrip("/").removesuffix(".git")
+
+
 def browse(binding: ResolvedCredential) -> list[str]:
     if binding.provider == "git":
-        root = binding.scope["repository"].removesuffix(".git")
+        root = _git_root(binding)
         with TemporaryDirectory() as directory:
             git = _git(directory, binding, "HEAD", "release.json")
             return [f"{root}/blob/{git.commit}/{path}" for path in git.releases()
@@ -98,9 +103,16 @@ def _bundle(obj: MetadataObject, read: Callable[[str], MetadataObject], commit: 
             or inventory_digest(plan.source_inventory) != repository.inventory_digest
             or inventory_digest(plan.prepared_inventory) != repository.prepared_inventory_digest):
         raise MetadataIntegrityError("Published inventory differs from release")
+    security = release.spec.security
+    if security and digest(parse_json_document(artifact(security.uri))) != security.digest:
+        raise MetadataIntegrityError("Security evidence differs from release")
     status = "not_tested"
     if not isinstance(release.spec.validation, NotTested):
         evidence = EvidenceArchive.model_validate(parse_json_document(artifact(identity.get("validation_archive"))))
+        # Publication stores the envelope separately as well as in the archive.
+        envelope = parse_json_document(artifact(release.spec.validation.uri))
+        if digest(envelope) != release.spec.validation.digest:
+            raise MetadataIntegrityError("Validation evidence differs from release")
         check_release_binding(release, evidence.manifest, evidence.envelope)
         check_report(evidence.manifest, evidence.report)
         if evidence.envelope.report.digest != document_digest(evidence.report) or evidence.report.status != "passed":
@@ -113,7 +125,7 @@ def read_published(binding: ResolvedCredential, link: str, expected: str | None)
     if any(ord(c) < 33 or ord(c) > 126 for c in link):
         raise BadRequestError("Invalid release link")
     if binding.provider == "git":
-        root = binding.scope["repository"].removesuffix(".git")
+        root = _git_root(binding)
         match = re.fullmatch(re.escape(root) + r"/(?:-/)?blob/([0-9a-f]{40}|[0-9a-f]{64})/(.+)", link)
         if not match:
             raise ForbiddenError("Use a published commit link for the selected Git repository")

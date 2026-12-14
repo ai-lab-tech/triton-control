@@ -103,6 +103,7 @@ export class ModelsComponent implements OnInit {
     );
   }
   switchTarget() {
+    this.closeEditor();
     this.metadata = this.options("metadata")[0]?.name || "";
     this.storage = this.registry = "";
     this.resetSource();
@@ -111,6 +112,12 @@ export class ModelsComponent implements OnInit {
     this.links = [];
     this.link = "";
     this.check = undefined;
+  }
+  cancelImport() {
+    this.importing = false;
+    this.closeEditor();
+    this.resetSource();
+    this.error = this.notice = "";
   }
   edit(purpose: Purpose, existing?: Connection) {
     this.purpose = purpose;
@@ -151,12 +158,12 @@ export class ModelsComponent implements OnInit {
     const draft = this.editor;
     if (!draft) return;
     return this.run(async () => {
-      const users = this.users.trim()
-        ? this.users
-            .trim()
-            .split(/[,\s]+/)
-            .map(Number)
-        : [];
+      const ids = this.users.trim() ? this.users.trim().split(/[,\s]+/) : [];
+      if (ids.some((id) => !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id)))) {
+        this.error = "Enter positive user IDs separated by commas or spaces.";
+        return;
+      }
+      const users = [...new Set(ids.map(Number))];
       await firstValueFrom(
         this.api.saveBindingApiModelsBindingsPut({
           ...draft,
@@ -168,7 +175,7 @@ export class ModelsComponent implements OnInit {
       );
       this.closeEditor();
       if (this.target !== draft.target) {
-        const link = this.link;
+        const link = this.target ? "" : this.link;
         this.target = draft.target;
         this.switchTarget();
         this.link = link;
