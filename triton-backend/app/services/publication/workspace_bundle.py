@@ -112,7 +112,7 @@ def freeze(
 def release_name(models: list[dict[str, Any]]) -> str:
     """Label the primary startup model while retaining its full version suffix."""
     model = models[0]
-    base = re.sub("[^a-z0-9]+", "-", model["name"].lower()).strip("-")
+    base = re.sub("[^a-z0-9]+", "-", model["name"].lower()).strip("-") or "model"
     versions = model["versions"]
     suffix = "-v" + versions[0] if len(versions) == 1 else "-multi-version"
     if len(models) > 1:

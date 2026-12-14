@@ -23,6 +23,7 @@ from typing_extensions import Self
 
 from app.core.canonical import digest
 from app.schemas.lineage import Digest, Identity, Origin, ReleaseLineageV1
+from app.schemas.model_names import TritonModelName
 
 API_VERSION = "serving.triton-control/v1alpha1"
 Name = Annotated[str, Field(min_length=1, max_length=63, pattern=r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?$")]
@@ -113,7 +114,7 @@ class DirectRepository(Contract):
 
 
 class StartupModel(Contract):
-    name: Annotated[str, Field(max_length=128, pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$")]
+    name: TritonModelName
     versions: tuple[Annotated[str, Field(max_length=19, pattern=r"^[1-9][0-9]*$")], ...] = Field(
         min_length=1, max_length=100
     )
@@ -293,9 +294,15 @@ class EmbeddedLineage(Contract):
     @classmethod
     def from_record(cls, record: ReleaseLineageV1) -> Self:
         source = record.candidate.installation_id
+        task = record.task_id
+        if task is None:
+            prefix, separator, identifier = source.partition("-")
+            if prefix != "workspace" or not separator:
+                raise ValueError("Missing publishing task ID")
+            task = UUID(identifier)
         return cls.model_validate({
             "schemaVersion": record.schema_version,
-            "taskId": record.task_id or UUID(source.removeprefix("workspace-")),
+            "taskId": task,
             "sourceInstallationId": source if record.task_id else None,
             "candidateRecordId": record.candidate.record_id,
             "candidateChecksum": record.candidate_digest,

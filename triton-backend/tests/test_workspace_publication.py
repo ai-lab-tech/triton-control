@@ -80,6 +80,30 @@ class WorkspacePublication(PublicationFixtures, CandidateFixture, unittest.TestC
         self.assertFalse(pod["spec"].get("initContainers"))
         self.assertEqual(json.loads(result)["outputs"][0]["data"], [6])
 
+    def test_folder_preserves_dotted_model_name_in_startup_settings(self):
+        model = self.source / "qwen2.5-0.5b"
+        (self.source / "iris").rename(model)
+        config = model / "config.pbtxt"
+        config.write_bytes(config.read_bytes().replace(b"iris", model.name.encode()))
+        state = self.arrange_folder(True)
+        self.upload_selected_files(state)
+
+        result = self.finalize_folder(state)
+
+        release = self.folder_release(state, result)
+        self.assertEqual(release["metadata"]["name"], "qwen2-5-0-5b-v1")
+        self.assertEqual(release["spec"]["models"][0]["name"], model.name)
+
+    def test_invalid_model_name_is_rejected_before_upload(self):
+        state = self.arrange_folder(True)
+        for file in state.payload["files"]:
+            file["path"] = file["path"].replace("iris/", "__/", 1)
+
+        response = state.http.post(state.base + "/folder-uploads", json=state.payload)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Invalid Triton model name", response.text)
+
     def test_workspace_folder_uses_only_destination_bucket(self):
         for versioned in (False, True):
             with self.subTest(versioned=versioned):
@@ -416,6 +440,21 @@ class WorkspacePublication(PublicationFixtures, CandidateFixture, unittest.TestC
                       pod["spec"]["containers"][0]["args"])
         self.assertEqual(release.spec.resources_per_replica, case.reference.startup.resources_per_replica)
         self.check_production_binding(release, target, case.bucket)
+
+    def test_workspace_release_id_includes_submitted_default_resources(self):
+        case = self.arrange_publication(untested=True)
+        defaults = case.reference.startup.resources_per_replica
+        case.selection = case.selection.model_copy(update={"serving_resources": defaults})
+        payload = self.upload_selection(case)
+
+        response = case.http.post(case.url, json=payload)
+        response.raise_for_status()
+
+        release = self.metadata(case, response.json()["version"])
+        selection = digest([payload["identity"], release["spec"]["resourcesPerReplica"]])
+        name = release["metadata"]["name"]
+        fingerprint = digest([str(case.task.id), selection, payload["destination_revision"], name])
+        self.assertEqual(release["advanced"]["releaseId"], "r-" + fingerprint[7:47])
 
     def test_replacement_points_to_the_previous_origin(self):
         # Arrange

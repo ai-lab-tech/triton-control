@@ -15,7 +15,7 @@ from uuid import UUID
 from jsonschema import Draft202012Validator
 
 from app.schemas.lineage import InventoryV1, ReleaseLineageV1, ServingCandidateV1
-from app.schemas.serving_metadata import ServingRelease
+from app.schemas.serving_metadata import ServingRelease, StartupModel
 from app.services.lineage import digest, inventory_digest
 from app.services.serving_metadata import MAX_BYTES, MetadataError, load_metadata
 
@@ -56,6 +56,18 @@ class ServingMetadataTests(unittest.TestCase):
                     self.assertTrue(validator.is_valid(data))
                     data["spec"]["arbitraryKubernetesManifest"] = {"kind": "Pod"}
                     self.assertFalse(validator.is_valid(data))
+
+    def test_startup_model_names_preserve_valid_repository_paths(self):
+        for name in ("_preprocess", "qwen2.5-0.5b", "A" * 128):
+            with self.subTest(name=name):
+                model = StartupModel(name=name, versions=("1",))
+
+                self.assertEqual(model.name, name)
+
+    def test_startup_model_rejects_invalid_repository_paths(self):
+        for name in ("__", "../a", "a/b", "A" * 129):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                StartupModel(name=name, versions=("1",))
 
     def test_published_release_recovers_inventory_from_the_model_path(self):
         # Arrange

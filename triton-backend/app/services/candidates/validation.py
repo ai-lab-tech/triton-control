@@ -6,6 +6,7 @@ from pathlib import Path
 from app.exceptions import BadRequestError
 from app.schemas.candidate_import import ModelInventory
 from app.schemas.lineage import FileEntry, InventoryV1
+from app.schemas.model_names import valid_model_name
 from app.services.candidates.artifacts import CaptureLimits, safe_path
 from app.services.triton.config import parse_triton_config_pbtxt
 
@@ -46,9 +47,11 @@ def workspace_models(inventory: InventoryV1, limits: CaptureLimits) -> tuple[Mod
         parts = safe_path(entry.path, limits).split("/")
         if len(parts) == 1 and entry.path in ROOT_ARTIFACTS:
             continue
-        if len(parts) < 2 or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}", parts[0]):
+        if len(parts) < 2:
             raise BadRequestError("Invalid Triton model repository path")
         model = parts[0]
+        if not valid_model_name(model):
+            raise BadRequestError(f"Invalid Triton model name: {model}")
         model_versions = versions.setdefault(model, set())
         if parts[1:] == ["config.pbtxt"]:
             if not 0 < entry.size <= limits.max_config_bytes:
@@ -81,7 +84,7 @@ def validate_layout(
         raise BadRequestError("Expected backend references an absent model")
     result = []
     for name in names:
-        if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}", name):
+        if not valid_model_name(name):
             raise BadRequestError("Invalid Triton model name")
         config_path = f"{name}/config.pbtxt"
         if config_path not in paths:

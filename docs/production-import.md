@@ -108,12 +108,12 @@ assert candidate["output_inventory"] == inventory
 candidate_digest = digest(candidate)
 ```
 
-**Selection.** Use the task UUID with hyphens and the full pinned `spec.image`. A tested model uses the validation attempt ID. Only explicitly selected resources add another hashing step.
+**Selection.** Use the task UUID with hyphens and the full pinned `spec.image`. A tested model uses the validation attempt ID. The VS Code extension sends `serving_resources` even when you accept the defaults. Include the extra hashing step whenever the publish request supplies that object.
 
 ```python
 task_id = advanced["lineage"]["taskId"]
 selection = attempt_id or digest([task_id, candidate_digest, spec["image"]])
-if resources_explicitly_selected:
+if publish_request.get("serving_resources") is not None:
     selection = digest([selection, spec["resourcesPerReplica"]])
 ```
 

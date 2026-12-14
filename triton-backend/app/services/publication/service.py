@@ -3,12 +3,14 @@
 from pathlib import Path
 from typing import Any
 
+from pydantic import ValidationError
+
 from app.core.canonical import canonical_bytes, digest, inventory_digest
 from app.schemas.gate_evidence import EvidenceArchive
 from app.schemas.lineage import InventoryV1, ReleaseLineageV1, ServingCandidateV1
 from app.schemas.materialization import MaterializationPlan
 from app.schemas.publication import PublicationReceipt
-from app.schemas.serving_metadata import NotTested, ServingRelease, ServingTarget
+from app.schemas.serving_metadata import EmbeddedLineage, NotTested, ServingRelease, ServingTarget
 from app.services.candidates.artifacts import CaptureLimits
 from app.services.contract_io import parse_json_document
 from app.services.gate_evidence import MAX_ARCHIVE_BYTES
@@ -31,7 +33,10 @@ def checked_lineage(release: ServingRelease, data: bytes) -> ReleaseLineageV1:
     spec = release.spec
     if checksum(data) != spec.lineage_manifest.digest:
         raise PublicationError("Lineage manifest digest mismatch")
-    lineage = ReleaseLineageV1.model_validate(parse_json_document(data))
+    try:
+        lineage = ReleaseLineageV1.model_validate(parse_json_document(data))
+    except ValidationError:
+        raise PublicationError("Invalid lineage record. Recreate the bundle.") from None
     if (spec.lineage is not None and spec.lineage != lineage
             or lineage.runtime_image != spec.image or lineage.origin == lineage.replaces_release):
         raise PublicationError("Lineage manifest differs from release")
@@ -58,6 +63,13 @@ def publish(
     candidate = ServingCandidateV1.model_validate_json(read_file(bundle / "candidate.json"))
     lineage_bytes = read_file(bundle / "lineage.json")
     lineage = checked_lineage(release, lineage_bytes)
+    if embed_lineage:
+        try:
+            embedded = EmbeddedLineage.from_record(lineage)
+        except ValueError:
+            raise PublicationError("Workspace publication requires a valid task ID. Recreate the bundle.") from None
+        if embedded.expand(release.metadata.release, spec.image) != lineage:
+            raise PublicationError("Workspace lineage does not match the release origin")
     candidate_data = candidate.model_dump(mode="json")
     if (candidate.origin != lineage.candidate or digest(candidate_data) != lineage.candidate_digest
             or candidate.output_inventory != inventory_digest(plan.source_inventory)
@@ -162,7 +174,16 @@ def publish(
                 original = load_metadata(canonical_bytes(origin_data))
     if isinstance(published.document, ServingRelease) and not published.document.spec.lineage:
         release_bytes = published.document.publication_bytes(lineage if embed_lineage else None)
-    if not embed_lineage or output.get("lineage"):
+    needs_lineage_file = not embed_lineage or bool(output.get("lineage"))
+    if saved_identity is not None and not needs_lineage_file:
+        # A retry may retain an older release that still references a separate artifact.
+        existing = store.read(release_key)
+        if existing is not None:
+            stored = load_metadata(existing)
+            if stored.digest != published.digest or not isinstance(stored.document, ServingRelease):
+                raise PublicationError(f"Publication conflict at {release_key}")
+            needs_lineage_file = stored.document.embedded_lineage is None
+    if needs_lineage_file:
         retain(lineage_bytes)
     target_data = target.model_dump(mode="json", by_alias=True)
     target_data["spec"]["release"] = {"uri": release_key, "digest": published.digest}
