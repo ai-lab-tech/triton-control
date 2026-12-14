@@ -8,3 +8,11 @@
 Two S3 buckets on the same endpoint can use different credentials. Check the bucket shown before saving.
 
 Members can add profiles to targets they can access. Other members of that target can reuse them without seeing passwords. Manage saved profiles under **S3 Profiles** or **Git Profiles**. Admins can grant access by name under **Manage access**.
+
+## What do the IDs mean?
+
+- `inventoryDigest` checks the model files, including weights and `config.pbtxt`.
+- `candidate_digest` checks the record of those files, where they came from and how they were prepared.
+- `metadata.release` identifies a published release. The same files can have a new release ID if you change the Triton image or publish to a different destination.
+
+`resourcesPerReplica` tells you how much CPU, memory and GPU each running copy needs. For example, one copy of `smollm` might need 1 CPU, 1 GiB of memory and 1 GPU.
