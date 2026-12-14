@@ -11,16 +11,11 @@ Members can add profiles to targets they can access. Other members of that targe
 
 ## How are the IDs calculated?
 
-For a workspace release like `smollm-v1`, `H` means SHA-256 of canonical JSON.
+Suppose you publish `smollm-v1` twice and change only the Triton image. **The model files stay in the same S3 folder, but the release gets a new ID.**
 
-| Value | Calculation |
-| --- | --- |
-| S3 folder name | `H(file inventory sorted by path)` including file sizes and checksums |
-| `candidate_digest` | `H(candidate record)` including the inventory hash, origin and preparation history |
-| Untested selection | `H([task ID, candidate_digest, pinned Triton image])` |
-| `advanced.release` | `r-` + first 40 hex digits of `H([task ID, selection, destination revision, release name])` |
-| `advanced.lineageDigest` | SHA-256 of the lineage file containing the release ID, candidate reference, candidate digest and image |
+Triton Control uses SHA-256 to calculate a checksum for each step.
 
-For a tested model, the selection is the validation attempt ID. If you explicitly select CPU, memory and GPUs per copy, Triton Control uses `H([selection, resourcesPerReplica])` before calculating the release ID.
-
-A direct folder upload uses `H([task ID, inventory hash, image, Triton release branch, resources])` as its selection.
+1. **Model files.** The S3 folder name comes from each file’s path, size and checksum. Changing the weights or `config.pbtxt` changes the folder name.
+2. **Candidate.** Triton Control combines that folder checksum with the model’s origin and preparation history to calculate `candidate_digest`.
+3. **Release.** For a tested model, Triton Control starts with the test run ID. For an untested model, it starts with the task, candidate digest and Triton image. It then includes the destination settings, release name and any CPU, memory or GPU settings you selected to calculate `advanced.release`.
+4. **History.** Triton Control records the release ID, candidate and image in a history file. Its checksum is `advanced.lineageDigest`.
