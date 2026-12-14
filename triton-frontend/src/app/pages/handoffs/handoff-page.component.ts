@@ -5,7 +5,7 @@ import {
   taskStateLabel,
   inputLabel,
 } from "./handoff-view";
-import { waitingForTestData } from "../preparation/preparation-api.service";
+import { missingTestInputs, waitingForTestData } from "../preparation/preparation-api.service";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { Component, DestroyRef, inject, signal } from "@angular/core";
@@ -72,6 +72,7 @@ export class HandoffPageComponent {
   readonly isAdmin = inject(AuthStore).isAdmin;
   readonly canSubmit = inject(AuthStore).canWriteInstances;
   readonly waitingForTestData = waitingForTestData;
+  readonly missingTestInputs = missingTestInputs;
   readonly profiles = signal<SourceProfile[]>([]);
   versioningOptional = false;
   validationOptional = false;

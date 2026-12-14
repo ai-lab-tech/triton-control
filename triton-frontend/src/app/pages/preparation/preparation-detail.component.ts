@@ -19,6 +19,7 @@ import { MatButtonModule } from "@angular/material/button";
 import { firstValueFrom } from "rxjs";
 import {
   PreparationApiService,
+  missingTestInputs,
   Overview,
   Attempt,
   TaskEvent,
@@ -307,10 +308,7 @@ export class PreparationDetailComponent {
   readonly requestedFor = signal("");
   async action(action: "claim" | "release-claim" | "request-information", testsOnly = false) {
     const entry = this.entry();
-    const gaps =
-      entry?.task.missing_inputs.filter((name) =>
-        ["evaluation_dataset", "baseline", "acceptance_criteria"].includes(name),
-      ) ?? [];
+    const gaps = entry && testsOnly ? missingTestInputs(entry.task) : [];
     const allowed =
       entry &&
       (action === "claim"

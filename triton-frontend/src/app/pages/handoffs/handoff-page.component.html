@@ -38,7 +38,7 @@
           <a mat-stroked-button routerLink="/preparation/handoffs/new">Submit model</a>
           @if (receipt(); as item) {
             @if (!waitingForTestData(item.task)) {
-              @if (item.can_update_test_data) {
+              @if (item.can_update_test_data && !missingTestInputs(item.task).length) {
                 <a
                   mat-stroked-button
                   routerLink="/preparation/handoffs/new"
@@ -755,7 +755,11 @@
       @if (item.task.missing_inputs.length) {
         <div class="notice">
           <strong>Information not provided</strong>
-          @if (item.requirements?.require_model_validation || waitingForTestData(item.task)) {
+          @if (
+            item.task.state !== "cancelled" &&
+            missingTestInputs(item.task).length &&
+            (item.requirements?.require_model_validation || waitingForTestData(item.task))
+          ) {
             <p>Engineering can start now. Add test data before publishing.</p>
           }
           <ul>
@@ -763,7 +767,7 @@
               <li>{{ inputLabel(name) }}</li>
             }
           </ul>
-          @if (item.can_update_test_data) {
+          @if (item.can_update_test_data && missingTestInputs(item.task).length) {
             <a
               mat-stroked-button
               routerLink="/preparation/handoffs/new"

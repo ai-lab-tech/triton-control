@@ -90,33 +90,108 @@ class HandoffTests(HandoffFixture, unittest.TestCase):
         self.assertEqual(updated.task.missing_inputs, [])
         self.assertEqual(self.claim(updated.task).state, "claimed")
 
-    def test_submitter_can_supply_required_tests_later_on_the_same_task(self):
-        preparation_settings.update(self.session, self.admin, PreparationLimits(require_model_validation=True))
+    def test_required_tests_do_not_block_reclaim(self):
+        # Arrange
+        preparation_settings.update(self.session, self.admin, PreparationLimits())
         receipt = self.submit()
-        self.assertIsNone(receipt.dataset)
-        self.assertIsNone(receipt.baseline)
-        self.assertTrue(receipt.can_update_test_data)
-        self.assertFalse(handoffs.get(self.session, self.engineer, receipt.id).can_update_test_data)
         claimed = self.claim(receipt.task)
         released = preparation.release_claim(self.session, self.engineer, claimed.id,
                                               TaskRevision(expected_revision=claimed.revision))
-        self.assertNotIn("missing_input:evaluation_dataset", released.blocked_reasons)
-        self.assertTrue(self.session.exec(select(HandoffNotificationEntity)).all())
+
+        # Act
+        reclaimed = self.claim(released)
+
+        # Assert
+        self.assertEqual(reclaimed.state, "claimed")
+        self.assertIn("evaluation_dataset", reclaimed.missing_inputs)
+        self.assertNotIn("missing_input:evaluation_dataset", reclaimed.blocked_reasons)
+
+    def test_adding_required_tests_renews_engineering_notification(self):
+        # Arrange
+        preparation_settings.update(self.session, self.admin, PreparationLimits())
+        receipt = self.submit()
+        original, = handoffs.notifications(self.session, self.engineer, 10, 0)
+        handoffs.read_notification(self.session, self.engineer, original.id)
         data = EvaluationUpdate.model_validate({
-            "expected_revision": released.revision, "dataset": {"profile_id": 1, "path": "tests"},
+            "expected_revision": receipt.task.revision, "dataset": {"profile_id": 1, "path": "tests"},
             "baseline": {"profile_id": 1, "path": "answers"}, "acceptance_criteria": "accuracy >= 0.95",
         })
+
+        # Act
         with patch.object(handoff_sources, "resolve", side_effect=self.resolved):
-            with self.assertRaises(ForbiddenError):
-                handoffs.update_evaluation(self.session, self.engineer, receipt.id, data)
             updated = handoffs.update_evaluation(self.session, self.submitter, receipt.id, data)
-            with self.assertRaises(ConflictError):
-                handoffs.update_evaluation(self.session, self.submitter, receipt.id, data)
+
+        # Assert
         self.assertEqual((updated.id, updated.task.id), (receipt.id, receipt.task.id))
         self.assertEqual(updated.dataset.source.path, "tests")
-        self.assertNotIn("missing_input:evaluation_dataset", updated.task.blocked_reasons)
-        self.assertTrue(self.session.exec(select(HandoffNotificationEntity)).all())
-        self.assertEqual(self.claim(updated.task).state, "claimed")
+        self.assertEqual(updated.task.missing_inputs, [])
+        renewed, = handoffs.notifications(self.session, self.engineer, 10, 0)
+        self.assertEqual(renewed.id, original.id)
+        self.assertIsNone(renewed.read_at)
+
+    def test_only_submitter_can_update_test_data(self):
+        # Arrange
+        receipt = self.submit()
+        data = EvaluationUpdate.model_validate({
+            "expected_revision": receipt.task.revision, "dataset": {"profile_id": 1, "path": "tests"},
+            "acceptance_criteria": MANUAL_REVIEW,
+        })
+
+        # Act
+        with self.assertRaises(ForbiddenError):
+            handoffs.update_evaluation(self.session, self.engineer, receipt.id, data)
+
+        # Assert
+        self.assertTrue(receipt.can_update_test_data)
+        self.assertFalse(handoffs.get(self.session, self.engineer, receipt.id).can_update_test_data)
+
+    def test_stale_evaluation_revision_cannot_overwrite_test_data(self):
+        # Arrange
+        receipt = self.submit()
+        data = EvaluationUpdate.model_validate({
+            "expected_revision": receipt.task.revision, "dataset": {"profile_id": 1, "path": "tests"},
+            "acceptance_criteria": MANUAL_REVIEW,
+        })
+        self.enterContext(patch.object(handoff_sources, "resolve", side_effect=self.resolved))
+        updated = handoffs.update_evaluation(self.session, self.submitter, receipt.id, data)
+
+        # Act
+        with self.assertRaises(ConflictError):
+            handoffs.update_evaluation(self.session, self.submitter, receipt.id, data)
+
+        # Assert
+        self.assertEqual(handoffs.get(self.session, self.submitter, receipt.id).task.revision, updated.task.revision)
+
+    def test_omitted_optional_choices_keep_both_requirements(self):
+        # Arrange
+        preparation_settings.update(self.session, self.admin, PreparationLimits(
+            require_model_validation="optional", require_s3_versioning="optional",
+        ))
+
+        # Act
+        receipt = self.submit()
+
+        # Assert
+        self.assertTrue(receipt.requirements.require_s3_versioning)
+        self.assertTrue(receipt.requirements.require_model_validation)
+
+    def test_late_evaluation_files_follow_the_original_versioning_choice(self):
+        # Arrange
+        preparation_settings.update(self.session, self.admin, PreparationLimits(require_s3_versioning="optional"))
+        receipt = self.submit(self.request(require_s3_versioning=False))
+        preparation_settings.update(self.session, self.admin, None)
+        data = EvaluationUpdate.model_validate({
+            "expected_revision": receipt.task.revision, "dataset": {"profile_id": 1, "path": "tests"},
+            "baseline": {"profile_id": 1, "path": "answers"}, "acceptance_criteria": "accuracy >= 0.95",
+        })
+        resolve = self.enterContext(patch.object(handoff_sources, "resolve", side_effect=self.resolved))
+
+        # Act
+        handoffs.update_evaluation(self.session, self.submitter, receipt.id, data)
+
+        # Assert
+        self.assertEqual([(call.args[1].path, call.kwargs["require_versioning"]) for call in resolve.call_args_list],
+                         [("tests", False), ("answers", False)])
 
     def test_optional_requirements_are_independent_and_survive_settings_changes(self):
         # Arrange
@@ -262,7 +337,26 @@ class HandoffTests(HandoffFixture, unittest.TestCase):
             self.assertEqual(set(task.missing_inputs), set(receipt.task.missing_inputs))
             self.assertNotIn("missing_input:evaluation_dataset", task.blocked_reasons)
 
+    def test_mixed_request_notifies_submitter_and_blocks_only_on_other_information(self):
+        # Arrange
+        receipt = self.submit()
+        assigned = self.claim(receipt.task)
+        request = InformationRequest(expected_revision=assigned.revision, reason="Review license and test data",
+                                     missing_inputs=["license_review", "evaluation_dataset"])
+
+        # Act
+        task = preparation.request_information(self.session, self.engineer, assigned.id, request)
+
+        # Assert
+        self.assertEqual(task.state, "awaiting_information")
+        self.assertIn("missing_input:license_review", task.blocked_reasons)
+        self.assertNotIn("missing_input:evaluation_dataset", task.blocked_reasons)
+        notice, = handoffs.notifications(self.session, self.submitter, 10, 0)
+        self.assertEqual(notice.handoff_id, receipt.id)
+        self.assertIn("requested test data", notice.message)
+
     def test_request_for_evaluation_input_directs_user_to_same_handoff(self):
+        # Arrange
         receipt = self.submit()
         assigned = self.claim(receipt.task)
         # Act

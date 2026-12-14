@@ -115,22 +115,21 @@ def requested_evaluations(session: Session, actor: int, ids: list[UUID]) -> set[
                PreparationTaskEventEntity.action == "test_data_requested")).all())
 
 
-def request_evaluation(session: Session, handoff_id: UUID, submitter: int) -> None:
-    notification = session.exec(select(HandoffNotificationEntity).where(
-        HandoffNotificationEntity.handoff_id == handoff_id, HandoffNotificationEntity.user_id == submitter,
-    )).first()
-    if not notification:
-        notification = HandoffNotificationEntity(handoff_id=handoff_id, user_id=submitter)
-    notification.read_at = None
-    notification.created_at = datetime.utcnow()
-    session.add(notification)
-
-
-def notify_ready(session: Session, handoff_id: UUID, recipients: list[int]) -> None:
-    known = set(session.exec(select(HandoffNotificationEntity.user_id).where(
-        HandoffNotificationEntity.handoff_id == handoff_id)).all())
-    session.add_all([HandoffNotificationEntity(handoff_id=handoff_id, user_id=user) for user in recipients
-                     if user not in known])
+def notify(session: Session, handoff_id: UUID, recipients: list[int]) -> None:
+    """Resurface the single notification per recipient when the handoff changes."""
+    if not recipients:
+        return
+    existing = session.exec(select(HandoffNotificationEntity).where(
+        HandoffNotificationEntity.handoff_id == handoff_id,
+        col(HandoffNotificationEntity.user_id).in_(recipients),
+    ))
+    by_user = {row.user_id: row for row in existing}
+    stamp = datetime.utcnow()
+    for user in set(recipients):
+        row = by_user.get(user) or HandoffNotificationEntity(handoff_id=handoff_id, user_id=user)
+        row.read_at = None
+        row.created_at = stamp
+        session.add(row)
 
 
 def notifications(session: Session, actor: int, limit: int, offset: int) -> list[HandoffNotificationEntity]:

@@ -249,15 +249,18 @@ def request_information(
     _engineer_or_admin(admin, eligible, task.assignee_user_id, actor)
     handoff = next(iter(handoff_repository.for_tasks(session, [task_id])), None)
     before = _values(session, task_id)
-    if handoff and set(request.missing_inputs).issubset(_handoff_missing(handoff)):
-        handoff_repository.request_evaluation(session, handoff.id, task.submitter_user_id)
+    requested = set(request.missing_inputs)
+    evaluation = requested.intersection(_handoff_missing(handoff))
+    if requested - evaluation:
+        missing = sorted(set(task.missing_inputs) | requested)
+        if len(missing) > 50:
+            raise ConflictError("A preparation task supports at most 50 missing inputs")
+        task.missing_inputs = missing
+        task.state = "awaiting_information"
+    if handoff and evaluation:
+        handoff_repository.notify(session, handoff.id, [task.submitter_user_id])
         return _finish(session, task_id, actor, "test_data_requested", before, request.reason,
-                       details={"inputs": request.missing_inputs})
-    missing = sorted(set(task.missing_inputs) | set(request.missing_inputs))
-    if len(missing) > 50:
-        raise ConflictError("A preparation task supports at most 50 missing inputs")
-    task.missing_inputs = missing
-    task.state = "awaiting_information"
+                       details={"inputs": sorted(evaluation)})
     return _finish(session, task_id, actor, "information_requested", before, request.reason)
 
 

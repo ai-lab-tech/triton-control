@@ -638,6 +638,35 @@ describe("HandoffPageComponent", () => {
     await pending;
   });
 
+  for (const [missing, action] of [
+    ["evaluation_dataset", "Add test data"],
+    ["license_review", "Update test data"],
+  ]) {
+    it(`shows only the appropriate evaluation action when missing ${missing}`, async () => {
+      // Arrange
+      const fixture = await setup(receipt.id);
+      const response = http.expectOne("/api/preparation/handoffs/" + receipt.id);
+
+      // Act
+      response.flush({
+        ...receipt,
+        can_update_test_data: true,
+        requirements: { require_model_validation: true, require_s3_versioning: false },
+        task: { ...receipt.task, missing_inputs: [missing] },
+      });
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      // Assert
+      const host = fixture.nativeElement as HTMLElement;
+      const links = Array.from(host.querySelectorAll('a[href*="evaluation=1"]'));
+      expect(links.map((link) => link.textContent?.trim())).toEqual([action]);
+      expect(host.textContent?.includes("Add test data before publishing")).toBe(
+        missing === "evaluation_dataset",
+      );
+    });
+  }
+
   it("renders missing inputs, pinned object version, and consistent navigation actions", async () => {
     // Arrange
     const fixture = await setup("receipt-1");

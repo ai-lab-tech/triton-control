@@ -29,6 +29,13 @@ def get(session: Session, operation_id: str, *, lock: bool = False) -> Operation
     return row
 
 
+def find_submission(session: Session, row: OperationEntity) -> OperationEntity | None:
+    return session.exec(select(OperationEntity).where(
+        OperationEntity.actor_id == row.actor_id, OperationEntity.kind == row.kind,
+        OperationEntity.target == row.target, OperationEntity.idempotency_key == row.idempotency_key,
+    )).first()
+
+
 def reserve(session: Session, row: OperationEntity) -> OperationEntity:
     row.created_at = row.updated_at = row.available_at = now(session)
     session.add(row)
@@ -36,10 +43,7 @@ def reserve(session: Session, row: OperationEntity) -> OperationEntity:
         session.commit()
     except IntegrityError:
         session.rollback()
-        existing = session.exec(select(OperationEntity).where(
-            OperationEntity.actor_id == row.actor_id, OperationEntity.kind == row.kind,
-            OperationEntity.target == row.target, OperationEntity.idempotency_key == row.idempotency_key,
-        )).first()
+        existing = find_submission(session, row)
         if existing is None:
             raise
         if existing.payload_hash != row.payload_hash:

@@ -246,24 +246,50 @@ class RepositoryTests(HandoffFixture, unittest.TestCase):
         self.assertIn("versioning", str(error.exception))
         self.assertEqual(self.session.exec(select(PreparationTaskEntity)).all(), [])
 
-    def test_optional_versioning_applies_to_every_file_and_preflight(self):
-        # Arrange
+    def unversioned_repository(self):
         preparation_settings.update(self.session, self.admin, PreparationLimits(require_s3_versioning="optional"))
+
         def unversioned(**kwargs):
             return {**self.head(**kwargs), "VersionId": "null", "ETag": '"etag"'}
+
         self.client.head_object.side_effect = unversioned
         self.client.get_object.side_effect = lambda **kwargs: {**self.get_object(**kwargs), "VersionId": "null"}
-        request = self.repository_request()
+        return self.repository_request()
+
+    def test_optional_versioning_rejects_unversioned_repository_by_default(self):
+        # Arrange
+        request = self.unversioned_repository()
+
         # Act
         with self.assertRaises(repositories.MissingVersionError):
             handoffs.submit(self.session, self.submitter, request)
+
+        # Assert
+        self.assertEqual(self.session.exec(select(PreparationTaskEntity)).all(), [])
+
+    def test_preflight_reports_unversioned_repository_when_allowed(self):
+        # Arrange
+        request = self.unversioned_repository()
+
+        # Act
         versioned = repositories.check_source(self.session, request.source, require_versioning=False)
-        receipt = handoffs.submit(
-            self.session, self.submitter, request.model_copy(update={"require_s3_versioning": False})
-        )
+
         # Assert
         self.assertFalse(versioned)
+        self.client.get_object.assert_not_called()
+
+    def test_versioning_opt_out_checks_every_repository_file_by_etag(self):
+        # Arrange
+        request = self.unversioned_repository().model_copy(update={"require_s3_versioning": False})
+
+        # Act
+        receipt = handoffs.submit(self.session, self.submitter, request)
+
+        # Assert
         self.assertFalse(receipt.requirements.require_s3_versioning)
+        inputs = [*receipt.source.files, receipt.dataset, receipt.baseline]
+        self.assertCountEqual([call.kwargs["Key"] for call in self.client.get_object.call_args_list],
+                              [item.key for item in inputs])
         self.assertTrue(all(call.kwargs["IfMatch"] == '"etag"' for call in self.client.get_object.call_args_list))
 
     def test_opt_in_repository_keeps_pinned_versions_and_hashes_unversioned_files(self):

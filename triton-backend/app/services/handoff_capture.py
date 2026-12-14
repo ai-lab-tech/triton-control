@@ -68,7 +68,6 @@ class CaptureAdapter:
     def normalize(self, session: Session, payload: dict[str, Any]) -> dict[str, Any]:
         try:
             request = HandoffRequest.model_validate(payload)
-            requirements(effective(session), request.require_s3_versioning, request.require_model_validation)
             normalized = request.model_dump(mode="json")
             if request.lineage is None:
                 # Preserve idempotency hashes for captures admitted before lineage support.
@@ -76,6 +75,12 @@ class CaptureAdapter:
             return normalized
         except ValidationError:
             raise BadRequestError("Invalid handoff request") from None
+
+    def validate_submission(self, session: Session, claims: dict[str, Any], row: OperationEntity) -> None:
+        # Replays keep their original decision. reserve checks the payload hash.
+        if operations.find_submission(session, row) is None:
+            requirements(effective(session), row.payload.get("require_s3_versioning"),
+                         row.payload.get("require_model_validation"))
 
     def authorize(self, session: Session, actor: UserEntity, target: str, action: Action) -> None:
         if target != TARGET or not actor.is_active or actor.role.lower() not in {"member", "admin"}:

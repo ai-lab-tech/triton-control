@@ -124,7 +124,8 @@ def update_evaluation(
         },
     )
     session.add(task)
-    repository.notify_ready(session, row.id, teams.eligible_user_ids(session, task.assigned_team_id))
+    engineers = teams.eligible_user_ids(session, task.assigned_team_id)
+    repository.notify(session, row.id, [user for user in engineers if user != actor])
     session.commit()
     return get(session, claims, handoff_id)
 
