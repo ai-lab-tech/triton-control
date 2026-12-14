@@ -274,9 +274,13 @@ class TaskWorkspaceTests(HandoffFixture, unittest.TestCase):
         self.apply.assert_called_once()
 
     def test_source_only_handoff_opens_assigned_workspace(self):
-        self.allow_untested_handoffs()
+        # Arrange
         receipt = self.submit(self.request(revision="source-only"))
-        self.task = self.claim(receipt.task)
+        assigned = self.claim(receipt.task)
+        # Act
+        released = preparation.release_claim(self.session, self.engineer, assigned.id,
+                                              TaskRevision(expected_revision=assigned.revision))
+        self.task = self.claim(released)
 
         overview = engineering_queue.overview(self.session, self.engineer, self.task.id)
         workspace = self.open()
@@ -289,7 +293,6 @@ class TaskWorkspaceTests(HandoffFixture, unittest.TestCase):
         self.apply.assert_called_once()
 
     def test_reopen_after_first_test_data_preserves_workspace(self):
-        self.allow_untested_handoffs()
         receipt = self.submit(self.request(revision="late-tests"))
         self.task = self.claim(receipt.task)
         workspace = self.open()

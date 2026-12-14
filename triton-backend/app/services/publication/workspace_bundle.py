@@ -41,7 +41,7 @@ def freeze(
 ) -> str:
     imported: ImportedCandidate | None
     if attempt is None:
-        if effective(session).require_model_validation:
+        if effective(session, task).require_model_validation:
             raise ConflictError("A passing model test is required before publication.")
         candidates, _ = untested.choices(session, task)
         selected = candidates.get(identity)

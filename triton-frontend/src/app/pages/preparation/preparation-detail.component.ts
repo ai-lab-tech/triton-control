@@ -19,6 +19,7 @@ import { MatButtonModule } from "@angular/material/button";
 import { firstValueFrom } from "rxjs";
 import {
   PreparationApiService,
+  missingTestInputs,
   Overview,
   Attempt,
   TaskEvent,
@@ -304,8 +305,10 @@ export class PreparationDetailComponent {
       names.every((name) => /^[a-z][a-z0-9_]{0,79}$/.test(name))
     );
   }
-  async action(action: "claim" | "release-claim" | "request-information") {
+  readonly requestedFor = signal("");
+  async action(action: "claim" | "release-claim" | "request-information", testsOnly = false) {
     const entry = this.entry();
+    const gaps = entry && testsOnly ? missingTestInputs(entry.task) : [];
     const allowed =
       entry &&
       (action === "claim"
@@ -317,7 +320,7 @@ export class PreparationDetailComponent {
       !entry ||
       !allowed ||
       this.busy() ||
-      (action === "request-information" && !this.validInformation())
+      (action === "request-information" && (testsOnly ? !gaps.length : !this.validInformation()))
     )
       return;
     const generation = this.generation;
@@ -331,12 +334,17 @@ export class PreparationDetailComponent {
           action,
           action === "request-information"
             ? {
-                reason: this.reason.trim(),
-                missing_inputs: [...new Set(this.missing.split(",").map((name) => name.trim()))],
+                reason: testsOnly
+                  ? "Please add the missing test data to this handoff."
+                  : this.reason.trim(),
+                missing_inputs: testsOnly
+                  ? gaps
+                  : [...new Set(this.missing.split(",").map((name) => name.trim()))],
               }
             : {},
         ),
       );
+      if (testsOnly) this.requestedFor.set(entry.task.id);
     } catch (error) {
       message = mapApiErrorMessage(
         error,

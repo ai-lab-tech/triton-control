@@ -60,9 +60,7 @@ def _entries(session: Session, claims: dict[str, Any], rows: list[TaskDTO],
             task=task, source=source, team_name=team.name if team else str(task.assigned_team_id),
             submitter_name=users.get(task.submitter_user_id, str(task.submitter_user_id)),
             assignee_name=assignee,
-            actions=TaskActions(claim=mutable and member and task.assignee_user_id is None
-                                and not (handoff and
-                                         preparation.REQUIRED_EVALUATION_BLOCKERS.intersection(task.blocked_reasons)),
+            actions=TaskActions(claim=mutable and member and task.assignee_user_id is None,
                                 release=mutable and task.assignee_user_id is not None and (assigned or admin),
                                 request_information=mutable and (assigned or admin),
                                 select_destination=bool(team and team.is_active) and preparation.can_select_destination(
@@ -114,7 +112,8 @@ def overview(session: Session, claims: dict[str, Any], task_id: UUID) -> TaskOve
     destination = publish_destinations.selected_name(session, task_id)
     publication = tasks.latest_publication(session, task_id)
     receipt = publication.changes if publication else None
-    required = effective(session).require_model_validation
+    policy = effective(session, task_id)
+    required = policy.require_model_validation is not False
     latest = rows[-1] if rows else None
     current_inputs = True
     if latest and handoff:
@@ -135,6 +134,7 @@ def overview(session: Session, claims: dict[str, Any], task_id: UUID) -> TaskOve
     return TaskOverview(workspace_state=("not_created" if workspace is None else
                                          "deleted" if workspace.workspace_id is None else "created"),
                         handoff_inputs=_handoff_inputs(handoff.payload) if handoff else None,
+                        versioning_required=(policy.require_s3_versioning is not False) if handoff else None,
                         validation_required=required, release_current=current,
                         last_test_state=last_test_state, test_valid_until=envelope.get("validUntil"),
                         published_release=PublishedRelease.model_validate(receipt) if receipt else None,

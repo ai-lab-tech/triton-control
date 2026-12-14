@@ -16,7 +16,8 @@ from app.db.database import get_session
 from app.db.entities import HandoffEntity, OperationEntity, PreparationTaskEntity
 from app.exceptions import BadRequestError, ConflictError, ForbiddenError
 from app.repositories import operations
-from app.services import handoff_capture, handoff_sources
+from app.schemas.preparation_settings import PreparationLimits
+from app.services import handoff_capture, handoff_sources, preparation_settings
 from app.services.operations import OperationService, OperationWorker
 from tests.test_handoffs import HandoffFixture
 
@@ -50,6 +51,33 @@ class CaptureTests(HandoffFixture, unittest.TestCase):
             target=handoff_capture.TARGET, idempotency_key="capture-one", payload=payload,
             payload_hash=hashlib.sha256(canonical.encode()).hexdigest(),
         ))
+
+    def test_completed_capture_replays_after_policy_tightens(self):
+        # Arrange
+        preparation_settings.update(self.session, self.admin, PreparationLimits(require_s3_versioning="optional"))
+        request = self.request(require_s3_versioning=False)
+        original = handoff_capture.submit(self.session, self.submitter, request, "replay")
+        with patch.object(handoff_sources, "resolve", side_effect=self.resolve):
+            self.worker.run_once()
+        preparation_settings.update(self.session, self.admin, None)
+
+        # Act
+        repeated = handoff_capture.submit(self.session, self.submitter, request, "replay")
+
+        # Assert
+        self.assertEqual(repeated.id, original.id)
+        self.assertEqual(repeated.state, "succeeded")
+
+    def test_new_capture_rejects_disallowed_choice_before_queueing(self):
+        # Arrange
+        request = self.request(require_s3_versioning=False)
+
+        # Act
+        with self.assertRaises(BadRequestError):
+            handoff_capture.submit(self.session, self.submitter, request, "new")
+
+        # Assert
+        self.assertEqual(self.session.exec(select(OperationEntity)).all(), [])
 
     def test_pre_lineage_capture_replay_preserves_operation_and_stored_payload(self):
         # Arrange

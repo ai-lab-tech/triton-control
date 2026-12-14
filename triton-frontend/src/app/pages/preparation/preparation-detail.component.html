@@ -131,7 +131,23 @@
               <p>{{ progress.next }}</p>
             }
             @if (progress.waiting && item.source.handoff_id) {
+              <p>
+                Publication is blocked until the submitter provides test data and validation passes.
+                Preparation can continue.
+              </p>
               <a [routerLink]="['/preparation/handoffs', item.source.handoff_id]">Open handoff</a>
+              @if (item.actions.request_information && item.task.missing_inputs.length) {
+                <button
+                  mat-stroked-button
+                  type="button"
+                  [disabled]="busy() || requestedFor() === item.task.id"
+                  (click)="action('request-information', true)"
+                >
+                  {{
+                    requestedFor() === item.task.id ? "Test data requested" : "Request test data"
+                  }}
+                </button>
+              }
             }
             @if (progress.skipped) {
               <p class="muted-note">Validation is off.</p>
@@ -288,6 +304,12 @@
               File checksums were verified at capture. Model validation is a separate step.
             </p>
             <dl class="input-summary">
+              @if (item.versioning_required !== null && item.versioning_required !== undefined) {
+                <dt>S3 input versioning</dt>
+                <dd>{{ item.versioning_required ? "Required" : "Not required" }}</dd>
+              }
+              <dt>Validation before publishing</dt>
+              <dd>{{ item.validation_required === false ? "Not required" : "Required" }}</dd>
               <dt>Model</dt>
               <dd>
                 <details [open]="inputs.model_files.length === 1">

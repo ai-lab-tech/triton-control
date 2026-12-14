@@ -34,13 +34,16 @@ def submission_policy(session: Session = Depends(get_session),
 @router.post("/handoff-source-check")
 @translate_app_errors
 def check_source(source: S3RepositoryInput | S3Input, session: Session = Depends(get_session),
+                 require_s3_versioning: bool | None = None,
                  claims: dict[str, Any] = Depends(get_claims)) -> dict[str, bool]:
-    policy = handoffs.submission_policy(session, claims)
+    policy = handoffs.submission_policy(session, claims, require_s3_versioning)
     try:
         if isinstance(source, S3Input):
-            versioned = handoff_sources.check_source(session, source)
+            versioned = handoff_sources.check_source(session, source, require_versioning=policy.require_s3_versioning)
         else:
-            versioned = handoff_repositories.check_source(session, source)
+            versioned = handoff_repositories.check_source(
+                session, source, require_versioning=policy.require_s3_versioning,
+            )
     except handoff_repositories.MissingVersionError:
         versioned = False
     return {"versioned": versioned, "require_s3_versioning": policy.require_s3_versioning}

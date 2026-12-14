@@ -137,7 +137,7 @@ class PublicationFixtures:
         plan = self.folder_bytes(state, "metadata/" + receipt["published_plan"])
         return MaterializationPlan.model_validate_json(plan)
 
-    def arrange_handoff_folder(self):
+    def arrange_handoff_folder(self, *, defer_evaluation=False):
         from app.schemas.handoffs import EvaluationUpdate, HandoffRequest
         from app.services import conversion_exports, handoffs
 
@@ -197,10 +197,10 @@ class PublicationFixtures:
                 ),
             )
 
-        updated = update()
         task = preparation.claim(
-            self.session, self.engineer, receipt.task.id, TaskRevision(expected_revision=updated.task.revision)
+            self.session, self.engineer, receipt.task.id, TaskRevision(expected_revision=receipt.task.revision)
         )
+        updated = None if defer_evaluation else update()
         prefix = "task-conversions/" + str(task.id) + "/" + uuid4().hex
         objects = []
         for path in self.source.rglob("*"):

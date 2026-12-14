@@ -39,7 +39,13 @@ requirements and nested Python modules. Inputs are read-only; copy the repositor
 to `/workspace/conversion` when you need to edit it. Sibling prefixes, such as
 `iris-repository-backup/`, are not included.
 
-Bucket versioning is required by default. Finish uploading before submitting. The
+Bucket versioning is required by default. If the submission form offers
+**Require versioned S3 files** or **Require validation before publishing**,
+choose each independently. The corresponding API fields are
+`require_s3_versioning` and `require_model_validation` on the handoff request.
+Omitting an optional choice keeps it required. The handoff and task show the
+saved decisions. Test data can be added later without delaying engineering.
+ Finish uploading before submitting. The
 backend lists the folder, records versions and hashes every file, then lists it again to reject
 observed changes during capture. S3 does not provide an atomic multi-object folder
 transaction; publishers should stop modifying the folder while it is captured.
@@ -154,8 +160,7 @@ The receipt contains the measured model inventory and #25 `Snapshot`, exact obje
 versions/checksums, submitted requirements and current authorized task state.
 Absent dataset, baseline, expected behavior or acceptance criteria remain explicit
 missing inputs on the task. Task checklist resolution cannot clear these receipt
-requirements: it returns HTTP 409 without changing task state/history. Submit a new
-revision containing the inputs instead. Queue, task and receipt reads derive these
+requirements: it returns HTTP 409 without changing task state/history. The submitter can supply the files and criteria through **Add test data** on the same handoff. Queue, task and receipt reads derive these
 gaps from the immutable receipt, including when an older application previously
 cleared the task flags. Other engineering checklist items remain resolvable.
 Completeness is independent of release approval and

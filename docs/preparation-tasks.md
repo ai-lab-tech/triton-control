@@ -89,7 +89,7 @@ Example claim:
 ```
 
 A new task starts `queued`. Claiming enters `claimed`, even when evaluation inputs
-are missing, so its engineer can resolve them. Requesting information enters
+are missing. **Request test data** notifies the submitter without changing assignment or blocking preparation. Requesting other information enters
 `awaiting_information` without discarding the claim. Resolving the last missing
 input returns to `claimed` or `queued` depending on assignment. Release/reassignment
 preserves an explicit wait for information. Cancellation is terminal in this

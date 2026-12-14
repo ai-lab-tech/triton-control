@@ -41,6 +41,7 @@ describe("HandoffPageComponent", () => {
     previous = "",
     instance = "",
     evaluation = false,
+    optional = false,
   ) {
     params = new BehaviorSubject(convertToParamMap(id ? { handoffId: id } : {}));
     query = new BehaviorSubject(
@@ -80,9 +81,12 @@ describe("HandoffPageComponent", () => {
     http = TestBed.inject(HttpTestingController);
     const fixture = TestBed.createComponent(HandoffPageComponent);
     if (!id && (role === "member" || role === "admin")) {
-      http
-        .expectOne("/api/preparation/handoff-submission-policy")
-        .flush({ require_s3_versioning: requireS3Versioning });
+      http.expectOne("/api/preparation/handoff-submission-policy").flush({
+        require_s3_versioning: requireS3Versioning,
+        require_model_validation: optional,
+        versioning_optional: optional,
+        validation_optional: optional,
+      });
     }
     return fixture;
   }
@@ -334,6 +338,38 @@ describe("HandoffPageComponent", () => {
     expect(fixture.nativeElement.querySelector("form")).toBeNull();
     expect(fixture.nativeElement.textContent).toContain("Retry loading form");
     http.expectNone("/api/preparation/handoff-captures");
+  });
+
+  it("checks and submits independent optional requirements without waiting for test data", async () => {
+    // Arrange
+    const fixture = await setup(null, "member", true, "", "", false, true);
+    http.expectOne("/api/s3-profiles").flush([{ id: 1, name: "Lab", bucket: "test", prefix: "" }]);
+    await fixture.whenStable();
+    const page = fixture.componentInstance;
+    page.title = "My model";
+    page.profileId = 1;
+    page.sourcePath = "iris.onnx";
+    spyOn(TestBed.inject(Router), "navigate").and.resolveTo(true);
+    fixture.detectChanges();
+
+    // Act
+    const boxes = fixture.nativeElement.querySelectorAll("mat-checkbox input");
+    boxes[0].click();
+    const check = http.expectOne(
+      "/api/preparation/handoff-source-check?require_s3_versioning=false",
+    );
+    check.flush({ versioned: false, require_s3_versioning: false });
+    fixture.detectChanges();
+    const pending = page.submit();
+    const capture = http.expectOne("/api/preparation/handoff-captures");
+
+    // Assert
+    expect(boxes.length).toBe(2);
+    expect(capture.request.body.require_s3_versioning).toBeFalse();
+    expect(capture.request.body.require_model_validation).toBeTrue();
+    expect(capture.request.body.dataset).toBeNull();
+    capture.flush({ id: "capture", state: "succeeded", result: { handoff_id: "saved" } });
+    await pending;
   });
 
   it("checks the latest repository and preserves the draft when the policy changes", async () => {
@@ -601,6 +637,35 @@ describe("HandoffPageComponent", () => {
     });
     await pending;
   });
+
+  for (const [missing, action] of [
+    ["evaluation_dataset", "Add test data"],
+    ["license_review", "Update test data"],
+  ]) {
+    it(`shows only the appropriate evaluation action when missing ${missing}`, async () => {
+      // Arrange
+      const fixture = await setup(receipt.id);
+      const response = http.expectOne("/api/preparation/handoffs/" + receipt.id);
+
+      // Act
+      response.flush({
+        ...receipt,
+        can_update_test_data: true,
+        requirements: { require_model_validation: true, require_s3_versioning: false },
+        task: { ...receipt.task, missing_inputs: [missing] },
+      });
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      // Assert
+      const host = fixture.nativeElement as HTMLElement;
+      const links = Array.from(host.querySelectorAll('a[href*="evaluation=1"]'));
+      expect(links.map((link) => link.textContent?.trim())).toEqual([action]);
+      expect(host.textContent?.includes("Add test data before publishing")).toBe(
+        missing === "evaluation_dataset",
+      );
+    });
+  }
 
   it("renders missing inputs, pinned object version, and consistent navigation actions", async () => {
     // Arrange

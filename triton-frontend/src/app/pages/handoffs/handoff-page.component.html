@@ -38,7 +38,7 @@
           <a mat-stroked-button routerLink="/preparation/handoffs/new">Submit model</a>
           @if (receipt(); as item) {
             @if (!waitingForTestData(item.task)) {
-              @if (item.can_update_test_data) {
+              @if (item.can_update_test_data && !missingTestInputs(item.task).length) {
                 <a
                   mat-stroked-button
                   routerLink="/preparation/handoffs/new"
@@ -115,8 +115,10 @@
       </li>
       <li>
         <strong>Or allow unversioned files.</strong>
-        @if (isAdmin()) {
-          Turn off “Require versioned S3 files when submitting a model for preparation” in
+        @if (versioningOptional) {
+          Clear “Require versioned S3 files” for this handoff.
+        } @else if (isAdmin()) {
+          Set S3 input versioning to Optional or Disabled in
           <a
             routerLink="/settings"
             [queryParams]="{ tab: 'preparation' }"
@@ -227,6 +229,21 @@
           <fieldset [disabled]="busy()" class="form-card">
             <legend><span class="step-number" aria-hidden="true">01</span> Model source</legend>
             <p class="section-intro">Choose the model you want engineering to work with.</p>
+            @if (versioningOptional) {
+              <mat-checkbox
+                [checked]="requireS3Versioning()"
+                (change)="requireS3Versioning.set($event.checked); checkSource(0)"
+              >
+                Require versioned S3 files
+              </mat-checkbox>
+              <p class="section-intro">
+                {{
+                  requireS3Versioning()
+                    ? "Every input file must have an S3 version ID."
+                    : "Keep unversioned files unchanged. Replacing them can prevent engineering from retrieving this submission."
+                }}
+              </p>
+            }
             <div class="fields">
               @if (servingInstance; as instance) {
                 <p>
@@ -433,13 +450,20 @@
         <fieldset [disabled]="busy()" class="form-card">
           <legend>
             <span class="step-number" aria-hidden="true">02</span> Test data
-            {{ validationRequired() ? "(required for handoff)" : "(optional)" }}
+            {{ validationRequired() ? "(required before publishing)" : "(optional)" }}
           </legend>
+          @if (validationOptional) {
+            <mat-checkbox
+              [checked]="validationRequired()"
+              (change)="validationRequired.set($event.checked)"
+              >Require validation before publishing</mat-checkbox
+            >
+          }
           <p class="section-intro">
             {{
               validationRequired()
-                ? "Engineering can claim this task once you provide test inputs, expected results and a passing criterion."
-                : "You can hand off the model without test data."
+                ? "Engineering can start now. Add test data here or later on this handoff. Publishing requires a passing test or approved review."
+                : "Testing is optional. Releases published without validation are marked “Not tested”."
             }}
           </p>
           <ng-template #fieldHelp let-field let-help="help">
@@ -616,11 +640,9 @@
                 ? "Submitting…"
                 : editingEvaluation
                   ? "Save test data"
-                  : validationRequired() && missingTests
-                    ? "Save pending handoff"
-                    : originalId
-                      ? "Submit revision"
-                      : "Submit to engineering"
+                  : originalId
+                    ? "Submit revision"
+                    : "Submit to engineering"
             }}
             <span class="material-icons" aria-hidden="true">arrow_forward</span>
           </button>
@@ -638,7 +660,7 @@
         <ol class="handoff-steps">
           <li>
             <strong>Submit your model</strong>
-            <p>Exact source versions are captured and verified.</p>
+            <p>Source files are verified with checksums.</p>
           </li>
           <li>
             <strong>Engineering takes over</strong>
@@ -683,18 +705,19 @@
             }}</a>
           </dd>
         }
+        @if (item.requirements; as policy) {
+          <dt>S3 input versioning</dt>
+          <dd>{{ policy.require_s3_versioning ? "Required" : "Not required" }}</dd>
+          <dt>Validation before publishing</dt>
+          <dd>{{ policy.require_model_validation ? "Required" : "Not required" }}</dd>
+        }
         <dt>Submission revision</dt>
         <dd>{{ item.request.revision }}</dd>
       </dl>
       @if (canSubmit() && item.task.state !== "cancelled") {
         <div class="actions">
           @if (!item.task.assignee_user_id) {
-            <button
-              mat-stroked-button
-              type="button"
-              (click)="claimTask()"
-              [disabled]="busy() || waitingForTestData(item.task)"
-            >
+            <button mat-stroked-button type="button" (click)="claimTask()" [disabled]="busy()">
               Claim task
             </button>
           }
@@ -732,17 +755,19 @@
       @if (item.task.missing_inputs.length) {
         <div class="notice">
           <strong>Information not provided</strong>
-          @if (waitingForTestData(item.task)) {
-            <p>
-              Add test inputs, expected results and a passing criterion so engineering can start.
-            </p>
+          @if (
+            item.task.state !== "cancelled" &&
+            missingTestInputs(item.task).length &&
+            (item.requirements?.require_model_validation || waitingForTestData(item.task))
+          ) {
+            <p>Engineering can start now. Add test data before publishing.</p>
           }
           <ul>
             @for (name of item.task.missing_inputs; track name) {
               <li>{{ inputLabel(name) }}</li>
             }
           </ul>
-          @if (item.can_update_test_data) {
+          @if (item.can_update_test_data && missingTestInputs(item.task).length) {
             <a
               mat-stroked-button
               routerLink="/preparation/handoffs/new"

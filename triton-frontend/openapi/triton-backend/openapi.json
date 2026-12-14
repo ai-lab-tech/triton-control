@@ -5844,7 +5844,31 @@
         ],
         "summary": "Check Source",
         "operationId": "check_source_api_preparation_handoff_source_check_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "require_s3_versioning",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Require S3 Versioning"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
@@ -5859,8 +5883,7 @@
                 "title": "Source"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
@@ -5868,10 +5891,10 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "object",
                   "additionalProperties": {
                     "type": "boolean"
                   },
-                  "type": "object",
                   "title": "Response Check Source Api Preparation Handoff Source Check Post"
                 }
               }
@@ -5887,12 +5910,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       }
     },
     "/api/preparation/handoff-captures": {
@@ -14693,6 +14711,9 @@
       },
       "HandoffReceipt": {
         "properties": {
+          "requirements": {
+            "$ref": "#/components/schemas/HandoffRequirements"
+          },
           "can_update_test_data": {
             "type": "boolean",
             "title": "Can Update Test Data",
@@ -14763,6 +14784,7 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
+          "requirements",
           "id",
           "request_digest",
           "request",
@@ -14777,6 +14799,28 @@
       },
       "HandoffRequest": {
         "properties": {
+          "require_s3_versioning": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Require S3 Versioning"
+          },
+          "require_model_validation": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Require Model Validation"
+          },
           "schema_version": {
             "type": "integer",
             "const": 1,
@@ -14888,8 +14932,37 @@
         ],
         "title": "HandoffRequest"
       },
+      "HandoffRequirements": {
+        "properties": {
+          "require_s3_versioning": {
+            "type": "boolean",
+            "title": "Require S3 Versioning"
+          },
+          "require_model_validation": {
+            "type": "boolean",
+            "title": "Require Model Validation"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "require_s3_versioning",
+          "require_model_validation"
+        ],
+        "title": "HandoffRequirements"
+      },
       "HandoffSubmissionPolicy": {
         "properties": {
+          "versioning_optional": {
+            "type": "boolean",
+            "title": "Versioning Optional",
+            "default": false
+          },
+          "validation_optional": {
+            "type": "boolean",
+            "title": "Validation Optional",
+            "default": false
+          },
           "require_model_validation": {
             "type": "boolean",
             "title": "Require Model Validation",
@@ -16466,7 +16539,10 @@
           },
           "message": {
             "type": "string",
-            "const": "A model handoff is ready for engineering review.",
+            "enum": [
+              "A model handoff is ready for engineering review.",
+              "Engineering requested test data for your handoff."
+            ],
             "title": "Message",
             "default": "A model handoff is ready for engineering review."
           }
@@ -17131,12 +17207,28 @@
             "default": 3600
           },
           "require_model_validation": {
-            "type": "boolean",
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "string",
+                "const": "optional"
+              }
+            ],
             "title": "Require Model Validation",
             "default": true
           },
           "require_s3_versioning": {
-            "type": "boolean",
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "string",
+                "const": "optional"
+              }
+            ],
             "title": "Require S3 Versioning",
             "default": true
           }
@@ -20054,6 +20146,17 @@
             "type": "boolean",
             "title": "Validation Required",
             "default": true
+          },
+          "versioning_required": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Versioning Required"
           },
           "published_release": {
             "anyOf": [

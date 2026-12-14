@@ -72,9 +72,6 @@ export function releaseProgress(
   let next = "";
   if (!receipt) {
     if (item.task.state === "cancelled") next = "Task cancelled.";
-    else if (waiting)
-      next =
-        "Waiting for the submitter to add test inputs, expected results and a passing criterion.";
     else if (
       !model &&
       !item.actions.open_workspace &&
@@ -92,6 +89,7 @@ export function releaseProgress(
       next = "Open the task workspace to continue.";
     else if (!model && item.workspace_state === "created" && !item.actions.open_workspace)
       next = "The assigned engineer can continue in the task workspace.";
+    else if (waiting) next = "Prepare the model in the task workspace while waiting for test data.";
     else if (!model)
       next = skipped
         ? "Right-click the model folder under Conversion and choose Publish model."

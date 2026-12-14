@@ -18,7 +18,7 @@ from app.schemas.handoffs import HandoffRequest
 from app.schemas.operations import OperationRequest, OperationResponse, ReconcileResult
 from app.services import handoff_repositories, handoffs
 from app.services.operations import Action, ExecutionContext, service
-from app.services.preparation_settings import effective
+from app.services.preparation_settings import effective, requirements
 
 KIND = HANDOFF_CAPTURE_KIND
 HEARTBEAT_SECONDS = 5
@@ -75,6 +75,12 @@ class CaptureAdapter:
             return normalized
         except ValidationError:
             raise BadRequestError("Invalid handoff request") from None
+
+    def validate_submission(self, session: Session, claims: dict[str, Any], row: OperationEntity) -> None:
+        # Replays keep their original decision. reserve checks the payload hash.
+        if operations.find_submission(session, row) is None:
+            requirements(effective(session), row.payload.get("require_s3_versioning"),
+                         row.payload.get("require_model_validation"))
 
     def authorize(self, session: Session, actor: UserEntity, target: str, action: Action) -> None:
         if target != TARGET or not actor.is_active or actor.role.lower() not in {"member", "admin"}:

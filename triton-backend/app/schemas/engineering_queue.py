@@ -83,6 +83,7 @@ class TaskOverview(QueueEntry):
     test_valid_until: str | None = None
     release_current: bool = True
     validation_required: bool = True
+    versioning_required: bool | None = None
     published_release: PublishedRelease | None = None
     publish_destination: str | None = None
     conversions: list[ConversionSummary] = Field(default_factory=list)

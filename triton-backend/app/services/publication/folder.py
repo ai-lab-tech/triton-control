@@ -37,7 +37,7 @@ def _settings(
 ) -> tuple[PublicationPlan, CaptureLimits, Resources, str]:
     plan = publish_destinations.publication_plan(session, claims, task)
     destination = plan.destination
-    policy = effective(session)
+    policy = effective(session, task)
     if policy.require_model_validation:
         raise ConflictError("A passing model test is required before publication.")
     if request.destination_revision != digest(plan.model_dump(mode="json")):

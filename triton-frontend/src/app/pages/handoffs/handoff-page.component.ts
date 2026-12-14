@@ -5,7 +5,7 @@ import {
   taskStateLabel,
   inputLabel,
 } from "./handoff-view";
-import { waitingForTestData } from "../preparation/preparation-api.service";
+import { missingTestInputs, waitingForTestData } from "../preparation/preparation-api.service";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { Component, DestroyRef, inject, signal } from "@angular/core";
@@ -13,6 +13,7 @@ import { DOCUMENT, DatePipe, DecimalPipe, NgTemplateOutlet } from "@angular/comm
 import { FormsModule } from "@angular/forms";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { MatTooltipModule } from "@angular/material/tooltip";
+import { MatCheckboxModule } from "@angular/material/checkbox";
 import { MatButtonModule } from "@angular/material/button";
 import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatProgressSpinnerModule } from "@angular/material/progress-spinner";
@@ -51,6 +52,7 @@ import { HandoffSourceCheck } from "./handoff-source-check.service";
     DecimalPipe,
     NgTemplateOutlet,
     MatButtonModule,
+    MatCheckboxModule,
     MatTooltipModule,
     MatFormFieldModule,
     MatProgressSpinnerModule,
@@ -70,7 +72,10 @@ export class HandoffPageComponent {
   readonly isAdmin = inject(AuthStore).isAdmin;
   readonly canSubmit = inject(AuthStore).canWriteInstances;
   readonly waitingForTestData = waitingForTestData;
+  readonly missingTestInputs = missingTestInputs;
   readonly profiles = signal<SourceProfile[]>([]);
+  versioningOptional = false;
+  validationOptional = false;
   readonly validationRequired = signal(false);
   get editingEvaluation() {
     return !!this.originalId && this.route.snapshot.queryParamMap.get("evaluation") === "1";
@@ -206,8 +211,11 @@ export class HandoffPageComponent {
         }),
       );
       if (this.destroyed || generation !== this.draftGeneration) return;
-      this.validationRequired.set(policy.require_model_validation);
-      this.requireS3Versioning.set(policy.require_s3_versioning);
+      this.versioningOptional = !this.editingEvaluation && !!policy.versioning_optional;
+      this.validationOptional = !this.editingEvaluation && !!policy.validation_optional;
+      const requirements = this.editingEvaluation ? (original?.requirements ?? policy) : policy;
+      this.validationRequired.set(requirements.require_model_validation);
+      this.requireS3Versioning.set(requirements.require_s3_versioning);
       this.profiles.set(profiles);
       if (serving) {
         if (serving.preparationTaskId) {
@@ -452,7 +460,11 @@ export class HandoffPageComponent {
       (!this.servingInstance || this.selectedVersion)
         ? this.modelSource(profileId, path)
         : null;
-    this.verification.check(source, delay);
+    this.verification.check(
+      source,
+      delay,
+      this.versioningOptional ? this.requireS3Versioning() : undefined,
+    );
   }
 
   newSubmission(): void {
@@ -486,6 +498,8 @@ export class HandoffPageComponent {
     const sameSource = this.sameSource(profileId, path);
     const source = this.modelSource(profileId, path);
     const draft: HandoffRequest = {
+      ...(this.versioningOptional ? { require_s3_versioning: this.requireS3Versioning() } : {}),
+      ...(this.validationOptional ? { require_model_validation: this.validationRequired() } : {}),
       schema_version: 1,
       origin:
         sameSource && previous

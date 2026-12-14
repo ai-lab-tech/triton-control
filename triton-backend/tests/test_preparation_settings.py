@@ -53,6 +53,7 @@ class PreparationSettingsTests(HandoffFixture, unittest.TestCase):
         # Arrange
         from app.repositories import preparation_config
         preparation_config.save(self.session, {
+            "require_model_validation": False,
             "max_object_gib": 10, "max_repository_gib": 20, "max_workspace_gib": 30,
             "capture_timeout_seconds": 7200, "download_timeout_seconds": 1800,
         })
@@ -62,7 +63,7 @@ class PreparationSettingsTests(HandoffFixture, unittest.TestCase):
         self.assertEqual(result.limits.model_dump(), {
             "max_input_gib": 30, "max_workspace_storage_gib": 50, "transfer_timeout_seconds": 1800,
             "require_s3_versioning": True,
-            "require_model_validation": True,
+            "require_model_validation": False,
         })
         self.assertEqual(result.source, "admin")
 

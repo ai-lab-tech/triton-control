@@ -108,9 +108,10 @@ class RepositoryInventory(NamedTuple):
 
 @contextmanager
 def _inventory(session: Session, source: S3RepositoryInput,
-               checkpoint: Callable[[int], None]) -> Iterator[RepositoryInventory]:
+               checkpoint: Callable[[int], None], require_versioning: bool | None) -> Iterator[RepositoryInventory]:
     config, bucket, key = handoff_sources.authorize(session, source)
     limits = effective(session)
+    required = limits.require_s3_versioning is not False if require_versioning is None else require_versioning
     deadline = time.monotonic() + limits.transfer_timeout_seconds
     max_bytes = limits.max_input_gib * 1024**3
     client: Any = None
@@ -130,7 +131,7 @@ def _inventory(session: Session, source: S3RepositoryInput,
 
         def scan() -> dict[str, ListedObject]:
             return _scan(client, bucket, prefix, deadline, max_bytes, checkpoint,
-                         require_versioning=limits.require_s3_versioning, model=source.model)
+                         require_versioning=required, model=source.model)
 
         yield RepositoryInventory(config["s3_endpoint"] or "", bucket, key, model_folder, prefix, deadline, scan)
     except ValidationError:
@@ -146,14 +147,15 @@ def _inventory(session: Session, source: S3RepositoryInput,
             client.close()
 
 
-def check_source(session: Session, source: S3RepositoryInput) -> bool:
-    with _inventory(session, source, lambda _: None) as inventory:
+def check_source(session: Session, source: S3RepositoryInput, *, require_versioning: bool | None = None) -> bool:
+    with _inventory(session, source, lambda _: None, require_versioning) as inventory:
         return all(item.version is not None for item in inventory.scan().values())
 
 
 def resolve(session: Session, source: S3RepositoryInput, *,
+            require_versioning: bool | None = None,
             checkpoint: Callable[[int], None] = lambda _: None) -> ResolvedRepository:
-    with _inventory(session, source, checkpoint) as inventory:
+    with _inventory(session, source, checkpoint, require_versioning) as inventory:
         selected = inventory.scan()
         captured = []
         for relative, (version, size, etag) in sorted(selected.items()):
@@ -163,7 +165,8 @@ def resolve(session: Session, source: S3RepositoryInput, *,
             _check_deadline(inventory.deadline)
             artifact = handoff_sources.resolve(session, S3Input(
                 profile_id=source.profile_id, path=path, version_id=version,
-            ), deadline=inventory.deadline, allow_empty=True, expected_etag=etag, checkpoint=checkpoint)
+            ), deadline=inventory.deadline, require_versioning=require_versioning,
+                allow_empty=True, expected_etag=etag, checkpoint=checkpoint)
             if (artifact.endpoint, artifact.bucket, artifact.key, artifact.file.size, artifact.version_id) != (
                 inventory.endpoint, inventory.bucket, inventory.prefix + relative, size, version,
             ):
