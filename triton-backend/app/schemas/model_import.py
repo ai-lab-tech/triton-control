@@ -21,6 +21,7 @@ class ImportBinding(Strict):
     endpoint: str = Field(max_length=2048)
     bucket: str = ""
     storage_only: bool = False
+    share_target: bool = False
     prefix: Path | None = None
     region: str = Field(default="us-east-1", pattern=r"^[a-zA-Z0-9-]{1,63}$")
     path_style: bool = True

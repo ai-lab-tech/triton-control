@@ -400,15 +400,32 @@
         ],
         "summary": "Test Import",
         "operationId": "test_import_api_models_test_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "auto_profiles",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Auto Profiles"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ImportPreview"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
@@ -416,8 +433,8 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Test Import Api Models Test Post"
                 }
               }
@@ -433,12 +450,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       }
     },
     "/api/models/import": {
@@ -15105,6 +15117,11 @@
           "storage_only": {
             "type": "boolean",
             "title": "Storage Only",
+            "default": false
+          },
+          "share_target": {
+            "type": "boolean",
+            "title": "Share Target",
             "default": false
           },
           "prefix": {

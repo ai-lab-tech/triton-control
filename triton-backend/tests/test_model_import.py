@@ -54,6 +54,67 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertNotIn("secret-token", response.text)
 
+    def test_member_profiles_follow_target_grants(self):
+        # Arrange
+        self.save({**self.binding, "users": [2, 4]})
+        files = {**self.binding, "name": "files", "bucket": "model-bucket", "storage_only": True, "users": []}
+        self.uid = 2
+        self.save(files)
+
+        # Act
+        self.uid = 4
+        catalog = self.api.get("/api/models")
+        shared = next(p for p in catalog.json()["bindings"] if p["name"] == "files")
+
+        # Assert
+        self.assertTrue(shared["share_target"])
+        self.assertFalse(shared["editable"])
+        self.assertNotIn("secret-token", catalog.text)
+        self.assertNotIn("owner", shared)
+        self.assertEqual(self.api.put("/api/models/bindings", json={**files, "revision": 1}).status_code, 403)
+        self.assertEqual(self.api.put("/api/models/bindings", json={**files, "target": "other"}).status_code, 403)
+
+        # Revoking the grant also removes the creator's access to shared profiles.
+        self.uid = 1
+        self.save({**self.binding, "revision": 1, "users": []})
+        for self.uid in (2, 4):
+            self.assertEqual(self.api.get("/api/models").json()["bindings"], [])
+            self.assertEqual(self.api.put("/api/models/bindings", json={**files, "name": "new"}).status_code, 403)
+
+    @unittest.skipUnless(ENDPOINT.startswith("https://"), "requires disposable private TLS S3")
+    def test_auto_profiles_distinguish_buckets_at_one_endpoint(self):
+        # Arrange
+        publication = test_publication.PublicationTest()
+        self.addCleanup(publication.doCleanups)
+        publication.setUp()
+        publication.run_publish()
+        client = publication.client
+        for obj in client.list_objects_v2(Bucket=publication.destination, Prefix="metadata/")["Contents"]:
+            client.copy_object(Bucket=publication.source, Key=obj["Key"],
+                               CopySource={"Bucket": publication.destination, "Key": obj["Key"]})
+        profile = {**self.binding, "endpoint": ENDPOINT, "bucket": publication.source, "users": [2, 4],
+                   "ca": Path(os.environ["AWS_CA_BUNDLE"]).read_text() if os.getenv("AWS_CA_BUNDLE") else "",
+                   "username": "candidate_test", "password": "candidate_test_password"}
+        self.save(profile)
+        request = {**SOURCE, "link": LINK.replace("release-bucket", publication.source)}
+        url = "/api/models/test?auto_profiles=true"
+
+        # Act
+        with patch("app.services.model_import.verify_image"):
+            self.uid = 2
+            missing = self.api.post(url, json=request)
+            self.save({**profile, "name": "files", "storage_only": True, "users": [],
+                       "bucket": publication.destination})
+            self.uid = 4
+            ready = self.api.post(url, json=request)
+
+        # Assert
+        self.assertEqual(missing.status_code, 200, missing.text)
+        self.assertEqual(missing.json()["needs"], ["storage"])
+        self.assertEqual(ready.status_code, 200, ready.text)
+        self.assertEqual(ready.json()["errors"], {})
+        self.assertEqual(ready.json()["entry"]["storage"], "files")
+
     def test_scoped_roles_and_rotation(self):
         self.save(self.binding)
         row = self.session.get(ImportBindingEntity, ("production", "releases"))

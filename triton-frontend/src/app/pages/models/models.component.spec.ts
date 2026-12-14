@@ -1,12 +1,24 @@
 import { TestBed } from "@angular/core/testing";
-import { of } from "rxjs";
-import { ModelImportService } from "../../api/generated";
+import { of, throwError } from "rxjs";
+import { HttpErrorResponse } from "@angular/common/http";
+import { UsersService, ModelImportService } from "../../api/generated";
+import { ImportProfileEditorComponent } from "./import-profile-editor.component";
 import { ModelsComponent } from "./models.component";
 
 describe("Production model imports", () => {
-  const binding = { target: "prod", provider: "s3", name: "saved", users: [], revision: 1 };
+  const binding = {
+    target: "prod",
+    provider: "s3",
+    bucket: "model-bucket",
+    name: "saved",
+    users: [],
+    revision: 1,
+  };
   const entry = {
     target: "prod",
+    metadata: "saved",
+    storage: "files",
+    registry: "pull",
     release: {
       metadata: { name: "iris", release: "r1" },
       spec: {
@@ -29,15 +41,19 @@ describe("Production model imports", () => {
     service.catalogApiModelsGet.and.returnValue(
       of({ role, entries: [entry], bindings: [binding] }),
     );
+    const directory = jasmine.createSpyObj("UsersService", ["listUsersApiAuthUsersGet"]);
     TestBed.configureTestingModule({
       imports: [ModelsComponent],
-      providers: [{ provide: ModelImportService, useValue: service }],
+      providers: [
+        { provide: UsersService, useValue: directory },
+        { provide: ModelImportService, useValue: service },
+      ],
     });
     const fixture = TestBed.createComponent(ModelsComponent);
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
-    return { fixture, service, page: fixture.componentInstance };
+    return { fixture, service, directory, page: fixture.componentInstance };
   }
   it("shows catalog details without import controls for viewers", async () => {
     const { fixture } = await setup("viewer");
@@ -95,6 +111,7 @@ describe("Production model imports", () => {
     // Arrange
     const { service, page } = await setup("member");
     page.importing = true;
+    page.link = entry.link;
     service.testImportApiModelsTestPost.and.returnValue(of({ entry, errors: {} }));
     await page.test();
 
@@ -107,11 +124,45 @@ describe("Production model imports", () => {
     expect(page.importing).toBeFalse();
   });
 
-  it("discards the previous target's credential draft on target change", async () => {
+  it("uses a shared saved profile before asking for credentials", async () => {
     // Arrange
-    const { page } = await setup("admin");
-    page.edit("metadata");
-    page.password = "fixture";
+    const { page, service } = await setup("member");
+    page.link = entry.link;
+    service.testImportApiModelsTestPost.and.returnValue(of({ entry, errors: {} }));
+
+    // Act
+    await page.test();
+
+    // Assert
+    expect(service.testImportApiModelsTestPost).toHaveBeenCalledWith(
+      jasmine.objectContaining({ target: "prod", metadata: "saved" }),
+      true,
+    );
+    expect(page.editor).toBeUndefined();
+    expect(page.check?.entry.link).toBe(entry.link);
+  });
+
+  it("prompts for the exact Git repository from the release link", async () => {
+    // Arrange
+    const { page, service } = await setup("member");
+    page.link =
+      "https://git.example.org/team/lab/models/-/blob/" + "a".repeat(40) + "/release-iris.r1.json";
+
+    // Act
+    await page.test();
+
+    // Assert
+    expect(service.testImportApiModelsTestPost).not.toHaveBeenCalled();
+    expect(page.editor?.endpoint).toBe("https://git.example.org/team/lab/models");
+    expect(page.editor?.provider).toBe("git");
+    expect(page.editor?.share_target).toBeTrue();
+  });
+
+  it("clears the previous target's credential draft on target change", async () => {
+    // Arrange
+    const { page } = await setup("member");
+    page.link = "s3://new-bucket/releases/release-iris.r1.json";
+    await page.test();
     page.target = "another";
 
     // Act
@@ -119,34 +170,97 @@ describe("Production model imports", () => {
 
     // Assert
     expect(page.editor).toBeUndefined();
-    expect(page.password).toBe("");
+    expect(page.check).toBeUndefined();
   });
 
-  for (const id of ["1e2", "0x10", "9007199254740993"]) {
-    it(`rejects ambiguous user ID ${id} before saving grants`, async () => {
-      // Arrange
-      const { page, service } = await setup("admin");
-      page.edit("metadata", page.selected("metadata"));
-      page.users = id;
+  it("checks other compatible profiles before asking for a new one", async () => {
+    // Arrange
+    const { page, service } = await setup("member");
+    page.catalog.bindings.push({ ...page.catalog.bindings[0], name: "second" });
+    page.link = entry.link;
+    service.testImportApiModelsTestPost.and.returnValues(
+      throwError(() => new HttpErrorResponse({ status: 403 })),
+      of({ entry, errors: {} }),
+    );
 
-      // Act
-      await page.save();
+    // Act
+    await page.test();
 
-      // Assert
-      expect(service.saveBindingApiModelsBindingsPut).not.toHaveBeenCalled();
-      expect(page.error).toContain("user IDs");
-    });
-  }
+    // Assert
+    expect(service.testImportApiModelsTestPost.calls.mostRecent().args[0].metadata).toBe("second");
+    expect(page.editor).toBeUndefined();
+  });
 
-  it("clears credentials after an administrator rotates one binding", async () => {
-    const { service, page } = await setup("admin");
-    page.edit("metadata", page.selected("metadata"));
-    page.username = "reader";
-    page.password = "fixture";
-    service.saveBindingApiModelsBindingsPut.and.returnValue(of({ revision: 2 }));
-    await page.save();
-    expect(page.password).toBe("");
-    expect(page.username).toBe("");
-    expect(page.metadata).toBe("saved");
+  it("checks a pasted link without using another bucket's profile", async () => {
+    // Arrange
+    const { page, service, fixture } = await setup("member");
+    page.importing = true;
+    fixture.detectChanges();
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", "s3://other/releases/release-iris.r1.json?versionId=v1");
+
+    // Act
+    fixture.nativeElement
+      .querySelector("input")
+      .dispatchEvent(new ClipboardEvent("paste", { clipboardData }));
+    await fixture.whenStable();
+
+    // Assert
+    expect(service.testImportApiModelsTestPost).not.toHaveBeenCalled();
+    expect(page.editor?.bucket).toBe("other");
+    expect(page.editor?.prefix).toBe("releases");
+    expect(page.editor?.share_target).toBeTrue();
+  });
+
+  it("proposes the model storage location after metadata verification", async () => {
+    // Arrange
+    const { page, service } = await setup("member");
+    page.link = entry.link;
+    service.testImportApiModelsTestPost.and.returnValue(
+      of({ entry, errors: { storage: "Access denied" }, needs: ["storage"] }),
+    );
+
+    // Act
+    await page.test();
+
+    // Assert
+    expect(page.editor).toEqual(
+      jasmine.objectContaining({ bucket: "model-bucket", prefix: "models", storage_only: true }),
+    );
+    expect(page.link).toBe(entry.link);
+  });
+
+  it("lets administrators grant access by name without typing identifiers", async () => {
+    // Arrange
+    const { service, directory, page } = await setup("admin");
+    page.link = "s3://new-bucket/releases/release-iris.r1.json";
+    await page.test();
+    const editor = TestBed.createComponent(ImportProfileEditorComponent);
+    editor.componentRef.setInput("profile", page.editor);
+    editor.componentRef.setInput("admin", true);
+    directory.listUsersApiAuthUsersGet.and.returnValue(
+      of([{ id: 7, name: "Alex", email: "alex@example.org", is_active: true, role: "Member" }]),
+    );
+    service.saveBindingApiModelsBindingsPut.and.returnValue(of({ revision: 1 }));
+    const form = editor.componentInstance;
+    await form.loadPeople();
+    editor.detectChanges();
+    form.username = "reader";
+    form.password = "secret";
+
+    // Act
+    const labels: HTMLLabelElement[] = Array.from(editor.nativeElement.querySelectorAll("label"));
+    labels
+      .find((l) => l.textContent?.includes("Alex"))!
+      .querySelector("input")!
+      .click();
+    await form.save();
+
+    // Assert
+    expect(service.saveBindingApiModelsBindingsPut).toHaveBeenCalledWith(
+      jasmine.objectContaining({ users: [7] }),
+    );
+    expect(form.password).toBe("");
+    expect(form.username).toBe("");
   });
 });

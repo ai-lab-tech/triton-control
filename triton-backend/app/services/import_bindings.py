@@ -37,38 +37,65 @@ def policy_for(session: Session) -> BindingPolicy:
     return BindingPolicy.model_validate(policy.payload) if policy else BindingPolicy()
 
 
-def permitted(policy: BindingPolicy, row: ImportBindingEntity, uid: int, role: str) -> bool:
-    if role == "admin":
-        return True
-    if uid not in row.scope["users"]:
-        return False
-    # A configured target allowlist further restricts the explicit import grant.
-    grant = policy.targets.get(row.target)
-    return grant is None or uid in grant.user_ids
+def _granted_targets(session: Session, uid: int, target: str | None = None) -> set[str]:
+    """Only an administrator's shared grant can establish access to a target."""
+    policy = policy_for(session)
+    query = select(ImportBindingEntity.target, ImportBindingEntity.scope)
+    if target is not None:
+        query = query.where(ImportBindingEntity.target == target)
+    return {
+        name for name, scope in session.exec(query)
+        if uid in scope["users"]
+        and (name not in policy.targets or uid in policy.targets[name].user_ids)
+    }
+
+
+def _permitted(row: ImportBindingEntity, uid: int, role: str, targets: set[str]) -> bool:
+    return role == "admin" or (
+        role == "member" and row.target in targets
+        and (row.scope.get("share_target") is True or uid in row.scope["users"])
+    )
+
+
+def profiles(session: Session, claims: Claims, target: str | None = None) -> list[ImportBindingEntity]:
+    uid, role = actor(session, claims)
+    if role == "viewer":
+        return []
+    targets = _granted_targets(session, uid, target) if role != "admin" else set()
+    query = select(ImportBindingEntity).execution_options(populate_existing=True)
+    if target is not None:
+        query = query.where(ImportBindingEntity.target == target)
+    return [row for row in session.exec(query) if _permitted(row, uid, role, targets)]
 
 
 def catalog(session: Session, claims: Claims) -> dict[str, Any]:
     uid, role = actor(session, claims)
-    policy = policy_for(session)
-    rows = [r for r in session.exec(select(ImportBindingEntity)) if permitted(policy, r, uid, role)]
-    targets = {r.target for r in rows}
     bindings = []
-    for row in rows:
+    for row in profiles(session, claims):
         scope = dict(row.scope)
+        editable = scope.pop("owner", None) == uid or role == "admin"
         if role != "admin":
             scope.pop("users")
-            scope.pop("ca")
-        bindings.append({**scope, "revision": row.revision})
+            if not editable:
+                scope.pop("ca")
+        bindings.append({**scope, "revision": row.revision, "editable": editable})
     query = select(CatalogReleaseEntity).order_by(col(CatalogReleaseEntity.imported_at).desc())
     if role != "admin":
-        query = query.where(col(CatalogReleaseEntity.target).in_(targets))
+        query = query.where(col(CatalogReleaseEntity.target).in_(_granted_targets(session, uid)))
     entries = [r.snapshot for r in session.exec(query)]
     return {"role": role, "bindings": bindings if role != "viewer" else [], "entries": entries}
 
 
 def save(session: Session, claims: Claims, data: ImportBinding) -> dict[str, int]:
-    if actor(session, claims)[1] != "admin":
-        raise ForbiddenError("Only administrators can change production connections")
+    lock_registry(session)
+    uid, role = actor(session, claims)
+    if role != "admin" and (
+        role != "member" or data.users or data.target not in _granted_targets(session, uid, data.target)
+    ):
+        raise ForbiddenError("Only administrators can grant access or create a new target")
+    row = session.get(ImportBindingEntity, (data.target, data.name), populate_existing=True)
+    if row and role != "admin" and row.scope.get("owner") != uid:
+        raise ForbiddenError("Only the profile owner can edit this connection")
     if data.ca:
         try:
             if "PRIVATE KEY" in data.ca:
@@ -76,12 +103,16 @@ def save(session: Session, claims: Claims, data: ImportBinding) -> dict[str, int
             create_default_context_with_extra_ca(data.ca, "S3")
         except (ValueError, RuntimeError):
             raise BadRequestError("Supply only the S3 CA certificate chain in PEM format.") from None
-    lock_registry(session)
-    row = session.get(ImportBindingEntity, (data.target, data.name), populate_existing=True)
     if (row.revision if row else 0) != data.revision:
         raise ConflictError("Connection changed. Reload before editing.")
     scope = data.model_dump(exclude={"username", "password", "revision"})
-    if row and not data.password and any(scope[k] != row.scope[k] for k in scope if k != "users"):
+    if role == "member":
+        scope.update(owner=uid, share_target=True)
+    # An administrator taking over a member profile also takes over its grants.
+    if role == "admin" and row and row.scope.get("owner") and not data.password:
+        raise BadRequestError("Supply administrator credentials before taking over a member profile")
+    if row and not data.password and any(scope[k] != row.scope.get(k) for k in scope
+                                        if k not in {"users", "share_target"}):
         raise BadRequestError("Supply new credentials when changing connection scope")
     if not row:
         row = ImportBindingEntity(target=data.target, name=data.name)
@@ -101,7 +132,8 @@ def save(session: Session, claims: Claims, data: ImportBinding) -> dict[str, int
 def authorize(session: Session, claims: Claims, target: str, name: str) -> ImportBindingEntity:
     uid, role = actor(session, claims)
     row = session.get(ImportBindingEntity, (target, name), populate_existing=True)
-    if role == "viewer" or not row or not permitted(policy_for(session), row, uid, role):
+    targets = _granted_targets(session, uid, target) if role == "member" else set()
+    if role == "viewer" or not row or not _permitted(row, uid, role, targets):
         raise ForbiddenError("No import grant for this target and connection")
     return row
 

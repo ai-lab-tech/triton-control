@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from "@angular/common/http";
 import { NgTemplateOutlet } from "@angular/common";
 import { Component, inject, signal, OnInit } from "@angular/core";
 import { FormsModule } from "@angular/forms";
@@ -6,26 +7,24 @@ import { firstValueFrom } from "rxjs";
 import { ModelImportService } from "../../api/generated";
 import { mapApiErrorMessage } from "../../shared/api-error-message";
 
-type Purpose = "metadata" | "storage" | "registry";
-type Provider = "git" | "s3" | "registry";
-interface Connection {
-  name: string;
-  target: string;
-  provider: Provider;
-  endpoint: string;
-  bucket: string;
-  storage_only: boolean;
-  prefix: string | null;
-  ca: string;
-  path_style: boolean;
-  region: string;
-  revision: number;
-  users: number[];
-}
+import { ImportProfileEditorComponent } from "./import-profile-editor.component";
+import {
+  Profile,
+  Purpose,
+  imageLocation,
+  matchingMetadata,
+  modelLocation,
+  newProfile,
+  releaseLocation,
+} from "./import-profiles";
+
 interface Entry {
   target: string;
   link: string;
   digest: string;
+  metadata: string;
+  storage: string | null;
+  registry: string | null;
   validation: string;
   commit: string | null;
   object: { content_hash: string; version_id: string | null };
@@ -47,17 +46,18 @@ interface Entry {
 }
 interface Catalog {
   role: string;
-  bindings: Connection[];
+  bindings: Profile[];
   entries: Entry[];
 }
 interface Check {
   entry: Entry;
+  needs?: Purpose[];
   errors: { storage?: string; registry?: string };
 }
 
 @Component({
   selector: "app-models",
-  imports: [NgTemplateOutlet, FormsModule, MatButtonModule],
+  imports: [NgTemplateOutlet, FormsModule, MatButtonModule, ImportProfileEditorComponent],
   templateUrl: "./models.component.html",
   styleUrl: "./models.component.scss",
 })
@@ -70,80 +70,68 @@ export class ModelsComponent implements OnInit {
   importing = false;
   target = "";
   metadata = "";
-  storage = "";
-  registry = "";
   link = "";
   links: string[] = [];
   check?: Check;
-  editor?: Connection;
+  editor?: Profile;
   purpose: Purpose = "metadata";
-  users = "";
-  username = "";
-  password = "";
   ngOnInit() {
     void this.run(() => this.load());
   }
   private async load() {
     this.catalog = await firstValueFrom(this.api.catalogApiModelsGet());
-    if (!this.target && this.catalog.bindings.length) {
-      this.target = this.catalog.bindings[0].target;
-      this.switchTarget();
-    }
+    if (!this.target)
+      this.target =
+        this.targets.length === 1
+          ? this.targets[0]
+          : this.targets.length === 0 && this.catalog.role === "admin"
+            ? "production"
+            : "";
   }
   get targets() {
     return [...new Set(this.catalog.bindings.map((b) => b.target))];
   }
-  options(purpose: Purpose) {
+  registryDraft?: Profile;
+  get editableRegistries() {
+    return this.catalog.bindings.filter((p) => p.provider === "registry" && p.editable);
+  }
+  editRegistry(profile: Profile) {
+    this.registryDraft = { ...profile };
+  }
+  registrySaved() {
+    this.registryDraft = undefined;
+    return this.run(() => this.load());
+  }
+  get sources() {
     return this.catalog.bindings.filter(
-      (b) =>
-        b.target === this.target &&
-        (purpose === "metadata"
-          ? b.provider !== "registry" && !b.storage_only
-          : b.provider === (purpose === "storage" ? "s3" : "registry")),
+      (p) => p.target === this.target && !p.storage_only && p.provider !== "registry",
     );
   }
   switchTarget() {
-    this.closeEditor();
-    this.metadata = this.options("metadata")[0]?.name || "";
-    this.storage = this.registry = "";
-    this.resetSource();
-  }
-  resetSource() {
+    this.metadata = "";
     this.links = [];
-    this.link = "";
+    this.changeLink(this.link);
+  }
+  changeLink(value: string) {
+    this.link = value;
+    this.editor = undefined;
     this.check = undefined;
+    this.error = this.notice = "";
+  }
+  paste(event: ClipboardEvent) {
+    const link = event.clipboardData?.getData("text/plain").trim();
+    if (!link || !releaseLocation(link)) return;
+    event.preventDefault();
+    this.changeLink(link);
+    void this.test();
   }
   cancelImport() {
     this.importing = false;
-    this.closeEditor();
-    this.resetSource();
-    this.error = this.notice = "";
-  }
-  edit(purpose: Purpose, existing?: Connection) {
-    this.purpose = purpose;
-    this.editor = existing
-      ? { ...existing }
-      : {
-          name: "",
-          target: this.target,
-          provider: purpose === "metadata" ? "git" : purpose === "registry" ? "registry" : "s3",
-          endpoint: "",
-          bucket: "",
-          storage_only: purpose === "storage",
-          prefix: null,
-          region: "us-east-1",
-          path_style: true,
-          ca: "",
-          revision: 0,
-          users: [],
-        };
-    this.users = this.editor.users.join(", ");
-    this.username = this.password = "";
-  }
-  selected(purpose: Purpose) {
-    return this.options(purpose).find((b) => b.name === this[purpose]);
+    this.links = [];
+    this.changeLink("");
   }
   async run(action: () => Promise<void>) {
+    if (this.busy()) return;
     this.busy.set(true);
     this.error = this.notice = "";
     try {
@@ -154,92 +142,112 @@ export class ModelsComponent implements OnInit {
       this.busy.set(false);
     }
   }
-  save() {
-    const draft = this.editor;
-    if (!draft) return;
-    return this.run(async () => {
-      const ids = this.users.trim() ? this.users.trim().split(/[,\s]+/) : [];
-      if (ids.some((id) => !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id)))) {
-        this.error = "Enter positive user IDs separated by commas or spaces.";
-        return;
-      }
-      const users = [...new Set(ids.map(Number))];
-      await firstValueFrom(
-        this.api.saveBindingApiModelsBindingsPut({
-          ...draft,
-          users,
-          prefix: draft.prefix || null,
-          username: this.username || null,
-          password: this.password || null,
-        }),
-      );
-      this.closeEditor();
-      if (this.target !== draft.target) {
-        const link = this.target ? "" : this.link;
-        this.target = draft.target;
-        this.switchTarget();
-        this.link = link;
-      }
-      await this.load();
-      if (this.purpose === "metadata") this.links = [];
-      this[this.purpose] = draft.name;
-      this.check = undefined;
-      this.notice = "Connection saved. Test access to continue.";
-    });
-  }
-  closeEditor() {
-    this.editor = undefined;
-    this.username = this.password = "";
-  }
-  browse() {
+  browse(name: string) {
+    this.metadata = name;
     this.links = [];
-    this.check = undefined;
+    this.changeLink("");
     return this.run(async () => {
       this.links = await firstValueFrom(
-        this.api.browseApiModelsBrowsePost({ metadata: this.metadata, target: this.target }),
+        this.api.browseApiModelsBrowsePost({ metadata: name, target: this.target }),
       );
-      this.notice = this.links.length
-        ? "Select a published version."
-        : "Connected. No published versions found.";
+      if (!this.links.length) this.notice = "No published versions found.";
     });
   }
-  private selection() {
-    return {
-      target: this.target,
-      metadata: this.metadata,
-      storage: this.storage || null,
-      registry: this.registry || null,
-      link: this.link.trim(),
-    };
+  addProfile(purpose: Purpose) {
+    const spec = this.check?.entry.release.spec;
+    const location =
+      purpose === "metadata"
+        ? releaseLocation(this.link.trim())
+        : spec &&
+          (purpose === "storage" ? modelLocation(spec.repository.uri) : imageLocation(spec.image));
+    if (!location || !this.target) return;
+    this.purpose = purpose;
+    this.editor = newProfile(this.target, purpose, location, this.catalog.bindings);
+  }
+  async profileSaved(profile: Profile) {
+    this.editor = undefined;
+    await this.run(async () => {
+      await this.load();
+      if (this.purpose === "metadata") this.metadata = profile.name;
+      await this.preview(profile);
+    });
   }
   test() {
+    return this.run(() => this.preview());
+  }
+  private async preview(saved?: Profile) {
     this.check = undefined;
-    return this.run(async () => {
-      const result: Check = await firstValueFrom(
-        this.api.testImportApiModelsTestPost(this.selection()),
-      );
-      this.check = result;
-      if (this.links.includes(this.link))
-        this.links = this.links.map((url) => (url === this.link ? result.entry.link : url));
-      this.link = result.entry.link;
-    });
+    this.editor = undefined;
+    const link = this.link.trim();
+    const location = releaseLocation(link);
+    if (!location) {
+      this.error =
+        "Paste an S3 release link or a GitHub or GitLab release file link pinned to a commit.";
+      return;
+    }
+    const matches = matchingMetadata(this.catalog.bindings, location);
+    if (!this.target) {
+      const targets = [...new Set(matches.map((p) => p.target))];
+      if (targets.length === 1) this.target = targets[0];
+      else {
+        this.error = this.targets.length
+          ? "Choose where to import this release."
+          : "Ask an administrator for access to a production target.";
+        return;
+      }
+    }
+    const sources = matches.filter((p) => p.target === this.target);
+    const preferred = sources.find((p) => p.name === this.metadata);
+    if (preferred) sources.unshift(...sources.splice(sources.indexOf(preferred), 1));
+    for (const source of sources) {
+      try {
+        const result: Check = await firstValueFrom(
+          this.api.testImportApiModelsTestPost(
+            {
+              target: this.target,
+              metadata: source.name,
+              link,
+              storage: saved && this.purpose === "storage" ? saved.name : null,
+              registry: saved && this.purpose === "registry" ? saved.name : null,
+            },
+            true,
+          ),
+        );
+        this.metadata = source.name;
+        this.link = result.entry.link;
+        this.check = result;
+        if (result.needs?.length) this.addProfile(result.needs[0]);
+        return;
+      } catch (error) {
+        if (!(error instanceof HttpErrorResponse) || ![403, 502].includes(error.status))
+          throw error;
+      }
+    }
+    this.notice = sources.length
+      ? "The saved profiles could not read this release. Check the endpoint and credentials."
+      : "Add a profile to read this release.";
+    this.addProfile("metadata");
   }
   submit() {
     const preview = this.check;
-    if (!preview || preview.errors.storage || preview.errors.registry) return;
+    if (!preview || preview.errors.storage || preview.errors.registry || this.editor) return;
+    const { target, metadata, storage, registry, link, object } = preview.entry;
     return this.run(async () => {
       const result = await firstValueFrom(
         this.api.importReleaseApiModelsImportPost({
-          ...this.selection(),
-          expected_hash: preview.entry.object.content_hash,
+          target,
+          metadata,
+          storage,
+          registry,
+          link,
+          expected_hash: object.content_hash,
         }),
       );
       await this.load();
+      this.cancelImport();
       this.notice = result.reused
         ? "Already in the catalog."
         : "Imported into the catalog. Running workloads are unchanged.";
-      this.importing = false;
-      this.resetSource();
     });
   }
 }

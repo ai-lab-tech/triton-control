@@ -1,3 +1,5 @@
+import { inject } from "@angular/core";
+import { InstallationService } from "./shared/installation/installation.service";
 import { EngineeringQueueComponent } from "./pages/preparation/engineering-queue.component";
 import { PreparationDetailComponent } from "./pages/preparation/preparation-detail.component";
 import { installationGuard } from "./shared/installation/installation.guard";
@@ -108,6 +110,21 @@ export const APP_ROUTES: Routes = [
         component: InstanceModelProfilePageComponent,
       },
       { path: "instances/:id/s3", component: InstanceS3BrowserPageComponent },
+      {
+        path: "git-profiles",
+        canMatch: [
+          async () => {
+            const installation = inject(InstallationService);
+            if (!installation.snapshot()) await installation.load();
+            return installation.snapshot()?.mode === "production";
+          },
+        ],
+        data: { productionOnly: true },
+        loadComponent: () =>
+          import("./pages/models/import-profile-list.component").then(
+            (m) => m.ImportProfileListComponent,
+          ),
+      },
       {
         path: "git-profiles",
         component: GitProfilesPageComponent,

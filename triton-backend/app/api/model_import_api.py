@@ -36,8 +36,8 @@ def browse(data: ImportSource, session: Database, claims: Claims) -> list[str]:
 
 @router.post("/test")
 @translate_app_errors
-def test_import(data: ImportPreview, session: Database, claims: Claims) -> dict[str, Any]:
-    return model_import.inspect_release(session, claims, data, persist=False)
+def test_import(data: ImportPreview, session: Database, claims: Claims, auto_profiles: bool = False) -> dict[str, Any]:
+    return model_import.inspect_release(session, claims, data, persist=False, auto_profiles=auto_profiles)
 
 
 @router.post("/import")

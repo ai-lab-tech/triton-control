@@ -3,176 +3,64 @@
     <h1>Models</h1>
     <p>Verified releases in the production catalog</p>
   </div>
-  @if (!importing && (catalog.role === "admin" || catalog.role === "member")) {
+  @if (!importing && !registryDraft && (catalog.role === "admin" || catalog.role === "member")) {
     <button mat-flat-button (click)="importing = true; notice = ''">Import model</button>
   }
 </header>
 @if (importing) {
   <fieldset [disabled]="busy()">
     <h2>Import model</h2>
-    <p>Choose a target and paste a Dev release link, or browse a saved Git or S3 connection.</p>
-    @if (!targets.length && catalog.role === "admin") {
-      <p>Add a metadata connection below to register your first production target.</p>
-    } @else if (!options("metadata").length && catalog.role === "member") {
-      <p>Ask an administrator for metadata read access to this target.</p>
-    }
-    <label
-      >Production target<select [(ngModel)]="target" (ngModelChange)="switchTarget()">
-        <option value="">Select a target</option>
-        @for (t of targets; track t) {
-          <option>{{ t }}</option>
-        }
-      </select></label
-    >
+    <p>
+      Paste a release link. We’ll check the metadata, model files and image using your saved
+      profiles.
+    </p>
     <div class="row">
       <label
-        >Metadata read connection<select [(ngModel)]="metadata" (ngModelChange)="resetSource()">
-          <option value="">Choose Git or S3</option>
-          @for (b of options("metadata"); track b.name) {
-            <option [value]="b.name">{{ b.name }} · {{ b.provider }} {{ b.bucket }}</option>
-          }
-        </select></label
-      >
-      @if (catalog.role === "admin") {
-        <button mat-stroked-button (click)="edit('metadata')">Add connection</button>
-        @if (selected("metadata"); as saved) {
-          <button mat-button (click)="edit('metadata', saved)">Edit or rotate</button>
-        }
-      }
-    </div>
-    <div class="row">
-      <label
-        >Published release link<input
+        >Release link<input
           type="url"
-          [(ngModel)]="link"
-          (ngModelChange)="check = undefined"
-          placeholder="https://…/blob/… or s3://…"
+          autocomplete="off"
+          [ngModel]="link"
+          (ngModelChange)="changeLink($event)"
+          (paste)="paste($event)"
+          (keydown.enter)="test()"
+          placeholder="s3://…/release.json or https://…/blob/…"
       /></label>
-      <button mat-stroked-button [disabled]="!metadata" (click)="browse()">Browse releases</button>
+      <button mat-stroked-button [disabled]="!link.trim() || !!editor" (click)="test()">
+        Check access
+      </button>
     </div>
-    @if (links.length) {
+    @if (targets.length > 1) {
       <label
-        >Published versions<select [(ngModel)]="link" (ngModelChange)="check = undefined">
-          <option value="">Select a release</option>
-          @for (url of links; track url) {
-            <option [value]="url">{{ url.split("?")[0].split("/").pop() }}</option>
+        >Import into<select [(ngModel)]="target" (ngModelChange)="switchTarget()">
+          <option value="">Choose a target</option>
+          @for (t of targets; track t) {
+            <option [value]="t">{{ t }}</option>
           }
         </select></label
       >
     }
-    <div class="row">
-      <label
-        >Model storage read connection<select
-          [(ngModel)]="storage"
-          (ngModelChange)="check = undefined"
-        >
-          <option value="">Reuse S3 metadata connection if compatible</option>
-          @for (b of options("storage"); track b.name) {
-            <option [value]="b.name">{{ b.name }} · {{ b.provider }} {{ b.bucket }}</option>
-          }
-        </select></label
-      >
-      @if (catalog.role === "admin") {
-        <button mat-stroked-button (click)="edit('storage')">Add connection</button>
-        @if (selected("storage"); as saved) {
-          <button mat-button (click)="edit('storage', saved)">Edit or rotate</button>
+    @if (sources.length && !editor && !check) {
+      <details>
+        <summary>Browse saved profiles</summary>
+        @for (source of sources; track source.name) {
+          <button mat-button (click)="browse(source.name)">
+            {{ source.bucket || source.endpoint }} {{ source.prefix || "" }}
+          </button>
         }
-      }
-    </div>
-    <div class="row">
-      <label
-        >Registry pull access<select [(ngModel)]="registry" (ngModelChange)="check = undefined">
-          <option value="">Public image</option>
-          @for (b of options("registry"); track b.name) {
-            <option [value]="b.name">{{ b.name }} · {{ b.provider }} {{ b.bucket }}</option>
-          }
-        </select></label
-      >
-      @if (catalog.role === "admin") {
-        <button mat-stroked-button (click)="edit('registry')">Add connection</button>
-        @if (selected("registry"); as saved) {
-          <button mat-button (click)="edit('registry', saved)">Edit or rotate</button>
+        @for (url of links; track url) {
+          <div>
+            <button mat-stroked-button (click)="changeLink(url); test()">
+              {{ url.split("?")[0].split("/").pop() }}
+            </button>
+          </div>
         }
-      }
-    </div>
-    @if (editor; as d) {
-      <section>
-        <h3>{{ d.revision ? "Edit read connection" : "New read connection" }}</h3>
-        <div class="grid">
-          <label
-            >Target name<input
-              [(ngModel)]="d.target"
-              [disabled]="!!d.revision"
-              placeholder="production"
-          /></label>
-          <label
-            >Connection name<input
-              [(ngModel)]="d.name"
-              [disabled]="!!d.revision"
-              placeholder="production-reader"
-          /></label>
-          @if (purpose === "metadata") {
-            <label
-              >Provider<select
-                [(ngModel)]="d.provider"
-                [disabled]="!!d.revision"
-                (ngModelChange)="d.bucket = ''; d.ca = ''; d.prefix = null"
-              >
-                <option value="git">Git</option>
-                <option value="s3">S3</option>
-              </select></label
-            >
-          }
-          <label
-            >{{ d.provider === "git" ? "HTTPS repository URL" : "HTTPS endpoint"
-            }}<input type="url" [(ngModel)]="d.endpoint" placeholder="https://…"
-          /></label>
-          @if (d.provider === "s3") {
-            <label>Bucket<input [(ngModel)]="d.bucket" /></label>
-            @if (d.storage_only) {
-              <p>This connection can only read model files.</p>
-            }
-          }
-          @if (d.provider !== "git") {
-            <label
-              >{{ d.provider === "s3" ? "Prefix (optional)" : "Repository prefix"
-              }}<input [(ngModel)]="d.prefix"
-            /></label>
-          }
-          <label
-            >{{ d.provider === "s3" ? "Access key" : "Username"
-            }}<input autocomplete="off" [(ngModel)]="username"
-          /></label>
-          <label
-            >{{ d.provider === "s3" ? "Secret key" : "Access token or password"
-            }}<input
-              type="password"
-              autocomplete="new-password"
-              [(ngModel)]="password"
-              [placeholder]="d.revision ? '••••••••' : ''"
-          /></label>
-          <label
-            >Permitted user IDs<input [(ngModel)]="users" placeholder="Admin only, or 2, 5, 9"
-          /></label>
-        </div>
-        @if (d.provider === "s3") {
-          <details>
-            <summary>Advanced S3 settings</summary>
-            <label>Region<input [(ngModel)]="d.region" /></label
-            ><label
-              ><input type="checkbox" [(ngModel)]="d.path_style" /> Path-style addressing</label
-            ><label>Private CA certificate (PEM)<textarea [(ngModel)]="d.ca"></textarea></label>
-          </details>
-        }
-        <div class="row">
-          <button mat-flat-button (click)="save()">Save connection</button
-          ><button mat-button (click)="closeEditor()">Cancel edit</button>
-        </div>
-      </section>
+      </details>
     }
     @if (check; as result) {
       <section>
-        <h3>Access checks</h3>
+        <h3>
+          {{ result.entry.release.metadata.name }} · {{ result.entry.release.metadata.release }}
+        </h3>
         <p>Metadata · Verified</p>
         <p [class.problem]="result.errors.storage">
           Model files · {{ result.errors.storage || "Verified" }}
@@ -180,24 +68,31 @@
         <p [class.problem]="result.errors.registry">
           Image · {{ result.errors.registry || "Verified" }}
         </p>
-        <ng-container
-          [ngTemplateOutlet]="summary"
-          [ngTemplateOutletContext]="{ $implicit: result.entry }"
-        />
+        @if (!editor) {
+          <details>
+            <summary>Release details</summary>
+            <ng-container
+              [ngTemplateOutlet]="summary"
+              [ngTemplateOutletContext]="{ $implicit: result.entry }"
+            />
+          </details>
+        }
       </section>
     }
+    @if (editor; as draft) {
+      <app-import-profile-editor
+        [profile]="draft"
+        [admin]="catalog.role === 'admin'"
+        [retry]="true"
+        (saved)="profileSaved($event)"
+        (cancelled)="editor = undefined"
+      />
+    }
     <div class="row">
-      <button mat-stroked-button [disabled]="!metadata || !link || !!editor" (click)="test()">
-        Test connection
-      </button>
-      <button
-        mat-flat-button
-        [disabled]="!check || !!check.errors.storage || !!check.errors.registry || !!editor"
-        (click)="submit()"
-      >
-        Import release
-      </button>
-      <button mat-button (click)="cancelImport()">Cancel</button>
+      @if (check && !check.errors.storage && !check.errors.registry && !editor) {
+        <button mat-flat-button (click)="submit()">Import release</button>
+      }
+      <button mat-button (click)="cancelImport()">Cancel import</button>
     </div>
   </fieldset>
 }
@@ -211,6 +106,25 @@
   <p role="status">{{ notice }}</p>
 }
 @if (!importing) {
+  @if (editableRegistries.length) {
+    <details>
+      <summary>Registry profiles</summary>
+      @if (registryDraft; as draft) {
+        <app-import-profile-editor
+          [profile]="draft"
+          [admin]="catalog.role === 'admin'"
+          (saved)="registrySaved()"
+          (cancelled)="registryDraft = undefined"
+        />
+      } @else {
+        @for (profile of editableRegistries; track profile.target + ":" + profile.name) {
+          <button mat-button (click)="editRegistry(profile)">
+            Edit {{ profile.endpoint }}/{{ profile.prefix }} · {{ profile.target }}
+          </button>
+        }
+      }
+    </details>
+  }
   @for (entry of catalog.entries; track entry.target + entry.digest) {
     <article>
       <ng-container [ngTemplateOutlet]="summary" [ngTemplateOutletContext]="{ $implicit: entry }" />

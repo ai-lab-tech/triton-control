@@ -12,11 +12,11 @@ import httpx
 from botocore.exceptions import BotoCoreError, ClientError
 from sqlmodel import Session
 
-from app.db.entities import CatalogReleaseEntity
+from app.db.entities import CatalogReleaseEntity, ImportBindingEntity
 from app.exceptions import AppError, BadGatewayError, BadRequestError, ConflictError, ForbiddenError
 from app.repositories.release_sources import lock_registry
 from app.schemas.model_import import ImportPreview, ImportSource
-from app.services.import_bindings import Claims, actor, authorize, resolve
+from app.services.import_bindings import Claims, actor, authorize, profiles, resolve
 from app.services.local_bindings import ResolvedCredential, require_registry_scope
 from app.services.publication.errors import PublicationError
 from app.services.publication.images import MANIFEST_TYPES
@@ -94,7 +94,26 @@ def verify_image(image: str, binding: ResolvedCredential | None) -> None:
             raise ConflictError("Registry manifest differs from the published digest.")
 
 
-def inspect_release(session: Session, claims: Claims, data: ImportPreview, *, persist: bool) -> dict[str, Any]:
+def _matching_profiles(rows: list[ImportBindingEntity], publication: Published) -> tuple[list[str], list[str]]:
+    """Prefer administrator-managed and narrowly scoped profiles within the selected target."""
+    uri = urlsplit(publication.release.spec.repository.uri)
+    host, path = publication.release.spec.image.split("/", 1)
+    repository = path.partition("@")[0]
+    storage, registry = [], []
+    for row in sorted(rows, key=lambda r: ("owner" in r.scope, -len(r.scope["prefix"] or ""), r.name)):
+        scope = row.scope
+        prefix = scope["prefix"] or ""
+        if (scope["provider"] == "s3" and scope["bucket"] == uri.netloc
+                and s3_prefix_contains(prefix, uri.path.strip("/"))):
+            storage.append(row.name)
+        if (scope["provider"] == "registry" and urlsplit(scope["endpoint"]).netloc == host
+                and (repository == prefix or repository.startswith(prefix + "/"))):
+            registry.append(row.name)
+    return storage, registry
+
+
+def inspect_release(session: Session, claims: Claims, data: ImportPreview, *, persist: bool,
+                    auto_profiles: bool = False) -> dict[str, Any]:
     names = {name for name in (data.metadata, data.storage, data.registry) if name}
     if persist and not data.expected_hash:
         raise BadRequestError("Import requires the selected metadata hash")
@@ -111,35 +130,68 @@ def inspect_release(session: Session, claims: Claims, data: ImportPreview, *, pe
         raise BadRequestError("Invalid or incomplete published metadata. Check the release link.") from None
 
     release = publication.release
-    storage = data.storage or (data.metadata if source.provider == "s3" else None)
-    errors: dict[str, str] = {}
-    try:
-        if not storage:
-            raise BadRequestError("Choose a model storage read connection.")
-        verify_files(resolve(rows[storage]), publication)
-    except AppError as exc:
-        errors["storage"] = exc.detail
-    except PublicationError:
-        errors["storage"] = "Model file size, version or hash differs from the published inventory."
-    except ClientError as exc:
-        missing = exc.response["Error"]["Code"] in {"NoSuchKey", "NoSuchVersion", "404"}
-        errors["storage"] = "Incomplete upload or missing model version." if missing else "Check S3 read access."
-    except (BotoCoreError, OSError, ValueError):
-        errors["storage"] = "Could not read all model files. Check the endpoint, CA and permissions."
-    try:
-        verify_image(release.spec.image, resolve(rows[data.registry]) if data.registry else None)
-    except AppError as exc:
-        errors["registry"] = exc.detail
-    except (httpx.HTTPError, httpx.InvalidURL, ValueError, KeyError, TypeError, AttributeError):
-        errors["registry"] = "Cannot pull the published manifest. Check image availability and registry access."
+    storage_options, registry_options = _matching_profiles(
+        profiles(session, claims, data.target), publication,
+    ) if auto_profiles and not persist else ([], [])
 
+    def credential(name: str) -> ResolvedCredential:
+        if name not in rows:
+            rows[name] = authorize(session, claims, data.target, name)
+            revisions[name] = rows[name].revision
+        return resolve(rows[name])
+
+    errors: dict[str, str] = {}
+    needs: list[str] = []
+    storage = data.storage or (data.metadata if source.provider == "s3" else None)
+    storage_candidates: list[str | None] = [*storage_options] if storage_options and not data.storage else [storage]
+    for storage in storage_candidates:
+        try:
+            if not storage:
+                raise BadRequestError("Choose a model storage read connection.")
+            verify_files(credential(storage), publication)
+            errors.pop("storage", None)
+            break
+        except PublicationError:
+            errors["storage"] = "Model file size, version or hash differs from the published inventory."
+            break
+        except ClientError as exc:
+            if exc.response["Error"]["Code"] in {"NoSuchKey", "NoSuchVersion", "404"}:
+                errors["storage"] = "Incomplete upload or missing model version."
+                break
+            errors["storage"] = "Check S3 read access."
+        except AppError as exc:
+            errors["storage"] = exc.detail
+        except (BotoCoreError, OSError, ValueError):
+            errors["storage"] = "Could not read all model files. Check the endpoint, CA and permissions."
+    else:
+        needs.append("storage")
+
+    registry = data.registry
+    registry_candidates: list[str | None] = [data.registry] if data.registry else [*registry_options, None]
+    for registry in registry_candidates:
+        try:
+            verify_image(release.spec.image, credential(registry) if registry else None)
+            errors.pop("registry", None)
+            break
+        except ConflictError as exc:
+            errors["registry"] = exc.detail
+            break
+        except AppError as exc:
+            errors["registry"] = exc.detail
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError, KeyError, TypeError, AttributeError):
+            errors["registry"] = "Cannot pull the published manifest. Check image availability and registry access."
+    else:
+        needs.append("registry")
+
+    names = {name for name in (data.metadata, storage, registry) if name}
+    revisions = {name: revisions[name] for name in names}
     identity = publication.identity
     link = data.link
     if identity.version_id:
         link = link.partition("?")[0] + "?versionId=" + quote(identity.version_id, safe="")
     snapshot = {
         "target": data.target, "link": link, "commit": publication.commit, "object": asdict(identity),
-        "digest": publication.digest, "metadata": data.metadata, "storage": storage, "registry": data.registry,
+        "digest": publication.digest, "metadata": data.metadata, "storage": storage, "registry": registry,
         "revisions": revisions, "endpoint": source.scope["endpoint"],
         "storage_endpoint": rows[storage].scope["endpoint"] if storage and "storage" not in errors else None,
         "validation": publication.validation, "release": release.model_dump(mode="json", by_alias=True),
@@ -153,7 +205,7 @@ def inspect_release(session: Session, claims: Claims, data: ImportPreview, *, pe
         if authorize(session, claims, data.target, name).revision != revisions[name]:
             raise ConflictError("Connection changed. Test access again.")
     if not persist:
-        return {"entry": snapshot, "errors": errors}
+        return {"entry": snapshot, "errors": errors, "needs": needs}
     existing = session.get(CatalogReleaseEntity, (data.target, publication.digest))
     if existing:
         return {"entry": existing.snapshot, "reused": True}
