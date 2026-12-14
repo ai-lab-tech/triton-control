@@ -12,8 +12,10 @@ import { SettingsEffects } from "../../state/settings/settings.effects";
 import { SETTINGS_FEATURE_KEY, settingsReducer } from "../../state/settings/settings.reducer";
 import { UsersService, DeploymentsService } from "../../api/generated";
 import { of, Subject, throwError } from "rxjs";
+import { ActivatedRoute, convertToParamMap } from "@angular/router";
 
 describe("SettingsPageComponent", () => {
+  let settingsQuery: Subject<ReturnType<typeof convertToParamMap>>;
   let emailSettingsResponse: Record<string, unknown>;
   let getEmailSettingsSpy: jasmine.Spy;
   let updateEmailSettingsSpy: jasmine.Spy;
@@ -22,6 +24,29 @@ describe("SettingsPageComponent", () => {
     getOidcSettings: jasmine.Spy;
     saveOidcSettings: jasmine.Spy;
   };
+
+  for (const [mode, index] of [
+    ["development", 6],
+    ["production", 4],
+    ["unknown", 0],
+  ] as const) {
+    it(`resolves the Registries deep link in ${mode} mode`, () => {
+      // Arrange
+      const fixture = TestBed.createComponent(SettingsPageComponent);
+      const installation = TestBed.inject(InstallationService);
+      if (mode === "production")
+        installation.snapshot.set({
+          mode,
+          explanation: "Production",
+          capabilities: { trust_admin: true, credential_admin: true },
+        });
+      if (mode === "unknown") installation.snapshot.set(null);
+      // Act
+      settingsQuery.next(convertToParamMap({ tab: "registries" }));
+      // Assert
+      expect(fixture.componentInstance.initialTabIndex()).toBe(index);
+    });
+  }
 
   async function openEmailTab(fixture: ComponentFixture<SettingsPageComponent>): Promise<void> {
     fixture.detectChanges();
@@ -130,9 +155,11 @@ describe("SettingsPageComponent", () => {
   });
 
   beforeEach(async () => {
+    settingsQuery = new Subject();
     await TestBed.configureTestingModule({
       imports: [SettingsPageComponent, NoopAnimationsModule],
       providers: [
+        { provide: ActivatedRoute, useValue: { queryParamMap: settingsQuery } },
         {
           provide: DeploymentsService,
           useValue: {

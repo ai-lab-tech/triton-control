@@ -1629,6 +1629,61 @@
         }
       }
     },
+    "/api/settings/registry/image-access": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Get Image Access",
+        "operationId": "get_image_access_api_settings_registry_image_access_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "image",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "title": "Image"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "enum": [
+                    "anonymous",
+                    "credentials_required",
+                    "unknown"
+                  ],
+                  "type": "string",
+                  "title": "Response Get Image Access Api Settings Registry Image Access Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/settings/registry": {
       "get": {
         "tags": [
@@ -1642,11 +1697,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "type": "object",
-                  "title": "Response Get Registry Settings Api Settings Registry Get"
+                  "$ref": "#/components/schemas/RegistryStatus"
                 }
               }
             }
@@ -1680,11 +1731,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "type": "object",
-                  "title": "Response Put Registry Settings Api Settings Registry Put"
+                  "$ref": "#/components/schemas/RegistryStatus"
                 }
               }
             }
@@ -6024,6 +6071,82 @@
             "HTTPBearer": []
           }
         ]
+      }
+    },
+    "/api/preparation/handoff-source-check": {
+      "post": {
+        "tags": [
+          "handoffs"
+        ],
+        "summary": "Check Source",
+        "operationId": "check_source_api_preparation_handoff_source_check_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "require_s3_versioning",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Require S3 Versioning"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/S3RepositoryInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/S3Input"
+                  }
+                ],
+                "title": "Source"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Check Source Api Preparation Handoff Source Check Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/preparation/handoff-captures": {
@@ -11348,6 +11471,24 @@
         ],
         "title": "Capacity"
       },
+      "CapturedFile": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "size"
+        ],
+        "title": "CapturedFile"
+      },
       "Choices": {
         "properties": {
           "destinations": {
@@ -14734,8 +14875,81 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "HandoffInputs": {
+        "properties": {
+          "model_files": {
+            "items": {
+              "$ref": "#/components/schemas/CapturedFile"
+            },
+            "type": "array",
+            "title": "Model Files"
+          },
+          "dataset": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapturedFile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "baseline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapturedFile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "acceptance_criteria": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acceptance Criteria"
+          },
+          "invalid_criteria": {
+            "type": "boolean",
+            "title": "Invalid Criteria"
+          },
+          "manual_review": {
+            "type": "boolean",
+            "title": "Manual Review"
+          },
+          "identical_files": {
+            "type": "boolean",
+            "title": "Identical Files"
+          },
+          "test_inputs_provided": {
+            "type": "boolean",
+            "title": "Test Inputs Provided"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model_files",
+          "dataset",
+          "baseline",
+          "acceptance_criteria",
+          "invalid_criteria",
+          "manual_review",
+          "identical_files",
+          "test_inputs_provided"
+        ],
+        "title": "HandoffInputs"
+      },
       "HandoffReceipt": {
         "properties": {
+          "requirements": {
+            "$ref": "#/components/schemas/HandoffRequirements"
+          },
           "can_update_test_data": {
             "type": "boolean",
             "title": "Can Update Test Data",
@@ -14806,6 +15020,7 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
+          "requirements",
           "id",
           "request_digest",
           "request",
@@ -14820,6 +15035,28 @@
       },
       "HandoffRequest": {
         "properties": {
+          "require_s3_versioning": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Require S3 Versioning"
+          },
+          "require_model_validation": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Require Model Validation"
+          },
           "schema_version": {
             "type": "integer",
             "const": 1,
@@ -14931,8 +15168,37 @@
         ],
         "title": "HandoffRequest"
       },
+      "HandoffRequirements": {
+        "properties": {
+          "require_s3_versioning": {
+            "type": "boolean",
+            "title": "Require S3 Versioning"
+          },
+          "require_model_validation": {
+            "type": "boolean",
+            "title": "Require Model Validation"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "require_s3_versioning",
+          "require_model_validation"
+        ],
+        "title": "HandoffRequirements"
+      },
       "HandoffSubmissionPolicy": {
         "properties": {
+          "versioning_optional": {
+            "type": "boolean",
+            "title": "Versioning Optional",
+            "default": false
+          },
+          "validation_optional": {
+            "type": "boolean",
+            "title": "Validation Optional",
+            "default": false
+          },
           "require_model_validation": {
             "type": "boolean",
             "title": "Require Model Validation",
@@ -16804,7 +17070,10 @@
           },
           "message": {
             "type": "string",
-            "const": "A model handoff is ready for engineering review.",
+            "enum": [
+              "A model handoff is ready for engineering review.",
+              "Engineering requested test data for your handoff."
+            ],
             "title": "Message",
             "default": "A model handoff is ready for engineering review."
           }
@@ -17469,12 +17738,28 @@
             "default": 3600
           },
           "require_model_validation": {
-            "type": "boolean",
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "string",
+                "const": "optional"
+              }
+            ],
             "title": "Require Model Validation",
             "default": true
           },
           "require_s3_versioning": {
-            "type": "boolean",
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "string",
+                "const": "optional"
+              }
+            ],
             "title": "Require S3 Versioning",
             "default": true
           }
@@ -18162,6 +18447,34 @@
           "permission"
         ],
         "title": "RegistryCredential"
+      },
+      "RegistryStatus": {
+        "properties": {
+          "configured": {
+            "type": "boolean",
+            "title": "Configured"
+          },
+          "registry_addresses": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registry Addresses"
+          }
+        },
+        "type": "object",
+        "required": [
+          "configured",
+          "registry_addresses"
+        ],
+        "title": "RegistryStatus"
       },
       "RegistryUpdate": {
         "properties": {
@@ -20122,6 +20435,17 @@
             "type": "boolean",
             "title": "Open Workspace",
             "default": false
+          },
+          "workspace_blocked_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Blocked Reason"
           }
         },
         "type": "object",
@@ -20302,6 +20626,16 @@
           "actions": {
             "$ref": "#/components/schemas/TaskActions"
           },
+          "handoff_inputs": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HandoffInputs"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "workspace_state": {
             "type": "string",
             "enum": [
@@ -20343,6 +20677,17 @@
             "type": "boolean",
             "title": "Validation Required",
             "default": true
+          },
+          "versioning_required": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Versioning Required"
           },
           "published_release": {
             "anyOf": [

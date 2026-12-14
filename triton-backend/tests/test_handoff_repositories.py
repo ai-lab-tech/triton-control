@@ -49,6 +49,55 @@ class RepositoryTests(HandoffFixture, unittest.TestCase):
         self.enterContext(patch.object(repositories, "build_s3_client", return_value=self.client))
         self.enterContext(patch.object(handoff_sources, "build_s3_client", return_value=self.client))
 
+    def test_repository_check_uses_only_metadata(self):
+        # Arrange
+        source = self.repository_request().source
+        # Act
+        versioned = repositories.check_source(self.session, source)
+        # Assert
+        self.assertTrue(versioned)
+        self.client.get_object.assert_not_called()
+
+    def test_repository_check_rejects_null_versions(self):
+        # Arrange
+        source = self.repository_request().source
+        self.client.head_object.side_effect = None
+        self.client.head_object.return_value = {"ContentLength": 1, "VersionId": "null"}
+        # Act
+        with self.assertRaises(repositories.MissingVersionError) as error:
+            repositories.check_source(self.session, source)
+        # Assert
+        self.assertIn("versioning", str(error.exception))
+        self.client.get_object.assert_not_called()
+
+    def test_single_file_version_check_uses_only_metadata(self):
+        for version, expected in [("v1", True), ("null", False)]:
+            with self.subTest(version=version):
+                # Arrange
+                source = self.repository_request().dataset
+                self.client.head_object.side_effect = None
+                self.client.head_object.return_value = {"ContentLength": 1, "VersionId": version, "ETag": "abc"}
+                # Act
+                versioned = handoff_sources.check_source(self.session, source)
+                # Assert
+                self.assertEqual(versioned, expected)
+                self.client.get_object.assert_not_called()
+
+    def test_single_file_rejects_invalid_size_before_download(self):
+        for size in (0, 2**60):
+            for action in (handoff_sources.check_source, handoff_sources.resolve):
+                with self.subTest(size=size, action=action):
+                    # Arrange
+                    source = self.repository_request().dataset
+                    self.client.head_object.side_effect = None
+                    self.client.head_object.return_value = {"ContentLength": size, "VersionId": "v1"}
+                    # Act
+                    with self.assertRaises(BadRequestError) as error:
+                        action(self.session, source)
+                    # Assert
+                    self.assertIn("limit or is empty", str(error.exception))
+                    self.client.get_object.assert_not_called()
+
     def pages(self, **kwargs):
         entries = [{"Key": "allowed/" + path, "Size": len(data)}
                    for path, data in self.contents.items() if ("allowed/" + path).startswith(kwargs["Prefix"])]
@@ -184,7 +233,9 @@ class RepositoryTests(HandoffFixture, unittest.TestCase):
         self.assertEqual((root / "verified/source/iris/1/model.onnx").read_bytes(), b"model bytes")
         self.assertEqual((root / "verified/source/iris/1/helpers/__init__.py").read_bytes(), b"")
         self.assertEqual(len(document["files"]), 6)
-        self.assertFalse((root / "verified/source/iris/config.pbtxt").stat().st_mode & 0o222)
+        # The editor mount enforces read-only access. cp -r preserves owner write on the copy.
+        self.assertEqual((root / "verified/source/iris/config.pbtxt").stat().st_mode & 0o777, 0o644)
+        self.assertEqual((root / "verified/task.json").stat().st_mode & 0o777, 0o444)
 
     def test_unversioned_file_rejects_entire_submission(self):
         # Arrange
@@ -196,6 +247,52 @@ class RepositoryTests(HandoffFixture, unittest.TestCase):
         # Assert
         self.assertIn("versioning", str(error.exception))
         self.assertEqual(self.session.exec(select(PreparationTaskEntity)).all(), [])
+
+    def unversioned_repository(self):
+        preparation_settings.update(self.session, self.admin, PreparationLimits(require_s3_versioning="optional"))
+
+        def unversioned(**kwargs):
+            return {**self.head(**kwargs), "VersionId": "null", "ETag": '"etag"'}
+
+        self.client.head_object.side_effect = unversioned
+        self.client.get_object.side_effect = lambda **kwargs: {**self.get_object(**kwargs), "VersionId": "null"}
+        return self.repository_request()
+
+    def test_optional_versioning_rejects_unversioned_repository_by_default(self):
+        # Arrange
+        request = self.unversioned_repository()
+
+        # Act
+        with self.assertRaises(repositories.MissingVersionError):
+            handoffs.submit(self.session, self.submitter, request)
+
+        # Assert
+        self.assertEqual(self.session.exec(select(PreparationTaskEntity)).all(), [])
+
+    def test_preflight_reports_unversioned_repository_when_allowed(self):
+        # Arrange
+        request = self.unversioned_repository()
+
+        # Act
+        versioned = repositories.check_source(self.session, request.source, require_versioning=False)
+
+        # Assert
+        self.assertFalse(versioned)
+        self.client.get_object.assert_not_called()
+
+    def test_versioning_opt_out_checks_every_repository_file_by_etag(self):
+        # Arrange
+        request = self.unversioned_repository().model_copy(update={"require_s3_versioning": False})
+
+        # Act
+        receipt = handoffs.submit(self.session, self.submitter, request)
+
+        # Assert
+        self.assertFalse(receipt.requirements.require_s3_versioning)
+        inputs = [*receipt.source.files, receipt.dataset, receipt.baseline]
+        self.assertCountEqual([call.kwargs["Key"] for call in self.client.get_object.call_args_list],
+                              [item.key for item in inputs])
+        self.assertTrue(all(call.kwargs["IfMatch"] == '"etag"' for call in self.client.get_object.call_args_list))
 
     def test_opt_in_repository_keeps_pinned_versions_and_hashes_unversioned_files(self):
         # Arrange

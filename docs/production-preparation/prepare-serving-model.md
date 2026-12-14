@@ -23,7 +23,8 @@ the instance and an S3 profile that covers its model repository.
 1. Open **Development → Engineering queue**, select the handoff, and choose
    **Claim task**. Claiming requires engineering group membership.
 2. Choose **Open task workspace**. Review the verified inputs and copy files you
-   need to change from `/inputs/verified/source/` to `/workspace/conversion`.
+   need to change from `~/inputs/source/` to `~/conversion`. If you already use
+   `~/inputs` for your own files, copy from `/inputs/verified/source/` instead.
 3. If you convert the model, save it to versioned S3 storage with **Save
    Converted Model to S3**. The task retains the verified object versions for
    later retrieval.

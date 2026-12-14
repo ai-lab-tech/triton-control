@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import shlex
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -39,7 +40,7 @@ from app.services import task_workspace_access as access
 from app.services.development import deployment_access, profiles, workspaces
 from app.services.development import kubernetes as k8s
 from app.services.development.task_stage_runner import stage
-from app.services.development.task_staging import configure
+from app.services.development.task_staging import configure, workspace_setup_command
 from tests.test_handoffs import HandoffFixture
 
 
@@ -273,9 +274,13 @@ class TaskWorkspaceTests(HandoffFixture, unittest.TestCase):
         self.apply.assert_called_once()
 
     def test_source_only_handoff_opens_assigned_workspace(self):
-        self.allow_untested_handoffs()
+        # Arrange
         receipt = self.submit(self.request(revision="source-only"))
-        self.task = self.claim(receipt.task)
+        assigned = self.claim(receipt.task)
+        # Act
+        released = preparation.release_claim(self.session, self.engineer, assigned.id,
+                                              TaskRevision(expected_revision=assigned.revision))
+        self.task = self.claim(released)
 
         overview = engineering_queue.overview(self.session, self.engineer, self.task.id)
         workspace = self.open()
@@ -288,7 +293,6 @@ class TaskWorkspaceTests(HandoffFixture, unittest.TestCase):
         self.apply.assert_called_once()
 
     def test_reopen_after_first_test_data_preserves_workspace(self):
-        self.allow_untested_handoffs()
         receipt = self.submit(self.request(revision="late-tests"))
         self.task = self.claim(receipt.task)
         workspace = self.open()
@@ -634,6 +638,84 @@ class TaskStagerTests(unittest.TestCase):
             "triton-control.io/workspace-name": "task-1", "triton-control.io/task-id": "task-id",
             "triton-control.io/installation-id": "dev.example",
         })
+
+    def run_workspace_setup(self, home: Path, inputs: Path) -> None:
+        startup = workspace_setup_command(home, inputs / "verified")
+        subprocess.run(["/bin/sh", "-ec", startup], check=True)
+
+    def staged_workspace(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="engineer's workspace ")))
+        home, inputs = root / "home", root / "staging"
+        inputs.mkdir()
+        stage(inputs, self.document(), lambda _: io.BytesIO(b"model"))
+        self.run_workspace_setup(home, inputs)
+        return home, inputs
+
+    def test_editing_a_copy_leaves_verified_inputs_unchanged(self):
+        # Arrange
+        home, inputs = self.staged_workspace()
+        conversion = home / "conversion"
+        copy = conversion / "source/model.bin"
+
+        # Act
+        subprocess.run(["cp", "-r", "../inputs/source", "."], cwd=conversion, check=True)
+        copy.write_bytes(b"edited")
+
+        # Assert
+        self.assertTrue(copy.stat().st_mode & 0o200)
+        self.assertEqual(copy.read_bytes(), b"edited")
+        self.assertEqual((inputs / "verified/source/model.bin").read_bytes(), b"model")
+
+    def test_inputs_shortcut_resolves_restaged_files(self):
+        # Arrange
+        home, inputs = self.staged_workspace()
+        document = self.document()
+        document["files"][0]["digest"] = "sha256:" + hashlib.sha256(b"fresh").hexdigest()
+
+        # Act
+        stage(inputs, document, lambda _: io.BytesIO(b"fresh"))
+
+        # Assert
+        self.assertTrue((home / "inputs/task.json").samefile(inputs / "verified/task.json"))
+        self.assertEqual((home / "inputs/source/model.bin").read_bytes(), b"fresh")
+
+    def test_workspace_restart_preserves_conversion_edits(self):
+        # Arrange
+        home, inputs = self.staged_workspace()
+        output = home / "conversion/model.bin"
+        output.write_bytes(b"edited")
+
+        # Act
+        self.run_workspace_setup(home, inputs)
+
+        # Assert
+        self.assertEqual(output.read_bytes(), b"edited")
+
+    def test_existing_inputs_are_preserved(self):
+        for kind in ("directory", "file", "dangling_link"):
+            with self.subTest(kind=kind):
+                # Arrange
+                home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+                entry = home / "inputs"
+                if kind == "directory":
+                    entry.mkdir()
+                    (entry / "notes").write_text("mine")
+                elif kind == "file":
+                    entry.write_text("mine")
+                else:
+                    entry.symlink_to("missing")
+
+                # Act
+                self.run_workspace_setup(home, home / "staging")
+
+                # Assert
+                if kind == "directory":
+                    self.assertEqual(list(entry.iterdir()), [entry / "notes"])
+                    self.assertEqual((entry / "notes").read_text(), "mine")
+                elif kind == "file":
+                    self.assertEqual(entry.read_text(), "mine")
+                else:
+                    self.assertEqual(entry.readlink(), Path("missing"))
 
     def test_editor_default_output_root_is_writable_conversion_folder(self):
         manifests = k8s._manifests(OpenTaskWorkspace().workspace, "test", "task-1", "task-1-svc", "task-1-secret")

@@ -95,6 +95,15 @@
   width: 100%;
 }
 
+.role-review {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.role-review p {
+  margin: 0;
+}
+
 .field-label {
   font-size: 0.85rem;
   font-weight: 600;

@@ -16,14 +16,16 @@ export interface Task {
   created_at: string;
   updated_at: string;
 }
+const evaluationInputs = ["evaluation_dataset", "baseline", "acceptance_criteria"];
+
+export function missingTestInputs(task: Pick<Task, "missing_inputs">) {
+  return task.missing_inputs.filter((name) => evaluationInputs.includes(name));
+}
+
 export function waitingForTestData(task: Pick<Task, "state" | "blocked_reasons">): boolean {
-  const required = [
-    "missing_input:evaluation_dataset",
-    "missing_input:baseline",
-    "missing_input:acceptance_criteria",
-  ];
   return (
-    task.state !== "cancelled" && task.blocked_reasons.some((reason) => required.includes(reason))
+    task.state !== "cancelled" &&
+    evaluationInputs.some((name) => task.blocked_reasons.includes(`missing_input:${name}`))
   );
 }
 
@@ -48,11 +50,28 @@ export interface QueueEntry {
     read_validation: boolean;
     submit_validation: boolean;
     open_workspace: boolean;
+    workspace_blocked_reason?: string | null;
   };
 }
+interface CapturedFile {
+  path: string;
+  size: number;
+}
+
 export interface Overview extends QueueEntry {
+  handoff_inputs?: {
+    model_files: CapturedFile[];
+    dataset: CapturedFile | null;
+    baseline: CapturedFile | null;
+    acceptance_criteria: string | null;
+    invalid_criteria?: boolean;
+    manual_review: boolean;
+    identical_files: boolean;
+    test_inputs_provided: boolean;
+  } | null;
   workspace_state?: "not_created" | "created" | "deleted";
   validation_required?: boolean;
+  versioning_required?: boolean | null;
   release_current?: boolean;
   last_test_state?: string | null;
   test_valid_until?: string | null;

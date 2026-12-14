@@ -24,6 +24,7 @@ class TaskActions(BaseModel):
     read_validation: bool = False
     submit_validation: bool = False
     open_workspace: bool = False
+    workspace_blocked_reason: str | None = None
 
 class QueueEntry(BaseModel):
     task: TaskDTO
@@ -59,12 +60,30 @@ class PublishedRelease(BaseModel):
     validation: str | None = None
 
 
+class CapturedFile(BaseModel):
+    path: str
+    size: int
+
+
+class HandoffInputs(BaseModel):
+    model_files: list[CapturedFile]
+    dataset: CapturedFile | None
+    baseline: CapturedFile | None
+    acceptance_criteria: str | None
+    invalid_criteria: bool
+    manual_review: bool
+    identical_files: bool
+    test_inputs_provided: bool
+
+
 class TaskOverview(QueueEntry):
+    handoff_inputs: HandoffInputs | None = None
     workspace_state: Literal["not_created", "created", "deleted"] = "not_created"
     last_test_state: str | None = None
     test_valid_until: str | None = None
     release_current: bool = True
     validation_required: bool = True
+    versioning_required: bool | None = None
     published_release: PublishedRelease | None = None
     publish_destination: str | None = None
     conversions: list[ConversionSummary] = Field(default_factory=list)

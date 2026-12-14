@@ -75,10 +75,10 @@ def choices(session: Session, claims: dict[str, Any], task: UUID) -> tuple[dict[
     try:
         namespace = validation_namespace()
     except ValueError:
-        if effective(session).require_model_validation:
+        if effective(session, task).require_model_validation:
             return {}, [
-                "Publishing is blocked. Configure a validation namespace or ask an admin to turn off "
-                "“Validate model before publishing” in Settings → Model preparation."
+                "Publishing is blocked. Ask an administrator to configure a validation namespace. "
+                "Changes in Settings → Model preparation apply to new handoffs only."
             ]
         return {}, ["To run this optional test, ask an administrator to configure the test namespace."]
     try:
@@ -101,7 +101,7 @@ def passing_evidence(option: Option, attempt: OperationResponse) -> bool:
 
 
 def overview(session: Session, claims: dict[str, Any], task: UUID, *, manual_test: bool = False) -> dict[str, Any]:
-    if not manual_test and not effective(session).require_model_validation:
+    if not manual_test and not effective(session, task).require_model_validation:
         task_scope(claims, task)
         service.authorize(session, require_user_entity(session, claims), operations.VALIDATION_KIND, str(task), "read")
         candidates, next_action = untested.choices(session, task)

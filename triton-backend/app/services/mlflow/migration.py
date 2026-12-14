@@ -16,7 +16,7 @@ def reconcile() -> None:
     installation_policy.require("development_tools")
     with session_factory() as session:
         entity = mlflow.get(session)
-        if entity is None or entity.status == "deleting":
+        if entity is None or entity.status in {"deleting", "delete_failed"}:
             return
         namespace, deployment_name = entity.namespace, entity.deployment_name
         interrupted = entity.status == "upgrading"

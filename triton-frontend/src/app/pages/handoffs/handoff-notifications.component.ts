@@ -40,7 +40,7 @@ import { HandoffsApiService, HandoffNotification } from "./handoffs-api.service"
           (click)="markRead(item)"
           [class.unread]="!item.read_at"
           ><mat-icon>{{ item.read_at ? "drafts" : "mark_email_unread" }}</mat-icon
-          ><span>Model handoff · {{ item.created_at | date: "short" }}</span></a
+          ><span>{{ item.message }} · {{ item.created_at | date: "short" }}</span></a
         >
       }
     </mat-menu>

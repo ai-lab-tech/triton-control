@@ -43,7 +43,7 @@ class HandoffPostgresTests(fixtures.HandoffTests):
     def race(self, changed, aliases=False, moving=False):
         barrier = Barrier(2)
 
-        def resolve(session, source):
+        def resolve(session, source, **options):
             barrier.wait(timeout=15)
             result = self.resolved(session, source)
             return result.model_copy(update={"version_id": uuid4().hex}) if moving else result

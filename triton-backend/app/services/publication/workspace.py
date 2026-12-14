@@ -209,7 +209,7 @@ def publish_task(session: Session, claims: dict[str, Any], task_id: UUID, reques
     omitted = set() if request.serving_resources else {"serving_resources"}
     omitted.add("transfer_from_candidate")
     request_id = digest(request.model_dump(mode="json", exclude=omitted))
-    policy = effective(session)
+    policy = effective(session, task_id)
     limits = CaptureLimits.from_policy(policy)
     if request.attempt is None and policy.require_model_validation:
         raise ConflictError("A passing model test is required before publication.")

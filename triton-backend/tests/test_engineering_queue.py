@@ -13,9 +13,11 @@ from app.db.database import get_session
 from app.db.entities import CandidateImportEntity, ServingCandidateEntity
 from app.exceptions import ForbiddenError
 from app.repositories import preparation as task_records
+from app.schemas.handoffs import MANUAL_REVIEW, EvaluationUpdate
 from app.schemas.preparation import ReasonRequest, TaskCreate, TaskRevision
-from app.services import engineering_queue, preparation
+from app.services import engineering_queue, handoff_sources, handoffs, preparation
 from tests.test_experiment_snapshots import SnapshotFixture
+from tests.test_handoffs import HandoffFixture
 from tests.test_preparation import PreparationFixture
 
 
@@ -26,6 +28,24 @@ class EngineeringQueueTests(PreparationFixture, unittest.TestCase):
         app.dependency_overrides[get_session] = lambda: self.session
         app.dependency_overrides[get_claims] = lambda: claims
         return self.enterContext(TestClient(app))
+
+    def test_workspace_reason_for_an_admin_viewing_another_engineers_task(self):
+        # Arrange
+        task = self.claim(self.create())
+        # Act
+        actions = engineering_queue.overview(self.session, self.admin, task.id).actions
+        # Assert
+        self.assertFalse(actions.open_workspace)
+        self.assertIn("assigned to User 2", actions.workspace_blocked_reason or "")
+
+    def test_assignee_sees_missing_input_reason(self):
+        # Arrange
+        task = self.claim(self.create(["license_review"]))
+        # Act
+        actions = engineering_queue.overview(self.session, self.engineer, task.id).actions
+        # Assert
+        self.assertFalse(actions.open_workspace)
+        self.assertIn("required inputs", actions.workspace_blocked_reason or "")
 
     def test_queue_exposes_current_names_and_incomplete_task_claim(self):
         task = self.create(["test_data"])
@@ -78,6 +98,7 @@ class EngineeringQueueTests(PreparationFixture, unittest.TestCase):
         self.assertEqual(current["task"]["missing_inputs"], ["test_data"])
 
     def test_retains_every_candidate_without_changing_task_state(self):
+        # Arrange
         task = self.create()
         for index in range(2):
             record_id = f"candidate-{index}"
@@ -86,9 +107,12 @@ class EngineeringQueueTests(PreparationFixture, unittest.TestCase):
             self.session.flush()
             self.session.add(CandidateImportEntity(installation_id="fixture", record_id=record_id,
                 candidate_digest="sha256:" + "a" * 64, import_digest="sha256:" + "b" * 64,
-                owner_user_id=2, task_id=task.id, result={"models": [{"name": "smollm", "versions": ["1"]}]} if index else {}))
+                owner_user_id=2, task_id=task.id,
+                result={"models": [{"name": "smollm", "versions": ["1"]}]} if index else {}))
         self.session.commit()
+        # Act
         result = engineering_queue.overview(self.session, self.engineer, task.id)
+        # Assert
         self.assertEqual([item.record_id for item in result.candidates], ["candidate-0", "candidate-1"])
         self.assertEqual(result.candidates[0].models, [])
         self.assertEqual(result.candidates[1].models[0].model_dump(), {"name": "smollm", "versions": ["1"]})
@@ -152,6 +176,60 @@ class EngineeringQueueTests(PreparationFixture, unittest.TestCase):
         with patch.object(installation_policy, "mode", return_value="production"):
             for path in ("/api/preparation-tasks/queue", f"/api/preparation-tasks/{task.id}/overview"):
                 self.assertEqual(client.get(path).status_code, 403)
+
+
+class HandoffOverviewTests(HandoffFixture, unittest.TestCase):
+    def test_flags_legacy_free_text_criteria(self):
+        # Arrange
+        self.allow_untested_handoffs()
+        receipt = self.submit(self.request(acceptance_criteria="looks fine"))
+        # Act
+        inputs = engineering_queue.overview(self.session, self.engineer, receipt.task.id).handoff_inputs
+        # Assert
+        assert inputs is not None
+        self.assertTrue(inputs.invalid_criteria)
+        self.assertEqual(inputs.acceptance_criteria, "looks fine")
+
+    def test_identical_contents_are_detected_across_different_paths(self):
+        # Arrange
+        receipt = self.submit(self.request(
+            dataset={"profile_id": 1, "path": "input.json"},
+            baseline={"profile_id": 1, "path": "answers.json"},
+            acceptance_criteria="accuracy >= 0.9",
+        ))
+        # Act
+        result = engineering_queue.overview(self.session, self.engineer, receipt.task.id)
+        # Assert
+        inputs = result.handoff_inputs
+        assert inputs and inputs.dataset and inputs.baseline
+        self.assertFalse(inputs.invalid_criteria)
+        self.assertTrue(inputs.identical_files)
+        self.assertTrue(inputs.test_inputs_provided)
+        self.assertEqual(inputs.dataset.model_dump(), {"path": "input.json", "size": 5})
+        self.assertEqual(inputs.baseline.path, "answers.json")
+        self.assertEqual(inputs.model_files[0].path, "model.onnx")
+        self.assertIsNone(result.last_test_state)
+
+    def test_current_engineer_review_supplement_needs_no_baseline(self):
+        # Arrange
+        receipt = self.submit()
+        data = EvaluationUpdate.model_validate({
+            "expected_revision": receipt.task.revision, "dataset": {"profile_id": 1, "path": "prompts"},
+            "acceptance_criteria": MANUAL_REVIEW,
+        })
+        with patch.object(handoff_sources, "resolve", side_effect=self.resolved):
+            handoffs.update_evaluation(self.session, self.submitter, receipt.id, data)
+        # Act
+        result = engineering_queue.overview(self.session, self.engineer, receipt.task.id)
+        # Assert
+        inputs = result.handoff_inputs
+        assert inputs and inputs.dataset
+        self.assertEqual(inputs.dataset.path, "prompts")
+        self.assertFalse(inputs.invalid_criteria)
+        self.assertTrue(inputs.manual_review)
+        self.assertTrue(inputs.test_inputs_provided)
+        self.assertFalse(inputs.identical_files)
+        self.assertIsNone(inputs.baseline)
 
 
 class SnapshotQueueTests(SnapshotFixture, unittest.TestCase):

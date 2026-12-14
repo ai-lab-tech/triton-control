@@ -221,6 +221,24 @@ class WorkspacePublication(PublicationFixtures, CandidateFixture, unittest.TestC
         self.assertEqual(selected.inputs.storage.prefix, state.prefix + "/repo")
         self.assertEqual(self.folder_bytes(state, selected.inputs.evaluation_keys["expected"]), b"answers")
 
+    def test_prepare_first_then_validate_same_export_after_evaluation_arrives(self):
+        # Arrange
+        state = self.arrange_handoff_folder(defer_evaluation=True)
+        self.capture_handoff(state)
+        versions = state.model_versions()
+        before, _ = self.options_for(state)
+        # Act
+        updated = state.update()
+        candidate = self.capture_handoff(state)
+        after, missing = self.options_for(state)
+        # Assert
+        self.assertFalse(before)
+        self.assertFalse(missing)
+        self.assertEqual(state.model_versions(), versions)
+        selected = next(iter(after.values()))
+        self.assertEqual(selected.candidate, candidate["candidate_digest"])
+        self.assertEqual(selected.manifest.dataset.digest, updated.dataset.file.digest)
+
     def test_changed_answers_invalidate_the_previous_choice(self):
         # Arrange
         state = self.arrange_handoff_folder()

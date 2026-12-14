@@ -88,7 +88,12 @@ describe("UsersPageComponent", () => {
     }).compileComponents();
 
     mockStore = TestBed.inject(MockStore);
+    mockStore.overrideSelector(selectUsers, []);
     mockStore.overrideSelector(selectUsersInstances, []);
+  });
+
+  afterEach(() => {
+    mockStore.resetSelectors();
   });
 
   it("lists groups in production and opens the selected group for editing", () => {
@@ -388,6 +393,83 @@ describe("UsersPageComponent", () => {
       updateUserRoleRequested({ userId: 6, role: "member", prevRole: "viewer" }),
     );
   });
+
+  function roleDialog() {
+    const user = {
+      id: 7,
+      name: "G",
+      email: "g@example.com",
+      role: "member",
+      isActive: true,
+      auth: "local" as const,
+      instances: [],
+    };
+    const closed = new Subject<void>();
+    mockStore.overrideSelector(selectUsers, [user]);
+    const fixture = TestBed.createComponent(UsersPageComponent);
+    const component = fixture.componentInstance;
+    const dialog = fixture.debugElement.injector.get(MatDialog);
+    const open = jasmine.isSpy(dialog.open)
+      ? (dialog as jasmine.SpyObj<MatDialog>).open
+      : spyOn(dialog, "open");
+    open.and.returnValue({ afterClosed: () => closed } as any);
+    fixture.detectChanges();
+    fixture.nativeElement.querySelector(".name-link").click();
+    const dispatch = spyOn(mockStore, "dispatch");
+
+    return { user, closed, component, dispatch };
+  }
+
+  it("keeps the role draft local until confirmed", () => {
+    // Arrange
+    const { user, component, dispatch } = roleDialog();
+    // Act
+    component.selectRole(user, "admin");
+    // Assert
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(component.roleDraft()).toBe("admin");
+  });
+
+  it("submits a confirmed role only once while saving", () => {
+    // Arrange
+    const { user, component, dispatch } = roleDialog();
+    component.selectRole(user, "admin");
+    // Act
+    component.updateRole(user, component.roleDraft());
+    component.updateRole(user, component.roleDraft());
+    // Assert
+    expect(dispatch).toHaveBeenCalledOnceWith(
+      updateUserRoleRequested({ userId: 7, role: "admin", prevRole: "member" }),
+    );
+  });
+
+  it("preserves a failed role change for retry", () => {
+    // Arrange
+    const { user, component } = roleDialog();
+    component.selectRole(user, "admin");
+    component.updateRole(user, component.roleDraft());
+    // Act
+    actionsSubject.next(updateUserRoleFailed({ userId: 7, prevRole: "member", message: "error" }));
+    // Assert
+    expect(component.roleDraft()).toBe("admin");
+    expect(component.roleChangeError()).toBe("error");
+    expect(component.savingRoleFor()).toBeNull();
+  });
+
+  for (const action of ["cancel", "close"]) {
+    it(`discards a draft on ${action}`, () => {
+      // Arrange
+      const { user, closed, component, dispatch } = roleDialog();
+      component.selectRole(user, "viewer");
+      // Act
+      if (action === "cancel") component.clearRoleDraft();
+      else closed.next();
+      // Assert
+      expect(component.roleDraft()).toBe("");
+      expect(component.roleChangeError()).toBe("");
+      expect(dispatch).not.toHaveBeenCalled();
+    });
+  }
 
   it("UpdateRole_ActionFailed_RestoresPendingRoleViaActionSubscription", () => {
     // Arrange

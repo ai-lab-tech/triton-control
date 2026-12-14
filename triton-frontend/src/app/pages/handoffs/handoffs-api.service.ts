@@ -28,7 +28,12 @@ export interface CaptureOperation {
   id: string;
   state: string;
   message: string;
-  result: { handoff_id?: string; bytes_verified?: number };
+  result: {
+    error_code?: string;
+    profile_id?: number;
+    handoff_id?: string;
+    bytes_verified?: number;
+  };
 }
 export interface SourceInput {
   kind: "s3";
@@ -43,7 +48,11 @@ export interface RepositoryInput {
   profile_id: number;
   path: string;
 }
-export interface HandoffRequest {
+interface Requirements {
+  require_s3_versioning: boolean;
+  require_model_validation: boolean;
+}
+export interface HandoffRequest extends Partial<Requirements> {
   schema_version: 1;
   origin: { installation_id: string; record_id: string };
   previous_handoff_id?: string | null;
@@ -66,6 +75,7 @@ export interface ResolvedRepository {
   files: ResolvedInput[];
 }
 export interface HandoffReceipt {
+  requirements?: Requirements;
   can_update_test_data?: boolean;
   id: string;
   request: HandoffRequest;
@@ -102,6 +112,13 @@ export interface SourceProfile {
 export class HandoffsApiService {
   private readonly http = inject(HttpClient);
   private readonly base = `${inject(BASE_PATH, { optional: true }) ?? ""}`.replace(/\/$/, "");
+  checkSource(source: RepositoryInput | SourceInput, versioning?: boolean) {
+    return this.http.post<{ versioned: boolean; require_s3_versioning: boolean }>(
+      this.base + "/api/preparation/handoff-source-check",
+      source,
+      { params: versioning === undefined ? {} : { require_s3_versioning: versioning } },
+    );
+  }
   submit(request: HandoffRequest, submissionId: string) {
     return this.http.post<CaptureOperation>(
       this.base + "/api/preparation/handoff-captures",
@@ -164,9 +181,9 @@ export class HandoffsApiService {
     );
   }
   submissionPolicy() {
-    return this.http.get<{ require_s3_versioning: boolean; require_model_validation: boolean }>(
-      this.base + "/api/preparation/handoff-submission-policy",
-    );
+    return this.http.get<
+      Requirements & { versioning_optional?: boolean; validation_optional?: boolean }
+    >(this.base + "/api/preparation/handoff-submission-policy");
   }
   notifications() {
     return this.http.get<HandoffNotification[]>(

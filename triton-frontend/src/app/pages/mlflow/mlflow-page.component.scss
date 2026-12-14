@@ -228,7 +228,14 @@
   color: #b91c1c;
 }
 
-.spin {
+.loading-ring {
+  display: inline-block;
+  vertical-align: middle;
+  width: 1em;
+  height: 1em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
   animation: mlflow-spin 1s linear infinite;
 }
 

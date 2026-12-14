@@ -62,6 +62,28 @@ member/admin permission model. Team membership adds no artifact permission.
 
 ## Verified inputs and retries
 
+In a task workspace, run `ls ~` to find `inputs` and `conversion`. The
+`~/inputs` shortcut points to **Verified inputs (read-only)** in Explorer.
+Read `~/inputs/task.json` for the handoff details. Copy the model into
+**Conversion (writable)** before editing it. For example, to start with Iris:
+
+```bash
+cd ~/conversion
+cp -r ../inputs/source/iris_cpu_test .
+```
+
+Replace `iris_cpu_test` with your model directory. Use a fresh destination
+to avoid overwriting earlier edits.
+
+Existing scripts can keep using `/inputs/verified`. If you already have a
+file, directory or link named `~/inputs`, the editor leaves it untouched.
+In that case use **Verified inputs (read-only)** or the original path:
+
+```bash
+cd ~/conversion
+cp -r /inputs/verified/source/iris_cpu_test .
+```
+
 Repository-folder handoffs preserve every captured path under
 `/inputs/verified/source/` (for example `iris/1/model.onnx`). Every file is
 downloaded by its recorded S3 version and verified independently. No ZIP creation

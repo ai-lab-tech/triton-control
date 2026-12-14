@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, StrictBool, field_validator, model_validator
 
 from app.schemas.control_lineage import ControlLineage
 from app.schemas.lineage import Digest, FileEntry, Origin, Snapshot
@@ -38,7 +38,14 @@ class S3RepositoryInput(Request):
         return value
 
 
+class HandoffRequirements(Request):
+    require_s3_versioning: StrictBool
+    require_model_validation: StrictBool
+
+
 class HandoffRequest(Request):
+    require_s3_versioning: StrictBool | None = Field(default=None, exclude_if=lambda value: value is None)
+    require_model_validation: StrictBool | None = Field(default=None, exclude_if=lambda value: value is None)
     schema_version: Literal[1] = 1
     origin: Origin
     previous_handoff_id: UUID | None = None
@@ -102,6 +109,8 @@ class EvaluationUpdate(Request):
 
 
 class HandoffSubmissionPolicy(Request):
+    versioning_optional: bool = False
+    validation_optional: bool = False
     require_model_validation: bool = True
     require_s3_versioning: bool
 
@@ -115,6 +124,7 @@ class ResolvedRepository(Request):
 
 
 class HandoffReceipt(Request):
+    requirements: HandoffRequirements
     can_update_test_data: bool = False
     schema_version: Literal[1] = 1
     id: UUID
@@ -133,6 +143,6 @@ class NotificationDTO(Request):
     handoff_id: UUID
     created_at: datetime
     read_at: datetime | None
-    message: Literal["A model handoff is ready for engineering review."] = (
-        "A model handoff is ready for engineering review."
-    )
+    message: Literal[
+        "A model handoff is ready for engineering review.", "Engineering requested test data for your handoff."
+    ] = "A model handoff is ready for engineering review."

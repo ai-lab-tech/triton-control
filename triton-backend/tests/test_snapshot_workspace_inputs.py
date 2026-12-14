@@ -45,7 +45,9 @@ class SnapshotWorkspaceTests(SnapshotFixture, unittest.TestCase):
         stage(root, task_workspaces.document(task.id, captured), fetch)
         # Assert
         self.assertEqual((root / "verified/source/iris/1/model.onnx").read_bytes(), b"synthetic model weights")
-        self.assertFalse((root / "verified/source/iris/1/model.onnx").stat().st_mode & 0o222)
+        # The editor mount enforces read-only access. cp -r preserves owner write on the copy.
+        self.assertEqual((root / "verified/source/iris/1/model.onnx").stat().st_mode & 0o777, 0o644)
+        self.assertEqual((root / "verified/task.json").stat().st_mode & 0o777, 0o444)
         self.assertEqual(preparation.get_task(self.session, self.engineer, task.id).missing_inputs, task.missing_inputs)
         self.assertTrue(task.missing_inputs)
         apply.assert_called_once()

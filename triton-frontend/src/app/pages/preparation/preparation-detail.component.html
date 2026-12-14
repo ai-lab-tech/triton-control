@@ -131,7 +131,23 @@
               <p>{{ progress.next }}</p>
             }
             @if (progress.waiting && item.source.handoff_id) {
+              <p>
+                Publication is blocked until the submitter provides test data and validation passes.
+                Preparation can continue.
+              </p>
               <a [routerLink]="['/preparation/handoffs', item.source.handoff_id]">Open handoff</a>
+              @if (item.actions.request_information && item.task.missing_inputs.length) {
+                <button
+                  mat-stroked-button
+                  type="button"
+                  [disabled]="busy() || requestedFor() === item.task.id"
+                  (click)="action('request-information', true)"
+                >
+                  {{
+                    requestedFor() === item.task.id ? "Test data requested" : "Request test data"
+                  }}
+                </button>
+              }
             }
             @if (progress.skipped) {
               <p class="muted-note">Validation is off.</p>
@@ -283,13 +299,79 @@
 
         <section class="review detail-section">
           <h2>Input readiness</h2>
+          @if (item.handoff_inputs; as inputs) {
+            <p class="muted-note">
+              File checksums were verified at capture. Model validation is a separate step.
+            </p>
+            <dl class="input-summary">
+              @if (item.versioning_required !== null && item.versioning_required !== undefined) {
+                <dt>S3 input versioning</dt>
+                <dd>{{ item.versioning_required ? "Required" : "Not required" }}</dd>
+              }
+              <dt>Validation before publishing</dt>
+              <dd>{{ item.validation_required === false ? "Not required" : "Required" }}</dd>
+              <dt>Model</dt>
+              <dd>
+                <details [open]="inputs.model_files.length === 1">
+                  <summary>
+                    {{ inputs.model_files.length }} verified
+                    {{ inputs.model_files.length === 1 ? "file" : "files" }}
+                  </summary>
+                  @for (file of inputs.model_files; track file.path) {
+                    <div>
+                      <code>{{ file.path }}</code> · {{ file.size | number }} bytes
+                    </div>
+                  }
+                </details>
+              </dd>
+              <dt>Test dataset</dt>
+              <dd>
+                @if (inputs.dataset; as file) {
+                  <code>{{ file.path }}</code> · {{ file.size | number }} bytes · Verified
+                } @else {
+                  Not provided
+                }
+              </dd>
+              <dt>Expected results</dt>
+              <dd>
+                @if (inputs.baseline; as file) {
+                  <code>{{ file.path }}</code> · {{ file.size | number }} bytes · Verified
+                } @else if (inputs.manual_review) {
+                  Not required for engineer review
+                } @else {
+                  Not provided
+                }
+              </dd>
+              <dt>Acceptance criteria</dt>
+              <dd>
+                {{
+                  inputs.manual_review
+                    ? "Engineer review"
+                    : inputs.acceptance_criteria || "Not provided"
+                }}
+              </dd>
+            </dl>
+            @if (inputs.invalid_criteria) {
+              <p class="blockers" role="status">
+                <strong>Invalid acceptance criteria.</strong> Automated validation requires a
+                measurable criterion such as <code>accuracy &gt;= 0.95</code>. Ask the submitter to
+                update the test data.
+              </p>
+            }
+            @if (inputs.identical_files) {
+              <p class="blockers" role="status">
+                <strong>Identical test files.</strong> The test dataset and expected results have
+                the same contents. Check that the dataset contains model inputs before validating.
+              </p>
+            }
+          }
           @if (item.task.blocked_reasons.length) {
             <ul class="blockers">
               @for (reason of item.task.blocked_reasons; track reason) {
                 <li>{{ label(reason) }}</li>
               }
             </ul>
-          } @else {
+          } @else if (!item.handoff_inputs) {
             <p class="ready-note">No recorded task blockers.</p>
           }
           @if (item.actions.request_information) {
@@ -301,7 +383,7 @@
                   <input
                     name="missing"
                     [(ngModel)]="missing"
-                    placeholder="test_data, expected_results"
+                    placeholder="For example, evaluation_dataset, baseline"
                     required
                   />
                 </label>
@@ -579,8 +661,12 @@
               Open task workspace
             </button>
             @if (!item.actions.open_workspace) {
-              <p id="workspace-blocked-reason" class="blocked-hint">
-                The assigned engineer can open the workspace once the required inputs are available.
+              <p id="workspace-blocked-reason" class="blocked-hint" role="status">
+                <strong>Workspace access restricted</strong>
+                {{
+                  item.actions.workspace_blocked_reason ||
+                    "Workspace access is unavailable for this account."
+                }}
               </p>
             }
           }

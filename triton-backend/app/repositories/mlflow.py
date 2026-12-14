@@ -13,8 +13,10 @@ from app.exceptions import BadRequestError
 MLFLOW_ID = 1
 
 
-def get(session: Session) -> MlflowEntity | None:
+def get(session: Session, *, lock: bool = False) -> MlflowEntity | None:
     """Return singleton MLflow installation, if it exists."""
+    if lock:
+        return session.get(MlflowEntity, MLFLOW_ID, with_for_update=True, populate_existing=True)
     return session.get(MlflowEntity, MLFLOW_ID)
 
 

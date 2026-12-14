@@ -862,7 +862,7 @@ class BuildEvidenceReferenceEntity(SQLModel, table=True):
 
 
 class PreparationConfigEntity(SQLModel, table=True):
-    """Optional singleton overrides for deployment-provided preparation limits."""
+    """Active preparation limits (1) and the frozen policy for legacy handoffs (2)."""
     __tablename__ = "preparation_config"
     id: int = Field(default=1, primary_key=True)
     limits: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))

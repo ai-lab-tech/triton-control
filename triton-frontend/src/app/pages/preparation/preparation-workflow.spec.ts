@@ -275,6 +275,120 @@ describe("Engineering preparation workflow", () => {
     http.expectOne("/api/preparation-tasks/task-1/events?limit=50&offset=0").flush([]);
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
   }
+  const verifiedInputs = {
+    model_files: [{ path: "classifier/2/model.py", size: 543 }],
+    dataset: { path: "evaluation/input.json", size: 52 },
+    baseline: { path: "evaluation/baseline.json", size: 52 },
+    acceptance_criteria: "accuracy >= 0.9",
+    manual_review: false,
+    identical_files: false,
+    test_inputs_provided: true,
+  };
+
+  it("warns about matching files without marking model validation as passed", async () => {
+    // Arrange
+    const fixture = TestBed.createComponent(PreparationDetailComponent);
+    await finishDetailLoad({
+      ...entry,
+      handoff_inputs: { ...verifiedInputs, identical_files: true },
+      task: { ...entry.task, missing_inputs: [], blocked_reasons: [] },
+    });
+    // Act
+    fixture.detectChanges();
+    // Assert
+    const page: HTMLElement = fixture.nativeElement;
+    expect(page.textContent).toContain("Identical test files");
+    expect(page.textContent).toContain("evaluation/input.json");
+    expect(page.textContent).toContain("evaluation/baseline.json");
+    expect(page.textContent).toContain("52 bytes");
+    expect(page.textContent).toContain("accuracy >= 0.9");
+    expect(page.textContent).toContain("Inputs provided");
+    const validation = Array.from(page.querySelectorAll(".release-steps li")).find((node) =>
+      node.textContent?.includes("Validation"),
+    );
+    expect(validation?.getAttribute("data-status")).toBe("Pending");
+  });
+
+  it("warns about invalid saved criteria while preserving the original text", async () => {
+    // Arrange
+    const fixture = TestBed.createComponent(PreparationDetailComponent);
+    await finishDetailLoad({
+      ...entry,
+      handoff_inputs: {
+        ...verifiedInputs,
+        acceptance_criteria: "looks fine",
+        invalid_criteria: true,
+      },
+    });
+    // Act
+    fixture.detectChanges();
+    // Assert
+    const page: HTMLElement = fixture.nativeElement;
+    expect(page.textContent).toContain("looks fine");
+    expect(page.textContent).toContain("Invalid acceptance criteria");
+    expect(page.textContent).toContain("accuracy >= 0.95");
+  });
+
+  it("explains assignment restrictions when the workspace has its inputs", async () => {
+    // Arrange
+    const fixture = TestBed.createComponent(PreparationDetailComponent);
+    await finishDetailLoad({
+      ...entry,
+      handoff_inputs: verifiedInputs,
+      workspace_state: "created",
+      assignee_name: "Alex",
+      task: {
+        ...entry.task,
+        state: "claimed",
+        assignee_user_id: 2,
+        missing_inputs: [],
+        blocked_reasons: [],
+      },
+      actions: {
+        ...entry.actions,
+        claim: false,
+        release: true,
+        workspace_blocked_reason:
+          "This task is assigned to Alex. Only the assigned engineer can open this workspace.",
+      },
+    });
+    // Act
+    fixture.detectChanges();
+    // Assert
+    const page: HTMLElement = fixture.nativeElement;
+    const notice = page.querySelector("#workspace-blocked-reason");
+    expect(notice?.querySelector("strong")?.textContent).toBe("Workspace access restricted");
+    expect(notice?.textContent).toContain("This task is assigned to Alex.");
+    expect(notice?.textContent).toContain("Only the assigned engineer can open this workspace.");
+    expect(
+      page.querySelector<HTMLButtonElement>('[aria-describedby="workspace-blocked-reason"]')
+        ?.disabled,
+    ).toBeTrue();
+    expect(page.textContent).not.toContain("required inputs");
+    expect(page.textContent).not.toContain("Identical test files");
+    expect(page.textContent).not.toContain("Right-click");
+  });
+
+  it("explains why engineer review has no expected results file", async () => {
+    // Arrange
+    const fixture = TestBed.createComponent(PreparationDetailComponent);
+    await finishDetailLoad({
+      ...entry,
+      handoff_inputs: {
+        ...verifiedInputs,
+        manual_review: true,
+        baseline: null,
+        acceptance_criteria: "human-review == 1",
+      },
+      task: { ...entry.task, missing_inputs: [], blocked_reasons: [] },
+    });
+    // Act
+    fixture.detectChanges();
+    // Assert
+    expect(fixture.nativeElement.textContent).toContain("Not required for engineer review");
+    expect(fixture.nativeElement.textContent).toContain("Inputs provided");
+  });
+
   it("shows that a handoff without test inputs is waiting for its submitter", async () => {
     // Arrange
     const fixture = TestBed.createComponent(PreparationDetailComponent);
@@ -284,7 +398,16 @@ describe("Engineering preparation workflow", () => {
       task: {
         ...entry.task,
         missing_inputs: ["evaluation_dataset", "baseline", "acceptance_criteria"],
-        blocked_reasons: ["missing_input:baseline"],
+        blocked_reasons: [],
+      },
+      actions: { ...entry.actions, request_information: true },
+      versioning_required: false,
+      handoff_inputs: {
+        ...verifiedInputs,
+        dataset: null,
+        baseline: null,
+        acceptance_criteria: null,
+        test_inputs_provided: false,
       },
     });
 
@@ -294,7 +417,10 @@ describe("Engineering preparation workflow", () => {
 
     // Assert
     expect(status.textContent).toContain("1 of 8 complete");
-    expect(status.textContent).toContain("Waiting for the submitter");
+    expect(status.textContent).toContain("Publication is blocked");
+    expect(status.textContent).toContain("Preparation can continue");
+    expect(status.textContent).toContain("Request test data");
+    expect(fixture.nativeElement.textContent).toContain("S3 input versioning");
     fixture.destroy();
   });
   it("shows that an engineer can claim a handoff with complete test inputs", async () => {
@@ -582,6 +708,7 @@ describe("Engineering preparation workflow", () => {
         ...entry.actions,
         claim: false,
         release: true,
+        workspace_blocked_reason: "Provide the required inputs before opening the workspace.",
         request_information: true,
         read_validation: true,
         submit_validation: true,

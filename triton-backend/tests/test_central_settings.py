@@ -8,8 +8,8 @@ from pydantic import ValidationError
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
-from app.core.crypto import encrypt_secret
 from app.api.registry_api import get_registry_settings, put_registry_settings
+from app.core.crypto import encrypt_secret
 from app.db.entities import RegistryConfigEntity, S3ProfileEntity, TritonInstanceEntity, UserEntity
 from app.exceptions import BadRequestError, ConflictError, ForbiddenError
 from app.repositories import s3_profiles as profile_repository
@@ -91,15 +91,22 @@ class CentralSettingsTests(unittest.TestCase):
         self.assertIsNotNone(row)
         self.assertNotIn("private-value", row.dockerconfigjson_enc)
         self.assertEqual(registry_settings.decrypt_registry_secret(row.dockerconfigjson_enc), self.secret)
-        self.assertEqual(result, {"configured": True})
+        self.assertEqual(result.model_dump(), {"configured": True, "registry_addresses": ["registry.example"]})
 
     def test_registry_status_does_not_return_credentials(self):
         # Arrange
-        self.save_registry()
+        request = RegistryUpdate(
+            dockerconfigjson='{"auths":{"https://user:token@ghcr.io/v2/?secret=hidden":{"auth":"private"},'
+            '"localhost:5000":{},"ghcr.io":{}}}'
+        )
+        put_registry_settings(request, self.session, self.admin)
         # Act
         result = get_registry_settings(self.session, self.admin)
         # Assert
-        self.assertEqual(result, {"configured": True})
+        self.assertEqual(
+            result.model_dump(),
+            {"configured": True, "registry_addresses": ["ghcr.io", "localhost:5000"]},
+        )
 
     def test_remove_registry_clears_persisted_credentials(self):
         # Arrange
@@ -107,7 +114,7 @@ class CentralSettingsTests(unittest.TestCase):
         # Act
         result = put_registry_settings(RegistryUpdate(dockerconfigjson=""), self.session, self.admin)
         # Assert
-        self.assertEqual(result, {"configured": False})
+        self.assertEqual(result.model_dump(), {"configured": False, "registry_addresses": []})
         self.assertEqual(self.session.get(RegistryConfigEntity, 1).dockerconfigjson_enc, "")
 
     def test_invalid_registry_configs_rejected(self):
