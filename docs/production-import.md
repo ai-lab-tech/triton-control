@@ -9,11 +9,18 @@ Two S3 buckets on the same endpoint can use different credentials. Check the buc
 
 Members can add profiles to targets they can access. Other members of that target can reuse them without seeing passwords. Manage saved profiles under **S3 Profiles** or **Git Profiles**. Admins can grant access by name under **Manage access**.
 
-## What do the IDs mean?
+## How are the IDs calculated?
 
-A name like `smollm-v1` shows the model and version. Two releases can share that name.
+For a workspace release like `smollm-v1`, `H` means SHA-256 of canonical JSON.
 
-- `advanced.release` identifies one publication. Changing the Triton image or destination can change this ID.
-- `advanced.lineageDigest` checks the file that records the model’s origin and preparation.
+| Value | Calculation |
+| --- | --- |
+| S3 folder name | `H(file inventory sorted by path)` including file sizes and checksums |
+| `candidate_digest` | `H(candidate record)` including the inventory hash, origin and preparation history |
+| Untested selection | `H([task ID, candidate_digest, pinned Triton image])` |
+| `advanced.release` | `r-` + first 40 hex digits of `H([task ID, selection, destination revision, release name])` |
+| `advanced.lineageDigest` | SHA-256 of the lineage file containing the release ID, candidate reference, candidate digest and image |
 
-The final S3 folder name is the checksum of the model file list. Triton Control verifies the files automatically. Open **Advanced details** to see the full paths and hashes.
+For a tested model, the selection is the validation attempt ID. If you explicitly select CPU, memory and GPUs per copy, Triton Control uses `H([selection, resourcesPerReplica])` before calculating the release ID.
+
+A direct folder upload uses `H([task ID, inventory hash, image, Triton release branch, resources])` as its selection.
