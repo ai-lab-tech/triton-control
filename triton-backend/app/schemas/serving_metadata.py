@@ -21,7 +21,7 @@ from pydantic import (
 from pydantic.alias_generators import to_camel
 from typing_extensions import Self
 
-from app.core.canonical import digest
+from app.schemas.canonical import digest
 from app.schemas.lineage import Digest, Identity, Origin, ReleaseLineageV1
 from app.schemas.model_names import TritonModelName
 
