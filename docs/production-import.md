@@ -9,6 +9,19 @@ Two S3 buckets on the same endpoint can use different credentials. Check the buc
 
 Members can add profiles to targets they can access. Other members of that target can reuse them without seeing passwords. Manage saved profiles under **S3 Profiles** or **Git Profiles**. Admins can grant access by name under **Manage access**.
 
+## Where are the IDs and checksums stored?
+
+Of these four values, **two have their own fields in the release JSON**.
+
+| Value | File | Where to look |
+| --- | --- | --- |
+| Model files checksum | Release JSON | Last folder in the S3 path in `spec.repository.uri` |
+| Candidate checksum | Lineage JSON | `candidate_digest` |
+| Release ID | Release JSON | `advanced.releaseId` |
+| Lineage file checksum | Release JSON | `advanced.lineageFileChecksum` |
+
+To find the lineage JSON, remove `sha256:` from `advanced.lineageFileChecksum` and look for `artifact-<checksum>.json` beside the release JSON.
+
 ## How are the IDs calculated?
 
 ### 1. Model files — What files belong to the model?
@@ -25,7 +38,7 @@ The **model files checksum** combines each file’s path, size and checksum. It 
 - Original model source.
 - Preparation and conversion history.
 
-`candidate_digest` is the checksum of this complete record.
+The lineage JSON stores the checksum of this complete record in `candidate_digest`.
 
 ### 3. Release — What should run?
 
