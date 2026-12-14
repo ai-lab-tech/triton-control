@@ -5004,7 +5004,8 @@
                   "enum": [
                     "all",
                     "mine",
-                    "unassigned"
+                    "unassigned",
+                    "handoffs"
                   ],
                   "type": "string"
                 },

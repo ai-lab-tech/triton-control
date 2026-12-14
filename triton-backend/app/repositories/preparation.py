@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, select
 
 from app.db.entities import (
+    HandoffEntity,
     PreparationAttemptEntity,
     PreparationTaskEntity,
     PreparationTaskEventEntity,
@@ -57,11 +58,15 @@ def queue(
         statement = statement.where(PreparationTaskEntity.assignee_user_id == actor_id)
     elif view == "unassigned":
         statement = statement.where(col(PreparationTaskEntity.assignee_user_id).is_(None))
+    elif view == "handoffs":
+        statement = statement.join(HandoffEntity, col(HandoffEntity.task_id) == col(PreparationTaskEntity.id))
     if search.strip():
         statement = statement.where(col(PreparationTaskEntity.title).icontains(search.strip(), autoescape=True))
+    created, task_id = col(PreparationTaskEntity.created_at), col(PreparationTaskEntity.id)
+    order = (created.desc(), task_id.desc()) if view == "handoffs" else (created.asc(), task_id.asc())
     return list(
         session.exec(
-            statement.order_by(col(PreparationTaskEntity.created_at), col(PreparationTaskEntity.id))
+            statement.order_by(*order)
             .offset(offset)
             .limit(limit)
             .execution_options(populate_existing=True)
