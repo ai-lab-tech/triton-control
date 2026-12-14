@@ -15,7 +15,7 @@ from kubernetes import client, utils  # type: ignore[import-untyped]
 
 from app.schemas.task_workspaces import OpenTaskWorkspace
 from app.services.development import kubernetes as workspace_k8s
-from app.services.development.task_staging import configure
+from app.services.development.task_staging import configure, workspace_setup_command
 from app.services.kubernetes_client import api_client
 
 
@@ -74,7 +74,8 @@ HTTPServer(('0.0.0.0', 8080), Handler).serve_forever()
         main = spec["containers"][0]
         # Keep the generated staging/isolation wiring; replace the editor with a
         # filesystem probe so this test does not install code-server/extensions.
-        startup = main["args"][0].split("CODE_SERVER_RUNTIME=", 1)[0]
+        startup = workspace_setup_command()
+        self.assertTrue(main["args"][0].startswith(startup))
         main["command"] = ["/bin/sh", "-ec"]
         probe = """
 from pathlib import Path

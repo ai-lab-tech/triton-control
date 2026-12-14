@@ -40,7 +40,7 @@ from app.services import task_workspace_access as access
 from app.services.development import deployment_access, profiles, workspaces
 from app.services.development import kubernetes as k8s
 from app.services.development.task_stage_runner import stage
-from app.services.development.task_staging import configure
+from app.services.development.task_staging import configure, workspace_setup_command
 from tests.test_handoffs import HandoffFixture
 
 
@@ -637,35 +637,56 @@ class TaskStagerTests(unittest.TestCase):
         })
 
     def run_workspace_setup(self, home: Path, inputs: Path) -> None:
-        manifests = k8s._manifests(OpenTaskWorkspace().workspace, "test", "task-1", "task-1-svc", "task-1-secret")
-        configure(manifests, self.document(), "test", "task-1", "task-1-secret")
-        spec = next(item for item in manifests if item["kind"] == "StatefulSet")["spec"]["template"]["spec"]
-        startup = spec["containers"][0]["args"][0].split("CODE_SERVER_RUNTIME=", 1)[0]
-        startup = startup.replace("/workspace/", f"{home}/").replace("/inputs/verified", str(inputs / "verified"))
+        startup = workspace_setup_command(home, inputs / "verified")
         subprocess.run(["/bin/sh", "-ec", startup], check=True)
 
-    def test_inputs_alias_survives_restaging_and_conversion_is_independent(self):
-        # Arrange
-        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+    def staged_workspace(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="engineer's workspace ")))
         home, inputs = root / "home", root / "staging"
         inputs.mkdir()
         stage(inputs, self.document(), lambda _: io.BytesIO(b"model"))
         self.run_workspace_setup(home, inputs)
+        return home, inputs
+
+    def test_editing_a_copy_leaves_verified_inputs_unchanged(self):
+        # Arrange
+        home, inputs = self.staged_workspace()
         conversion = home / "conversion"
+        copy = conversion / "source/model.bin"
 
         # Act
         subprocess.run(["cp", "-r", "../inputs/source", "."], cwd=conversion, check=True)
-        copy = conversion / "source/model.bin"
         copy.write_bytes(b"edited")
-        (inputs / "verified/source/model.bin").unlink()
-        stage(inputs, self.document(), lambda _: io.BytesIO(b"model"))
-        self.run_workspace_setup(home, inputs)
+
+        # Assert
+        self.assertTrue(copy.stat().st_mode & 0o200)
+        self.assertEqual(copy.read_bytes(), b"edited")
+        self.assertEqual((inputs / "verified/source/model.bin").read_bytes(), b"model")
+
+    def test_inputs_shortcut_resolves_restaged_files(self):
+        # Arrange
+        home, inputs = self.staged_workspace()
+        document = self.document()
+        document["files"][0]["digest"] = "sha256:" + hashlib.sha256(b"fresh").hexdigest()
+
+        # Act
+        stage(inputs, document, lambda _: io.BytesIO(b"fresh"))
 
         # Assert
         self.assertTrue((home / "inputs/task.json").samefile(inputs / "verified/task.json"))
-        self.assertEqual((home / "inputs/source/model.bin").read_bytes(), b"model")
-        self.assertEqual(copy.read_bytes(), b"edited")
-        self.assertTrue(copy.stat().st_mode & 0o200)
+        self.assertEqual((home / "inputs/source/model.bin").read_bytes(), b"fresh")
+
+    def test_workspace_restart_preserves_conversion_edits(self):
+        # Arrange
+        home, inputs = self.staged_workspace()
+        output = home / "conversion/model.bin"
+        output.write_bytes(b"edited")
+
+        # Act
+        self.run_workspace_setup(home, inputs)
+
+        # Assert
+        self.assertEqual(output.read_bytes(), b"edited")
 
     def test_existing_inputs_are_preserved(self):
         for kind in ("directory", "file", "dangling_link"):

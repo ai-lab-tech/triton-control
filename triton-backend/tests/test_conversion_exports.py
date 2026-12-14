@@ -203,6 +203,26 @@ class ClaimRetentionTests(unittest.TestCase):
         # Assert
         self.assertEqual(list(inventory), ["notes"])
 
+    def test_inventory_rejects_shortcuts_with_a_different_path_or_target(self):
+        for path, target in (
+            ("inputs", "/other"),
+            ("conversion/inputs", "/inputs/verified"),
+            ("alias", "/inputs/verified"),
+        ):
+            with self.subTest(path=path, target=target):
+                # Arrange
+                root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+                link = root / path
+                link.parent.mkdir(exist_ok=True)
+                link.symlink_to(target)
+
+                # Act
+                with self.assertRaises(ValueError) as caught:
+                    claim_inventory.inventory(root)
+
+                # Assert
+                self.assertIn("link or special file", str(caught.exception))
+
     def test_inventory_rejects_symlinks(self):
         # Arrange
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
