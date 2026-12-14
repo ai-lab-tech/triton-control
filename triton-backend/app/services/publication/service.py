@@ -158,6 +158,8 @@ def publish(
             if "artifact-" + original.digest[7:] + ".json" != saved["origin_release"]:
                 origin_data["spec"].pop("repositoryAccess", None)
                 original = load_metadata(canonical_bytes(origin_data))
+    if isinstance(published.document, ServingRelease) and not published.document.spec.lineage:
+        release_bytes = published.document.publication_bytes()
     target_data = target.model_dump(mode="json", by_alias=True)
     target_data["spec"]["release"] = {"uri": release_key, "digest": published.digest}
     pointer = load_metadata(canonical_bytes(target_data))

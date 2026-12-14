@@ -207,7 +207,7 @@ class PublicationTest(unittest.TestCase):
         key = "release-toy.r1.json"
         identity_key = "identity-" + key
         original = json.loads((self.root / "release.json").read_bytes())
-        legacy = json.loads(self.get("metadata/" + key))
+        legacy = json.loads(load_metadata(self.get("metadata/" + key)).canonical)
         legacy["spec"]["lineage"] = original["spec"]["lineage"]
         legacy["spec"]["repository"]["preparedInventoryDigest"] = original["spec"]["repository"]["inventoryDigest"]
         legacy_raw = canonical_bytes(load_metadata(canonical_bytes(legacy)).document.model_dump(

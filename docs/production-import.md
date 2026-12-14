@@ -11,8 +11,9 @@ Members can add profiles to targets they can access. Other members of that targe
 
 ## What do the IDs mean?
 
-- `inventoryDigest` checks the model files, including weights and `config.pbtxt`.
-- `candidate_digest` checks the record of those files, where they came from and how they were prepared.
-- `metadata.release` identifies a published release. The same files can have a new release ID if you change the Triton image or publish to a different destination.
+A name like `smollm-v1` shows the model and version. Two releases can share that name.
 
-`resourcesPerReplica` tells you how much CPU, memory and GPU each running copy needs. For example, one copy of `smollm` might need 1 CPU, 1 GiB of memory and 1 GPU.
+- `advanced.release` identifies one publication. Changing the Triton image or destination can change this ID.
+- `advanced.lineageDigest` checks the file that records the model’s origin and preparation.
+
+The final S3 folder name is the checksum of the model file list. Triton Control verifies the files automatically. Open **Advanced details** to see the full paths and hashes.

@@ -140,6 +140,23 @@
       "title": "Evidence",
       "type": "object"
     },
+    "Metadata": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "maxLength": 63,
+          "minLength": 1,
+          "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Metadata",
+      "type": "object"
+    },
     "NotTested": {
       "additionalProperties": false,
       "properties": {
@@ -176,6 +193,141 @@
         "record_id"
       ],
       "title": "Origin",
+      "type": "object"
+    },
+    "PublishedRelease": {
+      "additionalProperties": false,
+      "description": "Human-readable publication format. Keep integrity fields together in the same file.",
+      "properties": {
+        "advanced": {
+          "$ref": "#/$defs/ReleaseIntegrity"
+        },
+        "apiVersion": {
+          "const": "serving.triton-control/v1alpha1",
+          "title": "Apiversion",
+          "type": "string"
+        },
+        "kind": {
+          "const": "ServingRelease",
+          "title": "Kind",
+          "type": "string"
+        },
+        "metadata": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "spec": {
+          "$ref": "#/$defs/PublishedSettings"
+        }
+      },
+      "required": [
+        "apiVersion",
+        "kind",
+        "metadata",
+        "spec",
+        "advanced"
+      ],
+      "title": "PublishedRelease",
+      "type": "object"
+    },
+    "PublishedRepository": {
+      "additionalProperties": false,
+      "properties": {
+        "materializerImage": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "pattern": "^[a-z0-9][a-z0-9.:-]*(/[a-z0-9][a-z0-9._-]*)+@sha256:[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Materializerimage"
+        },
+        "uri": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "pattern": "^(s3|https)://[A-Za-z0-9][A-Za-z0-9./:_-]*$",
+          "title": "Uri",
+          "type": "string"
+        }
+      },
+      "required": [
+        "uri"
+      ],
+      "title": "PublishedRepository",
+      "type": "object"
+    },
+    "PublishedSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "image": {
+          "maxLength": 512,
+          "pattern": "^[a-z0-9][a-z0-9.:-]*(/[a-z0-9][a-z0-9._-]*)+@sha256:[0-9a-f]{64}$",
+          "title": "Image",
+          "type": "string"
+        },
+        "models": {
+          "items": {
+            "$ref": "#/$defs/StartupModel"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "title": "Models",
+          "type": "array"
+        },
+        "repository": {
+          "$ref": "#/$defs/PublishedRepository"
+        },
+        "repositoryAccess": {
+          "anyOf": [
+            {
+              "const": "direct-s3",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Repositoryaccess"
+        },
+        "resourcesPerReplica": {
+          "$ref": "#/$defs/Resources"
+        },
+        "security": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Evidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "validation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Evidence"
+            },
+            {
+              "$ref": "#/$defs/NotTested"
+            }
+          ],
+          "title": "Validation"
+        }
+      },
+      "required": [
+        "image",
+        "models",
+        "resourcesPerReplica",
+        "repository",
+        "validation"
+      ],
+      "title": "PublishedSettings",
       "type": "object"
     },
     "Quantities": {
@@ -232,6 +384,54 @@
         "digest"
       ],
       "title": "Reference",
+      "type": "object"
+    },
+    "ReleaseIntegrity": {
+      "additionalProperties": false,
+      "properties": {
+        "lineageDigest": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Lineagedigest",
+          "type": "string"
+        },
+        "notes": {
+          "default": [
+            "Release ID: first 40 SHA-256 digits of the workspace task, publication choice, destination and name.",
+            "Lineage digest: SHA-256 of the file that records where the model came from.",
+            "S3 folder: SHA-256 of the model file list, including file sizes and checksums."
+          ],
+          "items": {
+            "type": "string"
+          },
+          "title": "Notes",
+          "type": "array"
+        },
+        "preparedInventoryDigest": {
+          "anyOf": [
+            {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Preparedinventorydigest"
+        },
+        "release": {
+          "maxLength": 63,
+          "minLength": 1,
+          "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+          "title": "Release",
+          "type": "string"
+        }
+      },
+      "required": [
+        "release",
+        "lineageDigest"
+      ],
+      "title": "ReleaseIntegrity",
       "type": "object"
     },
     "ReleaseLineageV1": {
@@ -490,6 +690,35 @@
       "title": "Resources",
       "type": "object"
     },
+    "ServingRelease": {
+      "additionalProperties": false,
+      "properties": {
+        "apiVersion": {
+          "const": "serving.triton-control/v1alpha1",
+          "title": "Apiversion",
+          "type": "string"
+        },
+        "kind": {
+          "const": "ServingRelease",
+          "title": "Kind",
+          "type": "string"
+        },
+        "metadata": {
+          "$ref": "#/$defs/ReleaseMetadata"
+        },
+        "spec": {
+          "$ref": "#/$defs/ReleaseSpec"
+        }
+      },
+      "required": [
+        "apiVersion",
+        "kind",
+        "metadata",
+        "spec"
+      ],
+      "title": "ServingRelease",
+      "type": "object"
+    },
     "StartupModel": {
       "additionalProperties": false,
       "properties": {
@@ -521,31 +750,12 @@
   },
   "$id": "urn:triton-control:serving:v1alpha1:ServingRelease",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "additionalProperties": false,
-  "properties": {
-    "apiVersion": {
-      "const": "serving.triton-control/v1alpha1",
-      "title": "Apiversion",
-      "type": "string"
+  "anyOf": [
+    {
+      "$ref": "#/$defs/ServingRelease"
     },
-    "kind": {
-      "const": "ServingRelease",
-      "title": "Kind",
-      "type": "string"
-    },
-    "metadata": {
-      "$ref": "#/$defs/ReleaseMetadata"
-    },
-    "spec": {
-      "$ref": "#/$defs/ReleaseSpec"
+    {
+      "$ref": "#/$defs/PublishedRelease"
     }
-  },
-  "required": [
-    "apiVersion",
-    "kind",
-    "metadata",
-    "spec"
-  ],
-  "title": "ServingRelease",
-  "type": "object"
+  ]
 }

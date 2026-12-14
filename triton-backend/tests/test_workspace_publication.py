@@ -114,12 +114,15 @@ class WorkspacePublication(PublicationFixtures, CandidateFixture, unittest.TestC
         result = self.finalize_folder(state)
 
         # Assert
-        spec = self.folder_release(state, result)["spec"]
-        self.assertNotIn("lineage", spec)
-        self.assertNotIn("preparedInventoryDigest", spec["repository"])
-        lineage = self.folder_bytes(state, "metadata/" + spec["lineageManifest"]["uri"])
-        self.assertEqual("sha256:" + hashlib.sha256(lineage).hexdigest(), spec["lineageManifest"]["digest"])
-        self.assertEqual(json.loads(lineage)["runtime_image"], spec["image"])
+        document = self.folder_release(state, result)
+        self.assertEqual(document["metadata"], {"name": "iris-v1"})
+        self.assertNotIn("lineage", document["spec"])
+        self.assertEqual(set(document["advanced"]), {"release", "lineageDigest", "notes"})
+        self.assertEqual(set(document["spec"]["repository"]), {"uri"})
+        release = ServingRelease.model_validate(document)
+        lineage = self.folder_bytes(state, "metadata/" + release.spec.lineage_manifest.uri)
+        self.assertEqual("sha256:" + hashlib.sha256(lineage).hexdigest(), document["advanced"]["lineageDigest"])
+        self.assertEqual(json.loads(lineage)["runtime_image"], document["spec"]["image"])
 
     def test_folder_upload_plan_skips_verified_files(self):
         # Arrange
@@ -406,7 +409,7 @@ class WorkspacePublication(PublicationFixtures, CandidateFixture, unittest.TestC
         from app.services.candidate_validation.workspace import overview
         case = self.arrange_publication(untested=True)
         result = case.http.post(case.url, json=self.upload_selection(case)).json()
-        original = self.metadata(case, result["version"])["spec"]
+        original = ServingRelease.model_validate(self.metadata(case, result["version"]))
         image = case.reference.image.split("@")[0] + "@" + digest("new-serving-image")
         self.enterContext(patch("app.repositories.builds.validation_images", return_value=[image]))
         identity = overview(self.session, case.claims, case.task.id)["untestedChoices"][0]["identity"]
@@ -416,9 +419,9 @@ class WorkspacePublication(PublicationFixtures, CandidateFixture, unittest.TestC
         replacement = case.http.post(case.url, json=selection.model_dump(mode="json")).json()
 
         # Assert
-        updated = self.metadata(case, replacement["version"])["spec"]
-        self.assertEqual(self.metadata(case, updated["lineageManifest"]["uri"])["replaces_release"],
-                         self.metadata(case, original["lineageManifest"]["uri"])["origin"])
+        updated = ServingRelease.model_validate(self.metadata(case, replacement["version"]))
+        self.assertEqual(self.metadata(case, updated.spec.lineage_manifest.uri)["replaces_release"],
+                         self.metadata(case, original.spec.lineage_manifest.uri)["origin"])
 
     def test_policy_change_blocks_untested_retry(self):
         # Arrange

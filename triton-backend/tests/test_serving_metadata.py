@@ -14,6 +14,7 @@ from unittest.mock import patch
 from jsonschema import Draft202012Validator
 
 from app.schemas.lineage import InventoryV1, ServingCandidateV1
+from app.schemas.serving_metadata import ServingRelease
 from app.services.lineage import digest, inventory_digest
 from app.services.serving_metadata import MAX_BYTES, MetadataError, load_metadata
 
@@ -54,6 +55,49 @@ class ServingMetadataTests(unittest.TestCase):
                     self.assertTrue(validator.is_valid(data))
                     data["spec"]["arbitraryKubernetesManifest"] = {"kind": "Pod"}
                     self.assertFalse(validator.is_valid(data))
+
+    def test_published_release_recovers_inventory_from_the_model_path(self):
+        # Arrange
+        data = fixture("release-manual")
+        spec = data["spec"]
+        del spec["lineage"]
+        ref = spec["lineageManifest"]
+        ref["uri"] = "artifact-" + ref["digest"][7:] + ".json"
+        inventory = spec["repository"]["inventoryDigest"]
+        spec["repository"]["uri"] = "s3://models/prefix/models/" + inventory[7:] + "/"
+        spec["repositoryAccess"] = "direct-s3"
+        spec["validation"] = {"status": "not_tested"}
+        release = ServingRelease.model_validate(data)
+
+        # Act
+        raw = release.publication_bytes()
+        published = json.loads(raw)
+        loaded = load_metadata(raw)
+
+        # Assert
+        self.assertEqual(loaded.document, release)
+        self.assertEqual(loaded.digest, load_metadata(json.dumps(data).encode()).digest)
+        self.assertEqual(raw.count(inventory[7:].encode()), 1)
+        self.assertEqual(set(published["advanced"]), {"release", "lineageDigest", "notes"})
+        self.assertNotIn("release", published["metadata"])
+        published["spec"]["repository"]["uri"] = "s3://models/prefix/models/invalid/"
+        self.reject(published)
+
+    def test_workspace_release_names_keep_versions_and_fit_the_name_limit(self):
+        from app.services.publication.workspace_bundle import release_name
+
+        # Arrange
+        model = {"name": "SmolLM", "versions": ["1"]}
+        long_model = {"name": "A_" * 60, "versions": ["42"]}
+
+        # Act
+        name = release_name([model])
+        bundle = release_name([long_model, model])
+
+        # Assert
+        self.assertEqual(name, "smollm-v1")
+        self.assertLessEqual(len(bundle), 63)
+        self.assertTrue(bundle.endswith("-v42-bundle"))
 
     def test_source_defaults_are_explicit_in_identity(self) -> None:
         data = fixture("source-git")

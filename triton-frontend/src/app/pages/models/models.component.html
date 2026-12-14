@@ -59,7 +59,7 @@
     @if (check; as result) {
       <section>
         <h3>
-          {{ result.entry.release.metadata.name }} · {{ result.entry.release.metadata.release }}
+          {{ result.entry.release.metadata.name }}
         </h3>
         <p>Metadata · Verified</p>
         <p [class.problem]="result.errors.storage">
@@ -127,6 +127,7 @@
   }
   @for (entry of catalog.entries; track entry.target + entry.digest) {
     <article>
+      <h3>{{ entry.release.metadata.name }}</h3>
       <ng-container [ngTemplateOutlet]="summary" [ngTemplateOutletContext]="{ $implicit: entry }" />
     </article>
   } @empty {
@@ -136,16 +137,15 @@
   }
 }
 <ng-template #summary let-entry>
-  <h3>{{ entry.release.metadata.name }} · {{ entry.release.metadata.release }}</h3>
   <dl>
     <dt>Target</dt>
     <dd>{{ entry.target }}</dd>
     <dt>Validation</dt>
     <dd>{{ entry.validation }}</dd>
     <dt>Image</dt>
-    <dd>{{ entry.release.spec.image }}</dd>
-    <dt>Model files</dt>
-    <dd>{{ entry.release.spec.repository.uri }} {{ entry.storage_endpoint }}</dd>
+    <dd>{{ entry.release.spec.image.split("@")[0] }}</dd>
+    <dt>Model bucket</dt>
+    <dd>{{ entry.release.spec.repository.uri.split("/")[2] }}</dd>
     <dt>Startup</dt>
     <dd>
       {{
@@ -164,11 +164,22 @@
         {{ r.requests.memory }} to {{ r.limits.memory }}
       </dd>
     }
-    <dt>Source</dt>
-    <dd>{{ entry.link }}</dd>
-    <dt>Metadata hash</dt>
-    <dd>{{ entry.object.content_hash }}</dd>
-    <dt>Release digest</dt>
-    <dd>{{ entry.digest }}</dd>
   </dl>
+  <details>
+    <summary>Advanced details</summary>
+    <dl>
+      <dt>Release ID</dt>
+      <dd>{{ entry.release.metadata.release }}</dd>
+      <dt>Pinned image</dt>
+      <dd>{{ entry.release.spec.image }}</dd>
+      <dt>Model files</dt>
+      <dd>{{ entry.release.spec.repository.uri }} {{ entry.storage_endpoint }}</dd>
+      <dt>Source</dt>
+      <dd>{{ entry.link }}</dd>
+      <dt>Metadata hash</dt>
+      <dd>{{ entry.object.content_hash }}</dd>
+      <dt>Release digest</dt>
+      <dd>{{ entry.digest }}</dd>
+    </dl>
+  </details>
 </ng-template>

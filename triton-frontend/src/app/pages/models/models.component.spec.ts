@@ -20,7 +20,7 @@ describe("Production model imports", () => {
     storage: "files",
     registry: "pull",
     release: {
-      metadata: { name: "iris", release: "r1" },
+      metadata: { name: "iris-v1", release: "r-abcdef" },
       spec: {
         models: [],
         repository: { uri: "s3://model-bucket/models/" },
@@ -60,6 +60,20 @@ describe("Production model imports", () => {
     expect(fixture.nativeElement.textContent).toContain("not_tested");
     expect(fixture.nativeElement.textContent).not.toContain("Import model");
   });
+  it("keeps the release ID under advanced details", async () => {
+    // Arrange
+    const { fixture } = await setup("viewer");
+    const article = fixture.nativeElement.querySelector("article");
+
+    // Act
+    const details = article.querySelector("details");
+
+    // Assert
+    expect(article.querySelector("h3").textContent.trim()).toBe("iris-v1");
+    expect(details.open).toBeFalse();
+    expect(details.textContent).toContain("r-abcdef");
+  });
+
   it("blocks import when the registry check fails", async () => {
     // Arrange
     const { fixture, service, page } = await setup("member");
