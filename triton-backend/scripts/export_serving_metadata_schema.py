@@ -5,8 +5,10 @@ import json
 import sys
 from pathlib import Path
 
+from pydantic import TypeAdapter
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app.schemas.serving_metadata import DOCUMENT_MODELS  # noqa: E402
+from app.schemas.serving_metadata import DOCUMENT_MODELS, PublishedRelease, ServingRelease  # noqa: E402
 
 
 def main() -> int:
@@ -18,7 +20,10 @@ def main() -> int:
     stale = []
     expected = {f"{kind}.schema.json" for kind in DOCUMENT_MODELS}
     for kind, model in DOCUMENT_MODELS.items():
-        schema = model.model_json_schema(by_alias=True)
+        if model is ServingRelease:
+            schema = TypeAdapter(ServingRelease | PublishedRelease).json_schema(by_alias=True)
+        else:
+            schema = model.model_json_schema(by_alias=True)
         schema["$schema"] = "https://json-schema.org/draft/2020-12/schema"
         schema["$id"] = f"urn:triton-control:serving:v1alpha1:{kind}"
         content = json.dumps(schema, indent=2, sort_keys=True) + "\n"

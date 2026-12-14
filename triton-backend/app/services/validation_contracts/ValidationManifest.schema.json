@@ -335,7 +335,7 @@
       "properties": {
         "name": {
           "maxLength": 128,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
+          "pattern": "^(_[_.-]*)?[A-Za-z0-9][A-Za-z0-9_.-]*$",
           "title": "Name",
           "type": "string"
         },

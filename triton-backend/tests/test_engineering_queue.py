@@ -179,6 +179,20 @@ class EngineeringQueueTests(PreparationFixture, unittest.TestCase):
 
 
 class HandoffOverviewTests(HandoffFixture, unittest.TestCase):
+    def test_revision_picker_lists_only_accessible_handoffs_newest_first(self):
+        # Arrange
+        first = self.submit()
+        second = self.submit(self.request(revision="2", previous_handoff_id=first.id))
+        preparation.create_task(self.session, self.submitter, TaskCreate(title="Other Iris task"))
+
+        # Act
+        rows = engineering_queue.queue(self.session, self.submitter, view="handoffs", search="iris")
+        hidden = engineering_queue.queue(self.session, self.claims(5), view="handoffs")
+
+        # Assert
+        self.assertEqual([row.source.handoff_id for row in rows], [second.id, first.id])
+        self.assertEqual(hidden, [])
+
     def test_flags_legacy_free_text_criteria(self):
         # Arrange
         self.allow_untested_handoffs()

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -13,9 +12,8 @@ from app.core.identity import require_user_entity
 from app.exceptions import BadRequestError, NotFoundError
 from app.repositories import s3_profiles
 from app.schemas import CreateDeploymentRequest
+from app.schemas.model_names import valid_model_name
 from app.services.storage.s3_client import resolve_s3_profile_prefix
-
-_MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*\Z")
 
 
 def validate_deployment_token(request: CreateDeploymentRequest, claims: dict[str, Any]) -> None:
@@ -59,7 +57,7 @@ def resolve_profile_request(
             raise BadRequestError("model_uri must name a model in the selected S3 profile bucket")
         uri_prefix, model_name = "/".join(parts[:-1]), parts[-1]
         if (uri_prefix != prefix or model_name != request.model_name
-                or not _MODEL_NAME.fullmatch(model_name)):
+                or not valid_model_name(model_name)):
             raise BadRequestError("model_uri, repository_prefix and model_name do not match")
 
     endpoint = profile.endpoint.rstrip("/")

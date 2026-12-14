@@ -56,6 +56,7 @@ from app.api.instance_api import router as instance_router
 from app.api.local_bindings_api import router as local_bindings_router
 from app.api.mlflow_api import router as mlflow_router
 from app.api.model_api import router as model_router
+from app.api.model_import_api import router as model_import_router
 from app.api.oidc_api import router as oidc_router
 from app.api.operation_api import router as operation_router
 from app.api.perf_analyzer_api import router as perf_analyzer_router
@@ -264,6 +265,7 @@ async def on_shutdown() -> None:
 
 app.include_router(capabilities_router)
 app.include_router(release_sources_router)
+app.include_router(model_import_router)
 app.include_router(publish_destinations_router)
 app.include_router(oidc_router)
 app.include_router(registry_router)

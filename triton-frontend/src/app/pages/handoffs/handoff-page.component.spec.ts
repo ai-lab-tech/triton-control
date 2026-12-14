@@ -215,6 +215,86 @@ describe("HandoffPageComponent", () => {
     http.expectNone("/api/preparation/handoff-captures");
   });
 
+  it("offers existing handoffs by name without asking for IDs or revision numbers", async () => {
+    // Arrange
+    const fixture = await setup();
+    http.expectOne("/api/s3-profiles").flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const picker = host.querySelector("app-handoff-picker details") as HTMLDetailsElement;
+    http.expectNone((req) => req.url.endsWith("/queue"));
+
+    // Act
+    picker.open = true;
+    picker.dispatchEvent(new Event("toggle"));
+    const request = http.expectOne((req) => req.url.endsWith("/queue"));
+    request.flush([
+      {
+        task: { id: "task-1", title: "Prepare Iris", created_at: receipt.created_at },
+        source: { handoff_id: receipt.id },
+        submitter_name: "Alex",
+      },
+    ]);
+    fixture.detectChanges();
+
+    // Assert
+    expect(request.request.params.get("view")).toBe("handoffs");
+    expect(picker.textContent).toContain("Prepare Iris");
+    expect(picker.textContent).toContain("Alex");
+    expect(picker.querySelector("a")?.getAttribute("href")).toBe(
+      "/preparation/handoffs/new?previous=receipt-1",
+    );
+    expect(host.querySelector('[name="previousHandoff"], [name="revision"]')).toBeNull();
+  });
+
+  it("keeps comparison inputs visible and restores them after engineer review", async () => {
+    // Arrange
+    const fixture = await setup();
+    http
+      .expectOne("/api/s3-profiles")
+      .flush([{ id: 1, name: "Lab", bucket: "models", prefix: "" }]);
+    await fixture.whenStable();
+    const page = fixture.componentInstance;
+    page.title = "Iris";
+    page.sourcePath = "iris.onnx";
+    page.profileId = 1;
+    page.datasetPath = "inputs.json";
+    page.baselinePath = "answers.json";
+    page.criteria = "accuracy >= 0.95";
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const host = fixture.nativeElement as HTMLElement;
+    const methods = host.querySelectorAll<HTMLInputElement>('[name="reviewMethod"]');
+    const baseline = host.querySelector<HTMLInputElement>('[name="baseline"]')!;
+    const criteria = host.querySelector<HTMLTextAreaElement>('[name="criteria"]')!;
+
+    // Act
+    methods[1].click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const excluded =
+      baseline.disabled && criteria.disabled && host.contains(baseline) && host.contains(criteria);
+    const pending = page.submit();
+    const request = http.expectOne("/api/preparation/handoff-captures");
+    request.flush({}, { status: 400, statusText: "Invalid fixture" });
+    await pending;
+    fixture.detectChanges();
+    methods[0].click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    // Assert
+    expect(excluded).toBeTrue();
+    expect(request.request.body.baseline).toBeNull();
+    expect(request.request.body.acceptance_criteria).toBe("human-review == 1");
+    expect(request.request.body.dataset.path).toBe("inputs.json");
+    expect(baseline.disabled).toBeFalse();
+    expect(criteria.disabled).toBeFalse();
+    expect(baseline.value).toBe("answers.json");
+    expect(criteria.value).toBe("accuracy >= 0.95");
+  });
+
   it("prefills an incomplete handoff and submits the missing data as a new revision", async () => {
     // Arrange
     const fixture = await setup(null, "member", true, receipt.id);
@@ -543,14 +623,13 @@ describe("HandoffPageComponent", () => {
     page.title = "Iris";
     page.profileId = 1;
     page.sourcePath = "iris.onnx";
-    page.previousHandoffId = "previous-receipt";
     const navigate = spyOn(TestBed.inject(Router), "navigate").and.resolveTo(true);
     let pending = page.submit();
     const first = http.expectOne("/api/preparation/handoff-captures");
     const identity = first.request.body.origin;
     const key = first.request.headers.get("Idempotency-Key");
     expect(first.request.body.dataset).toBeNull();
-    expect(first.request.body.previous_handoff_id).toBe("previous-receipt");
+    expect(first.request.body.previous_handoff_id).toBeNull();
     first.flush({ detail: "Please retry" }, { status: 503, statusText: "Unavailable" });
     await pending;
     expect(page.busy()).toBeFalse();
@@ -559,7 +638,7 @@ describe("HandoffPageComponent", () => {
     expect(retry.request.body.origin).toEqual(identity);
     expect(retry.request.headers.get("Idempotency-Key")).toBe(key);
     expect(retry.request.body.revision).toBe("1");
-    expect(retry.request.body.previous_handoff_id).toBe("previous-receipt");
+    expect(retry.request.body.previous_handoff_id).toBeNull();
     retry.flush({
       id: "capture-1",
       state: "succeeded",
@@ -590,7 +669,7 @@ describe("HandoffPageComponent", () => {
     // Assert
     expect(page.original()).toBeNull();
     expect(page.revision).toBe("1");
-    expect(page.previousHandoffId).toBe("");
+    expect(page.originalId).toBe("");
     expect(page.title).toBe("");
   });
 

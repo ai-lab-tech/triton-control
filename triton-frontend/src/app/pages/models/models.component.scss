@@ -1,0 +1,86 @@
+:host {
+  display: block;
+  max-width: 980px;
+  margin: auto;
+  padding: clamp(12px, 3vw, 36px);
+  overflow-wrap: anywhere;
+}
+header,
+.row {
+  display: flex;
+  gap: 12px;
+  align-items: end;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+header {
+  justify-content: space-between;
+  align-items: center;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0 0 12px;
+}
+article,
+fieldset,
+section {
+  border: 1px solid var(--mat-sys-outline-variant, #aaa);
+  border-radius: 14px;
+  padding: 20px;
+  margin: 0 0 20px;
+  min-width: 0;
+}
+section {
+  background: var(--mat-sys-surface-container-low);
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 16px;
+}
+label {
+  display: block;
+  flex: 1 1 270px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 500;
+}
+input:not([type="checkbox"]),
+select,
+textarea {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  box-sizing: border-box;
+  font: inherit;
+  padding: 12px;
+  border: 1px solid var(--mat-sys-outline, #999);
+  border-radius: 7px;
+  background: var(--mat-sys-surface, white);
+  color: inherit;
+}
+fieldset > label,
+details,
+section .row {
+  margin: 18px 0;
+}
+summary {
+  cursor: pointer;
+}
+dl {
+  display: grid;
+  grid-template-columns: minmax(80px, 22%) 1fr;
+  gap: 10px;
+  font-size: 14px;
+}
+dd {
+  margin: 0;
+}
+dt {
+  font-weight: 600;
+}
+.problem {
+  color: var(--mat-sys-error, #b42318);
+}

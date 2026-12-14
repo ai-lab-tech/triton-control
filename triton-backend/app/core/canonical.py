@@ -1,18 +1,8 @@
-"""Version-one canonical artifact identities, independent of database/services."""
+"""Version-one inventory identities and shared canonical JSON helpers."""
 
-import hashlib
-import json
-from typing import Any
-
+from app.schemas.canonical import canonical_bytes as canonical_bytes
+from app.schemas.canonical import digest as digest
 from app.schemas.lineage import InventoryV1
-
-
-def canonical_bytes(value: Any) -> bytes:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
-
-
-def digest(value: Any) -> str:
-    return "sha256:" + hashlib.sha256(canonical_bytes(value)).hexdigest()
 
 
 def inventory_digest(inventory: InventoryV1) -> str:

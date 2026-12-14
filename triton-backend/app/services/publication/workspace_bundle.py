@@ -1,6 +1,7 @@
 """Freeze the selected task records into the same inputs used by the offline publisher."""
 
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -108,13 +109,24 @@ def freeze(
                         image, plan, repository, models, resources, validation)
 
 
+def release_name(models: list[dict[str, Any]]) -> str:
+    """Label the primary startup model while retaining its full version suffix."""
+    model = models[0]
+    base = re.sub("[^a-z0-9]+", "-", model["name"].lower()).strip("-") or "model"
+    versions = model["versions"]
+    suffix = "-v" + versions[0] if len(versions) == 1 else "-multi-version"
+    if len(models) > 1:
+        suffix += "-bundle"
+    return base[:63 - len(suffix)].rstrip("-") + suffix
+
+
 def write_bundle(
     root: Path, task: UUID, identity: str, destination: str, config: Destination, candidate: ServingCandidateV1,
     inventories: list[Any], image: str, plan: MaterializationPlan, repository: dict[str, Any],
     models: list[dict[str, Any]], resources: dict[str, Any], validation: dict[str, Any],
 ) -> str:
-    fingerprint = digest([str(task), identity, destination])[7:]
-    name = "task-" + task.hex
+    name = release_name(models)
+    fingerprint = digest([str(task), identity, destination, name])[7:]
     version = "r-" + fingerprint[:40]
     origin = candidate.origin.model_dump(mode="json")
     ancestry = {
@@ -124,6 +136,9 @@ def write_bundle(
         "candidate_digest": digest(candidate.model_dump(mode="json")),
         "runtime_image": image,
     }
+
+    if origin["installation_id"] != f"workspace-{task}":
+        ancestry["task_id"] = str(task)
 
     def write(filename: str, data: Any) -> bytes:
         raw = canonical_bytes(data)
@@ -160,7 +175,7 @@ def write_bundle(
         {
             "apiVersion": API_VERSION,
             "kind": "ServingTarget",
-            "metadata": {"name": config.target_name or name},
+            "metadata": {"name": config.target_name or "task-" + task.hex},
             "spec": {
                 "release": {"uri": "release.json", "digest": load_metadata(release).digest},
                 "replicas": 1,

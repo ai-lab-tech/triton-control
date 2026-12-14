@@ -39,6 +39,7 @@ import {
 } from "./handoffs-api.service";
 import { TaskWorkspaceOptionsComponent } from "./task-workspace-options.component";
 
+import { HandoffPickerComponent } from "./handoff-picker.component";
 import { HandoffSourceCheck } from "./handoff-source-check.service";
 
 @Component({
@@ -59,6 +60,7 @@ import { HandoffSourceCheck } from "./handoff-source-check.service";
     MatInputModule,
     MatSelectModule,
     TaskWorkspaceOptionsComponent,
+    HandoffPickerComponent,
   ],
   templateUrl: "./handoff-page.component.html",
   styleUrl: "./handoff-page.component.scss",
@@ -137,7 +139,6 @@ export class HandoffPageComponent {
   sourcePath = "";
   sourceKind: "s3" | "s3_repository" = "s3";
   revision = "1";
-  previousHandoffId = "";
   datasetPath = "";
   datasetProfileId: number | null = null;
   baselinePath = "";
@@ -171,7 +172,7 @@ export class HandoffPageComponent {
           this.original.set(null);
           this.title = this.sourcePath = this.datasetPath = this.baselinePath = "";
           this.engineerReview = false;
-          this.expectedBehavior = this.criteria = this.previousHandoffId = "";
+          this.expectedBehavior = this.criteria = "";
           this.profileId = this.datasetProfileId = this.baselineProfileId = null;
           this.sourceKind = "s3";
           this.checkSource();
@@ -471,7 +472,7 @@ export class HandoffPageComponent {
     ++this.captureGeneration;
     clearTimeout(this.captureTimer);
     this.submissionId = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
-    if (this.servingInstance) this.revision = `revision-${this.submissionId}`;
+    if (this.servingInstance || this.originalId) this.revision = `revision-${this.submissionId}`;
     this.capture.set(null);
     this.error.set("");
     this.checkSource();
@@ -482,6 +483,7 @@ export class HandoffPageComponent {
       this.sourceBlocked ||
       !this.canSubmit() ||
       (this.originalId && !this.original()) ||
+      (this.editingEvaluation && this.missingTests) ||
       this.capture() !== null ||
       (this.instanceId && !this.originalId && !this.readyVersions.includes(this.selectedVersion)) ||
       this.profileId === null ||
@@ -510,7 +512,7 @@ export class HandoffPageComponent {
                 ? `instance:${this.servingInstance.id}:${source.kind === "s3_repository" ? source.model?.name : ""}`
                 : `s3-profile:${profileId}:${bytesToHex(sha256(new TextEncoder().encode(path)))}`,
             },
-      previous_handoff_id: original?.id ?? (this.previousHandoffId.trim() || null),
+      previous_handoff_id: original?.id ?? null,
       revision: this.revision.trim(),
       title: this.title.trim(),
       source,

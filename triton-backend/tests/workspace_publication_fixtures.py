@@ -480,7 +480,7 @@ class PublicationFixtures:
         )
 
     def upload_selection(self, case):
-        payload = case.selection.model_dump(mode="json")
+        payload = case.selection.model_dump(mode="json", by_alias=True)
         prepared = case.http.post(case.url, json=payload)
         prepared.raise_for_status()
         for upload in prepared.json()["uploads"]:

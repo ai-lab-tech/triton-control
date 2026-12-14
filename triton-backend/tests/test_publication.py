@@ -17,7 +17,7 @@ from botocore.exceptions import ClientError
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from app.core.canonical import canonical_bytes
-from app.exceptions import AppError
+from app.exceptions import AppError, BadRequestError
 from app.schemas.materialization import MaterializationPlan, StorageBinding
 from app.schemas.publication import PublicationReceipt
 from app.schemas.validation import EvidenceEnvelope, ValidationManifest, ValidationReport
@@ -26,10 +26,10 @@ from app.services.materialization.kubernetes import manifests
 from app.services.materialization.normalization import MaterializationError
 from app.services.materialization.s3 import VersionedS3
 from app.services.publication.cli import main
-from app.services.publication.errors import publication_errors
+from app.services.publication.errors import PublicationError, publication_errors
 from app.services.publication.models import _upload, model_prefix, promote_models
 from app.services.publication.service import publish
-from app.services.publication.storage import S3Store, checksum, run_git
+from app.services.publication.storage import GitStore, S3Store, checksum, run_git
 from app.services.serving_metadata import load_metadata
 from app.services.validation import artifact_subjects, document_digest
 from tests.materialization_fixtures import IMAGE, LIMITS, policy
@@ -46,6 +46,23 @@ class ReceiptSchemaTest(unittest.TestCase):
 
 
 class PublicationErrorsTest(unittest.TestCase):
+    def test_git_rejects_changed_or_unreadable_release_without_overwriting_it(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        store = GitStore(root)
+        key = "release-toy.r1.json"
+        release = data("release")
+        proposed = canonical_bytes(release)
+        release["metadata"]["release"] = "r2"
+
+        for current in (canonical_bytes(release), b"invalid"):
+            with self.subTest(current=current[:20]):
+                (root / key).write_bytes(current)
+
+                with self.assertRaisesRegex(PublicationError, "Publication conflict"):
+                    store.write(key, proposed)
+
+                self.assertEqual(store.read(key), current)
+
     def test_missing_git_reaches_the_publisher(self):
         with patch("shutil.which", return_value=None), self.assertRaisesRegex(AppError, "backend image is missing Git"):
             with publication_errors():
@@ -202,12 +219,47 @@ class PublicationTest(unittest.TestCase):
         self.assertEqual(publish_direct(), pointer)
         self.assertEqual(self.client.head_object(Bucket=self.destination, Key=key)["VersionId"], legacy["VersionId"])
 
+    def test_workspace_rejects_missing_external_task_before_transfer(self):
+        with patch("app.services.publication.service.promote_models") as transfer:
+            with self.assertRaises(BadRequestError) as error, publication_errors():
+                publish(self.root, self.store, self.client, self.destination, "published", LIMITS, None,
+                        embed_lineage=True)
+
+        self.assertIn("valid task ID", error.exception.detail)
+        transfer.assert_not_called()
+        self.assertIsNone(self.store.read("target-toy-production.json"))
+
+    def test_workspace_retry_preserves_compact_release_and_restores_referenced_lineage(self):
+        release = json.loads((self.root / "release.json").read_bytes())
+        lineage = release["spec"].pop("lineage")
+        lineage.update(task_id=str(uuid4()), replaces_release=None)
+        lineage["origin"]["record_id"] = release["metadata"]["release"]
+        self.write("lineage", lineage)
+        record = canonical_bytes(lineage)
+        release["spec"]["lineageManifest"]["digest"] = checksum(record)
+        self.write("release", release)
+        self.point_target()
+        pointer = self.run_publish()
+        key = "metadata/release-toy.r1.json"
+        stored = load_metadata(self.get(key)).document.model_dump(mode="json", by_alias=True, exclude_none=True)
+        del stored["spec"]["repository"]["preparedInventoryDigest"]
+        previous = self.client.put_object(Bucket=self.destination, Key=key, Body=canonical_bytes(stored))
+        artifact = "metadata/" + stored["spec"]["lineageManifest"]["uri"]
+        self.client.delete_object(Bucket=self.destination, Key=artifact)
+
+        result = publish(self.root, self.store, self.client, self.destination, "published", LIMITS, None,
+                         embed_lineage=True)
+
+        self.assertEqual(result, pointer)
+        self.assertEqual(self.client.head_object(Bucket=self.destination, Key=key)["VersionId"], previous["VersionId"])
+        self.assertEqual(self.get(artifact), record)
+
     def test_retry_resumes_an_immutable_inline_lineage_release_from_a_compact_bundle(self):
         self.run_publish()
         key = "release-toy.r1.json"
         identity_key = "identity-" + key
         original = json.loads((self.root / "release.json").read_bytes())
-        legacy = json.loads(self.get("metadata/" + key))
+        legacy = json.loads(load_metadata(self.get("metadata/" + key)).canonical)
         legacy["spec"]["lineage"] = original["spec"]["lineage"]
         legacy["spec"]["repository"]["preparedInventoryDigest"] = original["spec"]["repository"]["inventoryDigest"]
         legacy_raw = canonical_bytes(load_metadata(canonical_bytes(legacy)).document.model_dump(

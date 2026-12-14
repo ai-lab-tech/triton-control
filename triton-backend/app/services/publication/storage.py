@@ -12,7 +12,7 @@ from botocore.exceptions import ClientError
 
 from app.exceptions import ServiceUnavailableError
 from app.services.publication.errors import PublicationError
-from app.services.serving_metadata import load_metadata
+from app.services.serving_metadata import MetadataError, load_metadata
 
 
 def run_git(*args: str, cwd: Path | None = None, environment: dict[str, str] | None = None) -> bytes:
@@ -53,9 +53,13 @@ class MetadataStore(ABC):
 def _requires_write(key: str, current: bytes | None, data: bytes, previous: str | None) -> bool:
     if current == data:
         return False
-    # Older publishers stored the expanded canonical form of the same release.
-    if current is not None and key.startswith("release-") and current == load_metadata(data).canonical:
-        return False
+    # Preserve the original bytes and object version on equivalent release retries.
+    if current is not None and key.startswith("release-"):
+        try:
+            if load_metadata(current).digest == load_metadata(data).digest:
+                return False
+        except MetadataError as exc:
+            raise PublicationError(f"Publication conflict at {key}") from exc
     if current is None:
         if previous is None:
             return True

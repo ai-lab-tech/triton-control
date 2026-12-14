@@ -2,6 +2,7 @@
 
 from typing import Annotated, Literal
 from unicodedata import normalize
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from typing_extensions import Self
@@ -98,6 +99,8 @@ class ServingCandidateV1(Contract):
 
 class ReleaseLineageV1(Contract):
     schema_version: Literal[1] = 1
+    # Only needed when the candidate's installation does not encode the publishing task.
+    task_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     origin: Origin
     candidate: Origin
     candidate_digest: Digest
