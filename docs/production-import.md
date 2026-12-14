@@ -11,14 +11,38 @@ Members can add profiles to targets they can access. Other members of that targe
 
 ## How are the IDs calculated?
 
-For `smollm-v1`, changing only the Triton image keeps the model files checksum but changes the release ID and lineage checksum.
+### 1. Model files — What files belong to the model?
 
-| JSON field | How Triton Control generates it |
-| --- | --- |
-| `spec.repository.uri` | Uses the model files checksum as the last S3 folder name. Each file contributes its relative path, byte count and SHA-256 checksum. |
-| `candidate_digest` in the lineage file | Hashes the complete candidate record, including the model files checksum, origin and preparation steps. |
-| `advanced.releaseId` | Hashes the task ID, selection, destination revision and `metadata.name`, in that order. Keeps the first 40 hexadecimal digits and adds `r-` in front. |
-| `advanced.lineageFileChecksum` | Hashes the exact bytes of the lineage file, which includes the release ID, candidate reference, candidate digest, Triton image and previous release reference. |
+- Model weights.
+- `config.pbtxt`.
+- Other files the model needs.
+
+The **model files checksum** combines each file’s path, size and checksum. It determines the last S3 folder name in `spec.repository.uri`.
+
+### 2. Candidate — Where does the model come from?
+
+- Model files checksum.
+- Original model source.
+- Preparation and conversion history.
+
+`candidate_digest` is the checksum of this complete record.
+
+### 3. Release — What should run?
+
+- Candidate and Triton runtime image, or a successful validation run.
+- Selected CPU, memory and GPU settings.
+- Task, publication destination and release name.
+
+`advanced.releaseId` identifies this publication.
+
+### 4. Lineage — How was this release created?
+
+- Release ID.
+- Candidate reference and checksum.
+- Runtime image.
+- Previous release reference, if available.
+
+`advanced.lineageFileChecksum` is the checksum of this history file.
 
 <details>
 <summary>Exact calculation in Python</summary>
