@@ -233,7 +233,9 @@ class RepositoryTests(HandoffFixture, unittest.TestCase):
         self.assertEqual((root / "verified/source/iris/1/model.onnx").read_bytes(), b"model bytes")
         self.assertEqual((root / "verified/source/iris/1/helpers/__init__.py").read_bytes(), b"")
         self.assertEqual(len(document["files"]), 6)
-        self.assertFalse((root / "verified/source/iris/config.pbtxt").stat().st_mode & 0o222)
+        # The editor mount enforces read-only access. cp -r preserves owner write on the copy.
+        self.assertEqual((root / "verified/source/iris/config.pbtxt").stat().st_mode & 0o777, 0o644)
+        self.assertEqual((root / "verified/task.json").stat().st_mode & 0o777, 0o444)
 
     def test_unversioned_file_rejects_entire_submission(self):
         # Arrange

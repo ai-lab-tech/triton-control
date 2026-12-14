@@ -49,7 +49,8 @@ def stage(root: Path, document: dict[str, Any], fetch: Callable[[int], ContextMa
                     output.write(chunk)
             if measured != entry["size"] or "sha256:" + checksum.hexdigest() != entry["digest"]:
                 raise ValueError("Input hash mismatch")
-            destination.chmod(0o444)
+            # The editor mount is read-only. Keep owner write permission for cp -r copies.
+            destination.chmod(0o644)
         (pending / "task.json").write_text(json.dumps(document, sort_keys=True))
         (pending / "task.json").chmod(0o444)
         # Only this init container mounts inputs writable; editor has a read-only mount.

@@ -13,6 +13,9 @@ def inventory(root: Path) -> dict[str, str]:
     def walk(directory: Path) -> None:
         for entry in directory.iterdir():
             mode = entry.lstat().st_mode
+            # Skip only the generated top-level shortcut, without following it.
+            if stat.S_ISLNK(mode) and entry == root / "inputs" and os.readlink(entry) == "/inputs/verified":
+                continue
             if stat.S_ISDIR(mode):
                 walk(entry)
             elif stat.S_ISREG(mode):

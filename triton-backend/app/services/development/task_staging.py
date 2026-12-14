@@ -13,6 +13,25 @@ def configmap_name(name: str) -> str:
     return name[:50].rstrip("-") + "-task-inputs"
 
 
+def workspace_setup_command(home: Path = Path("/workspace"), verified: Path = Path("/inputs/verified")) -> str:
+    """Prepare the persistent workspace before starting the editor."""
+    conversion = home / "conversion"
+    settings = home / ".triton-control"
+    shortcut = shlex.quote(str(home / "inputs"))
+    # Explorer always uses the verified mount, even when the user owns ~/inputs.
+    folders = json.dumps({"folders": [
+        {"path": str(conversion), "name": "Conversion (writable)"},
+        {"path": str(verified), "name": "Verified inputs (read-only)"},
+    ]})
+    descriptor = shlex.quote(str(settings / "workspace.code-workspace"))
+    return (
+        f"mkdir -p {shlex.quote(str(conversion))} {shlex.quote(str(settings))}; "
+        f"if [ ! -e {shortcut} ] && [ ! -L {shortcut} ]; then "
+        f"ln -sT {shlex.quote(str(verified))} {shortcut}; fi; "
+        f"printf '%s' {shlex.quote(folders)} > {descriptor}; "
+    )
+
+
 def configure(manifests: list[dict[str, Any]], document: dict[str, Any], namespace: str,
               name: str, secret_name: str) -> None:
     statefulset = next(item for item in manifests if item["kind"] == "StatefulSet")
@@ -35,16 +54,7 @@ def configure(manifests: list[dict[str, Any]], document: dict[str, Any], namespa
     container["volumeMounts"].append({"name": "task-inputs", "mountPath": "/inputs", "readOnly": True})
     # Even an image running as root must not remount the immutable input volume.
     container["securityContext"] = {"allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"]}}
-    folders = json.dumps({"folders": [
-        # Editor extensions use the first folder as their default output root.
-        {"path": "/workspace/conversion", "name": "Conversion (writable)"},
-        {"path": "/inputs/verified", "name": "Verified inputs (read-only)"},
-    ]})
-    container["args"][0] = (
-        "mkdir -p /workspace/conversion /workspace/.triton-control; "
-        + "printf '%s' " + shlex.quote(folders) + " > /workspace/.triton-control/workspace.code-workspace; "
-        + container["args"][0]
-    )
+    container["args"][0] = workspace_setup_command() + container["args"][0]
     spec["automountServiceAccountToken"] = False
     # Account for exact staged bytes plus filesystem overhead, rather than a fixed 4 GiB volume.
     storage_bytes = sum(item["size"] for item in document["files"]) + 1024**3
