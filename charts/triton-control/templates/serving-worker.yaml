@@ -75,12 +75,31 @@ spec:
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      {{- with .Values.app.rolloutConfigMap }}
+      volumes:
+        - name: enrolled-targets
+          configMap:
+            name: {{ . | quote }}
+            items:
+              - key: targets.json
+                path: targets.json
+      {{- end }}
       containers:
         - name: executor
           image: "{{ .Values.app.image.repository }}:{{ .Values.app.image.tag }}"
           imagePullPolicy: {{ .Values.app.image.pullPolicy }}
           command: ["python", "-m", "app.services.serving.worker"]
+          {{- if .Values.app.rolloutConfigMap }}
+          volumeMounts:
+            - name: enrolled-targets
+              mountPath: /etc/triton-control/rollout
+              readOnly: true
+          {{- end }}
           env:
+            {{- if .Values.app.rolloutConfigMap }}
+            - name: TRITON_ROLLOUT_TARGETS_FILE
+              value: /etc/triton-control/rollout/targets.json
+            {{- end }}
             - name: TRITON_CONTROL_MODE
               value: production
             - name: TRITON_SERVING_NAMESPACE

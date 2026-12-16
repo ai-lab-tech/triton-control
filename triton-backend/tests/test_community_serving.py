@@ -19,6 +19,7 @@ from app.schemas.community_serving import ServeRelease
 from app.services.import_bindings import resolve
 from app.services.serving import admission, executor, render, worker
 from tests import test_model_import
+from tests.materialization_fixtures import serving_release
 
 FIRST = "sha256:" + "1" * 64
 SECOND = "sha256:" + "2" * 64
@@ -28,13 +29,24 @@ DATABASE = os.getenv("PREPARATION_TEST_DATABASE_URL", "")
 
 
 def release(digest, repository="registry.example.org/team/iris"):
-    spec = {"repositoryAccess": "direct-s3", "image": repository + "@" + digest, "resourcesPerReplica": {"gpuCount": 0}}
+    document = serving_release().model_dump(mode="json", by_alias=True)
+    spec = document["spec"]
+    spec.pop("lineage", None)
+    spec.update(repositoryAccess="direct-s3", image=repository + "@" + digest,
+                validation={"status": "not_tested"}, security=None,
+                repository={"uri": "s3://models/repository", "inventoryDigest": digest})
     return CatalogReleaseEntity(
         target="production",
         digest=digest,
         actor_id=1,
         snapshot={
-            "release": {"spec": spec},
+            "release": document,
+            "link": "s3://models/release.json",
+            "commit": None,
+            "object": {"content_hash": digest, "path": "release.json", "version_id": None},
+            "endpoint": "https://s3.example.org",
+            "storage_endpoint": "https://s3.example.org",
+            "versions": {},
             "validation": "passed",
             "digest": digest,
             "target": "production",
@@ -138,6 +150,14 @@ class CommunityTests(unittest.TestCase):
 
                 # Assert
                 self.assertEqual(result.status_code, 403)
+
+    def test_review_target_cannot_be_started_or_aliased(self):
+        with patch.dict(os.environ, TRITON_ROLLOUT_TARGETS_FILE="targets.json"), patch(
+            "app.services.serving.admission.Path.read_text", return_value='{"production": {}}'
+        ):
+            self.assertEqual(self.submit().status_code, 403)
+            response = self.api.post("/api/models/targets", json={**CREATE, "name": "alias"})
+            self.assertEqual(response.status_code, 403)
 
     def test_reserved_catalog_cannot_be_aliased(self):
         # Arrange

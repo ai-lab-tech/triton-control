@@ -5,14 +5,15 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from pydantic import SecretStr
-from sqlmodel import Session, col, select
+from sqlmodel import Session
 
 from app.core import installation_policy
 from app.core.crypto import decrypt_secret, encrypt_secret
 from app.core.identity import require_user_entity
 from app.core.tls import create_default_context_with_extra_ca
-from app.db.entities import CatalogReleaseEntity, ImportBindingEntity, LocalBindingPolicyEntity
+from app.db.entities import ImportBindingEntity
 from app.exceptions import BadRequestError, ConflictError, ForbiddenError
+from app.repositories import model_import as repository
 from app.repositories.release_sources import lock_registry
 from app.schemas.local_bindings import BindingPolicy
 from app.schemas.model_import import ImportBinding
@@ -33,20 +34,17 @@ def actor(session: Session, claims: Claims) -> tuple[int, str]:
 
 
 def policy_for(session: Session) -> BindingPolicy:
-    policy = session.get(LocalBindingPolicyEntity, 1, populate_existing=True)
+    policy = repository.policy(session)
     return BindingPolicy.model_validate(policy.payload) if policy else BindingPolicy()
 
 
 def _granted_targets(session: Session, uid: int, target: str | None = None) -> set[str]:
     """Only an administrator's shared grant can establish access to a target."""
     policy = policy_for(session)
-    query = select(ImportBindingEntity.target, ImportBindingEntity.scope)
-    if target is not None:
-        query = query.where(ImportBindingEntity.target == target)
     return {
-        name for name, scope in session.exec(query)
-        if uid in scope["users"]
-        and (name not in policy.targets or uid in policy.targets[name].user_ids)
+        row.target for row in repository.bindings(session, target)
+        if uid in row.scope["users"]
+        and (row.target not in policy.targets or uid in policy.targets[row.target].user_ids)
     }
 
 
@@ -62,10 +60,7 @@ def profiles(session: Session, claims: Claims, target: str | None = None) -> lis
     if role == "viewer":
         return []
     targets = _granted_targets(session, uid, target) if role != "admin" else set()
-    query = select(ImportBindingEntity).execution_options(populate_existing=True)
-    if target is not None:
-        query = query.where(ImportBindingEntity.target == target)
-    return [row for row in session.exec(query) if _permitted(row, uid, role, targets)]
+    return [row for row in repository.bindings(session, target) if _permitted(row, uid, role, targets)]
 
 
 def catalog(session: Session, claims: Claims) -> dict[str, Any]:
@@ -79,10 +74,8 @@ def catalog(session: Session, claims: Claims) -> dict[str, Any]:
             if not editable:
                 scope.pop("ca")
         bindings.append({**scope, "revision": row.revision, "editable": editable})
-    query = select(CatalogReleaseEntity).order_by(col(CatalogReleaseEntity.imported_at).desc())
-    if role != "admin":
-        query = query.where(col(CatalogReleaseEntity.target).in_(_granted_targets(session, uid)))
-    entries = [r.snapshot for r in session.exec(query)]
+    targets = None if role == "admin" else _granted_targets(session, uid)
+    entries = [r.snapshot for r in repository.releases(session, targets)]
     return {"role": role, "bindings": bindings if role != "viewer" else [], "entries": entries}
 
 
@@ -93,16 +86,16 @@ def save(session: Session, claims: Claims, data: ImportBinding) -> dict[str, int
         role != "member" or data.users or data.target not in _granted_targets(session, uid, data.target)
     ):
         raise ForbiddenError("Only administrators can grant access or create a new target")
-    row = session.get(ImportBindingEntity, (data.target, data.name), populate_existing=True)
+    row = repository.binding(session, data.target, data.name)
     if row and role != "admin" and row.scope.get("owner") != uid:
         raise ForbiddenError("Only the profile owner can edit this connection")
     if data.ca:
         try:
             if "PRIVATE KEY" in data.ca:
                 raise ValueError
-            create_default_context_with_extra_ca(data.ca, "S3")
+            create_default_context_with_extra_ca(data.ca, data.provider)
         except (ValueError, RuntimeError):
-            raise BadRequestError("Supply only the S3 CA certificate chain in PEM format.") from None
+            raise BadRequestError("Supply only the CA certificate chain in PEM format.") from None
     if (row.revision if row else 0) != data.revision:
         raise ConflictError("Connection changed. Reload before editing.")
     scope = data.model_dump(exclude={"username", "password", "revision"})
@@ -124,14 +117,13 @@ def save(session: Session, claims: Claims, data: ImportBinding) -> dict[str, int
             raise BadRequestError("Configure production secret encryption before saving") from None
     row.scope = scope
     row.revision = data.revision + 1
-    session.add(row)
-    session.commit()
+    repository.save(session, row)
     return {"revision": data.revision + 1}
 
 
 def authorize(session: Session, claims: Claims, target: str, name: str) -> ImportBindingEntity:
     uid, role = actor(session, claims)
-    row = session.get(ImportBindingEntity, (target, name), populate_existing=True)
+    row = repository.binding(session, target, name)
     targets = _granted_targets(session, uid, target) if role == "member" else set()
     if role == "viewer" or not row or not _permitted(row, uid, role, targets):
         raise ForbiddenError("No import grant for this target and connection")

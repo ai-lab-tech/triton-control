@@ -125,8 +125,11 @@ objects or explicitly selected versions remain distinct even with the same label
 Source origin is distinct from the measured source snapshot identity. Credentials
 are never identities.
 For revised inputs, supply `previous_handoff_id` referencing the prior receipt.
-The service checks current access to that receipt and requires a different revision
-within the same origin installation. The immutable request retains the link;
+The service checks access to the prior receipt and requires the same origin
+installation. Use a new revision unless the two MLflow handoffs identify
+different logged models. An exact MLflow predecessor can also link a unique
+prior handoff automatically. See [breaking API changes](production-import.md#update-an-existing-endpoint)
+for the publication and approval steps. The immutable request retains the link;
 retries with a different predecessor conflict. The UI offers **Add missing information**
 on incomplete handoffs and **New revision** on complete ones. Both actions prefill the
 form, generate a revision ID and link to the previous receipt. Existing receipts

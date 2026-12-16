@@ -121,6 +121,14 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
                         Submitted by {{ entry.submitter_name }} ·
                         {{ entry.task.created_at | date: "mediumDate" }}
                       </small>
+                      @if (entry.source.previous_handoff_id; as previous) {
+                        <small class="task-meta">
+                          @if (entry.source.breaking_api_change) {
+                            Breaking API change ·
+                          }
+                          <a [routerLink]="['/preparation/handoffs', previous]">Previous handoff</a>
+                        </small>
+                      }
                       @if (entry.source.models.length) {
                         <div class="model-tags">
                           @for (model of entry.source.models; track model) {

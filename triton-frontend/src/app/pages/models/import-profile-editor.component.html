@@ -57,6 +57,9 @@
       <label>Private CA certificate (PEM)<textarea [(ngModel)]="d.ca"></textarea></label>
     </details>
   }
+  @if (d.provider === "registry") {
+    <label>Private registry CA certificate (PEM)<textarea [(ngModel)]="d.ca"></textarea></label>
+  }
   @if (admin()) {
     <details (toggle)="$any($event.target).open && loadPeople()">
       <summary>Manage access</summary>

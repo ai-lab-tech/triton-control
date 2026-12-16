@@ -11,6 +11,10 @@
 
 **Release metadata goes to S3 or Git**, as configured in the destination. Triton loads the selected models from S3. The pod becomes ready when the released model versions are ready.
 
+For a breaking API change, link the previous handoff and select **Breaking API change**.
+Keep the same publish destination. Follow [Update an existing endpoint](production-import.md#update-an-existing-endpoint)
+to import, approve and roll back a release.
+
 ## Add a publish destination (admin)
 
 1. In **S3 Profiles**, create a **Publication only** profile for the production model bucket.

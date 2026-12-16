@@ -171,8 +171,15 @@
       @if (entry.release.spec.repositoryAccess === "direct-s3") {
         <p>Release · {{ entry.release.metadata.release }}</p>
       }
+      @if (catalog.live[entry.target]; as live) {
+        @if (live.digest === entry.digest) {
+          <strong role="status">{{
+            live.status === "ready" ? "Live" : "Deployment · " + live.status
+          }}</strong>
+        }
+      }
       <ng-container [ngTemplateOutlet]="summary" [ngTemplateOutletContext]="{ $implicit: entry }" />
-      @if (catalog.role === "member" || catalog.role === "admin") {
+      @if (!requiresReview(entry) && (catalog.role === "member" || catalog.role === "admin")) {
         @if (entry.release.spec.repositoryAccess !== "direct-s3") {
           <p>Republish this model with direct S3 access to start serving.</p>
         } @else if (!entry.release.spec.resourcesPerReplica) {
@@ -188,6 +195,72 @@
           />
         } @else {
           <button mat-stroked-button (click)="serving = entry">{{ servingLabel(entry) }}</button>
+        }
+      }
+      @if (requiresReview(entry) && catalog.role === "admin") {
+        <button mat-stroked-button [disabled]="busy()" (click)="reviewRelease(entry)">
+          Review deployment
+        </button>
+        @if (review; as change) {
+          @if (change.target === entry.target && change.next === entry.digest) {
+            <section>
+              <h3>
+                {{ change.action === "rollback" ? "Roll back" : "Update" }}
+                {{ change.namespace }}/{{ change.deployment }}
+              </h3>
+              <p>
+                Keep this endpoint and replace {{ change.current_name }} with
+                {{ entry.release.metadata.name }}.
+              </p>
+              <table>
+                <caption>
+                  Release comparison
+                </caption>
+                <thead>
+                  <tr>
+                    <th>Setting</th>
+                    <th>Current</th>
+                    <th>Proposed</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (row of differences(change, entry); track row.field) {
+                    <tr [class.changed]="row.changed">
+                      <th scope="row">{{ row.field }}</th>
+                      <td>{{ row.before }}</td>
+                      <td>{{ row.after }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+              @if (change.path?.length > 1) {
+                <p>
+                  This change crosses {{ change.path.length }} releases. Review the intermediate API
+                  changes.
+                </p>
+              }
+              <dl>
+                <dt>Current digest</dt>
+                <dd>{{ change.current }}</dd>
+                <dt>Proposed digest</dt>
+                <dd>{{ change.next }}</dd>
+              </dl>
+              @if (change.breaking) {
+                <label class="problem"
+                  ><input type="checkbox" [(ngModel)]="acknowledge" /> I accept this breaking API
+                  change. Existing clients may fail.</label
+                >
+              }
+              <button
+                mat-flat-button
+                [disabled]="busy() || (change.breaking && !acknowledge)"
+                (click)="approve(change)"
+              >
+                {{ change.action === "rollback" ? "Approve rollback" : "Approve update" }}
+              </button>
+              <button mat-button (click)="review = undefined">Cancel</button>
+            </section>
+          }
         }
       }
     </article>

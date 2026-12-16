@@ -7,17 +7,13 @@ import re
 import socket
 from typing import Literal
 from urllib.parse import urlsplit
-from urllib.request import parse_http_list, parse_keqv_list
 
 import httpx
 
+from app.services.oci import MANIFEST_TYPES, bearer_token, challenge_parameters
+
+_MANIFEST_TYPES = MANIFEST_TYPES.split(", ")
 Access = Literal["anonymous", "credentials_required", "unknown"]
-_MANIFEST_TYPES = (
-    "application/vnd.oci.image.index.v1+json",
-    "application/vnd.oci.image.manifest.v1+json",
-    "application/vnd.docker.distribution.manifest.list.v2+json",
-    "application/vnd.docker.distribution.manifest.v2+json",
-)
 _REPOSITORY = re.compile(r"[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*")
 _REFERENCE = re.compile(r"(?:[\w][\w.-]{0,127}|sha256:[a-f0-9]{64})", re.ASCII)
 _IPV6_GLOBAL_UNICAST = ipaddress.IPv6Network("2000::/3")
@@ -76,7 +72,7 @@ async def _public_request(
 
 
 async def _manifest(client: httpx.AsyncClient, url: str, token: str = "") -> httpx.Response:
-    headers = {"Accept": ", ".join(_MANIFEST_TYPES)}
+    headers = {"Accept": MANIFEST_TYPES}
     if token:
         headers["Authorization"] = f"Bearer {token}"
     request = await _public_request(client, "HEAD", url, headers=headers)
@@ -84,7 +80,7 @@ async def _manifest(client: httpx.AsyncClient, url: str, token: str = "") -> htt
 
 
 async def _token(client: httpx.AsyncClient, challenge: str) -> tuple[str, bool]:
-    parameters = parse_keqv_list(parse_http_list(challenge))
+    parameters = challenge_parameters(challenge)
     realm = parameters.get("realm", "")
     params = {key: parameters[key] for key in ("service", "scope") if key in parameters}
     url = str(httpx.URL(realm).copy_merge_params(params))
@@ -101,8 +97,7 @@ async def _token(client: httpx.AsyncClient, challenge: str) -> tuple[str, bool]:
             if len(body) > 65536:
                 return "", False
         data = json.loads(body)
-        token = (data.get("token") or data.get("access_token")) if isinstance(data, dict) else None
-        return (token, False) if isinstance(token, str) else ("", False)
+        return bearer_token(data), False
     finally:
         await response.aclose()
 

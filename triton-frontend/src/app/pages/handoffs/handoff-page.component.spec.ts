@@ -8,6 +8,7 @@ import { ActivatedRoute, convertToParamMap, provideRouter, Router } from "@angul
 import { BehaviorSubject } from "rxjs";
 import { AuthStore } from "../../shared/auth/auth.store";
 import { HandoffPageComponent } from "./handoff-page.component";
+import { HandoffPickerComponent } from "./handoff-picker.component";
 import { TaskWorkspaceOptionsComponent } from "./task-workspace-options.component";
 
 const receipt = {
@@ -143,8 +144,7 @@ describe("HandoffPageComponent", () => {
     await submitted;
   });
 
-  it("assigns a fresh revision to a new serving handoff for the same model version", async () => {
-    // Arrange
+  async function servingDraft() {
     const fixture = await setup(null, "member", false, "", "16");
     http
       .expectOne((req) => req.url.endsWith("/api/instances/16"))
@@ -163,6 +163,47 @@ describe("HandoffPageComponent", () => {
     http
       .expectOne("/api/preparation/handoff-source-check")
       .flush({ versioned: true, require_s3_versioning: true });
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  it("links an instance to an MLflow predecessor without replacing its source", async () => {
+    // Arrange
+    const fixture = await servingDraft();
+    const picker = fixture.debugElement.query(
+      By.directive(HandoffPickerComponent),
+    ).componentInstance;
+    picker.selected.emit(receipt.id);
+    fixture.componentInstance.breakingApiChange = true;
+
+    // Act
+    const pending = fixture.componentInstance.submit();
+    http.expectOne("/api/preparation/handoffs/" + receipt.id).flush({
+      ...receipt,
+      request: {
+        ...receipt.request,
+        origin: { installation_id: "mlflow-lab", record_id: "models:/previous" },
+      },
+    });
+    await Promise.resolve();
+    const capture = http.expectOne("/api/preparation/handoff-captures");
+    capture.flush({ id: "capture", state: "failed", message: "fixture", result: {} });
+    await pending;
+
+    // Assert
+    expect(picker.linkOnly()).toBeTrue();
+    expect(capture.request.body.origin).toEqual({
+      installation_id: "mlflow-lab",
+      record_id: "instance:16:iris",
+    });
+    expect(capture.request.body.previous_handoff_id).toBe(receipt.id);
+    expect(capture.request.body.breaking_api_change).toBeTrue();
+    expect(capture.request.body.source.model).toEqual({ name: "iris", versions: ["1"] });
+  });
+
+  it("assigns a fresh revision to a new serving handoff for the same model version", async () => {
+    // Arrange
+    const fixture = await servingDraft();
     const page = fixture.componentInstance;
     const firstRevision = page.revision;
 
@@ -213,39 +254,6 @@ describe("HandoffPageComponent", () => {
       expect(help.hidden).toBeTrue();
     }
     http.expectNone("/api/preparation/handoff-captures");
-  });
-
-  it("offers existing handoffs by name without asking for IDs or revision numbers", async () => {
-    // Arrange
-    const fixture = await setup();
-    http.expectOne("/api/s3-profiles").flush([]);
-    await fixture.whenStable();
-    fixture.detectChanges();
-    const host = fixture.nativeElement as HTMLElement;
-    const picker = host.querySelector("app-handoff-picker details") as HTMLDetailsElement;
-    http.expectNone((req) => req.url.endsWith("/queue"));
-
-    // Act
-    picker.open = true;
-    picker.dispatchEvent(new Event("toggle"));
-    const request = http.expectOne((req) => req.url.endsWith("/queue"));
-    request.flush([
-      {
-        task: { id: "task-1", title: "Prepare Iris", created_at: receipt.created_at },
-        source: { handoff_id: receipt.id },
-        submitter_name: "Alex",
-      },
-    ]);
-    fixture.detectChanges();
-
-    // Assert
-    expect(request.request.params.get("view")).toBe("handoffs");
-    expect(picker.textContent).toContain("Prepare Iris");
-    expect(picker.textContent).toContain("Alex");
-    expect(picker.querySelector("a")?.getAttribute("href")).toBe(
-      "/preparation/handoffs/new?previous=receipt-1",
-    );
-    expect(host.querySelector('[name="previousHandoff"], [name="revision"]')).toBeNull();
   });
 
   it("keeps comparison inputs visible and restores them after engineer review", async () => {
@@ -614,7 +622,40 @@ describe("HandoffPageComponent", () => {
     capture.flush({}, { status: 400, statusText: "Invalid fixture" });
     await fixture.whenStable();
   });
+  it("offers existing handoffs by name without asking for IDs or revision numbers", async () => {
+    // Arrange
+    const fixture = await setup();
+    http.expectOne("/api/s3-profiles").flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const picker = host.querySelector("app-handoff-picker details") as HTMLDetailsElement;
+    http.expectNone((req) => req.url.endsWith("/queue"));
+
+    // Act
+    picker.open = true;
+    picker.dispatchEvent(new Event("toggle"));
+    const request = http.expectOne((req) => req.url.endsWith("/queue"));
+    request.flush([
+      {
+        task: { id: "task-1", title: "Prepare Iris", created_at: receipt.created_at },
+        source: { handoff_id: receipt.id },
+        submitter_name: "Alex",
+      },
+    ]);
+    fixture.detectChanges();
+
+    // Assert
+    expect(request.request.params.get("view")).toBe("handoffs");
+    expect(picker.textContent).toContain("Prepare Iris");
+    expect(picker.textContent).toContain("Alex");
+    expect(picker.querySelector("a")?.getAttribute("href")).toBe(
+      "/preparation/handoffs/new?previous=receipt-1",
+    );
+  });
+
   it("submits explicit inputs and keeps the same identity after a retry", async () => {
+    // Arrange
     const fixture = await setup();
     http
       .expectOne("/api/s3-profiles")
@@ -623,22 +664,32 @@ describe("HandoffPageComponent", () => {
     page.title = "Iris";
     page.profileId = 1;
     page.sourcePath = "iris.onnx";
+    page.previousHandoffId = "previous-receipt";
+    page.breakingApiChange = true;
     const navigate = spyOn(TestBed.inject(Router), "navigate").and.resolveTo(true);
+    const resolvePrevious = async () => {
+      http.expectOne("/api/preparation/handoffs/previous-receipt").flush({
+        ...receipt,
+        request: {
+          ...receipt.request,
+          origin: { installation_id: "mlflow-lab", record_id: "models:/m-old" },
+        },
+      });
+      await Promise.resolve();
+    };
     let pending = page.submit();
+    await resolvePrevious();
     const first = http.expectOne("/api/preparation/handoff-captures");
     const identity = first.request.body.origin;
     const key = first.request.headers.get("Idempotency-Key");
-    expect(first.request.body.dataset).toBeNull();
-    expect(first.request.body.previous_handoff_id).toBeNull();
     first.flush({ detail: "Please retry" }, { status: 503, statusText: "Unavailable" });
     await pending;
-    expect(page.busy()).toBeFalse();
+    const busyAfterFailure = page.busy();
+
+    // Act
     pending = page.submit();
+    await resolvePrevious();
     const retry = http.expectOne("/api/preparation/handoff-captures");
-    expect(retry.request.body.origin).toEqual(identity);
-    expect(retry.request.headers.get("Idempotency-Key")).toBe(key);
-    expect(retry.request.body.revision).toBe("1");
-    expect(retry.request.body.previous_handoff_id).toBeNull();
     retry.flush({
       id: "capture-1",
       state: "succeeded",
@@ -646,8 +697,20 @@ describe("HandoffPageComponent", () => {
       result: { handoff_id: receipt.id },
     });
     await pending;
+
+    // Assert
+    expect(first.request.body.breaking_api_change).toBeTrue();
+    expect(first.request.body.dataset).toBeNull();
+    expect(first.request.body.previous_handoff_id).toBe("previous-receipt");
+    expect(busyAfterFailure).toBeFalse();
+    expect(identity.installation_id).toBe("mlflow-lab");
+    expect(retry.request.body.origin).toEqual(identity);
+    expect(retry.request.headers.get("Idempotency-Key")).toBe(key);
+    expect(retry.request.body.revision).toBe("1");
+    expect(retry.request.body.previous_handoff_id).toBe("previous-receipt");
     expect(navigate).toHaveBeenCalledWith(["/preparation/handoffs", "receipt-1"]);
   });
+
   it("clears the original receipt and revision when starting over on the same route", async () => {
     // Arrange
     const fixture = await setup(null, "member", true, receipt.id);
@@ -670,6 +733,7 @@ describe("HandoffPageComponent", () => {
     expect(page.original()).toBeNull();
     expect(page.revision).toBe("1");
     expect(page.originalId).toBe("");
+    expect(page.previousHandoffId).toBe("");
     expect(page.title).toBe("");
   });
 

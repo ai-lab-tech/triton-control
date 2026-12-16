@@ -1,5 +1,6 @@
 {{- $validationSigner := and .Values.candidateValidation.namespace (eq (include "triton-control.installationMode" .) "development") -}}
 {{- $development := eq (include "triton-control.installationMode" .) "development" -}}
+{{- $rollouts := and (not $development) .Values.app.rolloutConfigMap -}}
 {{- $snapshotVolume := include "triton-control.snapshotVolumeEnabled" . -}}
 {{- $identity := .Values.publishWorkloadIdentity -}}
 {{- $mountIdentity := and $development $identity.enabled -}}
@@ -69,8 +70,13 @@ spec:
             - name: api
               containerPort: {{ .Values.app.ports.backend }}
               protocol: TCP
-          {{- if or .Values.buildQualification.policy $releaseSourceFile $snapshotVolume $mountIdentity $validationSigner }}
+          {{- if or .Values.buildQualification.policy $releaseSourceFile $snapshotVolume $mountIdentity $validationSigner $rollouts }}
           volumeMounts:
+            {{- if $rollouts }}
+            - name: rollout-policy
+              mountPath: /etc/triton-control/rollout
+              readOnly: true
+            {{- end }}
             {{- if $validationSigner }}
             - name: validation-signer
               mountPath: /var/run/triton-validation
@@ -97,6 +103,12 @@ spec:
             {{- end }}
           {{- end }}
           env:
+            {{- if $rollouts }}
+            - name: TRITON_ROLLOUT_TARGETS_FILE
+              value: /etc/triton-control/rollout/targets.json
+            - name: TRITON_GATE_POLICY_FILE
+              value: /etc/triton-control/rollout/policy.json
+            {{- end }}
             {{- if $mountIdentity }}
             - name: PUBLISH_IDENTITY_S3_ENDPOINT
               value: {{ required "Set publishWorkloadIdentity.endpoint" $identity.endpoint | quote }}
@@ -279,8 +291,13 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-      {{- if or .Values.buildQualification.policy $releaseSourceFile $snapshotVolume $mountIdentity $validationSigner }}
+      {{- if or .Values.buildQualification.policy $releaseSourceFile $snapshotVolume $mountIdentity $validationSigner $rollouts }}
       volumes:
+        {{- if $rollouts }}
+        - name: rollout-policy
+          configMap:
+            name: {{ $rollouts | quote }}
+        {{- end }}
         {{- if $validationSigner }}
         - name: validation-signer
           secret:

@@ -1,7 +1,9 @@
 """Community admission. Authority is positive, durable and independent of any extension."""
 
+import json
 import os
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy.exc import IntegrityError
@@ -18,8 +20,24 @@ def namespace() -> str:
     return os.getenv("TRITON_SERVING_NAMESPACE", "")
 
 
+def review_targets() -> set[str] | None:
+    """Reserve enrolled targets even when their Kubernetes status is unavailable."""
+    path = os.getenv("TRITON_ROLLOUT_TARGETS_FILE")
+    if not path:
+        return set()
+    try:
+        targets = json.loads(Path(path).read_text(encoding="utf-8"))
+        return set(targets) if isinstance(targets, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
 def owned(target: ServingTargetEntity) -> bool:
     reserved = {name.strip() for name in os.getenv("TRITON_ENTERPRISE_TARGETS", "").split(",")}
+    reviewed = review_targets()
+    if reviewed is None:
+        return False
+    reserved.update(reviewed)
     return (
         target.writer == "community"
         and target.namespace == namespace()
@@ -114,7 +132,10 @@ def serving_catalog(db: Session, claims: Claims) -> dict[str, Any]:
             for release in store.matching(db, target):
                 if matches(target, release.snapshot):
                     entries[target.catalog, release.digest] = release.snapshot
-    return {**result, "entries": list(entries.values()), "namespace": namespace(), "targets": targets}
+    reviewed = review_targets()
+    catalogs = {key[0] for key in entries}
+    return {**result, "entries": list(entries.values()), "namespace": namespace(), "targets": targets,
+            "review_targets": sorted(catalogs if reviewed is None else catalogs & reviewed)}
 
 
 def check_scope(db: Session, target: ServingTargetEntity, entry: dict[str, Any]) -> None:

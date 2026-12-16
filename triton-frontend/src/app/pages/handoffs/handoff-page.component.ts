@@ -139,6 +139,8 @@ export class HandoffPageComponent {
   sourcePath = "";
   sourceKind: "s3" | "s3_repository" = "s3";
   revision = "1";
+  breakingApiChange = false;
+  previousHandoffId = "";
   datasetPath = "";
   datasetProfileId: number | null = null;
   baselinePath = "";
@@ -172,10 +174,11 @@ export class HandoffPageComponent {
           this.original.set(null);
           this.title = this.sourcePath = this.datasetPath = this.baselinePath = "";
           this.engineerReview = false;
-          this.expectedBehavior = this.criteria = "";
+          this.expectedBehavior = this.criteria = this.previousHandoffId = "";
           this.profileId = this.datasetProfileId = this.baselineProfileId = null;
           this.sourceKind = "s3";
           this.checkSource();
+          this.breakingApiChange = false;
           this.revision = "1";
           this.openHelp.set(null);
           this.submissionId = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
@@ -512,7 +515,10 @@ export class HandoffPageComponent {
                 ? `instance:${this.servingInstance.id}:${source.kind === "s3_repository" ? source.model?.name : ""}`
                 : `s3-profile:${profileId}:${bytesToHex(sha256(new TextEncoder().encode(path)))}`,
             },
-      previous_handoff_id: original?.id ?? null,
+      previous_handoff_id: original?.id ?? (this.previousHandoffId.trim() || null),
+      ...(this.breakingApiChange && (original || this.previousHandoffId.trim())
+        ? { breaking_api_change: true }
+        : {}),
       revision: this.revision.trim(),
       title: this.title.trim(),
       source,
@@ -540,6 +546,12 @@ export class HandoffPageComponent {
     this.busy.set(true);
     this.error.set("");
     try {
+      if (!original && draft.previous_handoff_id) {
+        const linked = await firstValueFrom(this.api.get(draft.previous_handoff_id));
+        draft.origin.installation_id = linked.request.origin.installation_id;
+        if (draft.revision === linked.request.revision)
+          draft.revision = `revision-${this.submissionId}`;
+      }
       if (this.editingEvaluation && original) {
         if (original.task.revision === undefined)
           throw new Error("Reload the handoff before updating test data.");

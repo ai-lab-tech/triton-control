@@ -295,6 +295,29 @@ code {
     margin: 3px 0 0;
   }
 }
+.revision-details {
+  border-top: 1px solid #e8edf2;
+  padding-top: 18px;
+  summary {
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 13px;
+    color: #334155;
+    span {
+      font-weight: 400;
+      color: #64748b;
+      margin-left: 8px;
+    }
+    &:focus-visible {
+      outline: 2px solid #0f766e;
+      outline-offset: 5px;
+      border-radius: 3px;
+    }
+  }
+  .fields {
+    margin-top: 22px;
+  }
+}
 .evaluation-field {
   min-width: 0;
   display: grid;
@@ -482,6 +505,10 @@ code {
   .submission-form .fields {
     grid-template-columns: minmax(0, 1fr);
     gap: 4px;
+  }
+  .revision-details summary span {
+    display: block;
+    margin: 6px 0 0 16px;
   }
   .submission-footer button {
     width: 100%;

@@ -278,9 +278,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Catalog Api Models Get"
+                  "$ref": "#/components/schemas/ModelCatalog"
                 }
               }
             }
@@ -316,11 +314,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "integer"
-                  },
-                  "type": "object",
-                  "title": "Response Save Binding Api Models Bindings Put"
+                  "$ref": "#/components/schemas/SavedBinding"
                 }
               }
             }
@@ -433,9 +427,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Test Import Api Models Test Post"
+                  "$ref": "#/components/schemas/ImportCheck"
                 }
               }
             }
@@ -476,9 +468,99 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Import Release Api Models Import Post"
+                  "$ref": "#/components/schemas/ImportResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/models/review": {
+      "post": {
+        "tags": [
+          "model-import"
+        ],
+        "summary": "Review Rollout",
+        "operationId": "reviewRollout",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RolloutReview"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RolloutResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/models/approve": {
+      "post": {
+        "tags": [
+          "model-import"
+        ],
+        "summary": "Approve Rollout",
+        "operationId": "approveRollout",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RolloutApproval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RolloutResult"
                 }
               }
             }
@@ -10219,7 +10301,7 @@
             "$ref": "#/components/schemas/ServingTarget"
           },
           "release": {
-            "$ref": "#/components/schemas/ServingRelease"
+            "$ref": "#/components/schemas/ServingRelease-Input"
           },
           "hardware": {
             "type": "string",
@@ -11609,6 +11691,241 @@
           "size"
         ],
         "title": "CapturedFile"
+      },
+      "CatalogEntry": {
+        "properties": {
+          "target": {
+            "type": "string",
+            "title": "Target"
+          },
+          "link": {
+            "type": "string",
+            "title": "Link"
+          },
+          "commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit"
+          },
+          "object": {
+            "$ref": "#/components/schemas/ImportedObject"
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Digest"
+          },
+          "metadata": {
+            "type": "string",
+            "title": "Metadata"
+          },
+          "storage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Storage"
+          },
+          "registry": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registry"
+          },
+          "revisions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Revisions"
+          },
+          "endpoint": {
+            "type": "string",
+            "title": "Endpoint"
+          },
+          "storage_endpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Storage Endpoint"
+          },
+          "validation": {
+            "type": "string",
+            "title": "Validation"
+          },
+          "lineage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReleaseLineageV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "release": {
+            "$ref": "#/components/schemas/ServingRelease-Output"
+          },
+          "versions": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Versions"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "target",
+          "link",
+          "commit",
+          "object",
+          "digest",
+          "metadata",
+          "storage",
+          "registry",
+          "revisions",
+          "endpoint",
+          "storage_endpoint",
+          "validation",
+          "release",
+          "versions"
+        ],
+        "title": "CatalogEntry"
+      },
+      "CatalogProfile": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "target": {
+            "type": "string",
+            "title": "Target"
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "git",
+              "s3",
+              "registry"
+            ],
+            "title": "Provider"
+          },
+          "endpoint": {
+            "type": "string",
+            "title": "Endpoint"
+          },
+          "bucket": {
+            "type": "string",
+            "title": "Bucket"
+          },
+          "storage_only": {
+            "type": "boolean",
+            "title": "Storage Only"
+          },
+          "share_target": {
+            "type": "boolean",
+            "title": "Share Target",
+            "default": false
+          },
+          "prefix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prefix"
+          },
+          "region": {
+            "type": "string",
+            "title": "Region"
+          },
+          "path_style": {
+            "type": "boolean",
+            "title": "Path Style"
+          },
+          "ca": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ca"
+          },
+          "users": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Users"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "editable": {
+            "type": "boolean",
+            "title": "Editable"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "target",
+          "provider",
+          "endpoint",
+          "bucket",
+          "storage_only",
+          "prefix",
+          "region",
+          "path_style",
+          "revision",
+          "editable"
+        ],
+        "title": "CatalogProfile"
       },
       "Choices": {
         "properties": {
@@ -13610,6 +13927,31 @@
         ],
         "title": "DeploymentState"
       },
+      "DeploymentStatus": {
+        "properties": {
+          "digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Digest"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "progressing",
+              "ready",
+              "failed"
+            ],
+            "title": "Status"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "digest",
+          "status"
+        ],
+        "title": "DeploymentStatus"
+      },
       "Destination": {
         "properties": {
           "materializer_image": {
@@ -15123,6 +15465,30 @@
       },
       "HandoffReceipt": {
         "properties": {
+          "inferred_handoff_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inferred Handoff Id"
+          },
+          "api_target_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Target Id"
+          },
           "requirements": {
             "$ref": "#/components/schemas/HandoffRequirements"
           },
@@ -15241,6 +15607,11 @@
           },
           "origin": {
             "$ref": "#/components/schemas/Origin"
+          },
+          "breaking_api_change": {
+            "type": "boolean",
+            "title": "Breaking Api Change",
+            "default": false
           },
           "previous_handoff_id": {
             "anyOf": [
@@ -15653,6 +16024,40 @@
         ],
         "title": "ImportBinding"
       },
+      "ImportCheck": {
+        "properties": {
+          "entry": {
+            "$ref": "#/components/schemas/CatalogEntry"
+          },
+          "errors": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Errors"
+          },
+          "needs": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "metadata",
+                "storage",
+                "registry"
+              ]
+            },
+            "type": "array",
+            "title": "Needs"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "entry",
+          "errors",
+          "needs"
+        ],
+        "title": "ImportCheck"
+      },
       "ImportPreview": {
         "properties": {
           "target": {
@@ -15724,6 +16129,24 @@
           "link"
         ],
         "title": "ImportPreview"
+      },
+      "ImportResult": {
+        "properties": {
+          "entry": {
+            "$ref": "#/components/schemas/CatalogEntry"
+          },
+          "reused": {
+            "type": "boolean",
+            "title": "Reused"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "entry",
+          "reused"
+        ],
+        "title": "ImportResult"
       },
       "ImportSelection": {
         "properties": {
@@ -15815,6 +16238,38 @@
           "metadata"
         ],
         "title": "ImportSource"
+      },
+      "ImportedObject": {
+        "properties": {
+          "content_hash": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Content Hash"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "content_hash",
+          "path",
+          "version_id"
+        ],
+        "title": "ImportedObject"
       },
       "InformationRequest": {
         "properties": {
@@ -16758,6 +17213,64 @@
         ],
         "title": "MlflowStatusResponse",
         "description": "Response describing singleton MLflow installation and UI proxy base path."
+      },
+      "ModelCatalog": {
+        "properties": {
+          "namespace": {
+            "type": "string",
+            "title": "Namespace"
+          },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/TargetStatus"
+            },
+            "type": "array",
+            "title": "Targets"
+          },
+          "review_targets": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Review Targets"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "bindings": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogProfile"
+            },
+            "type": "array",
+            "title": "Bindings"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogEntry"
+            },
+            "type": "array",
+            "title": "Entries"
+          },
+          "live": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DeploymentStatus"
+            },
+            "type": "object",
+            "title": "Live"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "namespace",
+          "targets",
+          "role",
+          "bindings",
+          "entries",
+          "live"
+        ],
+        "title": "ModelCatalog"
       },
       "ModelPerfRunResponse": {
         "properties": {
@@ -18666,8 +19179,67 @@
         ],
         "title": "RegistryUpdate"
       },
+      "ReleaseHandoff": {
+        "properties": {
+          "handoff_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Handoff Id"
+          },
+          "previous_handoff_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Handoff Id"
+          },
+          "revision": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Revision"
+          },
+          "breaking_api_change": {
+            "type": "boolean",
+            "title": "Breaking Api Change"
+          },
+          "mlflow_origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Origin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "handoff_id",
+          "revision",
+          "breaking_api_change"
+        ],
+        "title": "ReleaseHandoff"
+      },
       "ReleaseLineageV1": {
         "properties": {
+          "handoff": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReleaseHandoff"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "schema_version": {
             "type": "integer",
             "const": 1,
@@ -18800,7 +19372,7 @@
         ],
         "title": "ReleaseSourceUpdate"
       },
-      "ReleaseSpec": {
+      "ReleaseSpec-Input": {
         "if": {
           "properties": {
             "repositoryAccess": {
@@ -18848,6 +19420,114 @@
                 "$ref": "#/components/schemas/DirectRepository"
               }
             ]
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/StartupModel"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Models"
+          },
+          "resourcesPerReplica": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Resources"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lineage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReleaseLineageV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lineageManifest": {
+            "$ref": "#/components/schemas/Reference"
+          },
+          "validation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Evidence"
+              },
+              {
+                "$ref": "#/components/schemas/NotTested"
+              }
+            ],
+            "title": "Validation"
+          },
+          "security": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Evidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "image",
+          "repository",
+          "models",
+          "resourcesPerReplica",
+          "lineageManifest",
+          "validation"
+        ],
+        "title": "ReleaseSpec"
+      },
+      "ReleaseSpec-Output": {
+        "if": {
+          "properties": {
+            "repositoryAccess": {
+              "const": "direct-s3"
+            }
+          },
+          "required": [
+            "repositoryAccess"
+          ]
+        },
+        "else": {
+          "properties": {
+            "repository": {
+              "required": [
+                "preparedInventoryDigest"
+              ]
+            }
+          }
+        },
+        "properties": {
+          "repositoryAccess": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "direct-s3"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repositoryaccess"
+          },
+          "image": {
+            "type": "string",
+            "maxLength": 512,
+            "pattern": "^[a-z0-9][a-z0-9.:-]*(/[a-z0-9][a-z0-9._-]*)+@sha256:[0-9a-f]{64}$",
+            "title": "Image"
+          },
+          "repository": {
+            "$ref": "#/components/schemas/Repository"
           },
           "models": {
             "items": {
@@ -19188,6 +19868,215 @@
           "maxUnavailable"
         ],
         "title": "Rollout"
+      },
+      "RolloutApproval": {
+        "properties": {
+          "target": {
+            "type": "string",
+            "maxLength": 63,
+            "minLength": 1,
+            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+            "title": "Target"
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Digest"
+          },
+          "review": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Review"
+          },
+          "approve": {
+            "type": "boolean",
+            "const": true,
+            "title": "Approve"
+          },
+          "accept_breaking_change": {
+            "type": "boolean",
+            "title": "Accept Breaking Change",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "target",
+          "digest",
+          "review",
+          "approve"
+        ],
+        "title": "RolloutApproval"
+      },
+      "RolloutResult": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "current",
+              "update",
+              "rollback"
+            ],
+            "title": "Action"
+          },
+          "current": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Current"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "current_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Name"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next"
+          },
+          "breaking": {
+            "type": "boolean",
+            "title": "Breaking",
+            "default": false
+          },
+          "namespace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Namespace"
+          },
+          "deployment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deployment"
+          },
+          "uid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uid"
+          },
+          "generation": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generation"
+          },
+          "review": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "action",
+          "current"
+        ],
+        "title": "RolloutResult"
+      },
+      "RolloutReview": {
+        "properties": {
+          "target": {
+            "type": "string",
+            "maxLength": 63,
+            "minLength": 1,
+            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+            "title": "Target"
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Digest"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "target",
+          "digest"
+        ],
+        "title": "RolloutReview"
       },
       "RuntimeImage": {
         "properties": {
@@ -19711,6 +20600,20 @@
         ],
         "title": "S3RepositoryInput"
       },
+      "SavedBinding": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "revision"
+        ],
+        "title": "SavedBinding"
+      },
       "ScaleModelState": {
         "properties": {
           "replicas": {
@@ -19855,7 +20758,7 @@
         ],
         "title": "ServingCandidateV1"
       },
-      "ServingRelease": {
+      "ServingRelease-Input": {
         "properties": {
           "apiVersion": {
             "type": "string",
@@ -19871,7 +20774,36 @@
             "$ref": "#/components/schemas/ReleaseMetadata"
           },
           "spec": {
-            "$ref": "#/components/schemas/ReleaseSpec"
+            "$ref": "#/components/schemas/ReleaseSpec-Input"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "apiVersion",
+          "kind",
+          "metadata",
+          "spec"
+        ],
+        "title": "ServingRelease"
+      },
+      "ServingRelease-Output": {
+        "properties": {
+          "apiVersion": {
+            "type": "string",
+            "const": "serving.triton-control/v1alpha1",
+            "title": "Apiversion"
+          },
+          "kind": {
+            "type": "string",
+            "const": "ServingRelease",
+            "title": "Kind"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/ReleaseMetadata"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ReleaseSpec-Output"
           }
         },
         "additionalProperties": false,
@@ -21127,6 +22059,45 @@
             },
             "type": "array",
             "title": "Models"
+          },
+          "previous_handoff_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Handoff Id"
+          },
+          "breaking_api_change": {
+            "type": "boolean",
+            "title": "Breaking Api Change",
+            "default": false
+          },
+          "mlflow_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mlflow Model"
+          },
+          "previous_mlflow_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Mlflow Model"
           },
           "handoff_id": {
             "anyOf": [

@@ -12,6 +12,10 @@ class TaskSource(BaseModel):
     kind: str = "unavailable"
     revision: str | None = None
     models: list[str] = Field(default_factory=list)
+    previous_handoff_id: UUID | None = None
+    breaking_api_change: bool = False
+    mlflow_model: str | None = None
+    previous_mlflow_model: str | None = None
     handoff_id: UUID | None = None
     snapshot_id: UUID | None = None
     instance_id: int | None = None

@@ -2,11 +2,14 @@
 
 from typing import Annotated
 
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.lineage import Digest
-from app.schemas.model_import import Strict
 from app.schemas.serving_metadata import Name
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
 
 
 class CreateTarget(Strict):

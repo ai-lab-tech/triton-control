@@ -13,6 +13,7 @@ from pydantic import TypeAdapter
 from app.core.canonical import digest, inventory_digest
 from app.exceptions import BadRequestError, ForbiddenError
 from app.schemas.gate_evidence import EvidenceArchive
+from app.schemas.lineage import ReleaseLineageV1
 from app.schemas.materialization import MaterializationPlan
 from app.schemas.serving_metadata import GitLocation, NotTested, ServingRelease
 from app.schemas.serving_metadata import Path as Key
@@ -37,6 +38,8 @@ class Published:
     commit: str | None
     plan: MaterializationPlan
     validation: str
+    lineage: ReleaseLineageV1 | None = None
+    archive: bytes | None = None
 
 
 def _git(directory: str, binding: ResolvedCredential, ref: str, path: str) -> GitSnapshot:
@@ -96,8 +99,9 @@ def _bundle(obj: MetadataObject, read: Callable[[str], MetadataObject], commit: 
             raise MetadataIntegrityError("Publication artifact hash changed")
         return item.data
 
-    if release.embedded_lineage is None:
-        checked_lineage(release, artifact(release.spec.lineage_manifest.uri))
+    lineage = release.embedded_lineage
+    if lineage is None:
+        lineage = checked_lineage(release, artifact(release.spec.lineage_manifest.uri))
     plan = MaterializationPlan.model_validate(parse_json_document(artifact(identity.get("published_plan"))))
     repository = release.spec.repository
     if (plan.materializer_image != repository.materializer_image
@@ -107,9 +111,11 @@ def _bundle(obj: MetadataObject, read: Callable[[str], MetadataObject], commit: 
     security = release.spec.security
     if security and digest(parse_json_document(artifact(security.uri))) != security.digest:
         raise MetadataIntegrityError("Security evidence differs from release")
+    archive = None
     status = "not_tested"
     if not isinstance(release.spec.validation, NotTested):
-        evidence = EvidenceArchive.model_validate(parse_json_document(artifact(identity.get("validation_archive"))))
+        archive = artifact(identity.get("validation_archive"))
+        evidence = EvidenceArchive.model_validate(parse_json_document(archive))
         # Publication stores the envelope separately as well as in the archive.
         envelope = parse_json_document(artifact(release.spec.validation.uri))
         if digest(envelope) != release.spec.validation.digest:
@@ -119,7 +125,7 @@ def _bundle(obj: MetadataObject, read: Callable[[str], MetadataObject], commit: 
         if evidence.envelope.report.digest != document_digest(evidence.report) or evidence.report.status != "passed":
             raise MetadataIntegrityError("Invalid validation report")
         status = evidence.report.status
-    return Published(release, loaded.digest, obj.identity, commit, plan, status)
+    return Published(release, loaded.digest, obj.identity, commit, plan, status, lineage, archive)
 
 
 def read_published(binding: ResolvedCredential, link: str, expected: str | None) -> Published:

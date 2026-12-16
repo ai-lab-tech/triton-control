@@ -189,7 +189,7 @@ class PublicationTest(unittest.TestCase):
 
         self.assertEqual(load_metadata(self.get(self.pointer_key)).digest, result)
 
-    def test_direct_release_omits_empty_fields_and_accepts_legacy_retry(self):
+    def direct_release(self):
         release = json.loads((self.root / "release.json").read_bytes())
         release["spec"]["repository"]["materializerImage"] = None
         release["spec"]["validation"] = {"status": "not_tested"}
@@ -202,7 +202,16 @@ class PublicationTest(unittest.TestCase):
             return publish(self.root, self.store, self.client, self.destination, "published", LIMITS, None,
                            allow_untested=True)
 
-        pointer = publish_direct()
+        return publish_direct
+
+    def test_direct_release_omits_empty_fields(self):
+        # Arrange
+        publish_direct = self.direct_release()
+
+        # Act
+        publish_direct()
+
+        # Assert
         reference = load_metadata(self.get(self.pointer_key)).document.spec.release
         key = "metadata/" + reference.uri
         raw = self.get(key)
@@ -215,21 +224,36 @@ class PublicationTest(unittest.TestCase):
         metadata = load_metadata(raw)
         self.assertEqual(reference.digest, metadata.digest)
 
+    def test_direct_release_accepts_legacy_retry(self):
+        # Arrange
+        publish_direct = self.direct_release()
+        pointer = publish_direct()
+        key = "metadata/" + load_metadata(self.get(self.pointer_key)).document.spec.release.uri
+        metadata = load_metadata(self.get(key))
         legacy = self.client.put_object(Bucket=self.destination, Key=key, Body=metadata.canonical)
-        self.assertEqual(publish_direct(), pointer)
+
+        # Act
+        result = publish_direct()
+
+        # Assert
+        self.assertEqual(result, pointer)
         self.assertEqual(self.client.head_object(Bucket=self.destination, Key=key)["VersionId"], legacy["VersionId"])
 
     def test_workspace_rejects_missing_external_task_before_transfer(self):
+        # Arrange
         with patch("app.services.publication.service.promote_models") as transfer:
+            # Act
             with self.assertRaises(BadRequestError) as error, publication_errors():
                 publish(self.root, self.store, self.client, self.destination, "published", LIMITS, None,
                         embed_lineage=True)
 
+        # Assert
         self.assertIn("valid task ID", error.exception.detail)
         transfer.assert_not_called()
         self.assertIsNone(self.store.read("target-toy-production.json"))
 
     def test_workspace_retry_preserves_compact_release_and_restores_referenced_lineage(self):
+        # Arrange
         release = json.loads((self.root / "release.json").read_bytes())
         lineage = release["spec"].pop("lineage")
         lineage.update(task_id=str(uuid4()), replaces_release=None)
@@ -247,9 +271,11 @@ class PublicationTest(unittest.TestCase):
         artifact = "metadata/" + stored["spec"]["lineageManifest"]["uri"]
         self.client.delete_object(Bucket=self.destination, Key=artifact)
 
+        # Act
         result = publish(self.root, self.store, self.client, self.destination, "published", LIMITS, None,
                          embed_lineage=True)
 
+        # Assert
         self.assertEqual(result, pointer)
         self.assertEqual(self.client.head_object(Bucket=self.destination, Key=key)["VersionId"], previous["VersionId"])
         self.assertEqual(self.get(artifact), record)

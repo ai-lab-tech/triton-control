@@ -37,6 +37,110 @@ If a profile changes, review its permissions before enrolling a new target.
 Community follows Dev's test decision. It does not independently certify Dev
 signatures or run model tests. Enterprise targets require their own workflow.
 
+## Update an existing endpoint with independent approval
+
+Targets listed in `targets.json` use **Review deployment**. Their names are
+reserved for this workflow even when Kubernetes status is unavailable. The
+Community worker reads only the target list from the rollout ConfigMap. If
+running outside Helm, configure the same `TRITON_ROLLOUT_TARGETS_FILE` for
+the hub and the worker.
+
+Suppose the live API is v2. The successor is API v3, registered as version 1 under
+a different MLflow model name. Keep the two version numbers separate.
+
+1. In development, link the v2 handoff and select **Breaking API change**.
+   With the MLflow adapter, send `breaking_api_change: true` and the previous
+   handoff UUID in `previous_handoff_id`. An exact `lineage.previous_serving_model`
+   selects the most recent visible revision matching the installation and
+   pinned model URI when the matches share one API target. Choose explicitly
+   if they belong to different API targets. The version
+   number alone cannot identify the previous API.
+2. Check **Previous handoff** in the Engineering queue. Publish with the same
+   destination, metadata location and target. A linked handoff inherits the
+   original task's default target when no target name is configured. The release
+   records the handoff revision, API change and MLflow origin under
+   `advanced.lineage.handoff`. The previous publication at the target supplies
+   `previousRelease`. Publishing alone leaves the running Deployment unchanged.
+3. In production, import the link into the same target as v2. Both the live and
+   proposed releases need catalog entries. An administrator other than the v3
+   importer opens **Review deployment** for v3, verifies the deployment name and
+   both digests, accepts the breaking change, then chooses **Approve update**.
+   The catalog marks a ready release **Live**. Review compares images, startup
+   models and versions, CPU and RAM requests and limits, GPU counts and validation.
+   The server rejects stale reviews and incomplete, cyclic or ambiguous histories.
+   Import each intermediate publication into this target, even if it never ran.
+   After v3 rolls back to v2, you can deploy v4 directly from v2 through the
+   imported v3 record. A breaking change anywhere on that path requires consent.
+4. Choose **Review deployment** again to check readiness. Kubernetes replaces
+   the pod template using the Deployment's existing strategy. The Service,
+   endpoint, replica count and selector stay in place. A rolling strategy can
+   serve both APIs briefly. Use a dedicated Deployment with a Recreate strategy
+   if clients cannot tolerate that overlap, and plan for downtime.
+5. To revert, open **Review deployment** on an earlier ancestor in this target’s catalog and choose **Approve rollback**. The approver must differ from the
+   importer of that entry. Rollback rechecks the old files, image, profiles and
+   signed evidence. Expired evidence or revoked access blocks rollback.
+
+### Enroll the existing Deployment once
+
+The administrator configures one dedicated Triton Deployment per production
+target. Import the verified live release first. Compare it with the running
+workload before setting these annotations on the Deployment's own metadata.
+
+| Annotation | Value |
+| --- | --- |
+| `triton-control/production-target` | Catalog target, for example `iris` |
+| `triton-control/release-digest` | Full live catalog release digest including `sha256:` |
+
+Grant the backend service account `get` and `patch` on that named Deployment
+using a namespaced Role with `resourceNames` and a RoleBinding. The default
+production chart grants no patch permission. The rollout replaces the whole
+pod template and retains labels, named Triton ports, runtime class, tolerations,
+affinity, priority class, topology spread constraints and compatible node selectors.
+Conflicting OS or architecture selectors block approval. Use a dedicated
+Deployment without custom sidecars or volumes that need to survive an update.
+
+Set `app.rolloutConfigMap` to an administrator-managed ConfigMap with two files.
+`policy.json` contains the installation's trusted GatePolicy with validation
+issuer public keys and required checks. `targets.json` maps catalog targets to
+local runtime settings. The chart mounts both files read-only in production.
+Outside Helm set `TRITON_GATE_POLICY_FILE` and `TRITON_ROLLOUT_TARGETS_FILE`.
+
+```json
+{
+  "iris": {
+    "namespace": "serving",
+    "deployment": "iris",
+    "runtime": {
+      "architecture": "amd64",
+      "operatingSystem": "linux",
+      "cpuModel": "example-cpu",
+      "gpuCount": 0,
+      "tritonVersion": "26.06"
+    },
+    "storage": {
+      "bucket": "production",
+      "prefix": "promoted",
+      "endpoint": "https://models.example.org",
+      "secret_name": "iris-model-reader"
+    },
+    "image_prefix": "nvcr.io/nvidia",
+    "pull_secret": "registry-reader"
+  }
+}
+```
+
+Replace the example runtime with the exact validated hardware profile. Use
+a read-only S3 Secret in the workload namespace with `AWS_ACCESS_KEY_ID` and
+`AWS_SECRET_ACCESS_KEY`. The storage endpoint must match the import profile.
+For a private CA set `storage.ca_secret_name` to a Secret with `ca.crt`.
+Scope `image_prefix` to an exact repository or a registry namespace. A private
+registry CA can be saved on its import profile. Configure trust separately on
+the Kubernetes nodes for image pulls. Omit `pull_secret` for public images. Only direct S3 releases with signed,
+current passing evidence can roll out. The catalog also accepts untested
+releases for inspection. The last approval and predecessor are recorded on
+the Deployment. Kubernetes audit logs provide longer-term change history.
+
+
 ## Where are the IDs and checksums stored?
 
 New workspace releases keep the model settings and history in **one release JSON**. To find the original task, open `advanced.lineage.taskId`. You can read it directly.
@@ -157,6 +261,11 @@ selection = digest([task_id, inventory, spec["image"], triton_release_branch, re
 **Release and lineage.** The destination revision comes from the full publication plan, including the destination and both writer configurations. Use the plan as serialized by the publisher. The history checksum covers the expanded record, including the release ID and pinned image.
 
 ```python
+handoff = advanced["lineage"].get("handoff")
+if handoff is not None:
+    # Compact metadata omits nulls. The original hashes include them.
+    handoff = {"previous_handoff_id": None, "mlflow_origin": None, **handoff}
+    selection = digest([selection, handoff])
 destination_revision = digest(publication_plan)
 fingerprint = digest([task_id, selection, destination_revision, metadata["name"]])
 release_id = "r-" + fingerprint.removeprefix("sha256:")[:40]
@@ -172,9 +281,32 @@ record = {
     "runtime_image": spec["image"],
     "replaces_release": history.get("previousRelease"),
 }
+if handoff is not None:
+    record["handoff"] = handoff
 if "sourceInstallationId" in history:
     record["task_id"] = task_id
 assert digest(record) == advanced["lineageChecksum"]
 ```
 
 </details>
+
+## Run the rollout test on Minikube
+
+Use the `minikube` context with the Triton image pinned in
+`tests/rollout_publication.py` cached on the node. Provide a disposable S3
+service supporting versioning and reachable over HTTPS from host and pods.
+Export `CANDIDATE_IMPORT_TEST_S3_ENDPOINT`, `AWS_CA_BUNDLE` (PEM file),
+`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Use test credentials only.
+The test creates a unique bucket on that service and deletes its temporary
+Kubernetes namespace on exit. Discard the S3 service and its data afterward.
+
+From `triton-backend` with the backend dependencies installed, run
+
+```sh
+RUN_MINIKUBE_ROLLOUT=1 python -m unittest -v tests.test_rollout_minikube
+```
+
+The test publishes CPU models, imports them through the production API and
+checks the live catalog and inference through one Service for v2 → v3 → v2 → v4.
+It signs synthetic validation reports with a temporary key. It checks the
+cached image digest in place of contacting the external registry.
