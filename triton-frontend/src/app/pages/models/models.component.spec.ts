@@ -16,6 +16,7 @@ describe("Production model imports", () => {
   };
   const entry = {
     target: "prod",
+    digest: "r3",
     metadata: "saved",
     storage: "files",
     registry: "pull",
@@ -34,6 +35,8 @@ describe("Production model imports", () => {
   async function setup(role: string) {
     const service = jasmine.createSpyObj("ModelImportService", [
       "catalogApiModelsGet",
+      "reviewRollout",
+      "approveRollout",
       "testImportApiModelsTestPost",
       "importReleaseApiModelsImportPost",
       "saveBindingApiModelsBindingsPut",
@@ -55,10 +58,90 @@ describe("Production model imports", () => {
     fixture.detectChanges();
     return { fixture, service, directory, page: fixture.componentInstance };
   }
+  async function arrangeReview() {
+    const state = await setup("admin");
+    const { fixture, service, page } = state;
+    const candidate = page.catalog.entries[0];
+    const current = structuredClone(candidate);
+    current.digest = "r2";
+    current.release.spec.image = "image@sha256:old";
+    current.release.spec.models = [{ name: "iris", versions: ["2"] }];
+    current.validation = "passed";
+    page.catalog.entries.push(current);
+    page.catalog.live["prod"] = { digest: "r2", status: "ready" };
+    service.reviewRollout.and.returnValue(
+      of({
+        target: "prod",
+        next: "r3",
+        current: "r2",
+        action: "update",
+        breaking: true,
+        review: "token",
+      }),
+    );
+    await page.reviewRelease(candidate);
+    fixture.detectChanges();
+    return state;
+  }
+
+  it("marks the running version and highlights release differences", async () => {
+    // Arrange
+    const { fixture } = await arrangeReview();
+
+    // Act
+    const articles = fixture.nativeElement.querySelectorAll("article");
+
+    // Assert
+    expect(articles[1].textContent).toContain("Live");
+    expect(articles[0].querySelectorAll("tr.changed").length).toBe(3);
+    expect(articles[0].textContent).toContain("image@sha256:old");
+    expect(articles[0].textContent).toContain("iris · 2");
+  });
+
+  it("blocks unacknowledged API changes", async () => {
+    // Arrange
+    const { fixture, service, page } = await arrangeReview();
+
+    // Act
+    await page.approve(page.review!);
+
+    // Assert
+    const button = Array.from(
+      fixture.nativeElement.querySelectorAll("button") as NodeListOf<HTMLButtonElement>,
+    ).find((b) => b.textContent?.includes("Approve update"))!;
+    expect(button.disabled).toBeTrue();
+    expect(service.approveRollout).not.toHaveBeenCalled();
+  });
+
+  it("submits the reviewed digest and explicit consent", async () => {
+    // Arrange
+    const { service, page } = await arrangeReview();
+    service.approveRollout.and.returnValue(of({ status: "progressing" }));
+    page.acknowledge = true;
+
+    // Act
+    await page.approve(page.review!);
+
+    // Assert
+    expect(service.approveRollout).toHaveBeenCalledWith({
+      target: "prod",
+      digest: "r3",
+      review: "token",
+      approve: true,
+      accept_breaking_change: true,
+    });
+  });
+
   it("shows catalog details without import controls for viewers", async () => {
+    // Arrange
     const { fixture } = await setup("viewer");
-    expect(fixture.nativeElement.textContent).toContain("not_tested");
-    expect(fixture.nativeElement.textContent).not.toContain("Import model");
+
+    // Act
+    const content = fixture.nativeElement.textContent;
+
+    // Assert
+    expect(content).toContain("not_tested");
+    expect(content).not.toContain("Import model");
   });
   it("keeps the release ID under advanced details", async () => {
     // Arrange

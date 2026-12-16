@@ -22,6 +22,57 @@
       ],
       "title": "Origin",
       "type": "object"
+    },
+    "ReleaseHandoff": {
+      "additionalProperties": false,
+      "properties": {
+        "breaking_api_change": {
+          "title": "Breaking Api Change",
+          "type": "boolean"
+        },
+        "handoff_id": {
+          "format": "uuid",
+          "title": "Handoff Id",
+          "type": "string"
+        },
+        "mlflow_origin": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Origin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "previous_handoff_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Previous Handoff Id"
+        },
+        "revision": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Revision",
+          "type": "string"
+        }
+      },
+      "required": [
+        "handoff_id",
+        "revision",
+        "breaking_api_change"
+      ],
+      "title": "ReleaseHandoff",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -33,6 +84,17 @@
       "pattern": "^sha256:[0-9a-f]{64}$",
       "title": "Candidate Digest",
       "type": "string"
+    },
+    "handoff": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ReleaseHandoff"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "origin": {
       "$ref": "#/$defs/Origin"

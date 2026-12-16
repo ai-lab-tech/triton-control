@@ -36,6 +36,10 @@ export interface QueueEntry {
     revision: string | null;
     models: string[];
     snapshot_id: string | null;
+    previous_handoff_id?: string | null;
+    breaking_api_change?: boolean;
+    mlflow_model?: string | null;
+    previous_mlflow_model?: string | null;
     handoff_id: string | null;
     instance_id: number | null;
   };

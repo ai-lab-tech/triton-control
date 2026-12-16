@@ -84,3 +84,23 @@ dt {
 .problem {
   color: var(--mat-sys-error, #b42318);
 }
+
+table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+td,
+th {
+  text-align: left;
+  vertical-align: top;
+  padding: 8px;
+  overflow-wrap: anywhere;
+}
+.changed {
+  background: var(--mat-sys-secondary-container, #e1efec);
+  color: var(--mat-sys-on-secondary-container, #123);
+}
+.changed td:last-child {
+  font-weight: 600;
+}

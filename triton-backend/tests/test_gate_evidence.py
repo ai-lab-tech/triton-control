@@ -61,6 +61,63 @@ class GateEvidenceTests(unittest.TestCase):
         self.assertRegex(binding, r"^sha256:[0-9a-f]{64}$")
         self.assertEqual(binding, approved)
 
+    def arrange_rollout(self):
+        from unittest.mock import MagicMock
+
+        from app.schemas.materialization import MaterializationPlan
+        from app.services import production_rollout as rollout
+
+        record = MagicMock(digest="sha256:" + "1" * 64, target="iris")
+        record.snapshot = {"metadata": "read", "storage": "read", "registry": None,
+                           "revisions": {"read": 1}, "link": "release", "object": {"content_hash": "hash"}}
+        release = self.release.model_dump(mode="json", by_alias=True)
+        repository = release["spec"]["repository"]
+        repository["uri"] = "s3://production/promoted/models/" + repository["inventoryDigest"][7:] + "/"
+        release["spec"]["repositoryAccess"] = "direct-s3"
+        inventory = data("artifacts/inventory")
+        plan = MaterializationPlan.model_validate({
+            "source_inventory": inventory, "prepared_inventory": inventory, "materializer_image": None,
+            "objects": [{"path": inventory["files"][0]["path"], "version_id": "v1"}],
+        })
+        publication = MagicMock(release=ServingRelease.model_validate(release), plan=plan,
+                                digest=record.digest, archive=self.package(self.signature))
+        config = rollout.Endpoint.model_validate({
+            "deployment": "iris", "namespace": "prod", "runtime": self.target,
+            "image_prefix": "registry.example.invalid/synthetic",
+            "storage": {"bucket": "production", "prefix": "promoted", "secret_name": "read",
+                        "endpoint": "https://models.example.org"},
+        })
+        self.enterContext(patch("app.services.gate_evidence.datetime")).now.return_value = NOW
+        self.enterContext(patch.object(rollout, "authorize")).return_value.revision = 1
+        self.enterContext(patch.object(rollout, "resolve")).return_value.scope = {"endpoint": config.storage.endpoint}
+        self.enterContext(patch.object(rollout, "read_published", return_value=publication))
+        self.enterContext(patch.object(rollout.model_import, "verify_files"))
+        self.enterContext(patch.object(rollout.model_import, "verify_image"))
+        return rollout, MagicMock(), record, config, publication
+
+    def test_rollout_renders_current_signed_evidence(self):
+        # Arrange
+        rollout, session, record, config, _ = self.arrange_rollout()
+
+        # Act
+        pod = rollout.render(session, {}, record, config)
+
+        # Assert
+        self.assertEqual(pod["spec"]["containers"][0]["image"], self.release.spec.image)
+        self.assertEqual(pod["metadata"]["annotations"][rollout.CURRENT], record.digest)
+
+    def test_rollout_rejects_tampered_signature(self):
+        # Arrange
+        rollout, session, record, config, publication = self.arrange_rollout()
+        publication.archive = self.package("00" * 64)
+
+        # Act
+        with self.assertRaises(MetadataError) as error:
+            rollout.render(session, {}, record, config)
+
+        # Assert
+        self.assertEqual(error.exception.code, "invalid-evidence-signature")
+
     def test_relocated_inventory_requires_its_own_approval(self) -> None:
         raw = self.package(self.signature)
         original = self.approve(raw)

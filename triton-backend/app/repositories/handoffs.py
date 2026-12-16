@@ -61,6 +61,27 @@ def find_source(
     )
 
 
+def unique_mlflow_handoff(
+    session: Session, installation: str, model_uri: str, actor: int, teams: list[UUID], *, admin: bool,
+) -> UUID | None:
+    """Select the newest visible revision only when all matches belong to one API."""
+    origin = HandoffEntity.payload["request"]["lineage"]["origin"]
+    query = select(HandoffEntity).join(
+        PreparationTaskEntity, col(PreparationTaskEntity.id) == col(HandoffEntity.task_id),
+    ).where(
+        origin["installation_id"].as_string() == installation,
+        origin["record_id"].as_string() == model_uri,
+    )
+    if not admin:
+        query = query.where(
+            (col(PreparationTaskEntity.submitter_user_id) == actor)
+            | col(PreparationTaskEntity.assigned_team_id).in_(teams)
+        )
+    rows = session.exec(query.order_by(col(HandoffEntity.created_at).desc(), col(HandoffEntity.id).desc())).all()
+    roots = {row.payload.get("api_target_id") or str(row.task_id) for row in rows}
+    return rows[0].id if len(roots) == 1 else None
+
+
 def find_identity(session: Session, identity: str) -> HandoffEntity | None:
     return session.exec(select(HandoffEntity).where(HandoffEntity.identity_digest == identity)).first()
 

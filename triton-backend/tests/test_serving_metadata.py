@@ -106,6 +106,11 @@ class ServingMetadataTests(unittest.TestCase):
         installation = "workspace-" + str(UUID(int=1))
         ancestry["candidate"]["installation_id"] = installation
         ancestry["origin"] = {"installation_id": installation, "record_id": data["metadata"]["release"]}
+        ancestry["handoff"] = {
+            "handoff_id": str(UUID(int=3)), "previous_handoff_id": str(UUID(int=2)),
+            "breaking_api_change": True, "revision": "1",
+            "mlflow_origin": {"installation_id": "lab", "record_id": "models:/m-next"},
+        }
         lineage = ReleaseLineageV1.model_validate(ancestry)
         checksum = digest(lineage.model_dump(mode="json"))
         spec["lineageManifest"] = {"uri": f"artifact-{checksum[7:]}.json", "digest": checksum}

@@ -128,7 +128,80 @@
   @for (entry of catalog.entries; track entry.target + entry.digest) {
     <article>
       <h3>{{ entry.release.metadata.name }}</h3>
+      @if (catalog.live[entry.target]; as live) {
+        @if (live.digest === entry.digest) {
+          <strong role="status">{{
+            live.status === "ready" ? "Live" : "Deployment · " + live.status
+          }}</strong>
+        }
+      }
       <ng-container [ngTemplateOutlet]="summary" [ngTemplateOutletContext]="{ $implicit: entry }" />
+      @if (catalog.role === "admin") {
+        <button mat-stroked-button [disabled]="busy()" (click)="reviewRelease(entry)">
+          Review deployment
+        </button>
+        @if (review; as change) {
+          @if (change.target === entry.target && change.next === entry.digest) {
+            <section>
+              <h3>
+                {{ change.action === "rollback" ? "Roll back" : "Update" }}
+                {{ change.namespace }}/{{ change.deployment }}
+              </h3>
+              <p>
+                Keep this endpoint and replace {{ change.current_name }} with
+                {{ entry.release.metadata.name }}.
+              </p>
+              <table>
+                <caption>
+                  Release comparison
+                </caption>
+                <thead>
+                  <tr>
+                    <th>Setting</th>
+                    <th>Current</th>
+                    <th>Proposed</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (row of differences(change, entry); track row.field) {
+                    <tr [class.changed]="row.changed">
+                      <th scope="row">{{ row.field }}</th>
+                      <td>{{ row.before }}</td>
+                      <td>{{ row.after }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+              @if (change.path?.length > 1) {
+                <p>
+                  This change crosses {{ change.path.length }} releases. Review the intermediate API
+                  changes.
+                </p>
+              }
+              <dl>
+                <dt>Current digest</dt>
+                <dd>{{ change.current }}</dd>
+                <dt>Proposed digest</dt>
+                <dd>{{ change.next }}</dd>
+              </dl>
+              @if (change.breaking) {
+                <label class="problem"
+                  ><input type="checkbox" [(ngModel)]="acknowledge" /> I accept this breaking API
+                  change. Existing clients may fail.</label
+                >
+              }
+              <button
+                mat-flat-button
+                [disabled]="busy() || (change.breaking && !acknowledge)"
+                (click)="approve(change)"
+              >
+                {{ change.action === "rollback" ? "Approve rollback" : "Approve update" }}
+              </button>
+              <button mat-button (click)="review = undefined">Cancel</button>
+            </section>
+          }
+        }
+      }
     </article>
   } @empty {
     @if (!busy() && !error) {
@@ -140,6 +213,26 @@
   <dl>
     <dt>Target</dt>
     <dd>{{ entry.target }}</dd>
+    @if (entry.lineage?.handoff; as history) {
+      <dt>Handoff revision</dt>
+      <dd>{{ history.revision }}</dd>
+      @if (history.breaking_api_change) {
+        <dt>API compatibility</dt>
+        <dd class="problem">Breaking change</dd>
+      }
+      @if (history.mlflow_origin; as model) {
+        <dt>MLflow model</dt>
+        <dd>{{ model.record_id }}</dd>
+      }
+      @if (history.previous_handoff_id; as previous) {
+        <dt>Previous handoff</dt>
+        <dd>{{ previous }}</dd>
+      }
+    }
+    @if (entry.lineage?.replaces_release; as previousRelease) {
+      <dt>Previous release</dt>
+      <dd>{{ previousRelease.record_id }}</dd>
+    }
     <dt>Validation</dt>
     <dd>{{ entry.validation }}</dd>
     <dt>Image</dt>

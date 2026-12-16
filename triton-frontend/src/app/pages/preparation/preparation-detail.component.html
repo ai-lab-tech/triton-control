@@ -432,6 +432,24 @@
           <dl class="source-meta">
             <dt>Source</dt>
             <dd>{{ sourceLabel(item.source.kind) }}</dd>
+            @if (item.source.previous_handoff_id; as previous) {
+              <dt>Previous handoff</dt>
+              <dd>
+                <a [routerLink]="['/preparation/handoffs', previous]">{{ previous }}</a>
+              </dd>
+            }
+            @if (item.source.breaking_api_change) {
+              <dt>API compatibility</dt>
+              <dd>Breaking change · production approval required</dd>
+            }
+            @if (item.source.mlflow_model; as model) {
+              <dt>MLflow model</dt>
+              <dd>{{ model }}</dd>
+            }
+            @if (item.source.previous_mlflow_model; as previousModel) {
+              <dt>Previous MLflow serving model</dt>
+              <dd>{{ previousModel }}</dd>
+            }
             @if (item.source.revision) {
               <dt>Revision</dt>
               <dd>{{ item.source.revision }}</dd>

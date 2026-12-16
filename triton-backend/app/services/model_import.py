@@ -1,7 +1,6 @@
 """Verify published objects before recording a catalog entry. No execution adapter."""
 
 import hashlib
-import re
 from contextlib import closing
 from dataclasses import asdict
 from time import monotonic
@@ -12,14 +11,16 @@ import httpx
 from botocore.exceptions import BotoCoreError, ClientError
 from sqlmodel import Session
 
+from app.core.tls import create_default_context_with_extra_ca
 from app.db.entities import CatalogReleaseEntity, ImportBindingEntity
 from app.exceptions import AppError, BadGatewayError, BadRequestError, ConflictError, ForbiddenError
+from app.repositories import model_import as repository_store
 from app.repositories.release_sources import lock_registry
 from app.schemas.model_import import ImportPreview, ImportSource
 from app.services.import_bindings import Claims, actor, authorize, profiles, resolve
 from app.services.local_bindings import ResolvedCredential, require_registry_scope
+from app.services.oci import pull_manifest
 from app.services.publication.errors import PublicationError
-from app.services.publication.images import MANIFEST_TYPES
 from app.services.publication.models import verify_object
 from app.services.release_reader.published import Published, browse, read_published
 from app.services.release_reader.s3 import open_client
@@ -70,26 +71,10 @@ def verify_image(image: str, binding: ResolvedCredential | None) -> None:
         raise ForbiddenError("Select registry pull access for this image host.")
     if host == "docker.io":
         host = "registry-1.docker.io"
-    url = f"https://{host}/v2/{repository}/manifests/{digest}"
-    headers = {"Accept": MANIFEST_TYPES}
-    with httpx.Client(timeout=10, follow_redirects=False) as client:
-        response = client.get(url, headers=headers, auth=auth)
-        challenge = response.headers.get("www-authenticate", "")
-        if response.status_code == 401 and challenge.lower().startswith("bearer "):
-            params = dict(re.findall(r'(\w+)="([^"]*)"', challenge))
-            realm = urlsplit(params.get("realm", ""))
-            # Never forward a pull credential to a challenge-selected third party.
-            if (realm.scheme != "https" or realm.username is not None
-                    or realm.netloc not in {host, "auth.docker.io" if host == "registry-1.docker.io" else host}):
-                raise ForbiddenError("Registry token issuer is outside the configured host.")
-            token = client.get(realm.geturl(), auth=auth, params={
-                "service": params.get("service", host), "scope": f"repository:{repository}:pull",
-            })
-            token.raise_for_status()
-            payload = token.json()
-            headers = {**headers, "Authorization": "Bearer " + (payload.get("token") or payload["access_token"])}
-            response = client.get(url, headers=headers)
-        response.raise_for_status()
+    ca = binding.scope.get("ca_certificate") if binding else None
+    verify = create_default_context_with_extra_ca(ca, "Registry") if ca else True
+    with httpx.Client(timeout=10, follow_redirects=False, trust_env=False, verify=verify) as client:
+        response = pull_manifest(client, host, repository, digest, auth)
         if "sha256:" + hashlib.sha256(response.content).hexdigest() != digest:
             raise ConflictError("Registry manifest differs from the published digest.")
 
@@ -194,6 +179,7 @@ def inspect_release(session: Session, claims: Claims, data: ImportPreview, *, pe
         "digest": publication.digest, "metadata": data.metadata, "storage": storage, "registry": registry,
         "revisions": revisions, "endpoint": source.scope["endpoint"],
         "storage_endpoint": rows[storage].scope["endpoint"] if storage and "storage" not in errors else None,
+        "lineage": publication.lineage.model_dump(mode="json") if publication.lineage else None,
         "validation": publication.validation, "release": release.model_dump(mode="json", by_alias=True),
         "versions": {v.path: v.version_id for v in publication.plan.objects},
     }
@@ -206,10 +192,10 @@ def inspect_release(session: Session, claims: Claims, data: ImportPreview, *, pe
             raise ConflictError("Connection changed. Test access again.")
     if not persist:
         return {"entry": snapshot, "errors": errors, "needs": needs}
-    existing = session.get(CatalogReleaseEntity, (data.target, publication.digest))
+    existing = repository_store.release(session, data.target, publication.digest)
     if existing:
         return {"entry": existing.snapshot, "reused": True}
-    session.add(CatalogReleaseEntity(target=data.target, digest=publication.digest,
-                                     actor_id=actor(session, claims)[0], snapshot=snapshot))
-    session.commit()
+    repository_store.save(session, CatalogReleaseEntity(
+        target=data.target, digest=publication.digest, actor_id=actor(session, claims)[0], snapshot=snapshot,
+    ))
     return {"entry": snapshot, "reused": False}

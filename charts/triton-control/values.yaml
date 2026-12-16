@@ -43,6 +43,8 @@ app:
   args: []
   # Empty keeps compatibility with legacy app.env mode settings.
   installationMode: ""
+  # Production only. Mount targets.json and policy.json for approved updates.
+  rolloutConfigMap: ""
   env:
     - name: OIDC_CONFIG_SOURCE
       value: "env"

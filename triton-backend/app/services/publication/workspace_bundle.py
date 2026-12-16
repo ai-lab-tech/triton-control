@@ -11,9 +11,9 @@ from sqlmodel import Session
 
 from app.core.canonical import canonical_bytes, digest
 from app.exceptions import ConflictError
-from app.repositories import engineering_queue, lineage, operations
+from app.repositories import engineering_queue, handoffs, lineage, operations
 from app.schemas.candidate_import import ImportedCandidate
-from app.schemas.lineage import ServingCandidateV1
+from app.schemas.lineage import ReleaseHandoff, ServingCandidateV1
 from app.schemas.materialization import MaterializationPlan
 from app.schemas.publish_destinations import Destination
 from app.schemas.serving_metadata import API_VERSION, Resources
@@ -106,7 +106,21 @@ def freeze(
     if selected_resources:
         release_id = digest([release_id, resources])
     return write_bundle(root, task, release_id, destination, config, candidate, json.loads(record.inventories),
-                        image, plan, repository, models, resources, validation)
+                        image, plan, repository, models, resources, validation, handoff_history(session, task))
+
+
+def handoff_history(session: Session, task: UUID) -> ReleaseHandoff | None:
+    receipts = handoffs.for_tasks(session, [task])
+    if not receipts:
+        return None
+    row = receipts[0]
+    request = row.payload["request"]
+    return ReleaseHandoff(
+        handoff_id=row.id,
+        previous_handoff_id=request.get("previous_handoff_id") or row.payload.get("inferred_handoff_id"),
+        revision=request["revision"], breaking_api_change=request.get("breaking_api_change", False),
+        mlflow_origin=(request.get("lineage") or {}).get("origin"),
+    )
 
 
 def release_name(models: list[dict[str, Any]]) -> str:
@@ -124,8 +138,11 @@ def write_bundle(
     root: Path, task: UUID, identity: str, destination: str, config: Destination, candidate: ServingCandidateV1,
     inventories: list[Any], image: str, plan: MaterializationPlan, repository: dict[str, Any],
     models: list[dict[str, Any]], resources: dict[str, Any], validation: dict[str, Any],
+    history: ReleaseHandoff | None = None,
 ) -> str:
     name = release_name(models)
+    if history:
+        identity = digest([identity, history.model_dump(mode="json")])
     fingerprint = digest([str(task), identity, destination, name])[7:]
     version = "r-" + fingerprint[:40]
     origin = candidate.origin.model_dump(mode="json")
@@ -137,6 +154,8 @@ def write_bundle(
         "runtime_image": image,
     }
 
+    if history:
+        ancestry["handoff"] = history.model_dump(mode="json")
     if origin["installation_id"] != f"workspace-{task}":
         ancestry["task_id"] = str(task)
 

@@ -22,7 +22,7 @@ from pydantic.alias_generators import to_camel
 from typing_extensions import Self
 
 from app.schemas.canonical import digest
-from app.schemas.lineage import Digest, Identity, Origin, ReleaseLineageV1
+from app.schemas.lineage import Digest, Identity, Origin, ReleaseHandoff, ReleaseLineageV1
 from app.schemas.model_names import TritonModelName
 
 API_VERSION = "serving.triton-control/v1alpha1"
@@ -272,6 +272,7 @@ class ReleaseIntegrity(Contract):
 
 
 class EmbeddedLineage(Contract):
+    handoff: ReleaseHandoff | None = Field(default=None, exclude_if=lambda value: value is None)
     schema_version: Literal[1]
     task_id: UUID
     source_installation_id: Identity | None = None
@@ -288,6 +289,7 @@ class EmbeddedLineage(Contract):
             candidate=Origin(installation_id=installation, record_id=self.candidate_record_id),
             candidate_digest=self.candidate_checksum,
             runtime_image=image,
+            handoff=self.handoff,
             replaces_release=self.previous_release,
         )
 
@@ -306,6 +308,7 @@ class EmbeddedLineage(Contract):
             "sourceInstallationId": source if record.task_id else None,
             "candidateRecordId": record.candidate.record_id,
             "candidateChecksum": record.candidate_digest,
+            "handoff": record.handoff,
             "previousRelease": record.replaces_release,
         })
 

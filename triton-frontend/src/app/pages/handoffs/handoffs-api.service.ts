@@ -55,6 +55,7 @@ interface Requirements {
 export interface HandoffRequest extends Partial<Requirements> {
   schema_version: 1;
   origin: { installation_id: string; record_id: string };
+  breaking_api_change?: boolean;
   previous_handoff_id?: string | null;
   revision: string;
   title: string;
@@ -75,6 +76,7 @@ export interface ResolvedRepository {
   files: ResolvedInput[];
 }
 export interface HandoffReceipt {
+  inferred_handoff_id?: string | null;
   requirements?: Requirements;
   can_update_test_data?: boolean;
   id: string;
