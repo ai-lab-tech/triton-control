@@ -48,7 +48,8 @@ export AUTH_SMOKE_URL=http://127.0.0.1:18080
 export AUTH_SMOKE_MAIL_URL=http://127.0.0.1:18025
 export AUTH_SMOKE_OIDC_URL=http://127.0.0.1:18081
 if [[ ${AUTH_SMOKE_SKIP_BUILD:-false} != true ]]; then
-  docker build -t triton-control:user-auth-smoke "$REPO_ROOT"
+  docker build --build-arg BASE_IMAGE_REGISTRY=mirror.gcr.io/library \
+    -t triton-control:user-auth-smoke "$REPO_ROOT"
 fi
 wait_http() {
   for attempt in {1..120}; do

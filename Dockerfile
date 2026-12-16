@@ -1,6 +1,6 @@
-# syntax=docker/dockerfile:1.7
+ARG BASE_IMAGE_REGISTRY=docker.io/library
 
-FROM node:22-alpine AS frontend-build
+FROM ${BASE_IMAGE_REGISTRY}/node:22-alpine AS frontend-build
 WORKDIR /src/frontend
 
 RUN apk add --no-cache bash curl openjdk17-jre python3
@@ -18,7 +18,7 @@ RUN node -e "const fs=require('fs'); const p='src/environments/environment.ts'; 
 RUN node -e "const fs=require('fs'); const p='angular.json'; let s=fs.readFileSync(p,'utf8'); s=s.replace(/\"maximumWarning\":\\s*\"500kb\"/, '\"maximumWarning\": \"2mb\"').replace(/\"maximumError\":\\s*\"1mb\"/, '\"maximumError\": \"3mb\"'); fs.writeFileSync(p,s);"
 RUN npm run build -- --configuration production
 
-FROM python:3.12-slim AS runtime
+FROM ${BASE_IMAGE_REGISTRY}/python:3.12-slim AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
