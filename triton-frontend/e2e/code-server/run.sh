@@ -56,7 +56,8 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 if [[ ${PLUGIN_SMOKE_SKIP_BUILD:-false} != true ]]; then
-  docker build -t triton-control:plugin-smoke "$REPO_ROOT"
+  docker build --build-arg BASE_IMAGE_REGISTRY=mirror.gcr.io/library \
+    -t triton-control:plugin-smoke "$REPO_ROOT"
 fi
 docker build -t plugin-smoke-workspace:local -f "$SCRIPT_DIR/workspace.Dockerfile" "$SCRIPT_DIR"
 SEAWEEDFS_IMAGE=$(cat "$REPO_ROOT/triton-backend/scripts/seaweedfs-image.txt")
@@ -68,7 +69,9 @@ docker tag "$SEAWEEDFS_IMAGE" plugin-smoke-seaweedfs:local
 docker image save --platform "$IMAGE_PLATFORM" --output "$RUNTIME/images.tar" \
   triton-control:plugin-smoke plugin-smoke-workspace:local plugin-smoke-seaweedfs:local
 CLUSTER_CREATED=true
-"$KIND" create cluster --name "$CLUSTER" --wait 120s
+# Match the default node image of Kind v0.27.0 in code-server-smoke.yml.
+"$KIND" create cluster --name "$CLUSTER" --wait 120s \
+  --image mirror.gcr.io/kindest/node:v1.32.2@sha256:f226345927d7e348497136874b6d207e0b32cc52154ad8323129352923a3142f
 "$KIND" load image-archive --name "$CLUSTER" "$RUNTIME/images.tar"
 kubectl create namespace plugin-smoke
 # Use a temporary manifest so credentials never become shell command arguments.
@@ -93,7 +96,8 @@ root = pathlib.Path(sys.argv[1])
                           "S3_SECRET_ENCRYPTION_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()}},
     "development": {"codeServer": {"version": os.environ["PLUGIN_SMOKE_VERSION"]},
                     "hfBuilder": {"version": os.environ["PLUGIN_SMOKE_HF_BUILDER_VERSION"]}},
-    "postgresql": {"auth": {"password": secrets.token_hex(24)}},
+    "postgresql": {"image": {"repository": "mirror.gcr.io/library/postgres"},
+                   "auth": {"password": secrets.token_hex(24)}},
 }))
 PY
 kubectl -n plugin-smoke apply -f "$RUNTIME/seaweedfs-secret.json" -f "$SCRIPT_DIR/seaweedfs.yaml"
