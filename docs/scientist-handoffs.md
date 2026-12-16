@@ -7,6 +7,15 @@ Logging a model, uploading an artifact and running an experiment do not submit a
 handoff. Submission does not run a build, validate a candidate or approve/deploy a
 release.
 
+## How should we check the model’s answers?
+
+- **Check automatically** when you can specify the expected answers. Provide two S3 files with inputs and expected answers in the same order. Enter **95** if at least 95 out of 100 answers must pass.
+- **Ask an engineer to check** when several answers could be right. Provide the inputs and optionally describe what makes a good answer. An engineer reads the model’s responses and decides whether they pass.
+
+For example, a chatbot might answer “Paris” or “The capital of France is Paris.”
+An automatic check for the word “Paris” accepts both. It would also accept
+“Paris is the wrong answer.” Choose an engineer if the meaning matters.
+
 ## Submit an unpacked Triton repository
 
 Repositories created by the MLflow plugin, HF Builder or by hand can be submitted
@@ -124,6 +133,17 @@ profiles referencing the same object cannot create duplicate work. Distinct
 objects or explicitly selected versions remain distinct even with the same label.
 Source origin is distinct from the measured source snapshot identity. Credentials
 are never identities.
+
+When submitting from a Triton instance, select the served model and version.
+The form checks earlier versions of that model on the same instance and
+installation. For each API target it finds the highest lower version and its
+latest visible, non-cancelled handoff. A single match is linked automatically.
+For multiple targets, choose the correct handoff or start a new model.
+Use **Change previous version** or **Unlink** to correct a match. If the
+model name changed or numbering restarted at 1, use **Link a previous version**.
+Select **Breaking API change** if existing clients need to change. Production
+approval is still required to replace the live API.
+
 For revised inputs, supply `previous_handoff_id` referencing the prior receipt.
 The service checks access to the prior receipt and requires the same origin
 installation. Use a new revision unless the two MLflow handoffs identify

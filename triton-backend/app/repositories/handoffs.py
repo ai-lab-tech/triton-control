@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy import select as sql_select
 from sqlmodel import Session, col, select
 
 from app.db.entities import (
@@ -14,6 +15,7 @@ from app.db.entities import (
     PreparationTaskEventEntity,
 )
 from app.exceptions import NotFoundError
+from app.schemas.handoffs import PreviousHandoff
 
 
 def find_source(
@@ -59,6 +61,41 @@ def find_source(
          if tuple(sorted(row.payload["request"]["source"]["model"]["versions"])) == model_versions),
         None,
     )
+
+
+def instance_predecessors(
+    session: Session, installation: str, instance_id: int, model: str, version: int,
+    actor: int, teams: list[UUID], *, admin: bool,
+) -> list[PreviousHandoff]:
+    """Return the nearest earlier version per visible API, newest revision first on ties."""
+    payload = HandoffEntity.payload
+    request = payload["request"]
+    source = request["source"]
+    query = sql_select(
+        col(HandoffEntity.id), col(HandoffEntity.task_id), col(HandoffEntity.created_at),
+        payload["api_target_id"].as_string(), request["title"].as_string(), source["model"]["versions"],
+    ).join(PreparationTaskEntity, col(PreparationTaskEntity.id) == col(HandoffEntity.task_id)).where(
+        col(PreparationTaskEntity.state) != "cancelled",
+        request["origin"]["installation_id"].as_string() == installation,
+        request["origin"]["record_id"].as_string() == f"instance:{instance_id}:{model}",
+        source["kind"].as_string() == "s3_repository",
+        source["model"]["name"].as_string() == model,
+    )
+    if not admin:
+        query = query.where(
+            (col(PreparationTaskEntity.submitter_user_id) == actor)
+            | col(PreparationTaskEntity.assigned_team_id).in_(teams)
+        )
+    matches: dict[str, PreviousHandoff] = {}
+    rows = session.execute(query.order_by(col(HandoffEntity.created_at).desc(), col(HandoffEntity.id).desc()))
+    for receipt, task, created, target, title, versions in rows:
+        if not versions or len(versions) != 1:
+            continue
+        candidate = int(versions[0])
+        key = target or str(task)
+        if candidate < version and (key not in matches or candidate > int(matches[key].version)):
+            matches[key] = PreviousHandoff(id=receipt, title=title, version=versions[0], created_at=created)
+    return sorted(matches.values(), key=lambda item: int(item.version), reverse=True)
 
 
 def unique_mlflow_handoff(

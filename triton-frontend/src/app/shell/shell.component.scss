@@ -534,6 +534,17 @@ a.mat-mdc-list-item:hover {
   padding: 1rem clamp(1rem, 2vw, 2rem) 1.25rem;
 }
 
+@media (max-width: 600px) {
+  .topbar-title {
+    position: static;
+    transform: none;
+    white-space: nowrap;
+  }
+  .user-chip .user-name {
+    display: none;
+  }
+}
+
 @media (max-width: 900px) {
   .ghost-btn {
     display: none;

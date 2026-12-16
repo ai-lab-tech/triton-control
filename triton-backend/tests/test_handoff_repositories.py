@@ -21,9 +21,17 @@ from app.db.entities import HandoffEntity, PreparationTaskEntity, S3ProfileEntit
 from app.exceptions import BadRequestError, ConflictError, ForbiddenError
 from app.repositories import handoffs as handoff_records
 from app.schemas.handoffs import S3RepositoryInput
+from app.schemas.preparation import ReasonRequest
 from app.schemas.preparation_settings import PreparationLimits
 from app.services import handoff_repositories as repositories
-from app.services import handoff_sources, handoffs, preparation_settings, task_workspace_access, task_workspaces
+from app.services import (
+    handoff_sources,
+    handoffs,
+    preparation,
+    preparation_settings,
+    task_workspace_access,
+    task_workspaces,
+)
 from app.services.development.task_stage_runner import stage
 from tests.test_handoffs import HandoffFixture
 
@@ -121,6 +129,74 @@ class RepositoryTests(HandoffFixture, unittest.TestCase):
             baseline={"profile_id": 1, "path": "baseline.json"},
             expected_behavior="correct prediction", acceptance_criteria="accuracy >= 0.95", **changes,
         )
+
+    def instance_handoff(self, version, revision, previous=None, instance=16, claims=None):
+        self.contents[f"repo/iris/{version}/model.onnx"] = b"model"
+        source = S3RepositoryInput.model_validate({
+            "kind": "s3_repository", "profile_id": 1, "path": "repo",
+            "model": {"name": "iris", "versions": [str(version)]},
+        })
+        request = self.repository_request(
+            origin={"installation_id": "lab", "record_id": f"instance:{instance}:iris"},
+            revision=revision, previous_handoff_id=previous,
+        )
+        return handoffs.submit(self.session, claims or self.submitter, request.model_copy(update={"source": source}))
+
+    def test_nearest_earlier_version_and_latest_revision_keep_the_api_target(self):
+        # Arrange
+        first = self.instance_handoff(2, "first")
+        tenth = self.instance_handoff(10, "tenth", first.id)
+        retry = self.instance_handoff(10, "retry", tenth.id)
+        self.instance_handoff(11, "current")
+        self.instance_handoff(12, "future")
+        self.instance_handoff(9, "other-instance", instance=17)
+        self.instance_handoff(9, "private", claims=self.engineer)
+
+        # Act
+        matches = handoffs.instance_predecessors(self.session, self.submitter, "lab", 16, "iris", 11)
+        successor = self.instance_handoff(11, "update", matches[0].id)
+
+        # Assert
+        self.assertEqual([(item.id, item.version) for item in matches], [(retry.id, "10")])
+        self.assertEqual(successor.api_target_id, first.task.id)
+        self.assertEqual(handoffs.instance_predecessors(self.session, self.submitter, "lab", 16, "iris", 2), [])
+        self.assertEqual(handoffs.instance_predecessors(self.session, self.submitter, "other", 16, "iris", 11), [])
+        self.assertEqual(handoffs.instance_predecessors(self.session, self.submitter, "lab", 16, "other", 11), [])
+
+    def test_predecessor_endpoint_omits_cancelled_tasks_and_rejects_viewers(self):
+        # Arrange
+        previous = self.instance_handoff(1, "original")
+        cancelled = self.instance_handoff(1, "discarded")
+        preparation.cancel(self.session, self.submitter, cancelled.task.id,
+                           ReasonRequest(expected_revision=cancelled.task.revision, reason="Discarded"))
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_session] = lambda: self.session
+        app.dependency_overrides[get_claims] = lambda: self.submitter
+        client = self.enterContext(TestClient(app))
+        path = "/api/preparation/handoff-predecessors?installation=lab&instance_id=16&model=iris&version=2"
+
+        # Act
+        result = client.get(path)
+        app.dependency_overrides[get_claims] = lambda: self.claims(5)
+        denied = client.get(path)
+
+        # Assert
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual([row["id"] for row in result.json()], [str(previous.id)])
+        self.assertEqual(set(result.json()[0]), {"id", "title", "version", "created_at"})
+        self.assertEqual(denied.status_code, 403)
+
+    def test_independent_api_targets_require_a_choice_even_with_identical_titles(self):
+        # Arrange
+        first = self.instance_handoff(1, "one")
+        second = self.instance_handoff(1, "two")
+
+        # Act
+        matches = handoffs.instance_predecessors(self.session, self.engineer, "lab", 16, "iris", 2)
+
+        # Assert
+        self.assertCountEqual([item.id for item in matches], [first.id, second.id])
 
     def test_served_model_handoff_captures_only_selected_version_with_its_config(self):
         # Arrange

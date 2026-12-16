@@ -18,6 +18,7 @@ from app.schemas.handoffs import (
     HandoffRequest,
     HandoffSubmissionPolicy,
     NotificationDTO,
+    PreviousHandoff,
     ResolvedInput,
     ResolvedRepository,
     S3Input,
@@ -32,13 +33,17 @@ from app.services.lineage import digest, inventory_digest
 from app.services.preparation_settings import effective, recorded, requirements
 
 
-def _actor(session: Session, claims: dict[str, Any]) -> int:
+def _handoff_access(session: Session, claims: dict[str, Any]) -> tuple[int, bool]:
     if claims.get("token_use"):
         raise ForbiddenError("An interactive user credential is required for handoffs")
-    actor, _, role = preparation._actor(session, claims)
+    actor, admin, role = preparation._actor(session, claims)
     if role not in {"member", "admin"}:
         raise ForbiddenError("Member or admin role required")
-    return actor
+    return actor, admin
+
+
+def _actor(session: Session, claims: dict[str, Any]) -> int:
+    return _handoff_access(session, claims)[0]
 
 
 def _receipt(session: Session, claims: dict[str, Any], row: HandoffEntity) -> HandoffReceipt:
@@ -51,6 +56,17 @@ def _receipt(session: Session, claims: dict[str, Any], row: HandoffEntity) -> Ha
 def get(session: Session, claims: dict[str, Any], handoff_id: UUID) -> HandoffReceipt:
     _actor(session, claims)
     return _receipt(session, claims, repository.get(session, handoff_id))
+
+
+def instance_predecessors(
+    session: Session, claims: dict[str, Any], installation: str, instance_id: int, model: str, version: int,
+) -> list[PreviousHandoff]:
+    installation_policy.require("development_jobs")
+    actor, admin = _handoff_access(session, claims)
+    memberships = [] if admin else list(tasks.eligible_members(session, actor_id=actor))
+    return repository.instance_predecessors(
+        session, installation, instance_id, model, version, actor, memberships, admin=admin,
+    )
 
 
 def submission_policy(session: Session, claims: dict[str, Any],

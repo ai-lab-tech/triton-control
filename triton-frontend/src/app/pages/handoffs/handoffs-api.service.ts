@@ -4,6 +4,13 @@ import { HttpClient } from "@angular/common/http";
 import { inject, Injectable } from "@angular/core";
 import { BASE_PATH, CodeServerDTO, ControlLineage } from "../../api/generated";
 
+export interface PreviousHandoff {
+  id: string;
+  title: string;
+  version: string;
+  created_at: string;
+}
+
 export interface WorkspaceSizing {
   input_bytes: number;
   recommended_gib: number;
@@ -181,6 +188,11 @@ export class HandoffsApiService {
         expected_behavior: draft.expected_behavior,
       },
     );
+  }
+  predecessors(installation: string, instanceId: string, model: string, version: string) {
+    return this.http.get<PreviousHandoff[]>(this.base + "/api/preparation/handoff-predecessors", {
+      params: { installation, instance_id: instanceId, model, version },
+    });
   }
   submissionPolicy() {
     return this.http.get<

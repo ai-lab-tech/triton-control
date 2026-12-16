@@ -31,6 +31,7 @@ import {
   HandoffsApiService,
   HandoffReceipt,
   HandoffRequest,
+  PreviousHandoff,
   ResolvedInput,
   SourceInput,
   SourceProfile,
@@ -79,6 +80,7 @@ export class HandoffPageComponent {
   versioningOptional = false;
   validationOptional = false;
   readonly validationRequired = signal(false);
+  readonly showTestData = signal(false);
   get editingEvaluation() {
     return !!this.originalId && this.route.snapshot.queryParamMap.get("evaluation") === "1";
   }
@@ -113,20 +115,20 @@ export class HandoffPageComponent {
   readonly capture = signal<CaptureOperation | null>(null);
   readonly evaluationHelp = {
     dataset: {
-      label: "Evaluation dataset",
+      label: "Test inputs",
       text: 'For the standard test, put representative inputs in a JSON file on S3, e.g. {"data":[{"X":[3]}]}. Use your model\'s input names.',
     },
     baseline: {
-      label: "Baseline",
+      label: "Expected answers",
       text: 'For the standard test, put expected outputs in the same order in a JSON file on S3, e.g. {"validation_data":[{"Y":[6]}]}. For text, use {"Y":{"contains":"Paris"}}. For numbers, use {"Y":{"values":[6],"absoluteTolerance":0.1}}. Replace Y with your output name.',
     },
     behavior: {
-      label: "Expected behavior",
+      label: "Review notes",
       text: "Describe what the model should do for typical inputs and how it should handle important edge cases.",
     },
     criteria: {
-      label: "Acceptance criteria",
-      text: "For example, accuracy >= 0.95 requires 95% of the test cases to match their expected outputs.",
+      label: "Pass rule",
+      text: "Enter 95 to require at least 95 correct answers out of 100. For a custom test, use a rule such as accuracy >= 0.95.",
     },
   };
   readonly openHelp = signal<keyof HandoffPageComponent["evaluationHelp"] | null>(null);
@@ -141,12 +143,76 @@ export class HandoffPageComponent {
   revision = "1";
   breakingApiChange = false;
   previousHandoffId = "";
+  previousTitle = "";
+  readonly candidates = signal<PreviousHandoff[]>([]);
+  readonly lookup = signal<"idle" | "loading" | "failed" | "choose" | "linked">("idle");
+  private lookupGeneration = 0;
+
+  get lookupBlocked() {
+    return ["loading", "failed", "choose"].includes(this.lookup());
+  }
+
+  linkPrevious(id = "", title = "") {
+    ++this.lookupGeneration;
+    this.previousHandoffId = id;
+    this.previousTitle = title;
+    this.breakingApiChange = false;
+    this.lookup.set(id ? "linked" : "idle");
+  }
+
+  async findPrevious() {
+    this.linkPrevious();
+    this.candidates.set([]);
+    const [model, version] = this.selectedVersion.split(":");
+    if (!version || version === "1") return;
+    const generation = this.lookupGeneration;
+    this.lookup.set("loading");
+    try {
+      const matches = await firstValueFrom(
+        this.api.predecessors(this.document.location.origin, this.instanceId, model, version),
+      );
+      if (this.destroyed || generation !== this.lookupGeneration) return;
+      this.candidates.set(matches);
+      if (matches.length === 1) {
+        this.linkPrevious(matches[0].id, model + ":" + matches[0].version);
+      } else {
+        this.lookup.set(matches.length ? "choose" : "idle");
+      }
+    } catch {
+      if (!this.destroyed && generation === this.lookupGeneration) this.lookup.set("failed");
+    }
+  }
   datasetPath = "";
   datasetProfileId: number | null = null;
   baselinePath = "";
   baselineProfileId: number | null = null;
   expectedBehavior = "";
-  criteria = "";
+  customRule = false;
+  customCriteria = "";
+  minimumPercent: number | null = null;
+
+  get criteria(): string {
+    if (this.customRule) return this.customCriteria;
+    if (this.minimumPercent === null) return "";
+    return "accuracy >= " + Number((this.minimumPercent / 100).toFixed(4));
+  }
+
+  set criteria(value: string) {
+    const standard = /^accuracy >= (0(?:\.\d{1,4})?|1(?:\.0{1,4})?)$/.exec(value);
+    this.customRule = !!value && !standard;
+    this.customCriteria = this.customRule ? value : "";
+    this.minimumPercent = standard ? Number((Number(standard[1]) * 100).toFixed(2)) : null;
+  }
+
+  get invalidPercent() {
+    const percent = this.minimumPercent;
+    return (
+      !this.engineerReview &&
+      !this.customRule &&
+      percent !== null &&
+      (percent < 0 || percent > 100 || Number(percent.toFixed(2)) !== percent)
+    );
+  }
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
@@ -169,12 +235,15 @@ export class HandoffPageComponent {
           this.originalId = previous;
           this.instanceId = instance;
           this.servingInstance = null;
+          this.showTestData.set(false);
           this.readyVersions = [];
           this.selectedVersion = "";
           this.original.set(null);
           this.title = this.sourcePath = this.datasetPath = this.baselinePath = "";
           this.engineerReview = false;
-          this.expectedBehavior = this.criteria = this.previousHandoffId = "";
+          this.expectedBehavior = this.criteria = "";
+          this.linkPrevious();
+          this.candidates.set([]);
           this.profileId = this.datasetProfileId = this.baselineProfileId = null;
           this.sourceKind = "s3";
           this.checkSource();
@@ -302,6 +371,7 @@ export class HandoffPageComponent {
 
   selectServingVersion(value: string): void {
     this.selectedVersion = value;
+    void this.findPrevious();
     this.checkSource(0);
     this.title = value ? `Prepare ${value} from ${this.servingInstance?.name}`.slice(0, 200) : "";
     this.revision = value ? `revision-${this.submissionId}` : "";
@@ -484,6 +554,8 @@ export class HandoffPageComponent {
     if (
       this.busy() ||
       this.sourceBlocked ||
+      this.lookupBlocked ||
+      this.invalidPercent ||
       !this.canSubmit() ||
       (this.originalId && !this.original()) ||
       (this.editingEvaluation && this.missingTests) ||

@@ -15,9 +15,12 @@ from app.schemas.handoffs import (
     HandoffRequest,
     HandoffSubmissionPolicy,
     NotificationDTO,
+    PreviousHandoff,
     S3Input,
     S3RepositoryInput,
 )
+from app.schemas.lineage import Identity
+from app.schemas.model_names import TritonModelName
 from app.schemas.operations import OperationResponse
 from app.services import handoff_capture, handoff_repositories, handoff_sources, handoffs
 
@@ -29,6 +32,16 @@ router = APIRouter(prefix="/api/preparation", tags=["handoffs"])
 def submission_policy(session: Session = Depends(get_session),
                       claims: dict[str, Any] = Depends(get_claims)) -> HandoffSubmissionPolicy:
     return handoffs.submission_policy(session, claims)
+
+
+@router.get("/handoff-predecessors")
+@translate_app_errors
+def instance_predecessors(
+    installation: Identity, model: TritonModelName, instance_id: int = Query(gt=0),
+    version: str = Query(pattern=r"^[1-9][0-9]*$", max_length=19),
+    session: Session = Depends(get_session), claims: dict[str, Any] = Depends(get_claims),
+) -> list[PreviousHandoff]:
+    return handoffs.instance_predecessors(session, claims, installation, instance_id, model, int(version))
 
 
 @router.post("/handoff-source-check")

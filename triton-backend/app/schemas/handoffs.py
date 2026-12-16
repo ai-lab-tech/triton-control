@@ -38,6 +38,13 @@ class S3RepositoryInput(Request):
         return value
 
 
+class PreviousHandoff(Request):
+    id: UUID
+    title: str
+    version: str
+    created_at: datetime
+
+
 class HandoffRequirements(Request):
     require_s3_versioning: StrictBool
     require_model_validation: StrictBool

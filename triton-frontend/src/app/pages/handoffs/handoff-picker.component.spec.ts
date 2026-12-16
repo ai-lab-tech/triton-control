@@ -92,6 +92,6 @@ describe("Handoff picker", () => {
     click("Iris");
 
     // Assert
-    expect(emit).toHaveBeenCalledOnceWith("old");
+    expect(emit).toHaveBeenCalledOnceWith({ id: "old", title: "Iris" });
   });
 });

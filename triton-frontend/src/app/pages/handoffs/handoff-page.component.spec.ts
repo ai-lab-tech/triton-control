@@ -167,13 +167,95 @@ describe("HandoffPageComponent", () => {
     return fixture;
   }
 
+  const previous = {
+    id: receipt.id,
+    title: "Classifier training",
+    version: "1",
+    created_at: receipt.created_at,
+  };
+
+  function selectVersion(page: HandoffPageComponent, version: string) {
+    page.readyVersions.push(version);
+    page.selectServingVersion(version);
+    http
+      .expectOne("/api/preparation/handoff-source-check")
+      .flush({ versioned: true, require_s3_versioning: true });
+    return http.expectOne((req) => req.url.endsWith("/handoff-predecessors"));
+  }
+
+  it("links the unique previous version without exposing revision or handoff IDs", async () => {
+    // Arrange
+    const fixture = await servingDraft();
+    const page = fixture.componentInstance;
+
+    // Act
+    const lookup = selectVersion(page, "iris:2");
+    expect(page.lookupBlocked).toBeTrue();
+    lookup.flush([previous]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(lookup.request.params.get("model")).toBe("iris");
+    expect(lookup.request.params.get("instance_id")).toBe("16");
+    expect(lookup.request.params.get("version")).toBe("2");
+    expect(page.previousHandoffId).toBe(receipt.id);
+    expect(fixture.nativeElement.textContent).toContain("iris:1");
+    expect(fixture.nativeElement.textContent).not.toContain(receipt.id);
+    expect(
+      fixture.nativeElement.querySelector('[name="revision"], [name="previousHandoff"]'),
+    ).toBeNull();
+    expect(page.lookupBlocked).toBeFalse();
+  });
+
+  it("requires a choice for multiple targets and clears the choice on model change", async () => {
+    // Arrange
+    const fixture = await servingDraft();
+    const page = fixture.componentInstance;
+    selectVersion(page, "iris:2").flush([previous, { ...previous, id: "other" }]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(page.lookupBlocked).toBeTrue();
+    expect(page.previousHandoffId).toBe("");
+
+    // Act
+    fixture.nativeElement.querySelectorAll(".candidate")[1].click();
+    expect(page.previousHandoffId).toBe("other");
+    page.breakingApiChange = true;
+    selectVersion(page, "other:3").flush([]);
+    await fixture.whenStable();
+
+    // Assert
+    expect(page.lookupBlocked).toBeFalse();
+    expect(page.previousHandoffId).toBe("");
+    expect(page.breakingApiChange).toBeFalse();
+  });
+
+  it("ignores an older lookup after switching versions, including when the latest check fails", async () => {
+    // Arrange
+    const fixture = await servingDraft();
+    const page = fixture.componentInstance;
+    const stale = selectVersion(page, "iris:2");
+
+    // Act
+    selectVersion(page, "iris:3").flush({}, { status: 503, statusText: "Unavailable" });
+    stale.flush([previous]);
+    await fixture.whenStable();
+    await page.submit();
+
+    // Assert
+    expect(page.lookup()).toBe("failed");
+    expect(page.previousHandoffId).toBe("");
+    http.expectNone("/api/preparation/handoff-captures");
+  });
+
   it("links an instance to an MLflow predecessor without replacing its source", async () => {
     // Arrange
     const fixture = await servingDraft();
     const picker = fixture.debugElement.query(
       By.directive(HandoffPickerComponent),
     ).componentInstance;
-    picker.selected.emit(receipt.id);
+    picker.selected.emit({ id: receipt.id, title: receipt.request.title });
     fixture.componentInstance.breakingApiChange = true;
 
     // Act
@@ -226,10 +308,10 @@ describe("HandoffPageComponent", () => {
     fixture.detectChanges();
     const form = fixture.nativeElement as HTMLElement;
     const fields = [
-      ["dataset", "Evaluation dataset", "representative inputs"],
-      ["baseline", "Baseline", "expected outputs in the same order"],
-      ["behavior", "Expected behavior", "important edge cases"],
-      ["criteria", "Acceptance criteria", "accuracy >= 0.95"],
+      ["dataset", "Test inputs", "representative inputs"],
+      ["baseline", "Expected answers", "expected outputs in the same order"],
+      ["behavior", "Review notes", "important edge cases"],
+      ["criteria", "Pass rule", "accuracy >= 0.95"],
     ];
 
     for (const [name, label, expected] of fields) {
@@ -256,7 +338,7 @@ describe("HandoffPageComponent", () => {
     http.expectNone("/api/preparation/handoff-captures");
   });
 
-  it("keeps comparison inputs visible and restores them after engineer review", async () => {
+  it("hides automatic checks for a human review and restores the answers and percentage on return", async () => {
     // Arrange
     const fixture = await setup();
     http
@@ -274,15 +356,14 @@ describe("HandoffPageComponent", () => {
     await fixture.whenStable();
     const host = fixture.nativeElement as HTMLElement;
     const methods = host.querySelectorAll<HTMLInputElement>('[name="reviewMethod"]');
-    const baseline = host.querySelector<HTMLInputElement>('[name="baseline"]')!;
-    const criteria = host.querySelector<HTMLTextAreaElement>('[name="criteria"]')!;
+    const input = (name: string) => host.querySelector<HTMLInputElement>(`[name="${name}"]`);
 
     // Act
     methods[1].click();
     fixture.detectChanges();
     await fixture.whenStable();
-    const excluded =
-      baseline.disabled && criteria.disabled && host.contains(baseline) && host.contains(criteria);
+    const excluded = !input("baseline") && !input("criteria");
+    expect(host.textContent).toContain("Provide only the test inputs");
     const pending = page.submit();
     const request = http.expectOne("/api/preparation/handoff-captures");
     request.flush({}, { status: 400, statusText: "Invalid fixture" });
@@ -297,10 +378,30 @@ describe("HandoffPageComponent", () => {
     expect(request.request.body.baseline).toBeNull();
     expect(request.request.body.acceptance_criteria).toBe("human-review == 1");
     expect(request.request.body.dataset.path).toBe("inputs.json");
-    expect(baseline.disabled).toBeFalse();
-    expect(criteria.disabled).toBeFalse();
-    expect(baseline.value).toBe("answers.json");
-    expect(criteria.value).toBe("accuracy >= 0.95");
+    expect(input("baseline")?.value).toBe("answers.json");
+    expect(input("criteria")?.value).toBe("95");
+  });
+
+  it("sends a percentage as an accuracy threshold and rejects out-of-range values", async () => {
+    // Arrange
+    const fixture = await servingDraft();
+    const page = fixture.componentInstance;
+    page.datasetPath = "questions.json";
+    page.baselinePath = "answers.json";
+    page.minimumPercent = 101;
+    await page.submit();
+    http.expectNone("/api/preparation/handoff-captures");
+
+    // Act
+    page.minimumPercent = 97.5;
+    const pending = page.submit();
+    const request = http.expectOne("/api/preparation/handoff-captures");
+    request.flush({ id: "capture", state: "failed", message: "fixture", result: {} });
+    await pending;
+
+    // Assert
+    expect(request.request.body.acceptance_criteria).toBe("accuracy >= 0.975");
+    expect(request.request.body.baseline.path).toBe("answers.json");
   });
 
   it("prefills an incomplete handoff and submits the missing data as a new revision", async () => {
