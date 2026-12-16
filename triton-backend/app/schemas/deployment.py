@@ -24,6 +24,7 @@ from sqlmodel import Field, SQLModel
 from app.schemas.control_lineage import ControlLineage
 from app.schemas.deployment_access import DeploymentAccessRequest
 from app.schemas.lineage import Digest
+from app.schemas.model_names import valid_model_name
 
 MAX_EXAMPLE_BYTES = 256 * 1024
 MAX_EXAMPLE_DEPTH = 64
@@ -86,7 +87,7 @@ class CreateDeploymentRequest(DeploymentAccessRequest):
         if self.lineage is not None and not self.model_uri:
             raise ValueError("MLflow lineage requires a model URI deployment")
         if self.example_request is not None:
-            if not self.example_model_name or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", self.example_model_name):
+            if not self.example_model_name or not valid_model_name(self.example_model_name):
                 raise ValueError("A valid example_model_name is required with example_request")
         if self.repository_sync_mode == "init" and self.model_control_mode != "explicit":
             raise ValueError("init repository sync supports only explicit model control mode")

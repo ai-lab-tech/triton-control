@@ -7,6 +7,10 @@
     </p>
   </header>
 
+  @if (installation.snapshot()?.mode === "production" && installation.allows("artifact_read")) {
+    <app-import-profile-list provider="s3" />
+    <h2>Global S3 profiles</h2>
+  }
   @if (message()) {
     <div
       role="status"

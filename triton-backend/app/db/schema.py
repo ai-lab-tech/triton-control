@@ -8,7 +8,7 @@ SCHEMA_LOCK_ID = 741293816
 APPEND_ONLY_TABLES = (
     "preparation_task_events", "preparation_attempts", "preparation_handoffs",
     "candidate_imports", "build_context_receipts", "workspace_snapshot_inputs",
-    "preparation_snapshots", "release_source_events",
+    "preparation_snapshots", "release_source_events", "catalog_releases",
 )
 
 

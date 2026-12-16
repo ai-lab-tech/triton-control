@@ -61,6 +61,15 @@ def find_source(
     )
 
 
+def unique_mlflow_handoff(session: Session, installation: str, model_uri: str) -> UUID | None:
+    origin = HandoffEntity.payload["request"]["lineage"]["origin"]
+    ids = session.exec(select(HandoffEntity.id).where(
+        origin["installation_id"].as_string() == installation,
+        origin["record_id"].as_string() == model_uri,
+    ).limit(2)).all()
+    return ids[0] if len(ids) == 1 else None
+
+
 def find_identity(session: Session, identity: str) -> HandoffEntity | None:
     return session.exec(select(HandoffEntity).where(HandoffEntity.identity_digest == identity)).first()
 

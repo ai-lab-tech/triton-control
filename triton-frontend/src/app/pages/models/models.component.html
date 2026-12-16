@@ -1,0 +1,244 @@
+<header>
+  <div>
+    <h1>Models</h1>
+    <p>Verified releases in the production catalog</p>
+  </div>
+  @if (!importing && !registryDraft && (catalog.role === "admin" || catalog.role === "member")) {
+    <button mat-flat-button (click)="importing = true; notice = ''">Import model</button>
+  }
+</header>
+@if (importing) {
+  <fieldset [disabled]="busy()">
+    <h2>Import model</h2>
+    <p>
+      Paste a release link. We’ll check the metadata, model files and image using your saved
+      profiles.
+    </p>
+    <div class="row">
+      <label
+        >Release link<input
+          type="url"
+          autocomplete="off"
+          [ngModel]="link"
+          (ngModelChange)="changeLink($event)"
+          (paste)="paste($event)"
+          (keydown.enter)="test()"
+          placeholder="s3://…/release.json or https://…/blob/…"
+      /></label>
+      <button mat-stroked-button [disabled]="!link.trim() || !!editor" (click)="test()">
+        Check access
+      </button>
+    </div>
+    @if (targets.length > 1) {
+      <label
+        >Import into<select [(ngModel)]="target" (ngModelChange)="switchTarget()">
+          <option value="">Choose a target</option>
+          @for (t of targets; track t) {
+            <option [value]="t">{{ t }}</option>
+          }
+        </select></label
+      >
+    }
+    @if (sources.length && !editor && !check) {
+      <details>
+        <summary>Browse saved profiles</summary>
+        @for (source of sources; track source.name) {
+          <button mat-button (click)="browse(source.name)">
+            {{ source.bucket || source.endpoint }} {{ source.prefix || "" }}
+          </button>
+        }
+        @for (url of links; track url) {
+          <div>
+            <button mat-stroked-button (click)="changeLink(url); test()">
+              {{ url.split("?")[0].split("/").pop() }}
+            </button>
+          </div>
+        }
+      </details>
+    }
+    @if (check; as result) {
+      <section>
+        <h3>
+          {{ result.entry.release.metadata.name }}
+        </h3>
+        <p>Metadata · Verified</p>
+        <p [class.problem]="result.errors.storage">
+          Model files · {{ result.errors.storage || "Verified" }}
+        </p>
+        <p [class.problem]="result.errors.registry">
+          Image · {{ result.errors.registry || "Verified" }}
+        </p>
+        @if (!editor) {
+          <details>
+            <summary>Release details</summary>
+            <ng-container
+              [ngTemplateOutlet]="summary"
+              [ngTemplateOutletContext]="{ $implicit: result.entry }"
+            />
+          </details>
+        }
+      </section>
+    }
+    @if (editor; as draft) {
+      <app-import-profile-editor
+        [profile]="draft"
+        [admin]="catalog.role === 'admin'"
+        [retry]="true"
+        (saved)="profileSaved($event)"
+        (cancelled)="editor = undefined"
+      />
+    }
+    <div class="row">
+      @if (check && !check.errors.storage && !check.errors.registry && !editor) {
+        <button mat-flat-button (click)="submit()">Import release</button>
+      }
+      <button mat-button (click)="cancelImport()">Cancel import</button>
+    </div>
+  </fieldset>
+}
+@if (busy()) {
+  <p role="status">Checking production access…</p>
+}
+@if (error) {
+  <p class="problem" role="alert">{{ error }}</p>
+}
+@if (notice) {
+  <p role="status">{{ notice }}</p>
+}
+@if (!importing) {
+  @if (editableRegistries.length) {
+    <details>
+      <summary>Registry profiles</summary>
+      @if (registryDraft; as draft) {
+        <app-import-profile-editor
+          [profile]="draft"
+          [admin]="catalog.role === 'admin'"
+          (saved)="registrySaved()"
+          (cancelled)="registryDraft = undefined"
+        />
+      } @else {
+        @for (profile of editableRegistries; track profile.target + ":" + profile.name) {
+          <button mat-button (click)="editRegistry(profile)">
+            Edit {{ profile.endpoint }}/{{ profile.prefix }} · {{ profile.target }}
+          </button>
+        }
+      }
+    </details>
+  }
+  @for (entry of catalog.entries; track entry.target + entry.digest) {
+    <article>
+      <h3>{{ entry.release.metadata.name }}</h3>
+      <ng-container [ngTemplateOutlet]="summary" [ngTemplateOutletContext]="{ $implicit: entry }" />
+      @if (catalog.role === "admin") {
+        <button mat-stroked-button [disabled]="busy()" (click)="reviewRelease(entry)">
+          Review deployment
+        </button>
+        @if (review; as change) {
+          @if (change.target === entry.target && change.next === entry.digest) {
+            <section>
+              <h3>
+                {{ change.action === "rollback" ? "Roll back" : "Update" }}
+                {{ change.namespace }}/{{ change.deployment }}
+              </h3>
+              <p>
+                Keep this endpoint and replace {{ change.current_name }} with
+                {{ entry.release.metadata.name }}.
+              </p>
+              <dl>
+                <dt>Current digest</dt>
+                <dd>{{ change.current }}</dd>
+                <dt>Proposed digest</dt>
+                <dd>{{ change.next }}</dd>
+              </dl>
+              @if (change.breaking) {
+                <label class="problem"
+                  ><input type="checkbox" [(ngModel)]="acknowledge" /> I accept this breaking API
+                  change. Existing clients may fail.</label
+                >
+              }
+              <button
+                mat-flat-button
+                [disabled]="busy() || (change.breaking && !acknowledge)"
+                (click)="approve(change)"
+              >
+                {{ change.action === "rollback" ? "Approve rollback" : "Approve update" }}
+              </button>
+              <button mat-button (click)="review = undefined">Cancel</button>
+            </section>
+          }
+        }
+      }
+    </article>
+  } @empty {
+    @if (!busy() && !error) {
+      <p>No imported releases are visible for your targets.</p>
+    }
+  }
+}
+<ng-template #summary let-entry>
+  <dl>
+    <dt>Target</dt>
+    <dd>{{ entry.target }}</dd>
+    @if (entry.lineage?.handoff; as history) {
+      <dt>Handoff revision</dt>
+      <dd>{{ history.revision }}</dd>
+      @if (history.breaking_api_change) {
+        <dt>API compatibility</dt>
+        <dd class="problem">Breaking change</dd>
+      }
+      @if (history.mlflow_origin; as model) {
+        <dt>MLflow model</dt>
+        <dd>{{ model.record_id }}</dd>
+      }
+      @if (history.previous_handoff_id; as previous) {
+        <dt>Previous handoff</dt>
+        <dd>{{ previous }}</dd>
+      }
+    }
+    @if (entry.lineage?.replaces_release; as previousRelease) {
+      <dt>Previous release</dt>
+      <dd>{{ previousRelease.record_id }}</dd>
+    }
+    <dt>Validation</dt>
+    <dd>{{ entry.validation }}</dd>
+    <dt>Image</dt>
+    <dd>{{ entry.release.spec.image.split("@")[0] }}</dd>
+    <dt>Model bucket</dt>
+    <dd>{{ entry.release.spec.repository.uri.split("/")[2] }}</dd>
+    <dt>Startup</dt>
+    <dd>
+      {{
+        entry.release.spec.repositoryAccess === "direct-s3"
+          ? "Load directly from S3"
+          : "Prepare repository before loading"
+      }}
+      @for (model of entry.release.spec.models; track model.name) {
+        <div>{{ model.name }} · versions {{ model.versions.join(", ") }}</div>
+      }
+    </dd>
+    @if (entry.release.spec.resourcesPerReplica; as r) {
+      <dt>Per replica</dt>
+      <dd>
+        {{ r.gpuCount }} GPU · CPU {{ r.requests.cpu }} to {{ r.limits.cpu }} · Memory
+        {{ r.requests.memory }} to {{ r.limits.memory }}
+      </dd>
+    }
+  </dl>
+  <details>
+    <summary>Advanced details</summary>
+    <dl>
+      <dt>Release ID</dt>
+      <dd>{{ entry.release.metadata.release }}</dd>
+      <dt>Pinned image</dt>
+      <dd>{{ entry.release.spec.image }}</dd>
+      <dt>Model files</dt>
+      <dd>{{ entry.release.spec.repository.uri }} {{ entry.storage_endpoint }}</dd>
+      <dt>Source</dt>
+      <dd>{{ entry.link }}</dd>
+      <dt>Metadata hash</dt>
+      <dd>{{ entry.object.content_hash }}</dd>
+      <dt>Release digest</dt>
+      <dd>{{ entry.digest }}</dd>
+    </dl>
+  </details>
+</ng-template>

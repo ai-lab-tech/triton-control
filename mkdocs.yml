@@ -27,6 +27,7 @@ nav:
       - Candidate Import: candidate-import.md
       - Validation Contracts: validation-contracts.md
       - Model Preparation Settings: model-preparation-settings.md
+    - Import a Production Model: production-import.md
     - Build Contexts: build-contexts.md
     - Workspaces: development-workspaces.md
     - Argo Workflows: argo-workflows.md

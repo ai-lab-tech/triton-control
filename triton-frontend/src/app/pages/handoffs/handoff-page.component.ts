@@ -39,6 +39,7 @@ import {
 } from "./handoffs-api.service";
 import { TaskWorkspaceOptionsComponent } from "./task-workspace-options.component";
 
+import { HandoffPickerComponent } from "./handoff-picker.component";
 import { HandoffSourceCheck } from "./handoff-source-check.service";
 
 @Component({
@@ -59,6 +60,7 @@ import { HandoffSourceCheck } from "./handoff-source-check.service";
     MatInputModule,
     MatSelectModule,
     TaskWorkspaceOptionsComponent,
+    HandoffPickerComponent,
   ],
   templateUrl: "./handoff-page.component.html",
   styleUrl: "./handoff-page.component.scss",
@@ -137,6 +139,7 @@ export class HandoffPageComponent {
   sourcePath = "";
   sourceKind: "s3" | "s3_repository" = "s3";
   revision = "1";
+  breakingApiChange = false;
   previousHandoffId = "";
   datasetPath = "";
   datasetProfileId: number | null = null;
@@ -175,6 +178,7 @@ export class HandoffPageComponent {
           this.profileId = this.datasetProfileId = this.baselineProfileId = null;
           this.sourceKind = "s3";
           this.checkSource();
+          this.breakingApiChange = false;
           this.revision = "1";
           this.openHelp.set(null);
           this.submissionId = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
@@ -511,6 +515,9 @@ export class HandoffPageComponent {
                 : `s3-profile:${profileId}:${bytesToHex(sha256(new TextEncoder().encode(path)))}`,
             },
       previous_handoff_id: original?.id ?? (this.previousHandoffId.trim() || null),
+      ...(this.breakingApiChange && (original || this.previousHandoffId.trim())
+        ? { breaking_api_change: true }
+        : {}),
       revision: this.revision.trim(),
       title: this.title.trim(),
       source,

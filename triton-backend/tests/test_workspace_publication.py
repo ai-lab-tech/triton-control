@@ -1,6 +1,5 @@
 """A task publication consumes a retained validation result and returns a pinned release."""
 
-import hashlib
 import json
 import os
 import subprocess
@@ -11,15 +10,19 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
+from pydantic import SecretStr
+
 from app.core.canonical import digest
 from app.repositories import preparation as task_records
 from app.schemas.materialization import MaterializationPlan, StorageBinding
 from app.schemas.serving_metadata import ServingRelease
 from app.services.candidates.artifacts import CaptureLimits
+from app.services.local_bindings import ResolvedCredential
 from app.services.materialization.kubernetes import manifests
 from app.services.materialization.s3 import VersionedS3
 from app.services.publication import untested
 from app.services.publication.storage import run_git
+from app.services.release_reader.published import read_published
 from app.services.serving_metadata import load_metadata
 from tests import test_local_bindings
 from tests.test_candidate_import import CandidateFixture
@@ -77,6 +80,30 @@ class WorkspacePublication(PublicationFixtures, CandidateFixture, unittest.TestC
         self.assertFalse(pod["spec"].get("initContainers"))
         self.assertEqual(json.loads(result)["outputs"][0]["data"], [6])
 
+    def test_folder_preserves_dotted_model_name_in_startup_settings(self):
+        model = self.source / "qwen2.5-0.5b"
+        (self.source / "iris").rename(model)
+        config = model / "config.pbtxt"
+        config.write_bytes(config.read_bytes().replace(b"iris", model.name.encode()))
+        state = self.arrange_folder(True)
+        self.upload_selected_files(state)
+
+        result = self.finalize_folder(state)
+
+        release = self.folder_release(state, result)
+        self.assertEqual(release["metadata"]["name"], "qwen2-5-0-5b-v1")
+        self.assertEqual(release["spec"]["models"][0]["name"], model.name)
+
+    def test_invalid_model_name_is_rejected_before_upload(self):
+        state = self.arrange_folder(True)
+        for file in state.payload["files"]:
+            file["path"] = file["path"].replace("iris/", "__/", 1)
+
+        response = state.http.post(state.base + "/folder-uploads", json=state.payload)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Invalid Triton model name", response.text)
+
     def test_workspace_folder_uses_only_destination_bucket(self):
         for versioned in (False, True):
             with self.subTest(versioned=versioned):
@@ -105,21 +132,32 @@ class WorkspacePublication(PublicationFixtures, CandidateFixture, unittest.TestC
                 self.assertTrue(all(k.startswith("metadata/") for k in writes), writes)
                 state.backend.copy_object.assert_not_called()
 
-    def test_published_folder_references_verified_lineage(self):
+    def test_folder_import_verifies_embedded_lineage_without_a_lineage_file(self):
         # Arrange
         state = self.arrange_folder(True)
         self.upload_selected_files(state)
+        result = self.finalize_folder(state)
+        document = self.folder_release(state, result)
+        binding = ResolvedCredential("s3", {
+            "endpoint": ENDPOINT, "bucket": state.bucket, "prefix": "metadata", "region": "us-east-1",
+            "force_path_style": True, "ca_certificate": "",
+        }, SecretStr("candidate_test"), SecretStr("candidate_test_password"))
 
         # Act
-        result = self.finalize_folder(state)
+        published = read_published(binding, result["release_link"], None)
 
         # Assert
-        spec = self.folder_release(state, result)["spec"]
-        self.assertNotIn("lineage", spec)
-        self.assertNotIn("preparedInventoryDigest", spec["repository"])
-        lineage = self.folder_bytes(state, "metadata/" + spec["lineageManifest"]["uri"])
-        self.assertEqual("sha256:" + hashlib.sha256(lineage).hexdigest(), spec["lineageManifest"]["digest"])
-        self.assertEqual(json.loads(lineage)["runtime_image"], spec["image"])
+        self.assertEqual(document["metadata"], {"name": "iris-v1"})
+        self.assertEqual(set(document["spec"]["repository"]), {"uri"})
+        advanced = document["advanced"]
+        self.assertEqual(set(advanced), {"releaseId", "lineage", "lineageChecksum", "notes"})
+        self.assertEqual(advanced["lineage"]["taskId"], state.base.split("/")[-1])
+        self.assertNotIn("sourceInstallationId", advanced["lineage"])
+        lineage = published.release.embedded_lineage
+        self.assertEqual(digest(lineage.model_dump(mode="json")), advanced["lineageChecksum"])
+        self.assertEqual(lineage.runtime_image, document["spec"]["image"])
+        key = "metadata/artifact-" + advanced["lineageChecksum"][7:] + ".json"
+        self.assertEqual(state.client.list_objects_v2(Bucket=state.bucket, Prefix=key)["KeyCount"], 0)
 
     def test_folder_upload_plan_skips_verified_files(self):
         # Arrange
@@ -329,6 +367,8 @@ class WorkspacePublication(PublicationFixtures, CandidateFixture, unittest.TestC
             release = load_metadata(body.read()).document
         self.assertEqual(release.spec.image, case.reference.image)
         self.assertEqual(release.spec.models, case.manifest.startup.models)
+        self.assertEqual(release.embedded_lineage.task_id, case.task.id)
+        self.assertEqual(release.embedded_lineage.runtime_image, case.reference.image)
 
     def test_unversioned_destination_reopens_same_receipt(self):
         # Arrange
@@ -401,12 +441,27 @@ class WorkspacePublication(PublicationFixtures, CandidateFixture, unittest.TestC
         self.assertEqual(release.spec.resources_per_replica, case.reference.startup.resources_per_replica)
         self.check_production_binding(release, target, case.bucket)
 
+    def test_workspace_release_id_includes_submitted_default_resources(self):
+        case = self.arrange_publication(untested=True)
+        defaults = case.reference.startup.resources_per_replica
+        case.selection = case.selection.model_copy(update={"serving_resources": defaults})
+        payload = self.upload_selection(case)
+
+        response = case.http.post(case.url, json=payload)
+        response.raise_for_status()
+
+        release = self.metadata(case, response.json()["version"])
+        selection = digest([payload["identity"], release["spec"]["resourcesPerReplica"]])
+        name = release["metadata"]["name"]
+        fingerprint = digest([str(case.task.id), selection, payload["destination_revision"], name])
+        self.assertEqual(release["advanced"]["releaseId"], "r-" + fingerprint[7:47])
+
     def test_replacement_points_to_the_previous_origin(self):
         # Arrange
         from app.services.candidate_validation.workspace import overview
         case = self.arrange_publication(untested=True)
         result = case.http.post(case.url, json=self.upload_selection(case)).json()
-        original = self.metadata(case, result["version"])["spec"]
+        original = ServingRelease.model_validate(self.metadata(case, result["version"]))
         image = case.reference.image.split("@")[0] + "@" + digest("new-serving-image")
         self.enterContext(patch("app.repositories.builds.validation_images", return_value=[image]))
         identity = overview(self.session, case.claims, case.task.id)["untestedChoices"][0]["identity"]
@@ -416,9 +471,10 @@ class WorkspacePublication(PublicationFixtures, CandidateFixture, unittest.TestC
         replacement = case.http.post(case.url, json=selection.model_dump(mode="json")).json()
 
         # Assert
-        updated = self.metadata(case, replacement["version"])["spec"]
-        self.assertEqual(self.metadata(case, updated["lineageManifest"]["uri"])["replaces_release"],
-                         self.metadata(case, original["lineageManifest"]["uri"])["origin"])
+        updated = ServingRelease.model_validate(self.metadata(case, replacement["version"]))
+        self.assertEqual(updated.embedded_lineage.replaces_release, original.embedded_lineage.origin)
+        self.assertEqual(updated.embedded_lineage.task_id, case.task.id)
+        self.assertEqual(updated.embedded_lineage.candidate.installation_id, "fixture-dev")
 
     def test_policy_change_blocks_untested_retry(self):
         # Arrange

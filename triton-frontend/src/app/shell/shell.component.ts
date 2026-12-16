@@ -81,6 +81,7 @@ export class ShellComponent {
     const kubernetesActionDisabledReason = this.kubernetesActionDisabledReason();
     const items: NavItem[] = [
       { label: "Dashboard", icon: "grid_view", path: "/dashboard" },
+      { label: "Models", icon: "inventory_2", path: "/models", section: "Serving" },
       { label: "Instances", icon: "dns", path: "/instances", section: "Serving" },
       {
         label: "Add deployment",
@@ -122,6 +123,7 @@ export class ShellComponent {
       },
     ];
     return items.filter((item) => {
+      if (item.path === "/models") return this.installation.snapshot()?.mode === "production";
       if (["/workspaces", "/workflows", "/mlflow"].includes(item.path))
         return this.installation.allows("development_tools");
       if (item.path === "/deployments/new") return this.installation.allows("direct_deployment");

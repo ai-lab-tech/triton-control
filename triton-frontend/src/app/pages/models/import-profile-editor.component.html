@@ -1,0 +1,95 @@
+@let d = profile();
+<fieldset [disabled]="busy()">
+  <h3>
+    {{ d.revision ? "Edit" : "Add" }}
+    {{ d.provider === "s3" ? "S3" : d.provider === "git" ? "Git" : "registry" }} profile
+  </h3>
+  <p>
+    {{ d.provider === "s3" ? "s3://" + d.bucket + "/" + (d.prefix || "") : d.endpoint }} ·
+    {{ d.target }}
+  </p>
+  <p>
+    Use read-only credentials.
+    {{
+      d.share_target
+        ? "People with access to this target can reuse this profile."
+        : "Only authorized users can reuse this profile."
+    }}
+  </p>
+  <div class="grid">
+    @if (d.provider === "git" && !retry()) {
+      <label
+        >HTTPS repository URL<input
+          type="url"
+          [(ngModel)]="d.endpoint"
+          placeholder="https://github.com/team/models.git"
+      /></label>
+    }
+    @if (d.provider === "s3") {
+      @if (!retry()) {
+        <label>Bucket<input [(ngModel)]="d.bucket" /></label>
+      }
+      <label
+        >S3 endpoint<input
+          type="url"
+          [(ngModel)]="d.endpoint"
+          placeholder="https://s3.amazonaws.com"
+      /></label>
+    }
+    <label
+      >{{ d.provider === "s3" ? "Access key" : "Username"
+      }}<input autocomplete="off" [(ngModel)]="username"
+    /></label>
+    <label
+      >{{ d.provider === "s3" ? "Secret key" : "Access token or password"
+      }}<input type="password" autocomplete="new-password" [(ngModel)]="password"
+    /></label>
+  </div>
+  @if (d.revision) {
+    <p>Leave both credential fields empty to keep the current credentials.</p>
+  }
+  @if (d.provider === "s3") {
+    <details>
+      <summary>Advanced S3 settings</summary>
+      <label>Region<input [(ngModel)]="d.region" /></label>
+      <label>Prefix<input [(ngModel)]="d.prefix" /></label>
+      <label><input type="checkbox" [(ngModel)]="d.path_style" /> Path-style addressing</label>
+      <label>Private CA certificate (PEM)<textarea [(ngModel)]="d.ca"></textarea></label>
+    </details>
+  }
+  @if (admin()) {
+    <details (toggle)="$any($event.target).open && loadPeople()">
+      <summary>Manage access</summary>
+      <label
+        ><input type="checkbox" [(ngModel)]="d.share_target" /> Share with everyone who has access
+        to this target</label
+      >
+      <p>
+        Give additional people access to this target and profile. Viewers can only see the catalog.
+      </p>
+      @for (person of people(); track person.id) {
+        <label
+          ><input
+            type="checkbox"
+            [checked]="d.users?.includes(person.id)"
+            (change)="togglePerson(person.id)"
+          />
+          {{ person.name }} · {{ person.email }}</label
+        >
+      }
+    </details>
+  }
+  @if (error()) {
+    <p role="alert" class="problem">{{ error() }}</p>
+  }
+  <div class="row">
+    <button
+      mat-flat-button
+      (click)="save()"
+      [disabled]="!d.endpoint.trim() || (!d.revision && (!username.trim() || !password))"
+    >
+      {{ busy() ? "Saving…" : retry() ? "Save and check access" : "Save profile" }}
+    </button>
+    <button mat-button (click)="cancelled.emit()">Cancel</button>
+  </div>
+</fieldset>

@@ -28,7 +28,7 @@ from app.services.publication import workspace
 from app.services.publication.errors import publication_errors
 from app.services.publication.images import task_images
 from app.services.publication.models import destination_files, model_prefix, require_versioning
-from app.services.publication.workspace_bundle import write_bundle
+from app.services.publication.workspace_bundle import handoff_history, write_bundle
 from app.services.triton.config import parse_triton_config_pbtxt, workspace_release_branch
 
 
@@ -154,6 +154,7 @@ def publish_folder(
             [m.model_dump(include={"name", "versions"}) for m in models],
             resources.model_dump(by_alias=True),
             {"status": "not_tested"},
+            handoff_history(session, task),
         )
         link = workspace.export(
             stack, bundle, session, plan, filename, allow_untested=True, limits=limits

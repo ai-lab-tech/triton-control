@@ -13,7 +13,7 @@ from app.core.crypto import decrypt_secret, encrypt_secret
 from app.core.identity import require_user_entity
 from app.db.entities import PublishConnectionEntity, PublishDestinationEntity, S3ProfileEntity
 from app.exceptions import BadRequestError, ForbiddenError, NotFoundError
-from app.repositories import preparation, teams
+from app.repositories import handoffs, preparation, teams
 from app.repositories import publish_destinations as registry
 from app.schemas.publish_destinations import (
     Choices,
@@ -164,6 +164,12 @@ def choices(session: Session, claims: Claims, task_id: UUID | None, *, lock: boo
     entities = registry.destinations(session, team)
     profiles = registry.profile_ids(session, entities)
     rows = [destination(row, profiles) for row in entities]
+    if task_id is not None:
+        receipts = handoffs.for_tasks(session, [task_id])
+        target_id = receipts[0].payload.get("api_target_id") if receipts else None
+        if target_id:
+            target = "task-" + UUID(target_id).hex
+            rows = [row.model_copy(update={"target_name": row.target_name or target}) for row in rows]
     return Choices(
         destinations=rows, selected=selected if any(d.id == selected for d in rows) else None, can_manage=admin
     )

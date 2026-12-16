@@ -207,6 +207,9 @@
   } @else if (!detail() && !capture() && !draftLoading() && !draftLoadFailed()) {
     <div class="submission-layout">
       <form #form="ngForm" (ngSubmit)="submit()" class="submission-form">
+        @if (!originalId && !instanceId) {
+          <app-handoff-picker />
+        }
         @if (editingEvaluation ? null : original(); as previous) {
           <p class="notice">
             Based on
@@ -444,6 +447,15 @@
                   </mat-form-field>
                 </div>
               </details>
+            }
+            @if (originalId || previousHandoffId.trim()) {
+              <mat-checkbox name="breakingApiChange" [(ngModel)]="breakingApiChange">
+                Breaking API change
+              </mat-checkbox>
+              <p>
+                Keep the same endpoint. Production must approve replacement before clients see the
+                new API. Use this when existing clients cannot use the new API.
+              </p>
             }
           </fieldset>
         }
@@ -697,7 +709,11 @@
         <dd>
           <code>{{ item.task.id }}</code>
         </dd>
-        @if (item.request.previous_handoff_id; as previous) {
+        @if (item.request.previous_handoff_id || item.inferred_handoff_id; as previous) {
+          @if (item.request.breaking_api_change) {
+            <dt>API compatibility</dt>
+            <dd>Breaking change · production approval required</dd>
+          }
           <dt>Previous handoff</dt>
           <dd>
             <a class="inline-link" [routerLink]="['/preparation/handoffs', previous]">{{

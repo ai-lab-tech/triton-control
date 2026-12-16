@@ -1,0 +1,315 @@
+import { TestBed } from "@angular/core/testing";
+import { of, throwError } from "rxjs";
+import { HttpErrorResponse } from "@angular/common/http";
+import { UsersService, ModelImportService } from "../../api/generated";
+import { ImportProfileEditorComponent } from "./import-profile-editor.component";
+import { ModelsComponent } from "./models.component";
+
+describe("Production model imports", () => {
+  const binding = {
+    target: "prod",
+    provider: "s3",
+    bucket: "model-bucket",
+    name: "saved",
+    users: [],
+    revision: 1,
+  };
+  const entry = {
+    target: "prod",
+    digest: "r3",
+    metadata: "saved",
+    storage: "files",
+    registry: "pull",
+    release: {
+      metadata: { name: "iris-v1", release: "r-abcdef" },
+      spec: {
+        models: [],
+        repository: { uri: "s3://model-bucket/models/" },
+        image: "image@sha256:abc",
+      },
+    },
+    validation: "not_tested",
+    link: "s3://model-bucket/release-iris.r1.json?versionId=v1",
+    object: { content_hash: "hash" },
+  };
+  async function setup(role: string) {
+    const service = jasmine.createSpyObj("ModelImportService", [
+      "catalogApiModelsGet",
+      "reviewRollout",
+      "approveRollout",
+      "testImportApiModelsTestPost",
+      "importReleaseApiModelsImportPost",
+      "saveBindingApiModelsBindingsPut",
+    ]);
+    service.catalogApiModelsGet.and.returnValue(
+      of({ role, entries: [entry], bindings: [binding] }),
+    );
+    const directory = jasmine.createSpyObj("UsersService", ["listUsersApiAuthUsersGet"]);
+    TestBed.configureTestingModule({
+      imports: [ModelsComponent],
+      providers: [
+        { provide: UsersService, useValue: directory },
+        { provide: ModelImportService, useValue: service },
+      ],
+    });
+    const fixture = TestBed.createComponent(ModelsComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return { fixture, service, directory, page: fixture.componentInstance };
+  }
+  it("requires acknowledgement and sends the reviewed digest for a breaking update", async () => {
+    const { fixture, service, page } = await setup("admin");
+    service.reviewRollout.and.returnValue(
+      of({
+        target: "prod",
+        next: "r3",
+        current: "r2",
+        action: "update",
+        breaking: true,
+        review: "token",
+      }),
+    );
+    service.approveRollout.and.returnValue(of({ status: "progressing" }));
+    await page.reviewRelease(page.catalog.entries[0]);
+    fixture.detectChanges();
+    const button = Array.from(
+      fixture.nativeElement.querySelectorAll("button") as NodeListOf<HTMLButtonElement>,
+    ).find((b) => b.textContent?.includes("Approve update"))!;
+    expect(button.disabled).toBeTrue();
+    await page.approve(page.review!);
+    expect(service.approveRollout).not.toHaveBeenCalled();
+    page.acknowledge = true;
+    await page.approve(page.review!);
+    expect(service.approveRollout).toHaveBeenCalledWith({
+      target: "prod",
+      digest: "r3",
+      review: "token",
+      approve: true,
+      accept_breaking_change: true,
+    });
+  });
+
+  it("shows catalog details without import controls for viewers", async () => {
+    const { fixture } = await setup("viewer");
+    expect(fixture.nativeElement.textContent).toContain("not_tested");
+    expect(fixture.nativeElement.textContent).not.toContain("Import model");
+  });
+  it("keeps the release ID under advanced details", async () => {
+    // Arrange
+    const { fixture } = await setup("viewer");
+    const article = fixture.nativeElement.querySelector("article");
+
+    // Act
+    const details = article.querySelector("details");
+
+    // Assert
+    expect(article.querySelector("h3").textContent.trim()).toBe("iris-v1");
+    expect(details.open).toBeFalse();
+    expect(details.textContent).toContain("r-abcdef");
+  });
+
+  it("blocks import when the registry check fails", async () => {
+    // Arrange
+    const { fixture, service, page } = await setup("member");
+    fixture.nativeElement.querySelector("button").click();
+    page.link = "s3://model-bucket/release-iris.r1.json";
+    service.testImportApiModelsTestPost.and.returnValue(
+      of({ entry, errors: { registry: "Pull denied" } }),
+    );
+    await page.test();
+    fixture.detectChanges();
+
+    // Act
+    await page.submit();
+
+    // Assert
+    expect(fixture.nativeElement.textContent).toContain("Pull denied");
+    expect(fixture.nativeElement.textContent).not.toContain("Add connection");
+    expect(service.importReleaseApiModelsImportPost).not.toHaveBeenCalled();
+  });
+
+  it("submits only the verified pin after a retry", async () => {
+    // Arrange
+    const { service, page } = await setup("member");
+    page.link = "s3://model-bucket/release-iris.r1.json";
+    service.testImportApiModelsTestPost.and.returnValues(
+      of({ entry, errors: { registry: "Pull denied" } }),
+      of({ entry, errors: {} }),
+    );
+    await page.test();
+    await page.test();
+    service.importReleaseApiModelsImportPost.and.returnValue(of({ reused: true }));
+
+    // Act
+    await page.submit();
+
+    // Assert
+    expect(service.importReleaseApiModelsImportPost).toHaveBeenCalledWith(
+      jasmine.objectContaining({
+        target: "prod",
+        metadata: "saved",
+        expected_hash: "hash",
+        link: entry.link,
+      }),
+    );
+    expect(page.notice).toContain("Already");
+  });
+
+  it("requires a fresh preview after cancelling an import", async () => {
+    // Arrange
+    const { service, page } = await setup("member");
+    page.importing = true;
+    page.link = entry.link;
+    service.testImportApiModelsTestPost.and.returnValue(of({ entry, errors: {} }));
+    await page.test();
+
+    // Act
+    page.cancelImport();
+
+    // Assert
+    expect(page.check).toBeUndefined();
+    expect(page.link).toBe("");
+    expect(page.importing).toBeFalse();
+  });
+
+  it("uses a shared saved profile before asking for credentials", async () => {
+    // Arrange
+    const { page, service } = await setup("member");
+    page.link = entry.link;
+    service.testImportApiModelsTestPost.and.returnValue(of({ entry, errors: {} }));
+
+    // Act
+    await page.test();
+
+    // Assert
+    expect(service.testImportApiModelsTestPost).toHaveBeenCalledWith(
+      jasmine.objectContaining({ target: "prod", metadata: "saved" }),
+      true,
+    );
+    expect(page.editor).toBeUndefined();
+    expect(page.check?.entry.link).toBe(entry.link);
+  });
+
+  it("prompts for the exact Git repository from the release link", async () => {
+    // Arrange
+    const { page, service } = await setup("member");
+    page.link =
+      "https://git.example.org/team/lab/models/-/blob/" + "a".repeat(40) + "/release-iris.r1.json";
+
+    // Act
+    await page.test();
+
+    // Assert
+    expect(service.testImportApiModelsTestPost).not.toHaveBeenCalled();
+    expect(page.editor?.endpoint).toBe("https://git.example.org/team/lab/models");
+    expect(page.editor?.provider).toBe("git");
+    expect(page.editor?.share_target).toBeTrue();
+  });
+
+  it("clears the previous target's credential draft on target change", async () => {
+    // Arrange
+    const { page } = await setup("member");
+    page.link = "s3://new-bucket/releases/release-iris.r1.json";
+    await page.test();
+    page.target = "another";
+
+    // Act
+    page.switchTarget();
+
+    // Assert
+    expect(page.editor).toBeUndefined();
+    expect(page.check).toBeUndefined();
+  });
+
+  it("checks other compatible profiles before asking for a new one", async () => {
+    // Arrange
+    const { page, service } = await setup("member");
+    page.catalog.bindings.push({ ...page.catalog.bindings[0], name: "second" });
+    page.link = entry.link;
+    service.testImportApiModelsTestPost.and.returnValues(
+      throwError(() => new HttpErrorResponse({ status: 403 })),
+      of({ entry, errors: {} }),
+    );
+
+    // Act
+    await page.test();
+
+    // Assert
+    expect(service.testImportApiModelsTestPost.calls.mostRecent().args[0].metadata).toBe("second");
+    expect(page.editor).toBeUndefined();
+  });
+
+  it("checks a pasted link without using another bucket's profile", async () => {
+    // Arrange
+    const { page, service, fixture } = await setup("member");
+    page.importing = true;
+    fixture.detectChanges();
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", "s3://other/releases/release-iris.r1.json?versionId=v1");
+
+    // Act
+    fixture.nativeElement
+      .querySelector("input")
+      .dispatchEvent(new ClipboardEvent("paste", { clipboardData }));
+    await fixture.whenStable();
+
+    // Assert
+    expect(service.testImportApiModelsTestPost).not.toHaveBeenCalled();
+    expect(page.editor?.bucket).toBe("other");
+    expect(page.editor?.prefix).toBe("releases");
+    expect(page.editor?.share_target).toBeTrue();
+  });
+
+  it("proposes the model storage location after metadata verification", async () => {
+    // Arrange
+    const { page, service } = await setup("member");
+    page.link = entry.link;
+    service.testImportApiModelsTestPost.and.returnValue(
+      of({ entry, errors: { storage: "Access denied" }, needs: ["storage"] }),
+    );
+
+    // Act
+    await page.test();
+
+    // Assert
+    expect(page.editor).toEqual(
+      jasmine.objectContaining({ bucket: "model-bucket", prefix: "models", storage_only: true }),
+    );
+    expect(page.link).toBe(entry.link);
+  });
+
+  it("lets administrators grant access by name without typing identifiers", async () => {
+    // Arrange
+    const { service, directory, page } = await setup("admin");
+    page.link = "s3://new-bucket/releases/release-iris.r1.json";
+    await page.test();
+    const editor = TestBed.createComponent(ImportProfileEditorComponent);
+    editor.componentRef.setInput("profile", page.editor);
+    editor.componentRef.setInput("admin", true);
+    directory.listUsersApiAuthUsersGet.and.returnValue(
+      of([{ id: 7, name: "Alex", email: "alex@example.org", is_active: true, role: "Member" }]),
+    );
+    service.saveBindingApiModelsBindingsPut.and.returnValue(of({ revision: 1 }));
+    const form = editor.componentInstance;
+    await form.loadPeople();
+    editor.detectChanges();
+    form.username = "reader";
+    form.password = "secret";
+
+    // Act
+    const labels: HTMLLabelElement[] = Array.from(editor.nativeElement.querySelectorAll("label"));
+    labels
+      .find((l) => l.textContent?.includes("Alex"))!
+      .querySelector("input")!
+      .click();
+    await form.save();
+
+    // Assert
+    expect(service.saveBindingApiModelsBindingsPut).toHaveBeenCalledWith(
+      jasmine.objectContaining({ users: [7] }),
+    );
+    expect(form.password).toBe("");
+    expect(form.username).toBe("");
+  });
+});

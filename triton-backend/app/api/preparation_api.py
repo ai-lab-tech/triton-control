@@ -44,7 +44,7 @@ def list_tasks(
 @router.get("/queue", response_model=list[QueueEntry])
 @translate_app_errors
 def queue(limit: int = Query(default=50, ge=1, le=100), offset: int = Query(default=0, ge=0, le=1000000),
-          view: Literal["all", "mine", "unassigned"] | None = None,
+          view: Literal["all", "mine", "unassigned", "handoffs"] | None = None,
           search: str = Query(default="", max_length=200),
           session: Session = Depends(get_session), claims: dict[str, Any] = Depends(get_claims)) -> list[QueueEntry]:
     return engineering_queue.queue(session, claims, limit, offset, view=view, search=search)

@@ -169,14 +169,16 @@ def _reuse(
     return receipt
 
 
-def _previous(session: Session, claims: dict[str, Any], request: HandoffRequest) -> None:
+def _previous(session: Session, claims: dict[str, Any], request: HandoffRequest) -> UUID | None:
     if request.previous_handoff_id is None:
-        return
+        return None
     previous = get(session, claims, request.previous_handoff_id)
     if previous.request.origin.installation_id != request.origin.installation_id:
         raise ConflictError("A handoff revision must retain its origin installation")
-    if previous.request.revision == request.revision:
+    different_models = request.lineage and previous.request.lineage and request.origin != previous.request.origin
+    if previous.request.revision == request.revision and not different_models:
         raise ConflictError("A revised handoff requires a new submission revision")
+    return previous.api_target_id or previous.task.id
 
 
 def submit(session: Session, claims: dict[str, Any], request: HandoffRequest, *,
@@ -228,7 +230,7 @@ def submit(session: Session, claims: dict[str, Any], request: HandoffRequest, *,
             raise BadRequestError("Combined inputs exceed the configured workspace input size limit")
         teams.get(session, teams.INSTALLATION_TEAM_ID, lock=True)
         _actor(session, claims)
-        _previous(session, claims, request)
+        inherited_target = _previous(session, claims, request)
         for item in (source, dataset, baseline):
             if item is not None:
                 config, bucket, key = handoff_sources.authorize(session, item.source)
@@ -285,11 +287,26 @@ def submit(session: Session, claims: dict[str, Any], request: HandoffRequest, *,
         def value(item: ResolvedInput | ResolvedRepository | None) -> dict[str, Any] | None:
             return item.model_dump(mode="json") if item else None
 
+        inferred_id = None
+        predecessor = request.lineage.previous_serving_model if request.lineage else None
+        if predecessor and not request.previous_handoff_id:
+            if (predecessor.installation_id == request.origin.installation_id
+                    and predecessor.model_uri != request.origin.record_id):
+                inferred_id = repository.unique_mlflow_handoff(
+                    session, predecessor.installation_id, predecessor.model_uri,
+                )
+            if inferred_id:
+                previous = get(session, claims, inferred_id)
+                inherited_target = previous.api_target_id or previous.task.id
+            elif request.breaking_api_change:
+                raise ConflictError("Select the previous handoff explicitly for this API change")
         row = HandoffEntity(
             identity_digest=identity,
             request_digest=content,
             task_id=task.id,
             payload={
+                **({"inferred_handoff_id": str(inferred_id)} if inferred_id else {}),
+                **({"api_target_id": str(inherited_target)} if inherited_target else {}),
                 "requirements": policy.model_dump(),
                 "request_digest": content,
                 "request": request.model_dump(mode="json"),

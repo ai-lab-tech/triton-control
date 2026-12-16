@@ -47,7 +47,14 @@ def _entries(session: Session, claims: dict[str, Any], rows: list[TaskDTO],
                                 models=[model["name"] for model in manifest["request"]["models"]])
         elif handoff:
             request = handoff.payload["request"]
-            source = TaskSource(kind=request["source"]["kind"], revision=request["revision"], handoff_id=handoff.id)
+            lineage = request.get("lineage") or {}
+            source = TaskSource(
+                kind=request["source"]["kind"], revision=request["revision"], handoff_id=handoff.id,
+                previous_handoff_id=request.get("previous_handoff_id") or handoff.payload.get("inferred_handoff_id"),
+                breaking_api_change=request.get("breaking_api_change", False),
+                mlflow_model=lineage.get("origin", {}).get("record_id"),
+                previous_mlflow_model=(lineage.get("previous_serving_model") or {}).get("model_uri"),
+            )
         member = actor in eligible.get(task.assigned_team_id, set()) and role in {"admin", "member"}
         assigned = member and task.assignee_user_id == actor
         mutable = task.state != "cancelled" and role in {"admin", "member"}

@@ -48,6 +48,7 @@ class HandoffRequest(Request):
     require_model_validation: StrictBool | None = Field(default=None, exclude_if=lambda value: value is None)
     schema_version: Literal[1] = 1
     origin: Origin
+    breaking_api_change: StrictBool = Field(default=False, exclude_if=lambda value: not value)
     previous_handoff_id: UUID | None = None
     revision: str = Field(min_length=1, max_length=256)
     title: str = Field(min_length=1, max_length=200)
@@ -61,6 +62,9 @@ class HandoffRequest(Request):
 
     @model_validator(mode="after")
     def lineage_origin(self) -> "HandoffRequest":
+        if (self.breaking_api_change and not self.previous_handoff_id
+                and not (self.lineage and self.lineage.previous_serving_model)):
+            raise ValueError("Link the previous handoff for a breaking API change")
         if self.lineage and (self.origin != self.lineage.origin or not isinstance(self.source, S3RepositoryInput)):
             raise ValueError("MLflow handoffs require the logged-model origin and a repository source")
         return self
@@ -124,6 +128,8 @@ class ResolvedRepository(Request):
 
 
 class HandoffReceipt(Request):
+    inferred_handoff_id: UUID | None = None
+    api_target_id: UUID | None = None
     requirements: HandoffRequirements
     can_update_test_data: bool = False
     schema_version: Literal[1] = 1

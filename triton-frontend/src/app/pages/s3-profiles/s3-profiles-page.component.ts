@@ -1,3 +1,4 @@
+import { ImportProfileListComponent } from "../models/import-profile-list.component";
 import { InstallationService } from "../../shared/installation/installation.service";
 import { S3ProfileLabelComponent } from "../../shared/s3-profile-label.component";
 import { Component, HostListener, inject, signal } from "@angular/core";
@@ -36,6 +37,7 @@ type S3Profile = {
   selector: "app-s3-profiles-page",
   standalone: true,
   imports: [
+    ImportProfileListComponent,
     S3ProfileLabelComponent,
     FormsModule,
     MatButtonModule,

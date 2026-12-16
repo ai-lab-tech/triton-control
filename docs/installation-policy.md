@@ -9,15 +9,18 @@ The authenticated `GET /api/capabilities` returns the installation ceiling
 intersected with the caller's role. Existing resource ownership checks still apply.
 Production permits serving inventory, health, model configuration, logs and artifact
 reads, identity administration, and admin rotation/revocation of existing credentials
-without scope changes. Triton's own serving endpoints remain independent.
+without scope changes. Production also allows [manual catalog imports](production-import.md).
+Administrators can create and rotate dedicated read connections for this purpose.
+Triton's own serving endpoints remain independent.
 
 Production disables Control's interactive inference, code-server, MLflow, Argo,
 preparation/build/benchmark jobs, model/artifact writes, direct deployment changes,
-new credential scopes and trust/source-policy changes. This includes administrators,
+new execution credential scopes and trust/source-policy changes. This includes administrators,
 delegated tokens, HTTP aliases, WebSockets, direct service callers and background
 workers. New API endpoints are denied until explicitly reviewed in
-`app/api/installation_policy.py`. Independent approval/execution is a later contract;
-`production_changes` remains false. Local admission diagnostics remain available.
+`app/api/installation_policy.py`. The [reviewed rollout](production-import.md#update-an-existing-endpoint)
+routes allow independent approval for explicitly enrolled deployments only.
+The general `production_changes` capability remains false. Local admission diagnostics remain available.
 
 The frontend loads capabilities from the backend, displays the installation mode,
 hides unavailable actions and guards deep links. A failed policy request clears

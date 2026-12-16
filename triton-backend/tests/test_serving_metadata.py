@@ -10,10 +10,12 @@ import unittest
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
+from uuid import UUID
 
 from jsonschema import Draft202012Validator
 
-from app.schemas.lineage import InventoryV1, ServingCandidateV1
+from app.schemas.lineage import InventoryV1, ReleaseLineageV1, ServingCandidateV1
+from app.schemas.serving_metadata import ServingRelease, StartupModel
 from app.services.lineage import digest, inventory_digest
 from app.services.serving_metadata import MAX_BYTES, MetadataError, load_metadata
 
@@ -54,6 +56,99 @@ class ServingMetadataTests(unittest.TestCase):
                     self.assertTrue(validator.is_valid(data))
                     data["spec"]["arbitraryKubernetesManifest"] = {"kind": "Pod"}
                     self.assertFalse(validator.is_valid(data))
+
+    def test_startup_model_names_preserve_valid_repository_paths(self):
+        for name in ("_preprocess", "qwen2.5-0.5b", "A" * 128):
+            with self.subTest(name=name):
+                model = StartupModel(name=name, versions=("1",))
+
+                self.assertEqual(model.name, name)
+
+    def test_startup_model_rejects_invalid_repository_paths(self):
+        for name in ("__", "../a", "a/b", "A" * 129):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                StartupModel(name=name, versions=("1",))
+
+    def test_published_release_recovers_inventory_from_the_model_path(self):
+        # Arrange
+        data = fixture("release-manual")
+        spec = data["spec"]
+        del spec["lineage"]
+        ref = spec["lineageManifest"]
+        ref["uri"] = "artifact-" + ref["digest"][7:] + ".json"
+        inventory = spec["repository"]["inventoryDigest"]
+        spec["repository"]["uri"] = "s3://models/prefix/models/" + inventory[7:] + "/"
+        spec["repositoryAccess"] = "direct-s3"
+        spec["validation"] = {"status": "not_tested"}
+        release = ServingRelease.model_validate(data)
+
+        # Act
+        raw = release.publication_bytes()
+        published = json.loads(raw)
+        loaded = load_metadata(raw)
+
+        # Assert
+        self.assertEqual(loaded.document, release)
+        self.assertEqual(loaded.digest, load_metadata(json.dumps(data).encode()).digest)
+        self.assertEqual(raw.count(inventory[7:].encode()), 1)
+        self.assertEqual(set(published["advanced"]), {"releaseId", "lineageFileChecksum", "notes"})
+        self.assertEqual(published["advanced"]["releaseId"], release.metadata.release)
+        self.assertEqual(published["advanced"]["lineageFileChecksum"], ref["digest"])
+        self.assertNotIn("release", published["metadata"])
+        published["spec"]["repository"]["uri"] = "s3://models/prefix/models/invalid/"
+        self.reject(published)
+
+    def test_embedded_lineage_preserves_identity_and_detects_changes(self):
+        # Arrange
+        data = fixture("release-manual")
+        spec = data["spec"]
+        ancestry = spec.pop("lineage")
+        installation = "workspace-" + str(UUID(int=1))
+        ancestry["candidate"]["installation_id"] = installation
+        ancestry["origin"] = {"installation_id": installation, "record_id": data["metadata"]["release"]}
+        ancestry["handoff"] = {
+            "handoff_id": str(UUID(int=3)), "previous_handoff_id": str(UUID(int=2)),
+            "breaking_api_change": True, "revision": "1",
+            "mlflow_origin": {"installation_id": "lab", "record_id": "models:/m-next"},
+        }
+        lineage = ReleaseLineageV1.model_validate(ancestry)
+        checksum = digest(lineage.model_dump(mode="json"))
+        spec["lineageManifest"] = {"uri": f"artifact-{checksum[7:]}.json", "digest": checksum}
+        files = spec["repository"]["inventoryDigest"]
+        spec["repository"]["uri"] = "s3://models/prefix/models/" + files[7:] + "/"
+        reference = load_metadata(json.dumps(data).encode())
+
+        # Act
+        raw = reference.document.publication_bytes(lineage)
+        embedded = load_metadata(raw)
+
+        # Assert
+        self.assertEqual(embedded.digest, reference.digest)
+        self.assertEqual(embedded.document.embedded_lineage, lineage)
+        self.assertEqual(embedded.document.publication_bytes(), raw)
+        self.assertEqual(raw.count(str(UUID(int=1)).encode()), 1)
+        for field, value in (("taskId", str(UUID(int=2))), ("candidateRecordId", "other"),
+                             ("candidateChecksum", digest("other")), ("previousRelease", ancestry["origin"])):
+            with self.subTest(field=field):
+                changed = json.loads(raw)
+                changed["advanced"]["lineage"][field] = value
+                self.reject(changed)
+
+    def test_workspace_release_names_keep_versions_and_fit_the_name_limit(self):
+        from app.services.publication.workspace_bundle import release_name
+
+        # Arrange
+        model = {"name": "SmolLM", "versions": ["1"]}
+        long_model = {"name": "A_" * 60, "versions": ["42"]}
+
+        # Act
+        name = release_name([model])
+        bundle = release_name([long_model, model])
+
+        # Assert
+        self.assertEqual(name, "smollm-v1")
+        self.assertLessEqual(len(bundle), 63)
+        self.assertTrue(bundle.endswith("-v42-bundle"))
 
     def test_source_defaults_are_explicit_in_identity(self) -> None:
         data = fixture("source-git")

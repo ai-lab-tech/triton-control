@@ -217,7 +217,7 @@ def _source_location(credential: ResolvedCredential, location: GitLocation | S3L
         raise ForbiddenError("Git repository is outside the read-only binding")
 
 
-def _registry_scope(credential: ResolvedCredential, image: str) -> None:
+def require_registry_scope(credential: ResolvedCredential, image: str) -> None:
     host, _, repository_path = image.partition("/")
     repository_path = repository_path.split("@", 1)[0]
     if (
@@ -296,9 +296,9 @@ def _admit(
         )
     ):
         raise ForbiddenError("Model repository is outside the local storage binding")
-    _registry_scope(credentials["registry-pull"], release.spec.image)
+    require_registry_scope(credentials["registry-pull"], release.spec.image)
     if release.spec.repository_access != "direct-s3" and release.spec.repository.materializer_image:
-        _registry_scope(credentials["registry-pull"], release.spec.repository.materializer_image)
+        require_registry_scope(credentials["registry-pull"], release.spec.repository.materializer_image)
     result = AdmissionResult(
         policy_revision=revision,
         policy_digest=digest(policy.model_dump(mode="json")),
@@ -351,7 +351,7 @@ def resolve_build_push(
         or any(part in {"", ".", ".."} for part in image_repository.split("/"))
     ):
         raise BadRequestError("Expected a registry/repository without tag or digest")
-    _registry_scope(result, image_repository)
+    require_registry_scope(result, image_repository)
     return result
 
 
