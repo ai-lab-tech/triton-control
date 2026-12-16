@@ -1,5 +1,5 @@
 import { DatePipe } from "@angular/common";
-import { Component, inject, signal } from "@angular/core";
+import { Component, inject, signal, input, output } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { MatButtonModule } from "@angular/material/button";
 import { MatFormFieldModule } from "@angular/material/form-field";
@@ -13,8 +13,12 @@ import { PreparationApiService, QueueEntry } from "../preparation/preparation-ap
   imports: [DatePipe, MatButtonModule, MatFormFieldModule, MatInputModule, RouterLink],
   template: `
     <details #picker (toggle)="picker.open && !started && load('')">
-      <summary>Start a revision from an existing handoff</summary>
-      <p>Choose a handoff to replace this draft with a copy. The original stays unchanged.</p>
+      <summary>
+        {{ linkOnly() ? "Link a previous handoff" : "Start a revision from an existing handoff" }}
+      </summary>
+      @if (!linkOnly()) {
+        <p>Choose a handoff to replace this draft with a copy. The original stays unchanged.</p>
+      }
       <mat-form-field appearance="outline">
         <mat-label>Search by handoff title</mat-label>
         <input
@@ -36,13 +40,24 @@ import { PreparationApiService, QueueEntry } from "../preparation/preparation-ap
       } @else {
         <div class="results">
           @for (item of rows(); track item.task.id) {
-            <a
-              routerLink="/preparation/handoffs/new"
-              [queryParams]="{ previous: item.source.handoff_id }"
-            >
-              <strong>{{ item.task.title }}</strong>
-              <span>{{ item.submitter_name }} · {{ item.task.created_at | date: "medium" }}</span>
-            </a>
+            @if (linkOnly()) {
+              <button
+                type="button"
+                mat-button
+                (click)="selected.emit(item.source.handoff_id!); picker.open = false"
+              >
+                {{ item.task.title }} · {{ item.submitter_name }} ·
+                {{ item.task.created_at | date: "medium" }}
+              </button>
+            } @else {
+              <a
+                routerLink="/preparation/handoffs/new"
+                [queryParams]="{ previous: item.source.handoff_id }"
+              >
+                <strong>{{ item.task.title }}</strong>
+                <span>{{ item.submitter_name }} · {{ item.task.created_at | date: "medium" }}</span>
+              </a>
+            }
           } @empty {
             <p role="status">{{ offset ? "No more handoffs." : "No matching handoffs." }}</p>
           }
@@ -101,6 +116,8 @@ import { PreparationApiService, QueueEntry } from "../preparation/preparation-ap
   ],
 })
 export class HandoffPickerComponent {
+  readonly linkOnly = input(false);
+  readonly selected = output<string>();
   private readonly api = inject(PreparationApiService);
   private readonly requests = new Subject<{ search: string; offset: number; delay: number }>();
   readonly rows = signal<QueueEntry[]>([]);

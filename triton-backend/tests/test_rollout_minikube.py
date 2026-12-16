@@ -1,45 +1,27 @@
 """Opt-in real Triton test. Only uses a disposable namespace in the minikube context."""
 
+import json
 import os
 import time
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from uuid import uuid4
 
-from app.db.entities import CatalogReleaseEntity
-from app.exceptions import ConflictError
-from app.schemas.model_import import RolloutApproval, RolloutReview
-from app.services.production_rollout import CURRENT, TARGET, Endpoint, status, transition
+from kubernetes import client, config  # type: ignore[import-untyped]
 
-
-def entry(version):
-    origin = {"installation_id": "lab", "record_id": f"r{version}"}
-    return CatalogReleaseEntity(target="iris", digest="sha256:" + str(version) * 64, actor_id=2, snapshot={
-        "release": {"metadata": {"name": f"iris-v{version}"}},
-        "lineage": {"origin": origin, "replaces_release": {**origin, "record_id": f"r{version-1}"},
-                    "handoff": {"breaking_api_change": version == 3}},
-    })
-
-
-def template(version):
-    return {"metadata": {"labels": {"app": "iris"}}, "spec": {
-        "automountServiceAccountToken": False,
-        "containers": [{
-            "name": "triton", "image": "nvcr.io/nvidia/tritonserver:26.06-py3", "imagePullPolicy": "IfNotPresent",
-            "command": ["tritonserver", "--model-repository=/models"],
-            "readinessProbe": {"httpGet": {"path": "/v2/health/ready", "port": 8000}, "periodSeconds": 2},
-            "volumeMounts": [{"name": "model", "mountPath": "/models/iris", "readOnly": True}],
-        }],
-        "volumes": [{"name": "model", "configMap": {"name": f"iris-{version}", "items": [
-            {"key": "config", "path": "config.pbtxt"}, {"key": "python", "path": "1/model.py"},
-        ]}}],
-    }}
+from app.repositories import model_import
+from app.services import production_rollout as rollout
+from tests import test_model_import
+from tests.rollout_publication import IMAGE, Publication, input_name
+from tests.test_validation_contracts import data
 
 
 @unittest.skipUnless(os.getenv("RUN_MINIKUBE_ROLLOUT") == "1", "requires Minikube with cached Triton")
 class MinikubeRollout(unittest.TestCase):
     def test_same_service_breaking_change_and_rollback(self):
-        from kubernetes import client, config
-
+        # Arrange
         ns = "lineage-" + uuid4().hex[:10]
         with config.new_client_from_config(context="minikube") as kube:
             core = client.CoreV1Api(kube)
@@ -52,28 +34,48 @@ class MinikubeRollout(unittest.TestCase):
                 core.delete_namespace(ns)
 
     def exercise(self, ns, core, apps):
-        from kubernetes import client
-
-        config = Endpoint.model_construct(namespace=ns, deployment="iris")
-        for version in (2, 3):
-            core.create_namespaced_config_map(ns, {"metadata": {"name": f"iris-{version}"}, "data": {
-                "config": f'''name: "iris"
-backend: "python"
-max_batch_size: 0
-input [{{ name: "X{version}" data_type: TYPE_INT32 dims: [1] }}]
-output [{{ name: "Y" data_type: TYPE_INT32 dims: [1] }}]
-instance_group [{{ kind: KIND_CPU }}]''',
-                "python": f'''import triton_python_backend_utils as pb
-class TritonPythonModel:
-    def execute(self, requests):
-        return [pb.InferenceResponse(output_tensors=[pb.Tensor("Y",
-                pb.get_input_tensor_by_name(r, "X{version}").as_numpy() + {version})]) for r in requests]
-''',
-            }})
-        original = template(2)
+        directory = Path(self.enterContext(TemporaryDirectory()))
+        endpoint = os.environ["CANDIDATE_IMPORT_TEST_S3_ENDPOINT"]
+        ca = Path(os.environ["AWS_CA_BUNDLE"]).read_text()
+        credentials = {name: os.environ[name] for name in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")}
+        core.create_namespaced_secret(ns, {"metadata": {"name": "reader"}, "stringData": credentials})
+        core.create_namespaced_secret(ns, {"metadata": {"name": "ca"}, "stringData": {"ca.crt": ca}})
+        producer = Publication(directory, ns)
+        self.addCleanup(producer.client.close)
+        case = test_model_import.ImportTests()
+        self.addCleanup(case.doCleanups)
+        case.setUp()
+        case.save({**case.binding, "target": "iris", "bucket": ns, "endpoint": endpoint, "ca": ca,
+                   "username": credentials["AWS_ACCESS_KEY_ID"], "password": credentials["AWS_SECRET_ACCESS_KEY"]})
+        # The digest is preloaded on the isolated node. Do not require external NGC credentials.
+        self.enterContext(patch("app.services.model_import.verify_image",
+                                side_effect=lambda image, _: self.assertEqual(image, IMAGE)))
+        targets = {"iris": {"namespace": ns, "deployment": "iris", "image_prefix": IMAGE.partition("@")[0],
+                            "runtime": data("manifest")["supportedTargets"][0],
+                            "storage": {"bucket": ns, "prefix": "prod", "endpoint": endpoint,
+                                        "secret_name": "reader", "ca_secret_name": "ca"}}}
+        (directory / "targets.json").write_text(json.dumps(targets))
+        self.enterContext(patch.dict(os.environ, TRITON_ROLLOUT_TARGETS_FILE=str(directory / "targets.json"),
+                                     TRITON_GATE_POLICY_FILE=str(directory / "policy.json")))
+        self.enterContext(patch.object(rollout.kubernetes_client, "api_client",
+                                       side_effect=lambda: config.new_client_from_config(context="minikube")))
+        case.uid = 2
+        releases = {}
+        for version in (2, 3, 4):
+            request = {"target": "iris", "metadata": "releases", "link": producer.publish(version)}
+            preview = case.api.post("/api/models/test", json=request)
+            preview.raise_for_status()
+            request["expected_hash"] = preview.json()["entry"]["object"]["content_hash"]
+            imported = case.api.post("/api/models/import", json=request)
+            self.assertEqual(imported.status_code, 200, imported.text)
+            releases[version] = imported.json()["entry"]["digest"]
+        case.uid = 1
+        active = model_import.release(case.session, "iris", releases[2])
+        original = rollout.render(case.session, {"email": "1@example.org"}, active, rollout.endpoint("iris"))
+        original["metadata"]["labels"] = {"app": "iris"}
         original["spec"]["containers"][0]["ports"] = [{"name": "http", "containerPort": 8000}]
         apps.create_namespaced_deployment(ns, {
-            "metadata": {"name": "iris", "annotations": {CURRENT: entry(2).digest, TARGET: "iris"}},
+            "metadata": {"name": "iris", "annotations": {rollout.CURRENT: releases[2], rollout.TARGET: "iris"}},
             "spec": {"replicas": 1, "selector": {"matchLabels": {"app": "iris"}}, "template": original},
         })
         service = core.create_namespaced_service(ns, {"metadata": {"name": "iris"}, "spec": {
@@ -81,13 +83,13 @@ class TritonPythonModel:
         }})
 
         def verify(version):
-            for _ in range(90):
+            for _ in range(48):
                 live = apps.read_namespaced_deployment("iris", ns)
-                if status(live) == "ready":
+                if rollout.status(live) == "ready":
                     try:
                         result = core.api_client.call_api(
                             f"/api/v1/namespaces/{ns}/services/iris:8000/proxy/v2/models/iris/infer", "POST",
-                            body={"inputs": [{"name": f"X{version}", "shape": [1],
+                            body={"inputs": [{"name": input_name(version), "shape": [1],
                                               "datatype": "INT32", "data": [10]}]},
                             response_type="object", auth_settings=["BearerToken"], _return_http_data_only=True,
                         )
@@ -96,21 +98,26 @@ class TritonPythonModel:
                         continue
                     self.assertEqual(result["outputs"][0]["data"], [10 + version])
                     self.assertEqual(service.metadata.uid, core.read_namespaced_service("iris", ns).metadata.uid)
+                    catalog = case.api.get("/api/models")
+                    catalog.raise_for_status()
+                    self.assertEqual(catalog.json()["live"]["iris"], {"digest": releases[version], "status": "ready"})
                     print(service.spec.cluster_ip, version, result, flush=True)
                     return live
                 time.sleep(2)
             self.fail(f"Timed out checking {ns} v{version}")
 
-        live = verify(2)
-        for before, after in ((2, 3), (3, 2)):
-            data = RolloutReview(target="iris", digest=entry(after).digest)
+        verify(2)
+        for version in (3, 2, 4):
+            request = {"target": "iris", "digest": releases[version]}
+            review = case.api.post("/api/models/review", json=request)
+            self.assertEqual(review.status_code, 200, review.text)
+            self.assertTrue(review.json()["breaking"])
 
-            def apply(request):
-                return transition(apps, config, request, 1, template(after), live, entry(before), entry(after))
+            # Act
+            approval = case.api.post("/api/models/approve", json={
+                **request, "review": review.json()["review"], "approve": True, "accept_breaking_change": True,
+            })
 
-            review = apply(data)
-            approval = RolloutApproval(**data.model_dump(), review=review["review"], approve=True)
-            with self.assertRaises(ConflictError):
-                apply(approval)
-            apply(approval.model_copy(update={"accept_breaking_change": True}))
-            live = verify(after)
+            # Assert
+            self.assertEqual(approval.status_code, 200, approval.text)
+            verify(version)

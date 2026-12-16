@@ -207,8 +207,8 @@
   } @else if (!detail() && !capture() && !draftLoading() && !draftLoadFailed()) {
     <div class="submission-layout">
       <form #form="ngForm" (ngSubmit)="submit()" class="submission-form">
-        @if (!originalId && !instanceId) {
-          <app-handoff-picker />
+        @if (!editingEvaluation) {
+          <app-handoff-picker [linkOnly]="!!instanceId" (selected)="previousHandoffId = $event" />
         }
         @if (editingEvaluation ? null : original(); as previous) {
           <p class="notice">

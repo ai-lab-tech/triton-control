@@ -21,12 +21,13 @@ class ProductionImagesTests(unittest.TestCase):
         self.addCleanup(images.ngc_manifest.cache_clear)
         config = "sha256:" + "1" * 64
         responses = [
+            httpx.Response(401, headers={"WWW-Authenticate": 'Bearer realm="https://nvcr.io/token"'}),
             httpx.Response(200, json={"token": "test-token"}),
             httpx.Response(200, json={"config": {"digest": config}}),
         ]
         for response in responses:
             response.request = httpx.Request("GET", "https://registry.invalid")
-        pinned = images.NGC_TRITON + "@sha256:" + hashlib.sha256(responses[1].content).hexdigest()
+        pinned = images.NGC_TRITON + "@sha256:" + hashlib.sha256(responses[-1].content).hexdigest()
         registry = self.enterContext(patch.object(images.httpx, "Client")).return_value.__enter__.return_value
         registry.get.side_effect = responses
 
@@ -35,7 +36,7 @@ class ProductionImagesTests(unittest.TestCase):
 
         # Assert
         self.assertEqual(result, pinned)
-        self.assertEqual(registry.get.call_args.args[0], "/v2/nvidia/tritonserver/manifests/test-tag")
+        self.assertEqual(registry.get.call_args.args[0], "https://nvcr.io/v2/nvidia/tritonserver/manifests/test-tag")
 
     def test_workspace_runtime_uses_running_container_manifest(self):
         # Arrange

@@ -545,6 +545,12 @@ export class HandoffPageComponent {
     this.busy.set(true);
     this.error.set("");
     try {
+      if (!original && draft.previous_handoff_id) {
+        const linked = await firstValueFrom(this.api.get(draft.previous_handoff_id));
+        draft.origin.installation_id = linked.request.origin.installation_id;
+        if (draft.revision === linked.request.revision)
+          draft.revision = `revision-${this.submissionId}`;
+      }
       if (this.editingEvaluation && original) {
         if (original.task.revision === undefined)
           throw new Error("Reload the handoff before updating test data.");

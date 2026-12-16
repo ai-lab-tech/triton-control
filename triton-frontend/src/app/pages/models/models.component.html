@@ -128,6 +128,13 @@
   @for (entry of catalog.entries; track entry.target + entry.digest) {
     <article>
       <h3>{{ entry.release.metadata.name }}</h3>
+      @if (catalog.live[entry.target]; as live) {
+        @if (live.digest === entry.digest) {
+          <strong role="status">{{
+            live.status === "ready" ? "Live" : "Deployment · " + live.status
+          }}</strong>
+        }
+      }
       <ng-container [ngTemplateOutlet]="summary" [ngTemplateOutletContext]="{ $implicit: entry }" />
       @if (catalog.role === "admin") {
         <button mat-stroked-button [disabled]="busy()" (click)="reviewRelease(entry)">
@@ -144,6 +151,33 @@
                 Keep this endpoint and replace {{ change.current_name }} with
                 {{ entry.release.metadata.name }}.
               </p>
+              <table>
+                <caption>
+                  Release comparison
+                </caption>
+                <thead>
+                  <tr>
+                    <th>Setting</th>
+                    <th>Current</th>
+                    <th>Proposed</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (row of differences(change, entry); track row.field) {
+                    <tr [class.changed]="row.changed">
+                      <th scope="row">{{ row.field }}</th>
+                      <td>{{ row.before }}</td>
+                      <td>{{ row.after }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+              @if (change.path?.length > 1) {
+                <p>
+                  This change crosses {{ change.path.length }} releases. Review the intermediate API
+                  changes.
+                </p>
+              }
               <dl>
                 <dt>Current digest</dt>
                 <dd>{{ change.current }}</dd>

@@ -4,7 +4,14 @@ import { Component, inject, signal, OnInit } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { MatButtonModule } from "@angular/material/button";
 import { firstValueFrom } from "rxjs";
-import { ModelImportService } from "../../api/generated";
+import {
+  ModelImportService,
+  CatalogEntry as Entry,
+  ImportCheck as Check,
+  RolloutResult as Review,
+  ModelCatalog,
+  DeploymentStatus,
+} from "../../api/generated";
 import { mapApiErrorMessage } from "../../shared/api-error-message";
 
 import { ImportProfileEditorComponent } from "./import-profile-editor.component";
@@ -18,61 +25,28 @@ import {
   releaseLocation,
 } from "./import-profiles";
 
-interface Review {
-  action: "update" | "rollback";
-  target: string;
-  next: string;
-  current: string;
-  current_name: string;
-  deployment: string;
-  namespace: string;
-  breaking: boolean;
-  review: string;
-}
-interface Entry {
-  lineage?: {
-    replaces_release?: { record_id: string };
-    handoff?: {
-      revision: string;
-      previous_handoff_id?: string;
-      breaking_api_change: boolean;
-      mlflow_origin?: { record_id: string };
-    };
-  };
-  target: string;
-  link: string;
-  digest: string;
-  metadata: string;
-  storage: string | null;
-  registry: string | null;
-  validation: string;
-  commit: string | null;
-  object: { content_hash: string; version_id: string | null };
-  storage_endpoint: string | null;
-  release: {
-    metadata: { name: string; release: string };
-    spec: {
-      image: string;
-      repository: { uri: string };
-      models: { name: string; versions: string[] }[];
-      resourcesPerReplica: {
-        requests: { cpu: string; memory: string };
-        limits: { cpu: string; memory: string };
-        gpuCount: number;
-      } | null;
-      repositoryAccess?: string;
-    };
-  };
-}
-interface Catalog {
-  role: string;
+type Catalog = Omit<ModelCatalog, "bindings" | "entries" | "live"> & {
   bindings: Profile[];
   entries: Entry[];
-}
-interface Check {
-  entry: Entry;
-  needs?: Purpose[];
-  errors: { storage?: string; registry?: string };
+  live: Record<string, DeploymentStatus>;
+};
+
+function values(entry: Entry) {
+  const spec = entry.release.spec;
+  const r = spec.resourcesPerReplica;
+  return {
+    Image: spec.image,
+    Models: spec.models
+      .map(
+        (model: { name: string; versions: string[] }) =>
+          model.name + " · " + model.versions.join(", "),
+      )
+      .join("; "),
+    "CPU request / limit": r ? [r.requests.cpu, r.limits.cpu].join(" / ") : "—",
+    "RAM request / limit": r ? [r.requests.memory, r.limits.memory].join(" / ") : "—",
+    GPUs: r ? String(r.gpuCount) : "—",
+    Validation: entry.validation,
+  };
 }
 
 @Component({
@@ -83,7 +57,7 @@ interface Check {
 })
 export class ModelsComponent implements OnInit {
   private api = inject(ModelImportService);
-  catalog: Catalog = { role: "", bindings: [], entries: [] };
+  catalog: Catalog = { role: "", bindings: [], entries: [], live: {} };
   busy = signal(false);
   error = "";
   notice = "";
@@ -97,6 +71,20 @@ export class ModelsComponent implements OnInit {
   purpose: Purpose = "metadata";
   review?: Review;
   acknowledge = false;
+  differences(change: Review, entry: Entry) {
+    const current = this.catalog.entries.find(
+      (e) => e.target === entry.target && e.digest === change.current,
+    );
+    if (!current) return [];
+    const before = values(current);
+    const after = values(entry);
+    return (Object.keys(before) as (keyof typeof before)[]).map((field) => ({
+      field,
+      before: before[field],
+      after: after[field],
+      changed: before[field] !== after[field],
+    }));
+  }
   reviewRelease(entry: Entry) {
     return this.run(async () => {
       this.review = undefined;
@@ -105,8 +93,14 @@ export class ModelsComponent implements OnInit {
         this.api.reviewRollout({ target: entry.target, digest: entry.digest }),
       );
       if (result.action === "current") {
+        this.catalog.live[entry.target] = { digest: result.current, status: result.status };
         this.notice = "Current deployment · " + result.status;
       } else {
+        if (!this.differences(result, entry).length) {
+          await this.load();
+          this.notice = "The running release changed. Review the refreshed catalog.";
+          return;
+        }
         this.review = result;
       }
     });
@@ -124,6 +118,7 @@ export class ModelsComponent implements OnInit {
           accept_breaking_change: this.acknowledge,
         }),
       );
+      this.catalog.live[change.target] = { digest: change.next, status: result.status };
       this.notice = "Deployment " + result.status + ". Use Review deployment to check progress.";
     });
   }
@@ -131,7 +126,8 @@ export class ModelsComponent implements OnInit {
     void this.run(() => this.load());
   }
   private async load() {
-    this.catalog = await firstValueFrom(this.api.catalogApiModelsGet());
+    const catalog = await firstValueFrom(this.api.catalogApiModelsGet());
+    this.catalog = { ...catalog, live: catalog.live ?? {} };
     if (!this.target)
       this.target =
         this.targets.length === 1

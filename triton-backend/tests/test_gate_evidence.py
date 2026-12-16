@@ -61,7 +61,7 @@ class GateEvidenceTests(unittest.TestCase):
         self.assertRegex(binding, r"^sha256:[0-9a-f]{64}$")
         self.assertEqual(binding, approved)
 
-    def test_rollout_renders_only_current_signed_evidence(self):
+    def arrange_rollout(self):
         from unittest.mock import MagicMock
 
         from app.schemas.materialization import MaterializationPlan
@@ -93,12 +93,30 @@ class GateEvidenceTests(unittest.TestCase):
         self.enterContext(patch.object(rollout, "read_published", return_value=publication))
         self.enterContext(patch.object(rollout.model_import, "verify_files"))
         self.enterContext(patch.object(rollout.model_import, "verify_image"))
-        pod = rollout.render(MagicMock(), {}, record, config)
+        return rollout, MagicMock(), record, config, publication
+
+    def test_rollout_renders_current_signed_evidence(self):
+        # Arrange
+        rollout, session, record, config, _ = self.arrange_rollout()
+
+        # Act
+        pod = rollout.render(session, {}, record, config)
+
+        # Assert
         self.assertEqual(pod["spec"]["containers"][0]["image"], self.release.spec.image)
         self.assertEqual(pod["metadata"]["annotations"][rollout.CURRENT], record.digest)
+
+    def test_rollout_rejects_tampered_signature(self):
+        # Arrange
+        rollout, session, record, config, publication = self.arrange_rollout()
         publication.archive = self.package("00" * 64)
-        with self.assertRaisesRegex(MetadataError, "invalid-evidence-signature"):
-            rollout.render(MagicMock(), {}, record, config)
+
+        # Act
+        with self.assertRaises(MetadataError) as error:
+            rollout.render(session, {}, record, config)
+
+        # Assert
+        self.assertEqual(error.exception.code, "invalid-evidence-signature")
 
     def test_relocated_inventory_requires_its_own_approval(self) -> None:
         raw = self.package(self.signature)

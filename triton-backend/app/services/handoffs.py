@@ -292,8 +292,10 @@ def submit(session: Session, claims: dict[str, Any], request: HandoffRequest, *,
         if predecessor and not request.previous_handoff_id:
             if (predecessor.installation_id == request.origin.installation_id
                     and predecessor.model_uri != request.origin.record_id):
+                actor, admin, _ = preparation._actor(session, claims)
+                memberships = [] if admin else list(tasks.eligible_members(session, actor_id=actor))
                 inferred_id = repository.unique_mlflow_handoff(
-                    session, predecessor.installation_id, predecessor.model_uri,
+                    session, predecessor.installation_id, predecessor.model_uri, actor, memberships, admin=admin,
                 )
             if inferred_id:
                 previous = get(session, claims, inferred_id)

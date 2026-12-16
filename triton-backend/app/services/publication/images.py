@@ -12,29 +12,23 @@ from kubernetes.config.config_exception import ConfigException  # type: ignore[i
 from sqlmodel import Session
 from urllib3.exceptions import HTTPError
 
+from app.exceptions import ForbiddenError
 from app.repositories import builds, developments, task_workspaces
 from app.schemas.publish_destinations import ProductionImage
 from app.services.kubernetes_client import api_client
+from app.services.oci import pull_manifest
 from app.services.snapshots.runtime import actual_image
 
 NGC_TRITON = "nvcr.io/nvidia/tritonserver"
-MANIFEST_TYPES = ", ".join((
-    "application/vnd.docker.distribution.manifest.list.v2+json", "application/vnd.oci.image.index.v1+json",
-    "application/vnd.docker.distribution.manifest.v2+json", "application/vnd.oci.image.manifest.v1+json",
-))
 
 
 @lru_cache(maxsize=64)
 def ngc_manifest(tag: str, config_digest: str) -> str:
     """Docker reports a config digest. Match it to a platform manifest in NVIDIA's public Triton repository."""
-    with httpx.Client(base_url="https://nvcr.io", timeout=5) as registry:
-        auth = registry.get("/token", params={"service": "registry", "scope": "repository:nvidia/tritonserver:pull"})
-        auth.raise_for_status()
-        headers = {"Authorization": "Bearer " + auth.json()["token"], "Accept": MANIFEST_TYPES}
+    with httpx.Client(timeout=5, trust_env=False) as registry:
         refs = [tag]
         for ref in refs:
-            response = registry.get("/v2/nvidia/tritonserver/manifests/" + ref, headers=headers)
-            response.raise_for_status()
+            response = pull_manifest(registry, "nvcr.io", "nvidia/tritonserver", ref)
             manifest = response.json()
             identity = "sha256:" + hashlib.sha256(response.content).hexdigest()
             if ref != tag and ref != identity:
@@ -75,7 +69,7 @@ def workspace_runtime(session: Session, task: UUID) -> tuple[str, str] | None:
             config = re.fullmatch(r"(?:docker://|containerd://)?(sha256:[0-9a-f]{64})", observed)
             if tag and config:
                 return configured, ngc_manifest(tag[1], config[1])
-    except (ApiException, ConfigException, HTTPError, httpx.HTTPError, KeyError, ValueError):
+    except (ForbiddenError, ApiException, ConfigException, HTTPError, httpx.HTTPError, KeyError, ValueError):
         return None
     return None
 

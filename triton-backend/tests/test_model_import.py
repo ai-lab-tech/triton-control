@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import ssl
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -23,7 +24,7 @@ from app.services.import_bindings import resolve
 from app.services.model_import import verify_image
 from app.services.publication.service import publish
 from tests import test_publication, test_release_reader_git
-from tests.test_rollout_minikube import entry, template
+from tests.rollout_fixtures import entry, template
 
 ENDPOINT = os.getenv("CANDIDATE_IMPORT_TEST_S3_ENDPOINT", "")
 SOURCE = {"target": "production", "metadata": "releases"}
@@ -56,7 +57,7 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertNotIn("secret-token", response.text)
 
-    def test_rollout_binds_live_generation_predecessor_reviewer_and_breaking_acknowledgement(self):
+    def arrange_rollout(self):
         active, candidate = entry(2), entry(3)
         self.session.add_all([active, candidate, entry(5)])
         self.session.commit()
@@ -69,41 +70,109 @@ class ImportTests(unittest.TestCase):
         current.spec.replicas = current.status.replicas = 1
         current.status.updated_replicas = current.status.available_replicas = 1
         current.spec.template.metadata.labels = {"app": "iris"}
+        current.spec.template.spec.containers = []
+        current.spec.template.spec.attribute_map = {}
         api.patch_namespaced_deployment.return_value = current
         config = rollout.Endpoint.model_construct(namespace="production", deployment="iris")
         self.enterContext(patch.object(rollout, "endpoint", return_value=config))
         self.enterContext(patch.object(rollout.kubernetes_client, "api_client"))
-        self.enterContext(patch("kubernetes.client.AppsV1Api", return_value=api))
+        self.enterContext(patch.object(rollout, "AppsV1Api", return_value=api))
         self.enterContext(patch.object(rollout, "render", return_value=template(3)))
         request = {"target": "iris", "digest": candidate.digest}
-        review = "/api/models/review"
-        approve = "/api/models/approve"
-        self.uid = 2
-        self.assertEqual(self.api.post(review, json=request).status_code, 403)
-        self.uid = 1
-        self.assertEqual(self.api.post(review, json={**request, "digest": entry(5).digest}).status_code, 409)
-        result = self.api.post(review, json=request)
-        self.assertEqual(result.status_code, 200, result.text)
-        self.assertTrue(result.json()["breaking"])
-        approval = {**request, "approve": True, "review": result.json()["review"]}
-        self.assertEqual(self.api.post(approve, json=approval).status_code, 409)
-        approval["accept_breaking_change"] = True
-        current.metadata.generation = current.status.observed_generation = 2
-        self.assertEqual(self.api.post(approve, json=approval).status_code, 409)
+        return api, current, request
+
+    def test_rollout_rejects_importer_even_as_admin(self):
+        # Arrange
+        api, _, request = self.arrange_rollout()
+        self.session.get(type(entry(3)), ("iris", request["digest"])).actor_id = 1
+        self.session.commit()
+
+        # Act
+        response = self.api.post("/api/models/review", json=request)
+
+        # Assert
+        self.assertEqual(response.status_code, 403)
         api.patch_namespaced_deployment.assert_not_called()
-        approval["review"] = self.api.post(review, json=request).json()["review"]
-        self.assertEqual(self.api.post(approve, json=approval).status_code, 200)
+
+    def test_rollout_rejects_missing_intermediate_release(self):
+        # Arrange
+        api, _, request = self.arrange_rollout()
+
+        # Act
+        result = self.api.post("/api/models/review", json={**request, "digest": entry(5).digest})
+
+        # Assert
+        self.assertEqual(result.status_code, 409)
+        api.patch_namespaced_deployment.assert_not_called()
+
+    def arrange_approval(self):
+        api, current, request = self.arrange_rollout()
+        result = self.api.post("/api/models/review", json=request)
+        result.raise_for_status()
+        return api, current, {**request, "approve": True, "review": result.json()["review"]}
+
+    def test_rollout_requires_break_consent(self):
+        # Arrange
+        api, _, approval = self.arrange_approval()
+
+        # Act
+        result = self.api.post("/api/models/approve", json=approval)
+
+        # Assert
+        self.assertEqual(result.status_code, 409)
+        api.patch_namespaced_deployment.assert_not_called()
+
+    def test_rollout_rejects_stale_review(self):
+        # Arrange
+        api, current, approval = self.arrange_approval()
+        current.metadata.generation = current.status.observed_generation = 2
+
+        # Act
+        result = self.api.post("/api/models/approve", json={**approval, "accept_breaking_change": True})
+
+        # Assert
+        self.assertEqual(result.status_code, 409)
+        api.patch_namespaced_deployment.assert_not_called()
+
+    def test_rollout_accepts_independent_approval(self):
+        # Arrange
+        api, _, approval = self.arrange_approval()
+
+        # Act
+        result = self.api.post("/api/models/approve", json={**approval, "accept_breaking_change": True})
+
+        # Assert
+        self.assertEqual(result.status_code, 200, result.text)
         api.patch_namespaced_deployment.assert_called_once()
 
-    def test_member_profiles_follow_target_grants(self):
+    def test_rollout_reports_denied_patch(self):
         # Arrange
+        api, _, approval = self.arrange_approval()
+        api.patch_namespaced_deployment.side_effect = rollout.ApiException(status=403)
+
+        # Act
+        with self.assertLogs(rollout.logger, level="WARNING") as logs:
+            result = self.api.post("/api/models/approve", json={**approval, "accept_breaking_change": True})
+
+        # Assert
+        self.assertEqual(result.status_code, 403)
+        detail = result.json()["detail"]
+        self.assertIn("RBAC", detail)
+        self.assertIn(detail.split("Reference ")[1].rstrip("."), logs.output[0])
+
+    def shared_files(self):
         self.save({**self.binding, "users": [2, 4]})
         files = {**self.binding, "name": "files", "bucket": "model-bucket", "storage_only": True, "users": []}
         self.uid = 2
         self.save(files)
+        self.uid = 4
+        return files
+
+    def test_member_profiles_follow_target_grants(self):
+        # Arrange
+        self.shared_files()
 
         # Act
-        self.uid = 4
         catalog = self.api.get("/api/models")
         shared = next(p for p in catalog.json()["bindings"] if p["name"] == "files")
 
@@ -112,19 +181,56 @@ class ImportTests(unittest.TestCase):
         self.assertFalse(shared["editable"])
         self.assertNotIn("secret-token", catalog.text)
         self.assertNotIn("owner", shared)
-        self.assertEqual(self.api.put("/api/models/bindings", json={**files, "revision": 1}).status_code, 403)
-        self.assertEqual(self.api.put("/api/models/bindings", json={**files, "target": "other"}).status_code, 403)
 
-        # Revoking the grant also removes the creator's access to shared profiles.
+    def test_member_cannot_edit_another_members_profile(self):
+        # Arrange
+        files = self.shared_files()
+
+        # Act
+        result = self.api.put("/api/models/bindings", json={**files, "revision": 1})
+
+        # Assert
+        self.assertEqual(result.status_code, 403)
+
+    def test_member_cannot_create_profile_outside_grant(self):
+        # Arrange
+        files = self.shared_files()
+
+        # Act
+        result = self.api.put("/api/models/bindings", json={**files, "target": "other"})
+
+        # Assert
+        self.assertEqual(result.status_code, 403)
+
+    def revoke_access(self):
+        files = self.shared_files()
         self.uid = 1
         self.save({**self.binding, "revision": 1, "users": []})
-        for self.uid in (2, 4):
-            self.assertEqual(self.api.get("/api/models").json()["bindings"], [])
-            self.assertEqual(self.api.put("/api/models/bindings", json={**files, "name": "new"}).status_code, 403)
+        return files
 
-    @unittest.skipUnless(ENDPOINT.startswith("https://"), "requires disposable private TLS S3")
-    def test_auto_profiles_distinguish_buckets_at_one_endpoint(self):
+    def test_revocation_hides_shared_profiles_even_from_creator(self):
         # Arrange
+        self.revoke_access()
+        for self.uid in (2, 4):
+            with self.subTest(user=self.uid):
+                # Act
+                catalog = self.api.get("/api/models")
+
+                # Assert
+                self.assertEqual(catalog.json()["bindings"], [])
+
+    def test_revocation_blocks_new_profiles(self):
+        # Arrange
+        files = self.revoke_access()
+        for self.uid in (2, 4):
+            with self.subTest(user=self.uid):
+                # Act
+                result = self.api.put("/api/models/bindings", json={**files, "name": "new"})
+
+                # Assert
+                self.assertEqual(result.status_code, 403)
+
+    def separate_storage(self):
         publication = test_publication.PublicationTest()
         self.addCleanup(publication.doCleanups)
         publication.setUp()
@@ -138,62 +244,153 @@ class ImportTests(unittest.TestCase):
                    "username": "candidate_test", "password": "candidate_test_password"}
         self.save(profile)
         request = {**SOURCE, "link": LINK.replace("release-bucket", publication.source)}
-        url = "/api/models/test?auto_profiles=true"
+        self.enterContext(patch("app.services.model_import.verify_image"))
+        self.uid = 2
+        return request, {**profile, "name": "files", "storage_only": True, "users": [],
+                         "bucket": publication.destination}
+
+    @unittest.skipUnless(ENDPOINT.startswith("https://"), "requires disposable private TLS S3")
+    def test_auto_profiles_require_access_to_the_storage_bucket(self):
+        # Arrange
+        request, _ = self.separate_storage()
 
         # Act
-        with patch("app.services.model_import.verify_image"):
-            self.uid = 2
-            missing = self.api.post(url, json=request)
-            self.save({**profile, "name": "files", "storage_only": True, "users": [],
-                       "bucket": publication.destination})
-            self.uid = 4
-            ready = self.api.post(url, json=request)
+        missing = self.api.post("/api/models/test?auto_profiles=true", json=request)
 
         # Assert
         self.assertEqual(missing.status_code, 200, missing.text)
         self.assertEqual(missing.json()["needs"], ["storage"])
+
+    @unittest.skipUnless(ENDPOINT.startswith("https://"), "requires disposable private TLS S3")
+    def test_auto_profiles_distinguish_buckets_at_one_endpoint(self):
+        # Arrange
+        request, storage = self.separate_storage()
+        self.save(storage)
+        self.uid = 4
+
+        # Act
+        ready = self.api.post("/api/models/test?auto_profiles=true", json=request)
+
+        # Assert
         self.assertEqual(ready.status_code, 200, ready.text)
         self.assertEqual(ready.json()["errors"], {})
         self.assertEqual(ready.json()["entry"]["storage"], "files")
 
-    def test_scoped_roles_and_rotation(self):
+    def test_secrets_are_encrypted_and_redacted(self):
+        # Arrange
         self.save(self.binding)
         row = self.session.get(ImportBindingEntity, ("production", "releases"))
+
+        # Act
+        response = self.api.get("/api/models")
+
+        # Assert
         self.assertNotIn("secret-token", row.secret_enc)
-        self.assertNotIn("secret-token", self.api.get("/api/models").text)
+        self.assertNotIn("secret-token", response.text)
+
+    def test_only_admins_can_overwrite_grants(self):
+        # Arrange
+        self.save(self.binding)
         for self.uid in (2, 3, 4):
-            self.assertEqual(self.api.put("/api/models/bindings", json=self.binding).status_code, 403)
+            with self.subTest(user=self.uid):
+                # Act
+                result = self.api.put("/api/models/bindings", json=self.binding)
+
+                # Assert
+                self.assertEqual(result.status_code, 403)
+
+    def test_import_requires_target_access_and_role(self):
+        # Arrange
+        self.save(self.binding)
+        for self.uid in (2, 3, 4):
             for path in ("test", "import"):
-                response = self.api.post("/api/models/" + path, json={
-                    **SOURCE, "target": "other" if self.uid == 2 else "production",
-                    "link": LINK, "expected_hash": "sha256:" + "a" * 64,
-                })
-                self.assertEqual(response.status_code, 403)
-        self.uid = 1
+                with self.subTest(user=self.uid, path=path):
+                    request = {**SOURCE, "target": "other" if self.uid == 2 else "production",
+                               "link": LINK, "expected_hash": "sha256:" + "a" * 64}
+
+                    # Act
+                    response = self.api.post("/api/models/" + path, json=request)
+
+                    # Assert
+                    self.assertEqual(response.status_code, 403)
+
+    def test_rotation_revokes_browse_access(self):
+        # Arrange
+        self.save(self.binding)
         self.save({**self.binding, "revision": 1, "password": "replacement", "users": []})
         self.uid = 2
-        self.assertEqual(self.api.post("/api/models/browse", json=SOURCE).status_code, 403)
-        with patch.object(installation_policy, "mode", return_value="development"):
-            self.assertEqual(self.api.get("/api/models").status_code, 403)
 
-    def test_credential_in_url_and_out_of_scope_link_are_rejected(self):
+        # Act
+        response = self.api.post("/api/models/browse", json=SOURCE)
+
+        # Assert
+        self.assertEqual(response.status_code, 403)
+
+    def test_development_cannot_read_production_catalog(self):
+        # Arrange
+        self.uid = 2
+        with patch.object(installation_policy, "mode", return_value="development"):
+            # Act
+            response = self.api.get("/api/models")
+
+        # Assert
+        self.assertEqual(response.status_code, 403)
+
+    def test_credential_in_url_is_rejected(self):
+        # Arrange
         invalid = {**self.binding, "endpoint": "https://secret-token@s3.example.org"}
+
+        # Act
         response = self.api.put("/api/models/bindings", json=invalid)
+
+        # Assert
         self.assertEqual(response.status_code, 422)
         self.assertNotIn("secret-token", response.text)
-        bad_ca = self.api.put("/api/models/bindings", json={**self.binding, "ca": "invalid certificate"})
-        self.assertEqual(bad_ca.status_code, 400)
-        self.save({**self.binding, "prefix": "allowed"})
-        self.assertEqual(self.api.post("/api/models/test", json={**SOURCE, "link": LINK}).status_code, 403)
 
-    def registry_fixture(self):
+    def test_invalid_ca_is_rejected(self):
+        # Arrange
+        invalid = {**self.binding, "ca": "invalid certificate"}
+
+        # Act
+        result = self.api.put("/api/models/bindings", json=invalid)
+
+        # Assert
+        self.assertEqual(result.status_code, 400)
+
+    def test_out_of_scope_link_is_rejected(self):
+        # Arrange
+        self.save({**self.binding, "prefix": "allowed"})
+
+        # Act
+        response = self.api.post("/api/models/test", json={**SOURCE, "link": LINK})
+
+        # Assert
+        self.assertEqual(response.status_code, 403)
+
+    def registry_fixture(self, ca=""):
         manifest = b'{"schemaVersion":2}'
         image = "registry.example.org/org/iris@sha256:" + hashlib.sha256(manifest).hexdigest()
         self.save(dict(name="pull", provider="registry", endpoint="https://registry.example.org",
-                       prefix="org", target="production", username="reader", password="token"))
+                       prefix="org", ca=ca, target="production", username="reader", password="token"))
         binding = resolve(self.session.get(ImportBindingEntity, ("production", "pull")))
         factory = self.enterContext(patch("app.services.model_import.httpx.Client"))
+        self.registry_client = factory
         return image, binding, manifest, factory.return_value.__enter__.return_value.get
+
+    def test_registry_uses_configured_ca_without_environment_proxies(self):
+        # Arrange
+        cert = ssl.create_default_context().get_ca_certs(binary_form=True)[0]
+        image, binding, manifest, get = self.registry_fixture(ssl.DER_cert_to_PEM_cert(cert))
+        request = httpx.Request("GET", "https://registry.example.org/")
+        get.return_value = httpx.Response(200, content=manifest, request=request)
+
+        # Act
+        verify_image(image, binding)
+
+        # Assert
+        options = self.registry_client.call_args.kwargs
+        self.assertFalse(options["trust_env"])
+        self.assertIn(cert, options["verify"].get_ca_certs(binary_form=True))
 
     def test_pull_challenge_requests_only_the_selected_repository(self):
         # Arrange
@@ -248,11 +445,17 @@ class ImportTests(unittest.TestCase):
         # Assert
         get.assert_not_called()
 
-    def test_storage_only_grant_cannot_browse_metadata(self):
+    def test_storage_only_grant_cannot_read_metadata(self):
+        # Arrange
         self.save({**self.binding, "storage_only": True})
         self.uid = 2
-        self.assertEqual(self.api.post("/api/models/browse", json=SOURCE).status_code, 403)
-        self.assertEqual(self.api.post("/api/models/test", json={**SOURCE, "link": LINK}).status_code, 403)
+        for path, body in (("browse", SOURCE), ("test", {**SOURCE, "link": LINK})):
+            with self.subTest(path=path):
+                # Act
+                response = self.api.post("/api/models/" + path, json=body)
+
+                # Assert
+                self.assertEqual(response.status_code, 403)
 
     @unittest.skipUnless(ENDPOINT.startswith("https://"), "requires disposable private TLS S3")
     def test_changed_validation_artifact_blocks_preview_even_with_intact_archive(self):
@@ -276,8 +479,7 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(response.status_code, 409, response.text)
         self.assertIn("artifact hash", response.json()["detail"])
 
-    @unittest.skipUnless(ENDPOINT.startswith("https://"), "requires disposable private TLS S3")
-    def test_untested_release_and_changed_live_model(self):
+    def untested_release(self):
         publication = test_publication.PublicationTest()
         self.addCleanup(publication.doCleanups)
         publication.setUp()
@@ -292,21 +494,53 @@ class ImportTests(unittest.TestCase):
                    "username": "candidate_test", "password": "candidate_test_password"})
         self.uid = 2
         request = {**SOURCE, "link": LINK.replace("release-bucket", publication.destination)}
+        return publication, request
+
+    @unittest.skipUnless(ENDPOINT.startswith("https://"), "requires disposable private TLS S3")
+    def test_preview_identifies_untested_release(self):
+        # Arrange
+        _, request = self.untested_release()
+
+        # Act
         preview = self.api.post("/api/models/test", json=request)
+
+        # Assert
         self.assertEqual(preview.status_code, 200, preview.text)
         self.assertEqual(preview.json()["entry"]["validation"], "not_tested")
         self.assertEqual(set(preview.json()["errors"]), {"registry"})
+
+    def changed_model(self):
+        publication, request = self.untested_release()
+        preview = self.api.post("/api/models/test", json=request)
         contents = publication.client.list_objects_v2(Bucket=publication.destination, Prefix="published/")
         key = contents["Contents"][0]["Key"]
         publication.client.put_object(Bucket=publication.destination, Key=key, Body=b"changed")
-        retry = self.api.post("/api/models/test", json=request)
-        self.assertIn("hash", retry.json()["errors"]["storage"])
-        request.update(expected_hash=preview.json()["entry"]["object"]["content_hash"])
-        self.assertEqual(self.api.post("/api/models/import", json=request).status_code, 409)
-        self.assertEqual(self.api.get("/api/models").json()["entries"], [])
+        return request, preview.json()["entry"]["object"]["content_hash"]
 
     @unittest.skipUnless(ENDPOINT.startswith("https://"), "requires disposable private TLS S3")
-    def test_private_s3_and_git(self):
+    def test_preview_detects_changed_model(self):
+        # Arrange
+        request, _ = self.changed_model()
+
+        # Act
+        retry = self.api.post("/api/models/test", json=request)
+
+        # Assert
+        self.assertIn("hash", retry.json()["errors"]["storage"])
+
+    @unittest.skipUnless(ENDPOINT.startswith("https://"), "requires disposable private TLS S3")
+    def test_changed_model_cannot_be_imported(self):
+        # Arrange
+        request, expected_hash = self.changed_model()
+
+        # Act
+        result = self.api.post("/api/models/import", json={**request, "expected_hash": expected_hash})
+
+        # Assert
+        self.assertEqual(result.status_code, 409)
+        self.assertEqual(self.api.get("/api/models").json()["entries"], [])
+
+    def private_sources(self):
         publication = test_publication.PublicationTest()
         self.addCleanup(publication.doCleanups)
         publication.setUp()
@@ -328,31 +562,87 @@ class ImportTests(unittest.TestCase):
                        endpoint="https://registry.example.invalid", prefix="synthetic", username="reader",
                        password="pull-token", users=[2]))
         self.uid = 2
+        return self.enterContext(patch("app.services.model_import.verify_image"))
+
+    def private_request(self, name):
+        source = {**SOURCE, "metadata": name}
+        listing = self.api.post("/api/models/browse", json=source)
+        self.assertEqual(listing.status_code, 200, listing.text)
+        link = next(url for url in listing.json() if url.endswith("/release-toy.r1.json"))
+        request = {**source, "link": link, "registry": "pull"}
+        if name == "git":
+            request["storage"] = "releases"
+        return request
+
+    def pinned_request(self, name):
+        request = self.private_request(name)
+        entry = self.api.post("/api/models/test", json=request).json()["entry"]
+        return {**request, "link": entry["link"], "expected_hash": entry["object"]["content_hash"]}
+
+    @unittest.skipUnless(ENDPOINT.startswith("https://"), "requires disposable private TLS S3")
+    def test_private_preview_pins_the_source(self):
+        # Arrange
+        image = self.private_sources()
         for name in ("git", "releases"):
-            source = {**SOURCE, "metadata": name}
-            listing = self.api.post("/api/models/browse", json=source)
-            self.assertEqual(listing.status_code, 200, listing.text)
-            link = next(url for url in listing.json() if url.endswith("/release-toy.r1.json"))
-            if name == "git":
-                self.assertIn("/metadata/blob/", link)
-            request = {**source, "link": link, "registry": "pull"}
-            if name == "git":
-                request["storage"] = "releases"
-            with patch("app.services.model_import.verify_image") as image:
+            with self.subTest(source=name):
+                request = self.private_request(name)
+
+                # Act
                 result = self.api.post("/api/models/test", json=request)
+
+                # Assert
                 self.assertEqual(result.status_code, 200, result.text)
                 self.assertEqual(result.json()["errors"], {})
                 self.assertEqual(image.call_args.args[1].password.get_secret_value(), "pull-token")
                 entry = result.json()["entry"]
                 self.assertEqual(entry["validation"], "passed")
-                self.assertTrue(entry["commit"] if name == "git" else entry["object"]["version_id"])
-                request.update(link=entry["link"], expected_hash="sha256:" + "0" * 64)
-                self.assertEqual(self.api.post("/api/models/import", json=request).status_code, 409)
-                request.update(expected_hash=entry["object"]["content_hash"])
+                if name == "git":
+                    self.assertIn("/metadata/blob/", request["link"])
+                    self.assertTrue(entry["commit"])
+                else:
+                    self.assertTrue(entry["object"]["version_id"])
+
+    @unittest.skipUnless(ENDPOINT.startswith("https://"), "requires disposable private TLS S3")
+    def test_stale_private_source_hash_is_rejected(self):
+        # Arrange
+        self.private_sources()
+        for name in ("git", "releases"):
+            with self.subTest(source=name):
+                request = {**self.pinned_request(name), "expected_hash": "sha256:" + "0" * 64}
+
+                # Act
                 response = self.api.post("/api/models/import", json=request)
-                self.assertEqual(response.status_code, 200, response.text)
-                self.assertEqual(response.json()["reused"], name == "releases")
-        self.uid = 3
-        self.assertEqual(len(self.api.get("/api/models").json()["entries"]), 1)
-        self.uid = 4
-        self.assertEqual(self.api.get("/api/models").json()["entries"], [])
+
+                # Assert
+                self.assertEqual(response.status_code, 409)
+
+    def imported_git(self):
+        self.private_sources()
+        result = self.api.post("/api/models/import", json=self.pinned_request("git"))
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertFalse(result.json()["reused"])
+
+    @unittest.skipUnless(ENDPOINT.startswith("https://"), "requires disposable private TLS S3")
+    def test_s3_import_reuses_same_release_from_git(self):
+        # Arrange
+        self.imported_git()
+        request = self.pinned_request("releases")
+
+        # Act
+        response = self.api.post("/api/models/import", json=request)
+
+        # Assert
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertTrue(response.json()["reused"])
+
+    @unittest.skipUnless(ENDPOINT.startswith("https://"), "requires disposable private TLS S3")
+    def test_imported_release_visibility_follows_grants(self):
+        # Arrange
+        self.imported_git()
+        for self.uid, count in ((3, 1), (4, 0)):
+            with self.subTest(user=self.uid):
+                # Act
+                response = self.api.get("/api/models")
+
+                # Assert
+                self.assertEqual(len(response.json()["entries"]), count)
