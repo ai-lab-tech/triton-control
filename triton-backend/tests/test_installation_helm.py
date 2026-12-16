@@ -10,6 +10,8 @@ from tempfile import TemporaryDirectory
 import yaml  # type: ignore[import-untyped]
 
 CHART = Path(__file__).resolve().parents[2] / "charts/triton-control"
+HUB = "policy-test-triton-control"
+WORKER = f"{HUB}-serving"
 
 
 @unittest.skipUnless(shutil.which("helm"), "Helm required for chart rendering")
@@ -22,18 +24,55 @@ class InstallationHelmTests(unittest.TestCase):
         )
 
     def test_production_omits_development_configuration(self):
-        # Arrange / Act
-        result = self.render("-f", str(CHART / "values-production.yaml"))
+        # Arrange
+        args = ["-f", str(CHART / "values-production.yaml"), "--show-only", "templates/deployment.yaml"]
+
+        # Act
+        result = self.render(*args)
+
         # Assert
         self.assertEqual(result.returncode, 0, result.stderr)
-        documents = list(yaml.safe_load_all(result.stdout))
-        deployment = next(doc for doc in documents if doc and doc.get("kind") == "Deployment")
-        env = deployment["spec"]["template"]["spec"]["containers"][0]["env"]
+        pod = yaml.safe_load(result.stdout)["spec"]["template"]["spec"]
+        self.assertEqual(pod["serviceAccountName"], HUB)
+        env = pod["containers"][0]["env"]
         self.assertIn({"name": "TRITON_CONTROL_MODE", "value": "production"}, env)
         self.assertFalse(any(item["name"].startswith(("MLFLOW_", "DEVELOPMENT_", "ARGO_WORKFLOWS_")) for item in env))
 
-        roles = [doc for doc in documents if doc and doc.get("kind") in {"Role", "ClusterRole"}]
-        self.assertTrue(roles)
+    def test_only_community_worker_can_write_in_the_serving_namespace(self):
+        # Arrange
+        args = ["-f", str(CHART / "values-production.yaml"), "--namespace", "hub"]
+
+        # Act
+        result = self.render(*args)
+
+        # Assert
+        self.assertEqual(result.returncode, 0, result.stderr)
+        docs = [doc for doc in yaml.safe_load_all(result.stdout) if doc]
+        accounts = {
+            doc["metadata"]["name"]: doc["spec"]["template"]["spec"].get("serviceAccountName")
+            for doc in docs if doc["kind"] == "Deployment"
+        }
+        self.assertEqual([name for name, account in accounts.items() if account == WORKER], [WORKER])
+        namespace, = [doc["metadata"]["name"] for doc in docs if doc["kind"] == "Namespace"]
+        self.assertNotEqual(namespace, "hub")
+        roles = [doc for doc in docs if doc["kind"] in {"Role", "ClusterRole"}]
+        worker_role, = [role for role in roles if role["kind"] == "Role" and role["metadata"]["name"] == WORKER]
+        self.assertEqual(worker_role["metadata"]["namespace"], namespace)
+        self.assertCountEqual(worker_role["rules"], [
+            {"apiGroups": ["apps"], "resources": ["deployments"], "verbs": ["create", "get", "delete"]},
+            {"apiGroups": [""], "resources": ["pods"], "verbs": ["list"]},
+            {"apiGroups": [""], "resources": ["secrets"], "verbs": ["create", "get"]},
+            {"apiGroups": [""], "resources": ["services"], "verbs": ["get", "create", "patch"]},
+        ])
+        binding, = [doc for doc in docs if doc["kind"] in {"RoleBinding", "ClusterRoleBinding"}
+                    and doc["roleRef"]["name"] == WORKER]
+        self.assertEqual(binding["kind"], "RoleBinding")
+        self.assertEqual(binding["roleRef"]["kind"], "Role")
+        self.assertEqual(binding["metadata"]["namespace"], namespace)
+        self.assertEqual(binding["subjects"], [{"kind": "ServiceAccount", "name": WORKER, "namespace": "hub"}])
+
+        roles.remove(worker_role)
+        self.assertIn(HUB, [role["metadata"]["name"] for role in roles])
         for role in roles:
             for rule in role["rules"]:
                 self.assertLessEqual(set(rule["verbs"]), {"get", "list", "watch"})
@@ -153,9 +192,12 @@ class InstallationHelmTests(unittest.TestCase):
         updated = next(doc for doc in after if doc["kind"] == "ConfigMap" and "sources.json" in doc.get("data", {}))
         deployment = next(doc for doc in before if doc["kind"] == "Deployment")["spec"]["template"]["spec"]
         container = deployment["containers"][0]
-        self.assertIn({"name": "TRITON_RELEASE_SOURCES_FILE", "value": "/etc/triton-control/release-sources/sources.json"},
-                      container["env"])
-        self.assertTrue(next(mount for mount in container["volumeMounts"] if mount["name"] == "release-sources")["readOnly"])
+        self.assertIn(
+            {"name": "TRITON_RELEASE_SOURCES_FILE", "value": "/etc/triton-control/release-sources/sources.json"},
+            container["env"],
+        )
+        mount = next(item for item in container["volumeMounts"] if item["name"] == "release-sources")
+        self.assertTrue(mount["readOnly"])
         self.assertEqual(next(volume for volume in deployment["volumes"] if volume["name"] == "release-sources")
                          ["configMap"]["name"], config["metadata"]["name"])
         self.assertNotEqual(config["metadata"]["name"], updated["metadata"]["name"])
