@@ -69,13 +69,13 @@ def get(session: Session, claims: dict[str, Any], handoff_id: UUID) -> HandoffRe
 
 
 def instance_predecessors(
-    session: Session, claims: dict[str, Any], installation: str, instance_id: int, model: str, version: int,
+    session: Session, claims: dict[str, Any], instance_id: int, model: str, version: int,
 ) -> list[PreviousHandoff]:
     installation_policy.require("development_jobs")
     actor, admin = _handoff_access(session, claims)
     memberships = [] if admin else list(tasks.eligible_members(session, actor_id=actor))
     return repository.instance_predecessors(
-        session, installation, instance_id, model, version, actor, memberships, admin=admin,
+        session, instance_id, model, version, actor, memberships, admin=admin,
     )
 
 

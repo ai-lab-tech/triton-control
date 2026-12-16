@@ -154,17 +154,19 @@ export class HandoffPageComponent {
     this.lookup.set(id ? "linked" : "idle");
   }
 
+  candidateLabel(item: PreviousHandoff) {
+    return item.title + " · Version " + item.version;
+  }
+
   async findPrevious() {
     this.linkPrevious();
     this.candidates.set([]);
     const [model, version] = this.selectedVersion.split(":");
-    if (!version || version === "1") return;
+    if (!version) return;
     const generation = this.lookupGeneration;
     this.lookup.set("loading");
     try {
-      const matches = await firstValueFrom(
-        this.api.predecessors(this.document.location.origin, this.instanceId, model, version),
-      );
+      const matches = await firstValueFrom(this.api.predecessors(this.instanceId, model, version));
       if (this.destroyed || generation !== this.lookupGeneration) return;
       this.candidates.set(matches);
       if (matches.length === 1) {
@@ -183,29 +185,36 @@ export class HandoffPageComponent {
   expectedBehavior = "";
   customRule = false;
   customCriteria = "";
-  minimumPercent: number | null = null;
+  minimumPercent = "";
+
+  get includeTestData() {
+    return !this.servingInstance || this.showTestData();
+  }
+
+  private get percentage() {
+    const value = this.minimumPercent.trim().replace(",", ".");
+    if (!value) return null;
+    return /^\d{1,3}(?:\.\d{1,2})?$/.test(value) ? Number(value) : NaN;
+  }
 
   get criteria(): string {
     if (this.customRule) return this.customCriteria;
-    if (this.minimumPercent === null) return "";
-    return "accuracy >= " + Number((this.minimumPercent / 100).toFixed(4));
+    const percent = this.percentage;
+    if (percent === null || !Number.isFinite(percent) || percent > 100) return "";
+    return "accuracy >= " + Number((percent / 100).toFixed(4));
   }
 
   set criteria(value: string) {
     const standard = /^accuracy >= (0(?:\.\d{1,4})?|1(?:\.0{1,4})?)$/.exec(value);
     this.customRule = !!value && !standard;
     this.customCriteria = this.customRule ? value : "";
-    this.minimumPercent = standard ? Number((Number(standard[1]) * 100).toFixed(2)) : null;
+    this.minimumPercent = standard ? String(Number((Number(standard[1]) * 100).toFixed(2))) : "";
   }
 
   get invalidPercent() {
-    const percent = this.minimumPercent;
-    return (
-      !this.engineerReview &&
-      !this.customRule &&
-      percent !== null &&
-      (percent < 0 || percent > 100 || Number(percent.toFixed(2)) !== percent)
-    );
+    if (!this.includeTestData || this.engineerReview || this.customRule) return false;
+    const percent = this.percentage;
+    return percent !== null && (!Number.isFinite(percent) || percent > 100);
   }
 
   constructor() {
@@ -601,16 +610,17 @@ export class HandoffPageComponent {
       title: this.title.trim(),
       source,
       ...(sameSource && previous?.lineage ? { lineage: previous.lineage } : {}),
-      dataset: this.datasetPath.trim()
-        ? this.objectInput(
-            this.datasetPath,
-            this.datasetProfileId ?? profileId,
-            previous?.dataset,
-            original?.dataset,
-          )
-        : null,
+      dataset:
+        this.includeTestData && this.datasetPath.trim()
+          ? this.objectInput(
+              this.datasetPath,
+              this.datasetProfileId ?? profileId,
+              previous?.dataset,
+              original?.dataset,
+            )
+          : null,
       baseline:
-        !this.engineerReview && this.baselinePath.trim()
+        this.includeTestData && !this.engineerReview && this.baselinePath.trim()
           ? this.objectInput(
               this.baselinePath,
               this.baselineProfileId ?? profileId,
@@ -618,8 +628,12 @@ export class HandoffPageComponent {
               original?.baseline,
             )
           : null,
-      expected_behavior: this.expectedBehavior.trim() || null,
-      acceptance_criteria: this.engineerReview ? "human-review == 1" : this.criteria.trim() || null,
+      expected_behavior: this.includeTestData ? this.expectedBehavior.trim() || null : null,
+      acceptance_criteria: !this.includeTestData
+        ? null
+        : this.engineerReview
+          ? "human-review == 1"
+          : this.criteria.trim() || null,
     };
     this.busy.set(true);
     this.error.set("");

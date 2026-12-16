@@ -3,8 +3,8 @@
 ## From a Triton instance
 
 1. Open the instance and click **Prepare for production**.
-2. Select your model and version. The form links a unique previous version automatically. If prompted, choose the previous handoff.
-3. If the model was renamed or numbering restarted at 1, use **Link a previous version**. Select **Breaking API change** if existing apps need an update.
+2. Select your model and version. A single match is linked automatically, even for a correction to the same version. If several submissions match, choose the one you are updating.
+3. If the model was renamed or numbering restarted at 1, check the link. Use **Link a previous version** or **Change previous version** to select the last submission. Select **Breaking API change** if existing apps need an update.
 
 ## Submit an unpacked Triton repository
 
@@ -16,6 +16,8 @@
 
 - **Check automatically** if you know what to check. Provide test inputs and expected answers in the same order. Enter `95` to require 95% correct answers.
 - **Ask an engineer to check** if several answers could be right. Provide the test inputs and optionally describe a good answer.
+
+On an instance, **Leave out test data** keeps your entries in the form and excludes them from this submission.
 
 A word check accepts both “Paris” and “Not Paris”. Choose an engineer when meaning matters.
 

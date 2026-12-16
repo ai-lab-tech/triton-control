@@ -6171,17 +6171,6 @@
         ],
         "parameters": [
           {
-            "name": "installation",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 256,
-              "title": "Installation"
-            }
-          },
-          {
             "name": "model",
             "in": "query",
             "required": true,

@@ -64,19 +64,23 @@ def find_source(
 
 
 def instance_predecessors(
-    session: Session, installation: str, instance_id: int, model: str, version: int,
+    session: Session, instance_id: int, model: str, version: int,
     actor: int, teams: list[UUID], *, admin: bool,
 ) -> list[PreviousHandoff]:
-    """Return the nearest earlier version per visible API, newest revision first on ties."""
+    """Find the latest compatible submission per visible API on this local instance.
+
+    A linked submission inherits its predecessor's installation, even when the
+    selected model belongs to a local Triton instance.
+    """
     payload = HandoffEntity.payload
     request = payload["request"]
     source = request["source"]
     query = sql_select(
         col(HandoffEntity.id), col(HandoffEntity.task_id), col(HandoffEntity.created_at),
         payload["api_target_id"].as_string(), request["title"].as_string(), source["model"]["versions"],
+        request["breaking_api_change"].as_boolean(),
     ).join(PreparationTaskEntity, col(PreparationTaskEntity.id) == col(HandoffEntity.task_id)).where(
         col(PreparationTaskEntity.state) != "cancelled",
-        request["origin"]["installation_id"].as_string() == installation,
         request["origin"]["record_id"].as_string() == f"instance:{instance_id}:{model}",
         source["kind"].as_string() == "s3_repository",
         source["model"]["name"].as_string() == model,
@@ -86,16 +90,23 @@ def instance_predecessors(
             (col(PreparationTaskEntity.submitter_user_id) == actor)
             | col(PreparationTaskEntity.assigned_team_id).in_(teams)
         )
-    matches: dict[str, PreviousHandoff] = {}
+    matches: list[PreviousHandoff] = []
+    closed: set[str] = set()
     rows = session.execute(query.order_by(col(HandoffEntity.created_at).desc(), col(HandoffEntity.id).desc()))
-    for receipt, task, created, target, title, versions in rows:
-        if not versions or len(versions) != 1:
-            continue
-        candidate = int(versions[0])
+    for receipt, task, created, target, title, versions, breaking in rows:
         key = target or str(task)
-        if candidate < version and (key not in matches or candidate > int(matches[key].version)):
-            matches[key] = PreviousHandoff(id=receipt, title=title, version=versions[0], created_at=created)
-    return sorted(matches.values(), key=lambda item: int(item.version), reverse=True)
+        if key in closed:
+            continue
+        # A breaking submission starts a new API history, even if its version is too high.
+        if breaking:
+            closed.add(key)
+        if not versions or len(versions) != 1 or int(versions[0]) > version:
+            continue
+        # A correction to the same version continues the chain. Never replace
+        # a newer submission with a higher version from before a numbering reset.
+        matches.append(PreviousHandoff(id=receipt, title=title, version=versions[0], created_at=created))
+        closed.add(key)
+    return sorted(matches, key=lambda item: int(item.version), reverse=True)
 
 
 def unique_mlflow_handoff(

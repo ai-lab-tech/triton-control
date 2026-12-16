@@ -191,9 +191,9 @@ export class HandoffsApiService {
       },
     );
   }
-  predecessors(installation: string, instanceId: string, model: string, version: string) {
+  predecessors(instanceId: string, model: string, version: string) {
     return this.http.get<PreviousHandoff[]>(this.base + "/api/preparation/handoff-predecessors", {
-      params: { installation, instance_id: instanceId, model, version },
+      params: { instance_id: instanceId, model, version },
     });
   }
   submissionPolicy() {

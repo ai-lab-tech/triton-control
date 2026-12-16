@@ -448,7 +448,8 @@
               </details>
             }
             @if (
-              (servingInstance && selectedVersion) || (!instanceId && !originalId && sourcePath)
+              (servingInstance && selectedVersion) ||
+              (!instanceId && !originalId && (sourcePath || previousHandoffId))
             ) {
               <section class="version-link" aria-label="Previous version">
                 @if (lookup() === "loading") {
@@ -462,9 +463,9 @@
                     <button
                       class="candidate"
                       type="button"
-                      (click)="linkPrevious(item.id, item.title)"
+                      (click)="linkPrevious(item.id, candidateLabel(item))"
                     >
-                      {{ item.title }} · {{ item.created_at | date: "medium" }}
+                      {{ candidateLabel(item) }} · {{ item.created_at | date: "medium" }}
                     </button>
                   }
                 } @else if (previousHandoffId) {
@@ -540,129 +541,93 @@
               [attr.aria-expanded]="showTestData()"
               (click)="showTestData.set(!showTestData())"
             >
-              {{ showTestData() ? "Hide test data" : "Add test data" }}
+              {{ showTestData() ? "Leave out test data" : "Add test data" }}
             </button>
           }
-          <div id="test-inputs" [hidden]="servingInstance && !showTestData()">
-            <ng-template #fieldHelp let-field let-help="help">
-              <button
-                mat-icon-button
-                type="button"
-                class="evaluation-help-button"
-                [attr.aria-label]="help.label + ' help'"
-                [attr.aria-controls]="'evaluation-help-' + field"
-                [attr.aria-expanded]="openHelp() === field"
-                (click)="toggleHelp(field)"
-              >
-                <span class="material-icons" aria-hidden="true">help_outline</span>
-              </button>
-              <p
-                class="evaluation-help-text"
-                [id]="'evaluation-help-' + field"
-                [hidden]="openHelp() !== field"
-              >
-                {{ help.text }}
-              </p>
-            </ng-template>
-            <h3 id="check-question">How should we check the model’s answers?</h3>
-            <div class="review-options" role="radiogroup" aria-labelledby="check-question">
-              <label>
-                <input
-                  type="radio"
-                  name="reviewMethod"
-                  [value]="false"
-                  [(ngModel)]="engineerReview"
-                />
-                <span
-                  ><strong>Check automatically</strong> You know what to look for. For example, the
-                  answer must contain “Paris”.</span
+          <div id="test-inputs">
+            @if (includeTestData) {
+              <ng-template #fieldHelp let-field let-help="help">
+                <button
+                  mat-icon-button
+                  type="button"
+                  class="evaluation-help-button"
+                  [attr.aria-label]="help.label + ' help'"
+                  [attr.aria-controls]="'evaluation-help-' + field"
+                  [attr.aria-expanded]="openHelp() === field"
+                  (click)="toggleHelp(field)"
                 >
-              </label>
-              <label>
-                <input
-                  type="radio"
-                  name="reviewMethod"
-                  [value]="true"
-                  [(ngModel)]="engineerReview"
-                />
-                <span
-                  ><strong>Ask an engineer to check</strong> Several answers can be right. An
-                  engineer reads them and decides if they pass.</span
+                  <span class="material-icons" aria-hidden="true">help_outline</span>
+                </button>
+                <p
+                  class="evaluation-help-text"
+                  [id]="'evaluation-help-' + field"
+                  [hidden]="openHelp() !== field"
                 >
-              </label>
-            </div>
-            <p class="evaluation-file-note" role="status">
-              @if (engineerReview) {
-                Provide only the test inputs. For a chatbot, these could be questions. You can
-                describe what a good answer should include.
-              } @else {
-                Provide test inputs and expected answers in the same order. Choose how many answers
-                must be correct.
-              }
-            </p>
-            <div class="fields" [class.review-inputs]="engineerReview">
-              <div class="evaluation-field">
-                <mat-form-field appearance="outline">
-                  <mat-label>Test inputs (S3 path)</mat-label>
+                  {{ help.text }}
+                </p>
+              </ng-template>
+              <h3 id="check-question">How should we check the model’s answers?</h3>
+              <div class="review-options" role="radiogroup" aria-labelledby="check-question">
+                <label>
                   <input
-                    matInput
-                    name="dataset"
-                    aria-describedby="evaluation-help-dataset"
-                    [(ngModel)]="datasetPath"
-                    maxlength="1024"
-                    placeholder="datasets/test-inputs.json"
+                    type="radio"
+                    name="reviewMethod"
+                    [value]="false"
+                    [(ngModel)]="engineerReview"
                   />
-                </mat-form-field>
-                <ng-container
-                  *ngTemplateOutlet="
-                    fieldHelp;
-                    context: { $implicit: 'dataset', help: evaluationHelp.dataset }
-                  "
-                />
-              </div>
-              @if (originalId && datasetPath.trim()) {
-                <mat-form-field appearance="outline">
-                  <mat-label>Test inputs S3 profile</mat-label>
-                  <mat-select
-                    name="datasetProfile"
-                    [(ngModel)]="datasetProfileId"
-                    [canSelectNullableOptions]="true"
+                  <span
+                    ><strong>Check automatically</strong> You know what to look for. For example,
+                    the answer must contain “Paris”.</span
                   >
-                    <mat-option [value]="null">Use model profile</mat-option>
-                    @for (profile of profiles(); track profile.id) {
-                      <mat-option [value]="profile.id"
-                        >{{ profile.name }} · {{ profile.bucket }}/{{ profile.prefix }}</mat-option
-                      >
-                    }
-                  </mat-select>
-                </mat-form-field>
-              }
-              @if (!engineerReview) {
+                </label>
+                <label>
+                  <input
+                    type="radio"
+                    name="reviewMethod"
+                    [value]="true"
+                    [(ngModel)]="engineerReview"
+                  />
+                  <span
+                    ><strong>Ask an engineer to check</strong> Several answers can be right. An
+                    engineer reads them and decides if they pass.</span
+                  >
+                </label>
+              </div>
+              <p class="evaluation-file-note" role="status">
+                @if (engineerReview) {
+                  Provide only the test inputs. For a chatbot, these could be questions. You can
+                  describe what a good answer should include.
+                } @else {
+                  Provide test inputs and expected answers in the same order. Choose how many
+                  answers must be correct.
+                }
+              </p>
+              <div class="fields" [class.review-inputs]="engineerReview">
                 <div class="evaluation-field">
                   <mat-form-field appearance="outline">
-                    <mat-label>Expected answers (S3 path)</mat-label>
+                    <mat-label>Test inputs (S3 path)</mat-label>
                     <input
                       matInput
-                      name="baseline"
-                      aria-describedby="evaluation-help-baseline"
-                      [(ngModel)]="baselinePath"
+                      name="dataset"
+                      aria-describedby="evaluation-help-dataset"
+                      [(ngModel)]="datasetPath"
                       maxlength="1024"
-                      placeholder="baselines/results.json"
+                      placeholder="datasets/test-inputs.json"
                     />
                   </mat-form-field>
                   <ng-container
                     *ngTemplateOutlet="
                       fieldHelp;
-                      context: { $implicit: 'baseline', help: evaluationHelp.baseline }
+                      context: { $implicit: 'dataset', help: evaluationHelp.dataset }
                     "
                   />
                 </div>
-                @if (originalId && baselinePath.trim()) {
+                @if (originalId && datasetPath.trim()) {
                   <mat-form-field appearance="outline">
-                    <mat-label>Expected answers S3 profile</mat-label>
+                    <mat-label>Test inputs S3 profile</mat-label>
                     <mat-select
-                      name="baselineProfile"
-                      [(ngModel)]="baselineProfileId"
+                      name="datasetProfile"
+                      [(ngModel)]="datasetProfileId"
                       [canSelectNullableOptions]="true"
                     >
                       <mat-option [value]="null">Use model profile</mat-option>
@@ -676,79 +641,121 @@
                     </mat-select>
                   </mat-form-field>
                 }
+                @if (!engineerReview) {
+                  <div class="evaluation-field">
+                    <mat-form-field appearance="outline">
+                      <mat-label>Expected answers (S3 path)</mat-label>
+                      <input
+                        matInput
+                        name="baseline"
+                        aria-describedby="evaluation-help-baseline"
+                        [(ngModel)]="baselinePath"
+                        maxlength="1024"
+                        placeholder="baselines/results.json"
+                      />
+                    </mat-form-field>
+                    <ng-container
+                      *ngTemplateOutlet="
+                        fieldHelp;
+                        context: { $implicit: 'baseline', help: evaluationHelp.baseline }
+                      "
+                    />
+                  </div>
+                  @if (originalId && baselinePath.trim()) {
+                    <mat-form-field appearance="outline">
+                      <mat-label>Expected answers S3 profile</mat-label>
+                      <mat-select
+                        name="baselineProfile"
+                        [(ngModel)]="baselineProfileId"
+                        [canSelectNullableOptions]="true"
+                      >
+                        <mat-option [value]="null">Use model profile</mat-option>
+                        @for (profile of profiles(); track profile.id) {
+                          <mat-option [value]="profile.id"
+                            >{{ profile.name }} · {{ profile.bucket }}/{{
+                              profile.prefix
+                            }}</mat-option
+                          >
+                        }
+                      </mat-select>
+                    </mat-form-field>
+                  }
+                }
+              </div>
+              @if (!engineerReview) {
+                <div class="evaluation-field rule-field">
+                  <mat-form-field appearance="outline">
+                    <mat-label>{{
+                      customRule ? "Custom pass rule" : "Minimum correct answers (%)"
+                    }}</mat-label>
+                    @if (customRule) {
+                      <input
+                        matInput
+                        name="criteria"
+                        [(ngModel)]="customCriteria"
+                        maxlength="8000"
+                        aria-describedby="evaluation-help-criteria"
+                        placeholder="accuracy >= 0.95"
+                      />
+                    } @else {
+                      <input
+                        matInput
+                        type="text"
+                        inputmode="decimal"
+                        name="criteria"
+                        [(ngModel)]="minimumPercent"
+                        [attr.aria-invalid]="invalidPercent"
+                        [attr.aria-errormessage]="invalidPercent ? 'percentage-error' : null"
+                        aria-describedby="evaluation-help-criteria"
+                        placeholder="95"
+                      />
+                    }
+                    @if (!customRule) {
+                      <mat-hint>95 means at least 95 out of 100.</mat-hint>
+                    }
+                  </mat-form-field>
+                  <ng-container
+                    *ngTemplateOutlet="
+                      fieldHelp;
+                      context: { $implicit: 'criteria', help: evaluationHelp.criteria }
+                    "
+                  />
+                </div>
+                @if (invalidPercent) {
+                  <p id="percentage-error" role="alert">
+                    Enter a percentage from 0 to 100 with up to two decimal places.
+                  </p>
+                }
+                <button
+                  type="button"
+                  class="rule-toggle"
+                  mat-button
+                  (click)="customRule = !customRule"
+                >
+                  {{ customRule ? "Use a percentage" : "Use a custom rule" }}
+                </button>
               }
-            </div>
-            @if (!engineerReview) {
-              <div class="evaluation-field rule-field">
-                <mat-form-field appearance="outline">
-                  <mat-label>{{
-                    customRule ? "Custom pass rule" : "Minimum correct answers (%)"
-                  }}</mat-label>
-                  @if (customRule) {
-                    <input
-                      matInput
-                      name="criteria"
-                      [(ngModel)]="customCriteria"
-                      maxlength="8000"
-                      aria-describedby="evaluation-help-criteria"
-                      placeholder="accuracy >= 0.95"
-                    />
-                  } @else {
-                    <input
-                      matInput
-                      type="number"
-                      name="criteria"
-                      [(ngModel)]="minimumPercent"
-                      min="0"
-                      max="100"
-                      step="0.01"
-                      aria-describedby="evaluation-help-criteria"
-                      placeholder="95"
-                    />
-                  }
-                  @if (!customRule) {
-                    <mat-hint>95 means at least 95 out of 100.</mat-hint>
-                  }
+              <div class="evaluation-field">
+                <mat-form-field appearance="outline" class="wide">
+                  <mat-label>Review notes (optional)</mat-label>
+                  <textarea
+                    matInput
+                    name="behavior"
+                    aria-describedby="evaluation-help-behavior"
+                    [(ngModel)]="expectedBehavior"
+                    rows="2"
+                    maxlength="8000"
+                    placeholder="For example, give the correct capital in one short sentence."
+                  ></textarea>
                 </mat-form-field>
                 <ng-container
                   *ngTemplateOutlet="
                     fieldHelp;
-                    context: { $implicit: 'criteria', help: evaluationHelp.criteria }
+                    context: { $implicit: 'behavior', help: evaluationHelp.behavior }
                   "
                 />
               </div>
-              @if (invalidPercent) {
-                <p role="alert">Enter a percentage from 0 to 100 with up to two decimal places.</p>
-              }
-              <button
-                type="button"
-                class="rule-toggle"
-                mat-button
-                (click)="customRule = !customRule"
-              >
-                {{ customRule ? "Use a percentage" : "Use a custom rule" }}
-              </button>
             }
-            <div class="evaluation-field">
-              <mat-form-field appearance="outline" class="wide">
-                <mat-label>Review notes (optional)</mat-label>
-                <textarea
-                  matInput
-                  name="behavior"
-                  aria-describedby="evaluation-help-behavior"
-                  [(ngModel)]="expectedBehavior"
-                  rows="2"
-                  maxlength="8000"
-                  placeholder="For example, give the correct capital in one short sentence."
-                ></textarea>
-              </mat-form-field>
-              <ng-container
-                *ngTemplateOutlet="
-                  fieldHelp;
-                  context: { $implicit: 'behavior', help: evaluationHelp.behavior }
-                "
-              />
-            </div>
           </div>
         </fieldset>
         <footer class="submission-footer">

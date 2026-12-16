@@ -132,38 +132,84 @@ class RepositoryTests(HandoffFixture, unittest.TestCase):
             expected_behavior="correct prediction", acceptance_criteria="accuracy >= 0.95", **changes,
         )
 
-    def instance_handoff(self, version, revision, previous=None, instance=16, claims=None):
+    def instance_handoff(
+        self, version, revision, previous=None, instance=16, claims=None, *, breaking=False, installation="lab",
+    ):
         self.contents[f"repo/iris/{version}/model.onnx"] = b"model"
         source = S3RepositoryInput.model_validate({
             "kind": "s3_repository", "profile_id": 1, "path": "repo",
             "model": {"name": "iris", "versions": [str(version)]},
         })
         request = self.repository_request(
-            origin={"installation_id": "lab", "record_id": f"instance:{instance}:iris"},
+            origin={"installation_id": installation, "record_id": f"instance:{instance}:iris"},
+            breaking_api_change=breaking,
             revision=revision, previous_handoff_id=previous,
         )
         return handoffs.submit(self.session, claims or self.submitter, request.model_copy(update={"source": source}))
 
-    def test_nearest_earlier_version_and_latest_revision_keep_the_api_target(self):
+    def test_latest_revision_per_visible_target_includes_same_version(self):
         # Arrange
         first = self.instance_handoff(2, "first")
         tenth = self.instance_handoff(10, "tenth", first.id)
         retry = self.instance_handoff(10, "retry", tenth.id)
-        self.instance_handoff(11, "current")
+        current = self.instance_handoff(11, "current")
         self.instance_handoff(12, "future")
         self.instance_handoff(9, "other-instance", instance=17)
         self.instance_handoff(9, "private", claims=self.engineer)
 
         # Act
-        matches = handoffs.instance_predecessors(self.session, self.submitter, "lab", 16, "iris", 11)
-        successor = self.instance_handoff(11, "update", matches[0].id)
+        matches = handoffs.instance_predecessors(self.session, self.submitter, 16, "iris", 11)
+        successor = self.instance_handoff(11, "update", matches[1].id)
 
         # Assert
-        self.assertEqual([(item.id, item.version) for item in matches], [(retry.id, "10")])
+        self.assertEqual([(item.id, item.version) for item in matches], [(current.id, "11"), (retry.id, "10")])
         self.assertEqual(successor.api_target_id, first.task.id)
-        self.assertEqual(handoffs.instance_predecessors(self.session, self.submitter, "lab", 16, "iris", 2), [])
-        self.assertEqual(handoffs.instance_predecessors(self.session, self.submitter, "other", 16, "iris", 11), [])
-        self.assertEqual(handoffs.instance_predecessors(self.session, self.submitter, "lab", 16, "other", 11), [])
+        self.assertEqual(handoffs.instance_predecessors(self.session, self.submitter, 16, "other", 11), [])
+
+    def test_cross_installation_link_remains_visible_without_merging_independent_targets(self):
+        # Arrange
+        local = self.instance_handoff(1, "local")
+        external = self.submit(self.request(
+            origin={"installation_id": "mlflow-lab", "record_id": "models:/iris/1"}, revision="external",
+        ))
+        linked = self.instance_handoff(2, "linked", external.id, installation="mlflow-lab")
+
+        # Act
+        matches = handoffs.instance_predecessors(self.session, self.submitter, 16, "iris", 3)
+
+        # Assert
+        self.assertEqual([item.id for item in matches], [linked.id, local.id])
+        self.assertEqual(linked.api_target_id, external.task.id)
+
+    def test_reset_skips_older_higher_versions_and_stops_at_breaking_change(self):
+        # Arrange
+        root = self.instance_handoff(1, "first")
+        old = self.instance_handoff(2, "second", root.id)
+        reset = self.instance_handoff(1, "reset", old.id, breaking=True)
+
+        # Act
+        matches = handoffs.instance_predecessors(self.session, self.submitter, 16, "iris", 3)
+        new = self.instance_handoff(4, "next-api", reset.id, breaking=True)
+
+        # Assert
+        self.assertEqual([item.id for item in matches], [reset.id])
+        self.assertEqual(new.api_target_id, root.task.id)
+        self.assertEqual(handoffs.instance_predecessors(self.session, self.submitter, 16, "iris", 3), [])
+
+    def test_corrections_link_to_the_latest_submission_including_version_one(self):
+        # Arrange
+        root = self.instance_handoff(1, "first")
+        first = handoffs.instance_predecessors(self.session, self.submitter, 16, "iris", 1)
+        second = self.instance_handoff(2, "second", root.id)
+        correction = self.instance_handoff(2, "corrected", second.id)
+
+        # Act
+        matches = handoffs.instance_predecessors(self.session, self.submitter, 16, "iris", 2)
+
+        # Assert
+        self.assertEqual([item.id for item in first], [root.id])
+        self.assertEqual([item.id for item in matches], [correction.id])
+        self.assertEqual(correction.api_target_id, root.task.id)
 
     def test_queue_shows_the_previous_model_version_only_while_access_is_current(self):
         # Arrange
@@ -192,7 +238,7 @@ class RepositoryTests(HandoffFixture, unittest.TestCase):
         app.dependency_overrides[get_session] = lambda: self.session
         app.dependency_overrides[get_claims] = lambda: self.submitter
         client = self.enterContext(TestClient(app))
-        path = "/api/preparation/handoff-predecessors?installation=lab&instance_id=16&model=iris&version=2"
+        path = "/api/preparation/handoff-predecessors?instance_id=16&model=iris&version=2"
 
         # Act
         result = client.get(path)
@@ -211,7 +257,7 @@ class RepositoryTests(HandoffFixture, unittest.TestCase):
         second = self.instance_handoff(1, "two")
 
         # Act
-        matches = handoffs.instance_predecessors(self.session, self.engineer, "lab", 16, "iris", 2)
+        matches = handoffs.instance_predecessors(self.session, self.engineer, 16, "iris", 2)
 
         # Assert
         self.assertCountEqual([item.id for item in matches], [first.id, second.id])

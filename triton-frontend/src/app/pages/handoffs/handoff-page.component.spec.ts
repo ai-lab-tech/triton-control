@@ -124,6 +124,8 @@ describe("HandoffPageComponent", () => {
       .expectOne("/api/preparation/handoff-source-check")
       .flush({ versioned: true, require_s3_versioning: true });
     fixture.detectChanges();
+    http.expectOne((req) => req.url.endsWith("/handoff-predecessors")).flush([]);
+    await fixture.whenStable();
     const earlyCaptures = http.match("/api/preparation/handoff-captures");
 
     // Act
@@ -144,7 +146,7 @@ describe("HandoffPageComponent", () => {
     await submitted;
   });
 
-  async function servingDraft() {
+  async function servingDraft(matches: (typeof previous)[] = []) {
     const fixture = await setup(null, "member", false, "", "16");
     http
       .expectOne((req) => req.url.endsWith("/api/instances/16"))
@@ -163,6 +165,11 @@ describe("HandoffPageComponent", () => {
     http
       .expectOne("/api/preparation/handoff-source-check")
       .flush({ versioned: true, require_s3_versioning: true });
+    const lookup = http.expectOne((req) => req.url.endsWith("/handoff-predecessors"));
+    expect(lookup.request.params.get("version")).toBe("1");
+    expect(lookup.request.params.has("installation")).toBeFalse();
+    lookup.flush(matches);
+    await fixture.whenStable();
     fixture.detectChanges();
     return fixture;
   }
@@ -182,6 +189,51 @@ describe("HandoffPageComponent", () => {
       .flush({ versioned: true, require_s3_versioning: true });
     return http.expectOne((req) => req.url.endsWith("/handoff-predecessors"));
   }
+
+  it("links a correction to the same version even for version one", async () => {
+    // Arrange
+    const fixture = await servingDraft([previous]);
+    const page = fixture.componentInstance;
+
+    // Act
+    const linked = page.previousHandoffId;
+    selectVersion(page, "iris:2").flush([{ ...previous, id: "second", version: "2" }]);
+    await fixture.whenStable();
+
+    // Assert
+    expect(linked).toBe(previous.id);
+    expect(page.previousHandoffId).toBe("second");
+    expect(page.previousTitle).toBe("iris:2");
+  });
+
+  it("keeps the previous submission removable when the source path is cleared", async () => {
+    // Arrange
+    const fixture = await setup();
+    http
+      .expectOne("/api/s3-profiles")
+      .flush([{ id: 1, name: "Models", bucket: "models", prefix: "" }]);
+    await fixture.whenStable();
+    const page = fixture.componentInstance;
+    page.sourcePath = "iris";
+    page.linkPrevious(previous.id, previous.title);
+    page.breakingApiChange = true;
+    fixture.detectChanges();
+
+    // Act
+    page.sourcePath = "";
+    fixture.detectChanges();
+    const picker = fixture.debugElement
+      .queryAll(By.directive(HandoffPickerComponent))
+      .map((node) => node.componentInstance as HandoffPickerComponent)
+      .find((item) => item.linkOnly());
+    picker?.selected.emit({ id: "", title: "" });
+    fixture.detectChanges();
+
+    // Assert
+    expect(page.previousHandoffId).toBe("");
+    expect(page.breakingApiChange).toBeFalse();
+    expect(fixture.nativeElement.querySelector('[name="breakingApiChange"]')).toBeNull();
+  });
 
   it("links the unique previous version without exposing revision or handoff IDs", async () => {
     // Arrange
@@ -212,14 +264,18 @@ describe("HandoffPageComponent", () => {
     // Arrange
     const fixture = await servingDraft();
     const page = fixture.componentInstance;
-    selectVersion(page, "iris:2").flush([previous, { ...previous, id: "other" }]);
+    selectVersion(page, "iris:3").flush([previous, { ...previous, id: "other", version: "2" }]);
     await fixture.whenStable();
     fixture.detectChanges();
     expect(page.lookupBlocked).toBeTrue();
     expect(page.previousHandoffId).toBe("");
 
     // Act
-    fixture.nativeElement.querySelectorAll(".candidate")[1].click();
+    const choices = fixture.nativeElement.querySelectorAll(".candidate");
+    expect(choices[0].textContent).toContain("Version 1");
+    expect(choices[1].textContent).toContain("Version 2");
+    choices[1].click();
+    expect(page.previousTitle).toContain("Version 2");
     expect(page.previousHandoffId).toBe("other");
     page.breakingApiChange = true;
     selectVersion(page, "other:3").flush([]);
@@ -382,18 +438,84 @@ describe("HandoffPageComponent", () => {
     expect(input("criteria")?.value).toBe("95");
   });
 
+  it("blocks malformed percentages instead of treating them as empty", async () => {
+    // Arrange
+    const fixture = await servingDraft();
+    const page = fixture.componentInstance;
+    page.showTestData.set(true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const host = fixture.nativeElement as HTMLElement;
+    const field = host.querySelector<HTMLInputElement>('[name="criteria"]')!;
+
+    for (const value of ["95e", "--", "95.123", "105", "95,"]) {
+      // Act
+      field.value = value;
+      field.dispatchEvent(new Event("input"));
+      fixture.detectChanges();
+      await page.submit();
+
+      // Assert
+      expect(host.querySelector("#percentage-error")).not.toBeNull();
+      expect(host.querySelector<HTMLButtonElement>('[type="submit"]')?.disabled).toBeTrue();
+      http.expectNone("/api/preparation/handoff-captures");
+    }
+  });
+
+  for (const manual of [true, false]) {
+    it(
+      "omits collapsed test data and ignores its validation, manual review = " + manual,
+      async () => {
+        // Arrange
+        const fixture = await servingDraft();
+        const page = fixture.componentInstance;
+        page.showTestData.set(true);
+        page.engineerReview = manual;
+        page.minimumPercent = "105";
+        page.datasetPath = "tests.json";
+        page.baselinePath = "answers.json";
+        page.expectedBehavior = "Check the result";
+        fixture.detectChanges();
+        await fixture.whenStable();
+
+        // Act
+        fixture.nativeElement.querySelector(".test-toggle").click();
+        fixture.detectChanges();
+        await fixture.whenStable();
+        fixture.detectChanges();
+        const pending = page.submit();
+        const capture = http.expectOne("/api/preparation/handoff-captures");
+        capture.flush({ id: "capture", state: "failed", message: "fixture", result: {} });
+        await pending;
+
+        // Assert
+        expect(fixture.nativeElement.querySelector('[name="dataset"]')).toBeNull();
+        expect(capture.request.body).toEqual(
+          jasmine.objectContaining({
+            dataset: null,
+            baseline: null,
+            acceptance_criteria: null,
+            expected_behavior: null,
+          }),
+        );
+        expect(page.datasetPath).toBe("tests.json");
+      },
+    );
+  }
+
   it("sends a percentage as an accuracy threshold and rejects out-of-range values", async () => {
     // Arrange
     const fixture = await servingDraft();
     const page = fixture.componentInstance;
     page.datasetPath = "questions.json";
     page.baselinePath = "answers.json";
-    page.minimumPercent = 101;
+    page.showTestData.set(true);
+    page.minimumPercent = "101";
     await page.submit();
     http.expectNone("/api/preparation/handoff-captures");
 
     // Act
-    page.minimumPercent = 97.5;
+    page.minimumPercent = "97,5";
     const pending = page.submit();
     const request = http.expectOne("/api/preparation/handoff-captures");
     request.flush({ id: "capture", state: "failed", message: "fixture", result: {} });
