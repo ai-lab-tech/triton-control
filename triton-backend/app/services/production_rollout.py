@@ -45,10 +45,13 @@ class Endpoint(Contract):
     pull_secret: Name | None = None
 
 
+_ENDPOINTS: TypeAdapter[dict[Name, Endpoint]] = TypeAdapter(dict[Name, Endpoint])
+
+
 def endpoint(target: str) -> Endpoint:
     try:
         path = Path(os.environ["TRITON_ROLLOUT_TARGETS_FILE"])
-        return TypeAdapter(dict[Name, Endpoint]).validate_json(path.read_bytes())[target]
+        return _ENDPOINTS.validate_json(path.read_bytes())[target]
     except (OSError, KeyError, ValueError):
         raise ForbiddenError("Configure this production target in TRITON_ROLLOUT_TARGETS_FILE.") from None
 
