@@ -138,6 +138,8 @@ class HandoffReceipt(Request):
     inferred_handoff_id: UUID | None = None
     api_target_id: UUID | None = None
     requirements: HandoffRequirements
+    can_claim: bool = False
+    can_open_workspace: bool = False
     can_update_test_data: bool = False
     schema_version: Literal[1] = 1
     id: UUID

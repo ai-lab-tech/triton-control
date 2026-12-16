@@ -305,7 +305,6 @@ export class PreparationDetailComponent {
       names.every((name) => /^[a-z][a-z0-9_]{0,79}$/.test(name))
     );
   }
-  readonly requestedFor = signal("");
   async action(action: "claim" | "release-claim" | "request-information", testsOnly = false) {
     const entry = this.entry();
     const gaps = entry && testsOnly ? missingTestInputs(entry.task) : [];
@@ -320,7 +319,8 @@ export class PreparationDetailComponent {
       !entry ||
       !allowed ||
       this.busy() ||
-      (action === "request-information" && (testsOnly ? !gaps.length : !this.validInformation()))
+      (action === "request-information" &&
+        (testsOnly ? entry.test_data_requested || !gaps.length : !this.validInformation()))
     )
       return;
     const generation = this.generation;
@@ -344,7 +344,6 @@ export class PreparationDetailComponent {
             : {},
         ),
       );
-      if (testsOnly) this.requestedFor.set(entry.task.id);
     } catch (error) {
       message = mapApiErrorMessage(
         error,

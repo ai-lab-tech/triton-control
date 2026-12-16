@@ -159,6 +159,7 @@ def overview(session: Session, claims: dict[str, Any], task_id: UUID) -> TaskOve
     workspace = task_workspaces.get(session, task_id)
     return TaskOverview(workspace_state=("not_created" if workspace is None else
                                          "deleted" if workspace.workspace_id is None else "created"),
+                        test_data_requested=handoff is not None and tasks.test_data_requested(session, task_id),
                         handoff_inputs=_handoff_inputs(handoff.payload) if handoff else None,
                         versioning_required=(policy.require_s3_versioning is not False) if handoff else None,
                         validation_required=required, release_current=current,

@@ -183,12 +183,6 @@ code {
 .instance-draft {
   max-width: 940px;
   margin-inline: auto;
-  .submission-layout {
-    display: block;
-  }
-  .handoff-guide {
-    display: none;
-  }
   .page-heading,
   header {
     padding-bottom: 0;
@@ -217,13 +211,10 @@ code {
   }
 }
 .submission-layout {
-  max-width: 1240px;
+  max-width: 940px;
   width: 100%;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 290px;
-  align-items: start;
-  gap: 28px;
 }
+
 .submission-form {
   min-width: 0;
   --mat-form-field-outlined-container-shape: 10px;
@@ -441,126 +432,7 @@ code {
     }
   }
 }
-.handoff-guide {
-  border: 1px solid #dce5ee;
-  border-radius: 16px;
-  overflow: hidden;
-  background: #fff;
-}
-.guide-heading {
-  background: #153e3b;
-  color: #fff;
-  padding: 26px 24px;
-  > p:not(.guide-description) {
-    font-size: 10px;
-    letter-spacing: 1.3px;
-    font-weight: 650;
-    color: #b3dbd2;
-    margin: 20px 0 12px;
-  }
-  h2 {
-    margin: 0 0 12px;
-    font-size: 25px;
-    letter-spacing: -0.5px;
-    font-weight: 550;
-    line-height: 1.25;
-  }
-  .guide-description {
-    font-size: 13px;
-    line-height: 1.7;
-    color: #c6ded9;
-    margin: 0;
-  }
-}
-.guide-icon {
-  padding: 10px;
-  border: 1px solid #588079;
-  border-radius: 12px;
-  color: #bce9dd;
-}
-.handoff-steps {
-  margin: 24px;
-  padding: 0;
-  list-style: none;
-  counter-reset: handoff-step;
-  li {
-    position: relative;
-    padding: 0 0 24px 35px;
-    counter-increment: handoff-step;
-  }
-  li::before {
-    content: counter(handoff-step);
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 22px;
-    height: 22px;
-    display: grid;
-    place-items: center;
-    background: #edf6f3;
-    border: 1px solid #d5e8e1;
-    border-radius: 50%;
-    color: #0f766e;
-    font-size: 11px;
-    font-weight: 700;
-  }
-  li:not(:last-child)::after {
-    content: "";
-    position: absolute;
-    left: 11px;
-    top: 27px;
-    bottom: 5px;
-    width: 1px;
-    background: #e2e8f0;
-  }
-  li:last-child {
-    padding-bottom: 0;
-  }
-  strong {
-    font-size: 13px;
-    font-weight: 650;
-  }
-  p {
-    font-size: 12px;
-    line-height: 1.65;
-    color: #64748b;
-    margin: 6px 0 0;
-  }
-}
-.guide-footnote {
-  margin: 0 24px 24px;
-  border-top: 1px solid #e8edf2;
-  padding-top: 18px;
-  display: flex;
-  gap: 8px;
-  color: #64748b;
-  .material-icons {
-    font-size: 17px;
-    margin-top: 2px;
-  }
-  p {
-    margin: 0;
-    font-size: 11px;
-    line-height: 1.7;
-  }
-}
-@media (max-width: 1050px) {
-  .submission-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .handoff-guide {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-  }
-  .guide-footnote {
-    grid-column: 1 / -1;
-    margin-top: 20px;
-  }
-}
 @media (max-width: 700px) {
-  .handoff-guide {
-    display: block;
-  }
   .submission-form .form-card {
     padding: 20px 18px;
   }

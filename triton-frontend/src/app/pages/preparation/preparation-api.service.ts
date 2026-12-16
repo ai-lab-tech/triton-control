@@ -67,6 +67,7 @@ interface CapturedFile {
 }
 
 export interface Overview extends QueueEntry {
+  test_data_requested?: boolean;
   handoff_inputs?: {
     model_files: CapturedFile[];
     dataset: CapturedFile | null;

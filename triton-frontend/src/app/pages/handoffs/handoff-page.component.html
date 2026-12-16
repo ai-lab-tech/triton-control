@@ -14,7 +14,7 @@
           <a [routerLink]="['/preparation/tasks', item.task.id]">{{ item.request.title }}</a>
         }
         <span class="breadcrumb-separator">/</span>
-        <span aria-current="page">Handoff receipt</span>
+        <span aria-current="page">Submission details</span>
       } @else {
         <a routerLink="/preparation">Engineering queue</a>
         <span class="breadcrumb-separator">/</span>
@@ -65,7 +65,7 @@
       <h1>
         {{
           detail()
-            ? "Handoff receipt"
+            ? "Submission details"
             : editingEvaluation
               ? "Update test data"
               : originalId
@@ -75,15 +75,13 @@
                 : "Submit model for preparation"
         }}
       </h1>
-      <p class="subtitle" [hidden]="!!servingInstance">
+      <p class="subtitle" [hidden]="!!servingInstance || detail()">
         {{
-          detail()
-            ? "Exact source inputs and engineering task reference."
-            : editingEvaluation
-              ? "Save the test data on this task."
-              : originalId
-                ? "Review the copied details and submit a new revision for engineering."
-                : "Choose a model and send it to engineering."
+          editingEvaluation
+            ? "Save the test data on this task."
+            : originalId
+              ? "Review the copied details and submit a new revision for engineering."
+              : "Engineering will prepare your model. Deployment requires a separate step."
         }}
       </p>
     </div>
@@ -410,10 +408,10 @@
                   <div class="source-note">
                     <span class="material-icons" aria-hidden="true">info</span>
                     @if (requireS3Versioning()) {
-                      <div>
-                        <strong>S3 versioning required</strong
-                        ><ng-container *ngTemplateOutlet="versionHelp" />
-                      </div>
+                      <details>
+                        <summary class="app-disclosure">S3 versioning required</summary>
+                        <ng-container *ngTemplateOutlet="versionHelp" />
+                      </details>
                     } @else {
                       <p>Unversioned files are allowed.</p>
                     }
@@ -773,34 +771,6 @@
           </button>
         </footer>
       </form>
-      <aside class="handoff-guide" aria-label="About model preparation">
-        <div class="guide-heading">
-          <span class="material-icons guide-icon" aria-hidden="true">account_tree</span>
-          <p>FROM MODEL TO HANDOFF</p>
-          <h2>A clear start for engineering.</h2>
-          <p class="guide-description">
-            Your model and its requirements, together in one preparation task.
-          </p>
-        </div>
-        <ol class="handoff-steps">
-          <li>
-            <strong>Submit your model</strong>
-            <p>Source files are verified with checksums.</p>
-          </li>
-          <li>
-            <strong>Engineering takes over</strong>
-            <p>The group is notified and an engineer can claim the task.</p>
-          </li>
-          <li>
-            <strong>Prepare for serving</strong>
-            <p>The assigned engineer works with verified inputs in the task workspace.</p>
-          </li>
-        </ol>
-        <div class="guide-footnote">
-          <span class="material-icons" aria-hidden="true">shield</span>
-          <p>Submission starts preparation. Deployment and release approval are separate steps.</p>
-        </div>
-      </aside>
     </div>
   }
   @if (receipt(); as item) {
@@ -814,14 +784,6 @@
       <dl>
         <dt>Submitted</dt>
         <dd>{{ item.created_at | date: "medium" }}</dd>
-        <dt>Handoff ID</dt>
-        <dd>
-          <code>{{ item.id }}</code>
-        </dd>
-        <dt>Engineering task</dt>
-        <dd>
-          <code>{{ item.task.id }}</code>
-        </dd>
         @if (item.request.previous_handoff_id || item.inferred_handoff_id; as previous) {
           @if (item.request.breaking_api_change) {
             <dt>API compatibility</dt>
@@ -835,77 +797,78 @@
           </dd>
         }
         @if (item.requirements; as policy) {
-          <dt>S3 input versioning</dt>
-          <dd>{{ policy.require_s3_versioning ? "Required" : "Not required" }}</dd>
           <dt>Validation before publishing</dt>
           <dd>{{ policy.require_model_validation ? "Required" : "Not required" }}</dd>
         }
-        <dt>Submission revision</dt>
-        <dd>{{ item.request.revision }}</dd>
       </dl>
-      @if (canSubmit() && item.task.state !== "cancelled") {
-        <div class="actions">
-          @if (!item.task.assignee_user_id) {
-            <button mat-stroked-button type="button" (click)="claimTask()" [disabled]="busy()">
-              Claim task
-            </button>
-          }
-          <button
-            mat-flat-button
-            type="button"
-            (click)="prepareWorkspace()"
-            [disabled]="busy() || !item.task.assignee_user_id || hasBlockingInputs(item)"
-            color="primary"
-          >
-            Open task workspace
-          </button>
-          <a mat-stroked-button [routerLink]="['/preparation/tasks', item.task.id]">Open task</a>
-          <a mat-stroked-button [routerLink]="['/preparation/tasks', item.task.id, 'builds']"
-            >Build serving image</a
-          >
-        </div>
-        @if (workspaceSizing(); as sizing) {
-          <p>Actual task inputs: {{ sizing.input_bytes / 1073741824 | number: "1.0-2" }} GiB.</p>
-          <app-task-workspace-options
-            [sizing]="sizing"
-            [busy]="busy()"
-            (confirmOptions)="openWorkspace($event)"
-          />
-        }
-        <p class="workspace-note">
-          Only the current assignee can open the workspace. Inputs are verified and read-only; use
-          /workspace/conversion for your changes. Reopening reuses the existing workspace.
-        </p>
-      } @else {
-        <div class="actions">
-          <a mat-stroked-button [routerLink]="['/preparation/tasks', item.task.id]">Open task</a>
-        </div>
+      @if (item.request.expected_behavior) {
+        <h3>Expected behavior</h3>
+        <p class="preserve">{{ item.request.expected_behavior }}</p>
       }
-      @if (item.task.missing_inputs.length) {
+      @if (item.request.acceptance_criteria; as criteria) {
+        <h3>How to check results</h3>
+        <p class="preserve">
+          {{ criteria === "human-review == 1" ? "An engineer checks the answers" : criteria }}
+        </p>
+      }
+      @let missing = missingRequiredInputs(item);
+      @if (missing.length && item.task.state !== "cancelled") {
         <div class="notice">
-          <strong>Information not provided</strong>
+          <strong>Missing information</strong>
           @if (
-            item.task.state !== "cancelled" &&
             missingTestInputs(item.task).length &&
             (item.requirements?.require_model_validation || waitingForTestData(item.task))
           ) {
-            <p>Engineering can start now. Add test data before publishing.</p>
+            <p>
+              {{
+                item.can_update_test_data
+                  ? "Add test data before publishing."
+                  : "The submitter must add test data before publishing."
+              }}
+            </p>
           }
           <ul>
-            @for (name of item.task.missing_inputs; track name) {
+            @for (name of missing; track name) {
               <li>{{ inputLabel(name) }}</li>
             }
           </ul>
+        </div>
+      }
+      <div class="actions">
+        <a mat-stroked-button [routerLink]="['/preparation/tasks', item.task.id]">Open task</a>
+        @if (canSubmit() && item.task.state !== "cancelled") {
           @if (item.can_update_test_data && missingTestInputs(item.task).length) {
             <a
               mat-stroked-button
               routerLink="/preparation/handoffs/new"
               [queryParams]="{ previous: item.id, evaluation: 1 }"
+              >Add test data</a
             >
-              Add test data
-            </a>
           }
-        </div>
+          @if (item.can_claim) {
+            <button mat-stroked-button type="button" (click)="claimTask()" [disabled]="busy()">
+              Assign to me
+            </button>
+          }
+          @if (item.can_open_workspace && !workspaceSizing()) {
+            <button
+              mat-flat-button
+              type="button"
+              (click)="prepareWorkspace()"
+              [disabled]="busy()"
+              color="primary"
+            >
+              Open task workspace
+            </button>
+          }
+        }
+      </div>
+      @if (canSubmit() && item.can_open_workspace && workspaceSizing(); as sizing) {
+        <app-task-workspace-options
+          [sizing]="sizing"
+          [busy]="busy()"
+          (confirmOptions)="openWorkspace($event)"
+        />
       }
       @if (item.task.blocked_reasons.includes("no_eligible_engineers")) {
         <p class="notice">
@@ -913,52 +876,62 @@
           engineering responsibility.
         </p>
       }
-      <h3>Verified source inputs</h3>
-      @if (hasUnversionedInputs(item)) {
-        <p class="notice">
-          This handoff includes unversioned files. If a file changes or disappears, submit a new
-          handoff so engineering can access it.
-        </p>
-      }
-      @if (item.request.source.kind === "s3_repository") {
-        <p>
-          The repository structure is restored under /inputs/verified/source in the task workspace.
-        </p>
-        <p>
-          Repository inventory: <code>{{ item.source_snapshot?.inventory }}</code>
-        </p>
-      }
-      @for (input of verifiedInputs(item); track input.label) {
-        @if (input.value; as value) {
-          <section class="source">
-            <strong>{{ input.label }}</strong>
-            <dl>
-              <dt>Object</dt>
-              <dd>{{ value.key }}</dd>
-              <dt>Version</dt>
-              <dd>
-                <code>{{ value.version_id ?? "Unversioned" }}</code>
-              </dd>
-              <dt>SHA-256</dt>
-              <dd>
-                <code>{{ value.file.digest }}</code>
-              </dd>
-              <dt>Size</dt>
-              <dd>{{ value.file.size | number }} bytes</dd>
-            </dl>
-          </section>
+      <details>
+        <summary class="app-disclosure">Technical details</summary>
+        <dl>
+          <dt>Handoff ID</dt>
+          <dd>
+            <code>{{ item.id }}</code>
+          </dd>
+          <dt>Engineering task</dt>
+          <dd>
+            <code>{{ item.task.id }}</code>
+          </dd>
+          <dt>Submission revision</dt>
+          <dd>{{ item.request.revision }}</dd>
+          @if (item.requirements; as policy) {
+            <dt>S3 input versioning</dt>
+            <dd>{{ policy.require_s3_versioning ? "Required" : "Not required" }}</dd>
+          }
+        </dl>
+        <h3>Verified source inputs</h3>
+        @if (hasUnversionedInputs(item)) {
+          <p class="notice">
+            This handoff includes unversioned files. If a file changes or disappears, submit a new
+            handoff so engineering can access it.
+          </p>
         }
-      }
-      <h3>Expected behavior</h3>
-      <p class="preserve">{{ item.request.expected_behavior || "Not supplied" }}</p>
-      <h3>Acceptance criteria</h3>
-      <p class="preserve">
-        {{
-          item.request.acceptance_criteria === "human-review == 1"
-            ? "An engineer checks the answers"
-            : item.request.acceptance_criteria || "Not supplied"
-        }}
-      </p>
+        @if (item.request.source.kind === "s3_repository") {
+          <p>
+            The repository structure is restored under /inputs/verified/source in the task
+            workspace.
+          </p>
+          <p>
+            Repository inventory: <code>{{ item.source_snapshot?.inventory }}</code>
+          </p>
+        }
+        @for (input of verifiedInputs(item); track input.label) {
+          @if (input.value; as value) {
+            <section class="source">
+              <strong>{{ input.label }}</strong>
+              <dl>
+                <dt>Object</dt>
+                <dd>{{ value.key }}</dd>
+                <dt>Version</dt>
+                <dd>
+                  <code>{{ value.version_id ?? "Unversioned" }}</code>
+                </dd>
+                <dt>SHA-256</dt>
+                <dd>
+                  <code>{{ value.file.digest }}</code>
+                </dd>
+                <dt>Size</dt>
+                <dd>{{ value.file.size | number }} bytes</dd>
+              </dl>
+            </section>
+          }
+        }
+      </details>
     </article>
   }
 </section>

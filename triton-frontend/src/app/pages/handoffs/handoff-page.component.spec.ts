@@ -911,6 +911,25 @@ describe("HandoffPageComponent", () => {
     });
   }
 
+  it("allows optional test data without a warning", async () => {
+    // Arrange
+    const fixture = await setup(receipt.id);
+    const response = http.expectOne("/api/preparation/handoffs/" + receipt.id);
+
+    // Act
+    response.flush({
+      ...receipt,
+      can_update_test_data: true,
+      requirements: { require_model_validation: false },
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.textContent).not.toContain("Missing information");
+    expect(host.textContent).toContain("Add test data");
+  });
   it("renders missing inputs, pinned object version, and consistent navigation actions", async () => {
     // Arrange
     const fixture = await setup("receipt-1");
@@ -924,7 +943,7 @@ describe("HandoffPageComponent", () => {
     const host = fixture.nativeElement as HTMLElement;
     const text = host.textContent ?? "";
     const breadcrumbs = host.querySelector('nav[aria-label="Breadcrumb"]');
-    expect(text).toContain("Information not provided");
+    expect(text).toContain("Missing information");
     expect(text).toContain("Evaluation dataset");
     expect(text).toContain("v1");
     expect(text).toContain("task-1");
@@ -942,11 +961,10 @@ describe("HandoffPageComponent", () => {
     expect(
       host.querySelector('.actions a[href="/preparation/tasks/task-1"]')?.textContent?.trim(),
     ).toBe("Open task");
-    expect(
-      host
-        .querySelector('.actions a[href="/preparation/tasks/task-1/builds"]')
-        ?.textContent?.trim(),
-    ).toBe("Build serving image");
+    expect(text).not.toContain("Build serving image");
+    expect(text).not.toContain("Assign to me");
+    expect(text).not.toContain("Open task workspace");
+    expect(host.querySelector("article details")?.hasAttribute("open")).toBeFalse();
     expect(host.querySelector('a[href="/preparation/handoffs/previous-receipt"]')).not.toBeNull();
   });
   it("hides submission and revision links on a read-only receipt", async () => {
@@ -1014,6 +1032,7 @@ describe("HandoffPageComponent", () => {
     const fixture = await setup("receipt-1");
     http.expectOne("/api/preparation/handoffs/receipt-1").flush({
       ...receipt,
+      can_claim: true,
       task: { ...receipt.task, revision: 4, assignee_user_id: null },
     });
     await fixture.whenStable();
@@ -1032,7 +1051,9 @@ describe("HandoffPageComponent", () => {
   it("previews actual input storage before creating with the chosen capacity", async () => {
     // Arrange
     const fixture = await setup("receipt-1");
-    http.expectOne("/api/preparation/handoffs/receipt-1").flush(receipt);
+    http
+      .expectOne("/api/preparation/handoffs/receipt-1")
+      .flush({ ...receipt, can_open_workspace: true });
     await fixture.whenStable();
     const page = fixture.componentInstance;
     spyOn(TestBed.inject(Router), "navigate").and.resolveTo(true);
@@ -1081,7 +1102,9 @@ describe("HandoffPageComponent", () => {
   it("blocks workspace creation when the estimate exceeds the admin maximum", async () => {
     // Arrange
     const fixture = await setup("receipt-1");
-    http.expectOne("/api/preparation/handoffs/receipt-1").flush(receipt);
+    http
+      .expectOne("/api/preparation/handoffs/receipt-1")
+      .flush({ ...receipt, can_open_workspace: true });
     await fixture.whenStable();
     const page = fixture.componentInstance;
     page.workspaceSizing.set({
@@ -1103,7 +1126,9 @@ describe("HandoffPageComponent", () => {
   it("shows saved workspace resources and reopens without sending overrides", async () => {
     // Arrange
     const fixture = await setup("receipt-1");
-    http.expectOne("/api/preparation/handoffs/receipt-1").flush(receipt);
+    http
+      .expectOne("/api/preparation/handoffs/receipt-1")
+      .flush({ ...receipt, can_open_workspace: true });
     await fixture.whenStable();
     spyOn(TestBed.inject(Router), "navigate").and.resolveTo(true);
     fixture.componentInstance.workspaceSizing.set({
@@ -1137,7 +1162,9 @@ describe("HandoffPageComponent", () => {
   });
   it("opens the task workspace and navigates to its exact instance", async () => {
     const fixture = await setup("receipt-1");
-    http.expectOne("/api/preparation/handoffs/receipt-1").flush(receipt);
+    http
+      .expectOne("/api/preparation/handoffs/receipt-1")
+      .flush({ ...receipt, can_open_workspace: true });
     await fixture.whenStable();
     const navigate = spyOn(TestBed.inject(Router), "navigate").and.resolveTo(true);
     const pending = fixture.componentInstance.openWorkspace();
@@ -1147,7 +1174,9 @@ describe("HandoffPageComponent", () => {
   });
   it("shows assignment revocation errors and permits retry", async () => {
     const fixture = await setup("receipt-1");
-    http.expectOne("/api/preparation/handoffs/receipt-1").flush(receipt);
+    http
+      .expectOne("/api/preparation/handoffs/receipt-1")
+      .flush({ ...receipt, can_open_workspace: true });
     await fixture.whenStable();
     const pending = fixture.componentInstance.openWorkspace();
     http

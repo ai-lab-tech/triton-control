@@ -85,6 +85,7 @@ class HandoffInputs(BaseModel):
 
 
 class TaskOverview(QueueEntry):
+    test_data_requested: bool = False
     handoff_inputs: HandoffInputs | None = None
     workspace_state: Literal["not_created", "created", "deleted"] = "not_created"
     last_test_state: str | None = None

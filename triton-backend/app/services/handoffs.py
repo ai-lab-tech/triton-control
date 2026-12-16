@@ -28,7 +28,7 @@ from app.schemas.handoffs import (
 )
 from app.schemas.lineage import InventoryV1, Origin, Snapshot
 from app.schemas.preparation import TaskCreate
-from app.services import handoff_repositories, handoff_sources, preparation
+from app.services import handoff_repositories, handoff_sources, preparation, task_workspace_access
 from app.services.lineage import digest, inventory_digest
 from app.services.preparation_settings import effective, recorded, requirements
 
@@ -49,8 +49,18 @@ def _actor(session: Session, claims: dict[str, Any]) -> int:
 def _receipt(session: Session, claims: dict[str, Any], row: HandoffEntity) -> HandoffReceipt:
     task = preparation.get_task(session, claims, row.task_id)
     payload = {**row.payload, "requirements": recorded(session, effective(session), row.payload)}
-    can_update = task.state != "cancelled" and task.submitter_user_id == _actor(session, claims)
-    return HandoffReceipt(id=row.id, task=task, created_at=row.created_at, can_update_test_data=can_update, **payload)
+    actor = _actor(session, claims)
+    engineer = actor in teams.eligible_user_ids(session, task.assigned_team_id)
+    active = task.state != "cancelled"
+    denial = task_workspace_access.workspace_denial(
+        task, assigned=engineer and task.assignee_user_id == actor, has_snapshot=False,
+    )
+    return HandoffReceipt(
+        id=row.id, task=task, created_at=row.created_at,
+        can_update_test_data=active and task.submitter_user_id == actor,
+        can_claim=active and engineer and task.assignee_user_id is None,
+        can_open_workspace=denial is None, **payload,
+    )
 
 
 def get(session: Session, claims: dict[str, Any], handoff_id: UUID) -> HandoffReceipt:

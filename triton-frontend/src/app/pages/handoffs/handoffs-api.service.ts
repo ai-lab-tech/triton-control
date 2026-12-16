@@ -85,6 +85,8 @@ export interface ResolvedRepository {
 export interface HandoffReceipt {
   inferred_handoff_id?: string | null;
   requirements?: Requirements;
+  can_claim?: boolean;
+  can_open_workspace?: boolean;
   can_update_test_data?: boolean;
   id: string;
   request: HandoffRequest;

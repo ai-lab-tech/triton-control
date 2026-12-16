@@ -466,6 +466,36 @@ describe("Engineering preparation workflow", () => {
     expect(fixture.nativeElement.textContent).toContain("S3 input versioning");
     fixture.destroy();
   });
+  it("keeps a pending test data request disabled after a reload", async () => {
+    // Arrange
+    const fixture = TestBed.createComponent(PreparationDetailComponent);
+    await finishDetailLoad({
+      ...entry,
+      validation_required: true,
+      test_data_requested: true,
+      test_data_needed: true,
+      task: { ...entry.task, missing_inputs: ["evaluation_dataset"], blocked_reasons: [] },
+      actions: { ...entry.actions, request_information: true, add_test_data: false },
+      handoff_inputs: {
+        ...verifiedInputs,
+        dataset: null,
+        baseline: null,
+        acceptance_criteria: null,
+        test_inputs_provided: false,
+      },
+    });
+
+    // Act
+    fixture.detectChanges();
+
+    // Assert
+    const host = fixture.nativeElement as HTMLElement;
+    const buttons = Array.from(host.querySelectorAll<HTMLButtonElement>(".release-status button"));
+    expect(
+      buttons.find((button) => button.textContent?.includes("Test data requested"))?.disabled,
+    ).toBeTrue();
+    fixture.destroy();
+  });
   it("shows that an engineer can claim a handoff with complete test inputs", async () => {
     // Arrange
     const fixture = TestBed.createComponent(PreparationDetailComponent);

@@ -1,10 +1,4 @@
-import {
-  verifiedInputs,
-  hasBlockingInputs,
-  hasUnversionedInputs,
-  taskStateLabel,
-  inputLabel,
-} from "./handoff-view";
+import { verifiedInputs, hasUnversionedInputs, taskStateLabel, inputLabel } from "./handoff-view";
 import { missingTestInputs, waitingForTestData } from "../preparation/preparation-api.service";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
@@ -417,6 +411,7 @@ export class HandoffPageComponent {
   readonly hasUnversionedInputs = hasUnversionedInputs;
   private async loadReceipt(id: string) {
     const generation = this.receiptGeneration;
+    this.workspaceSizing.set(null);
     this.busy.set(true);
     try {
       const receipt = await firstValueFrom(this.api.get(id));
@@ -430,7 +425,13 @@ export class HandoffPageComponent {
   }
   async claimTask() {
     const receipt = this.receipt();
-    if (!receipt || receipt.task.revision === undefined || this.busy()) return;
+    if (
+      !this.canSubmit() ||
+      !receipt?.can_claim ||
+      receipt.task.revision === undefined ||
+      this.busy()
+    )
+      return;
     const generation = this.receiptGeneration;
     this.busy.set(true);
     this.error.set("");
@@ -446,29 +447,34 @@ export class HandoffPageComponent {
   }
   async prepareWorkspace() {
     const receipt = this.receipt();
-    if (!receipt || this.busy()) return;
+    if (!this.canSubmit() || !receipt?.can_open_workspace || this.busy()) return;
+    const generation = this.receiptGeneration;
     this.busy.set(true);
     this.error.set("");
     try {
       const sizing = await firstValueFrom(this.api.workspaceSizing(receipt.task.id));
-      this.workspaceSizing.set(sizing);
+      if (generation === this.receiptGeneration) this.workspaceSizing.set(sizing);
     } catch (error) {
+      if (generation !== this.receiptGeneration) return;
       this.error.set(mapApiErrorMessage(error, "Could not calculate workspace storage."));
     } finally {
-      this.busy.set(false);
+      if (generation === this.receiptGeneration) this.busy.set(false);
     }
   }
   async openWorkspace(options?: TaskWorkspaceOptions) {
     const receipt = this.receipt();
-    if (!receipt || this.busy()) return;
+    if (!this.canSubmit() || !receipt?.can_open_workspace || this.busy()) return;
+    const generation = this.receiptGeneration;
     this.busy.set(true);
     this.error.set("");
     try {
       const result = await firstValueFrom(this.api.openWorkspace(receipt.task.id, options));
+      if (generation !== this.receiptGeneration) return;
       await this.router.navigate(["/workspaces"], {
         queryParams: { workspace: result.workspace.id },
       });
     } catch (error) {
+      if (generation !== this.receiptGeneration) return;
       this.error.set(
         mapApiErrorMessage(
           error,
@@ -476,7 +482,7 @@ export class HandoffPageComponent {
         ),
       );
     } finally {
-      this.busy.set(false);
+      if (generation === this.receiptGeneration) this.busy.set(false);
     }
   }
   private sameSource(profileId: number, path: string) {
@@ -692,7 +698,12 @@ export class HandoffPageComponent {
 
   readonly verifiedInputs = verifiedInputs;
 
-  readonly hasBlockingInputs = hasBlockingInputs;
+  missingRequiredInputs(item: HandoffReceipt) {
+    if (item.requirements?.require_model_validation !== false || waitingForTestData(item.task))
+      return item.task.missing_inputs;
+    const optional = missingTestInputs(item.task);
+    return item.task.missing_inputs.filter((name) => !optional.includes(name));
+  }
 
   reloadReceipt(): void {
     if (!this.handoffId || this.busy()) return;

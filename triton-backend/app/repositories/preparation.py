@@ -19,6 +19,17 @@ from app.db.entities import (
 from app.exceptions import ConflictError, NotFoundError
 
 
+def test_data_requested(session: Session, task_id: UUID) -> bool:
+    event = PreparationTaskEventEntity
+    latest = session.exec(
+        select(event.action)
+        .where(event.task_id == task_id, col(event.action).in_(["test_data_requested", "test_data_updated"]))
+        .order_by(col(event.revision).desc())
+        .limit(1)
+    ).first()
+    return latest == "test_data_requested"
+
+
 def get(session: Session, task_id: UUID, *, lock: bool = False) -> PreparationTaskEntity:
     statement = select(PreparationTaskEntity).where(PreparationTaskEntity.id == task_id)
     if lock:

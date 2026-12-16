@@ -129,6 +129,24 @@ class HandoffTests(HandoffFixture, unittest.TestCase):
         self.assertEqual(renewed.id, original.id)
         self.assertIsNone(renewed.read_at)
 
+    def test_receipt_actions_follow_team_membership_and_assignment(self):
+        # Arrange
+        receipt = self.submit()
+        engineer = handoffs.get(self.session, self.engineer, receipt.id)
+
+        # Act
+        self.claim(receipt.task)
+        assigned = handoffs.get(self.session, self.engineer, receipt.id)
+        submitter = handoffs.get(self.session, self.submitter, receipt.id)
+
+        # Assert
+        self.assertFalse(receipt.can_claim)
+        self.assertTrue(engineer.can_claim)
+        self.assertFalse(engineer.can_open_workspace)
+        self.assertFalse(assigned.can_claim)
+        self.assertTrue(assigned.can_open_workspace)
+        self.assertFalse(submitter.can_open_workspace)
+
     def test_only_submitter_can_update_test_data(self):
         # Arrange
         receipt = self.submit()
@@ -365,9 +383,30 @@ class HandoffTests(HandoffFixture, unittest.TestCase):
         ))
         # Assert
         self.assertEqual(current.state, "claimed")
+        self.assertTrue(engineering_queue.overview(self.session, self.engineer, current.id).test_data_requested)
         notice = handoffs.notifications(self.session, self.submitter, 10, 0)[0]
         self.assertEqual(notice.handoff_id, receipt.id)
         self.assertIn("requested test data", notice.message)
+
+    def test_supplying_data_clears_the_pending_request(self):
+        # Arrange
+        receipt = self.submit()
+        assigned = self.claim(receipt.task)
+        current = preparation.request_information(self.session, self.engineer, assigned.id, InformationRequest(
+            expected_revision=assigned.revision, missing_inputs=["evaluation_dataset"], reason="need test data",
+        ))
+        data = EvaluationUpdate.model_validate({
+            "expected_revision": current.revision, "dataset": {"profile_id": 1, "path": "tests"},
+            "acceptance_criteria": MANUAL_REVIEW,
+        })
+
+        # Act
+        with patch.object(handoff_sources, "resolve", side_effect=self.resolved):
+            handoffs.update_evaluation(self.session, self.submitter, receipt.id, data)
+
+        # Assert
+        overview = engineering_queue.overview(self.session, self.engineer, current.id)
+        self.assertFalse(overview.test_data_requested)
 
     def test_resolving_last_required_input_returns_source_only_task_to_queue(self):
         # Arrange

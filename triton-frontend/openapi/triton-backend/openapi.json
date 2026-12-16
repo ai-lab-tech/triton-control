@@ -15403,6 +15403,16 @@
           "requirements": {
             "$ref": "#/components/schemas/HandoffRequirements"
           },
+          "can_claim": {
+            "type": "boolean",
+            "title": "Can Claim",
+            "default": false
+          },
+          "can_open_workspace": {
+            "type": "boolean",
+            "title": "Can Open Workspace",
+            "default": false
+          },
           "can_update_test_data": {
             "type": "boolean",
             "title": "Can Update Test Data",
@@ -21706,6 +21716,11 @@
               }
             ],
             "title": "Last Published At"
+          },
+          "test_data_requested": {
+            "type": "boolean",
+            "title": "Test Data Requested",
+            "default": false
           },
           "handoff_inputs": {
             "anyOf": [

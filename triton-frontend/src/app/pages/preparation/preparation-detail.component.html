@@ -130,6 +130,16 @@
             </div>
           }
           @if (!item.published_release || item.release_current === false) {
+            @if (
+              item.test_data_requested &&
+              item.validation_required === false &&
+              item.source.handoff_id
+            ) {
+              <p>Engineering requested test data. Publishing is still possible without it.</p>
+              <a mat-button [routerLink]="['/preparation/handoffs', item.source.handoff_id]"
+                >View submission</a
+              >
+            }
             @if (progress.waiting && item.actions.add_test_data) {
               <p>Add test data before publishing. Engineering can start now.</p>
               <a
@@ -148,12 +158,10 @@
                 <button
                   mat-stroked-button
                   type="button"
-                  [disabled]="busy() || requestedFor() === item.task.id"
+                  [disabled]="busy() || item.test_data_requested"
                   (click)="action('request-information', true)"
                 >
-                  {{
-                    requestedFor() === item.task.id ? "Test data requested" : "Request test data"
-                  }}
+                  {{ item.test_data_requested ? "Test data requested" : "Request test data" }}
                 </button>
               }
             }
@@ -674,7 +682,7 @@
               Assign to me
             </button>
           }
-          @if (item.actions.open_workspace || item.actions.release) {
+          @if (!sizing() && (item.actions.open_workspace || item.actions.release)) {
             <button
               mat-flat-button
               type="button"
@@ -697,7 +705,7 @@
               </p>
             }
           }
-          @if (sizing(); as size) {
+          @if (item.actions.open_workspace && sizing(); as size) {
             <app-task-workspace-options
               [sizing]="size"
               [busy]="busy()"
