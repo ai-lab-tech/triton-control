@@ -72,11 +72,7 @@ jobs:
         run: npm audit --audit-level=moderate --omit=dev
 
       - name: Semgrep SAST scan
-        uses: semgrep/semgrep-action@v1
-        with:
-          config: >
-            p/typescript
-            p/owasp-top-ten
+        run: pipx run --spec semgrep==1.189.0 semgrep scan --error --config p/typescript --config p/owasp-top-ten .
 
       - name: Test API generator download retries
         run: node --test scripts/download-with-retry.test.mjs

@@ -29,7 +29,7 @@ containerdConfigPatches:
     [plugins."io.containerd.grpc.v1.cri".registry.mirrors."localhost:5001"]
       endpoint = ["http://${registry}:5000"]
 YAML
-kind create cluster --name "$cluster" --config "$work/kind.yaml" --kubeconfig "$work/kubeconfig" --wait 60s
+bash triton-backend/scripts/ci_kind_cluster.sh 1.37 "$cluster" --config "$work/kind.yaml" --kubeconfig "$work/kubeconfig" --wait 60s
 docker network connect kind "$registry"
 # Current containerd also uses per-host registry config.
 for node in $(kind get nodes --name "$cluster"); do

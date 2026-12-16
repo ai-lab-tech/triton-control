@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM mirror.gcr.io/library/python:3.12-slim
 ARG CODE_SERVER_VERSION=4.125.0
 ARG ARGO_CLI_VERSION=4.0.6
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates git \
