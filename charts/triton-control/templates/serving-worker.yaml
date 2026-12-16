@@ -89,11 +89,12 @@ spec:
               value: {{ join "," $cfg.enterpriseTargets | quote }}
             - name: NVIDIA_RUNTIME_CLASS_NAME
               value: {{ $cfg.gpuRuntimeClass | quote }}
-            - name: S3_SECRET_ENCRYPTION_KEY
+            {{- $encryptionKeyName := "S3_SECRET_ENCRYPTION_KEY" }}
+            - name: {{ $encryptionKeyName }}
               valueFrom:
                 secretKeyRef:
                   name: {{ $secret }}
-                  key: S3_SECRET_ENCRYPTION_KEY
+                  key: {{ $encryptionKeyName }}
             {{- if .Values.postgresql.enabled }}
             - name: DATABASE_URL
               valueFrom:
