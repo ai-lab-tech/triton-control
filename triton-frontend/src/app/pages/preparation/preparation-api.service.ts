@@ -30,12 +30,15 @@ export function waitingForTestData(task: Pick<Task, "state" | "blocked_reasons">
 }
 
 export interface QueueEntry {
+  test_data_needed?: boolean;
+  last_published_at?: string | null;
   task: Task;
   source: {
     kind: string;
     revision: string | null;
     models: string[];
     snapshot_id: string | null;
+    previous_label?: string | null;
     previous_handoff_id?: string | null;
     breaking_api_change?: boolean;
     mlflow_model?: string | null;
@@ -47,6 +50,7 @@ export interface QueueEntry {
   submitter_name: string;
   assignee_name: string | null;
   actions: {
+    add_test_data?: boolean;
     claim: boolean;
     release: boolean;
     request_information: boolean;

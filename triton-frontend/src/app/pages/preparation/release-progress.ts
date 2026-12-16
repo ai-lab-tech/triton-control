@@ -80,13 +80,18 @@ export function releaseProgress(
       next = "Provide the missing inputs listed under Input readiness.";
     else if (item.task.blocked_reasons.includes("no_eligible_engineers"))
       next = "An administrator must assign an engineer to the team.";
-    else if (!assigned) next = "An engineer can now claim this task.";
+    else if (!assigned)
+      next = item.actions.claim
+        ? "Assign this task to yourself to start."
+        : "Waiting for an engineer to take this task.";
     else if (item.workspace_state === "deleted")
       next = item.actions.open_workspace
         ? "Open a new task workspace to continue."
         : "The assigned engineer can open a new task workspace.";
     else if (item.workspace_state === "not_created" && item.actions.open_workspace)
       next = "Open the task workspace to continue.";
+    else if (!model && !item.actions.open_workspace && item.workspace_state === "not_created")
+      next = "Waiting for the assigned engineer to open the workspace.";
     else if (!model && item.workspace_state === "created" && !item.actions.open_workspace)
       next = "The assigned engineer can continue in the task workspace.";
     else if (waiting) next = "Prepare the model in the task workspace while waiting for test data.";
@@ -101,9 +106,15 @@ export function releaseProgress(
     else if (!skipped && running && !passed) next = "Validation in progress.";
     else if (!skipped && failed && !passed)
       next = "Validation failed. Review the result and run Validate Model again.";
-    else if (!destination) next = "Choose a publish destination.";
+    else if (!destination)
+      next = item.actions.select_destination
+        ? "Choose a publish destination."
+        : "Waiting for a publish destination.";
     else if (state?.missing.length) next = state.missing.join(" ");
-    else if (skipped || passed) next = "Choose Publish model in the task workspace.";
+    else if (skipped || passed)
+      next = item.actions.open_workspace
+        ? "Choose Publish model in the task workspace."
+        : "Ready for the engineer to publish.";
     else if (!state && item.actions.read_validation) next = "";
     else next = "The assigned engineer validates the model in the task workspace.";
   }

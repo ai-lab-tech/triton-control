@@ -130,8 +130,51 @@ describe("Engineering preparation workflow", () => {
     // Assert
     expect(fixture.nativeElement.textContent).toContain("Other engineer");
     expect(fixture.nativeElement.textContent).toContain("Already assigned");
-    expect(fixture.nativeElement.textContent).not.toContain("Claim task");
+    expect(fixture.nativeElement.textContent).not.toContain("Assign to me");
   });
+  it("links my required test data directly and keeps optional inputs out of warnings", async () => {
+    // Arrange
+    const fixture = TestBed.createComponent(EngineeringQueueComponent);
+    http.expectOne((req) => req.params.get("view") === "all").flush([]);
+    await fixture.whenStable();
+    const optional = {
+      ...entry,
+      task: {
+        ...entry.task,
+        missing_inputs: ["baseline", "evaluation_dataset", "acceptance_criteria"],
+        blocked_reasons: [],
+      },
+      source: { ...entry.source, previous_handoff_id: "old-id", previous_label: "classifier:1" },
+      actions: { ...entry.actions, claim: false },
+    };
+
+    // Act
+    fixture.componentInstance.selectView("submitted");
+    http
+      .expectOne((req) => req.params.get("view") === "submitted")
+      .flush([
+        optional,
+        {
+          ...optional,
+          task: { ...optional.task, id: "task-2" },
+          test_data_needed: true,
+          actions: { ...optional.actions, add_test_data: true },
+        },
+      ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const rows = fixture.nativeElement.querySelectorAll("tbody tr");
+    expect(rows[0].querySelector(".missing")).toBeNull();
+    expect(rows[0].textContent).toContain("classifier:1");
+    expect(rows[0].textContent).not.toContain("old-id");
+    expect(rows[1].textContent).toContain("Test data needed");
+    expect(rows[1].querySelector(".row-action a").getAttribute("href")).toBe(
+      "/preparation/handoffs/new?previous=handoff-1&evaluation=1",
+    );
+  });
+
   it("confirms a claim even when the task leaves the unassigned view", async () => {
     const fixture = TestBed.createComponent(EngineeringQueueComponent);
     http.expectOne("/api/preparation-tasks/queue?limit=50&offset=0&view=all").flush([entry]);
@@ -149,7 +192,7 @@ describe("Engineering preparation workflow", () => {
     await pending;
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.textContent).toContain("Assigned to you (Engineer)");
+    expect(fixture.nativeElement.textContent).toContain("Assigned to you · Prepare Iris");
     expect(fixture.nativeElement.textContent).toContain("Open task");
     expect(fixture.nativeElement.textContent).toContain("No unassigned preparation tasks.");
 
@@ -256,7 +299,7 @@ describe("Engineering preparation workflow", () => {
     fixture.detectChanges();
     // Assert
     http.expectNone("/api/preparation-tasks/task-1/claim");
-    expect(fixture.nativeElement.textContent).not.toContain("Claim task");
+    expect(fixture.nativeElement.textContent).not.toContain("Assign to me");
   });
   async function finishDetailLoad(value: Overview) {
     http.expectOne("/api/preparation-tasks/task-1/overview").flush(value);
@@ -417,7 +460,7 @@ describe("Engineering preparation workflow", () => {
 
     // Assert
     expect(status.textContent).toContain("1 of 8 complete");
-    expect(status.textContent).toContain("Publication is blocked");
+    expect(status.textContent).toContain("must add test data before publication");
     expect(status.textContent).toContain("Preparation can continue");
     expect(status.textContent).toContain("Request test data");
     expect(fixture.nativeElement.textContent).toContain("S3 input versioning");
@@ -438,7 +481,7 @@ describe("Engineering preparation workflow", () => {
 
     // Assert
     expect(status.textContent).toContain("2 of 8 complete");
-    expect(status.textContent).toContain("An engineer can now claim");
+    expect(status.textContent).toContain("Assign this task to yourself");
     fixture.destroy();
   });
   it("refreshes the release progress when another tab deletes this task's workspace", async () => {
@@ -497,9 +540,11 @@ describe("Engineering preparation workflow", () => {
     });
     return fixture;
   }
-  it("shows the pending publication when validation is disabled", async () => {
+  it("shows the pending publication to an engineer with workspace access", async () => {
     // Arrange
-    const fixture = await untestedDetail();
+    const fixture = await untestedDetail({
+      actions: { ...entry.actions, claim: false, open_workspace: true },
+    });
 
     // Act
     fixture.detectChanges();
@@ -859,12 +904,10 @@ describe("Engineering preparation workflow", () => {
       fixture.nativeElement
         .querySelector('a[href="/preparation/handoffs/handoff-1"]')
         ?.textContent?.trim(),
-    ).toBe("Open handoff receipt");
+    ).toBe("View submission");
     expect(
-      fixture.nativeElement
-        .querySelector('.assignment a[href="/preparation/tasks/task-1/builds"]')
-        ?.textContent?.trim(),
-    ).toBe("Build serving image");
+      fixture.nativeElement.querySelector('.assignment a[href="/preparation/tasks/task-1/builds"]'),
+    ).toBeNull();
     fixture.destroy();
   });
   function captureFixture() {

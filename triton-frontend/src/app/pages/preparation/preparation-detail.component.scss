@@ -422,3 +422,13 @@ summary {
   margin-top: 0.5rem;
   overflow-wrap: anywhere;
 }
+
+.previous-version {
+  color: #0f766e;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+a.primary-action {
+  background: #0f766e;
+  color: white;
+}

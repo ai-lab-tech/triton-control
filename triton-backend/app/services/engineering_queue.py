@@ -24,7 +24,7 @@ from app.schemas.handoffs import MANUAL_REVIEW, missing_evaluation_inputs, passi
 from app.schemas.preparation import TaskDTO
 from app.services import preparation, task_workspace_access
 from app.services.handoffs import evaluation_signature
-from app.services.preparation_settings import effective
+from app.services.preparation_settings import effective, recorded
 
 
 def _entries(session: Session, claims: dict[str, Any], rows: list[TaskDTO],
@@ -35,8 +35,19 @@ def _entries(session: Session, claims: dict[str, Any], rows: list[TaskDTO],
     snapshots = repository.snapshots(session, [row.source_snapshot_id for row in rows if row.source_snapshot_id])
     user_ids = {row.submitter_user_id for row in rows} | {row.assignee_user_id for row in rows if row.assignee_user_id}
     users, teams = repository.names(session, user_ids, {row.assigned_team_id for row in rows})
+    previous = {
+        row.task_id: UUID(value) for row in handoff_rows
+        if (value := row.payload["request"].get("previous_handoff_id") or row.payload.get("inferred_handoff_id"))
+    }
+    labels = repository.previous_labels(
+        session, set(previous.values()), actor, [] if admin else list(tasks.eligible_members(session, actor_id=actor)),
+        admin=admin,
+    ) if previous else {}
+    published = repository.publication_dates(session, [row.id for row in rows]) if rows else {}
+    limits = effective(session) if handoff_rows else None
     result = []
     for task in rows:
+        needs_tests = False
         source = TaskSource()
         snapshot = snapshots.get(task.source_snapshot_id) if task.source_snapshot_id else None
         handoff = receipts.get(task.id)
@@ -48,9 +59,15 @@ def _entries(session: Session, claims: dict[str, Any], rows: list[TaskDTO],
         elif handoff:
             request = handoff.payload["request"]
             lineage = request.get("lineage") or {}
+            prior = previous.get(task.id)
+            needs_tests = bool(
+                limits and task.state != "cancelled" and preparation._handoff_missing(handoff)
+                and recorded(session, limits, handoff.payload).require_model_validation
+            )
             source = TaskSource(
                 kind=request["source"]["kind"], revision=request["revision"], handoff_id=handoff.id,
-                previous_handoff_id=request.get("previous_handoff_id") or handoff.payload.get("inferred_handoff_id"),
+                previous_handoff_id=prior if prior in labels else None,
+                previous_label=labels.get(prior) if prior else None,
                 breaking_api_change=request.get("breaking_api_change", False),
                 mlflow_model=lineage.get("origin", {}).get("record_id"),
                 previous_mlflow_model=(lineage.get("previous_serving_model") or {}).get("model_uri"),
@@ -67,7 +84,9 @@ def _entries(session: Session, claims: dict[str, Any], rows: list[TaskDTO],
             task=task, source=source, team_name=team.name if team else str(task.assigned_team_id),
             submitter_name=users.get(task.submitter_user_id, str(task.submitter_user_id)),
             assignee_name=assignee,
-            actions=TaskActions(claim=mutable and member and task.assignee_user_id is None,
+            test_data_needed=needs_tests, last_published_at=published.get(task.id),
+            actions=TaskActions(add_test_data=mutable and needs_tests and task.submitter_user_id == actor,
+                                claim=mutable and member and task.assignee_user_id is None,
                                 release=mutable and task.assignee_user_id is not None and (assigned or admin),
                                 request_information=mutable and (assigned or admin),
                                 select_destination=bool(team and team.is_active) and preparation.can_select_destination(

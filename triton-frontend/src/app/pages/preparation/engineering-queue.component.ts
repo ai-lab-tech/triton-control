@@ -3,7 +3,7 @@ import { DatePipe } from "@angular/common";
 import { RouterLink } from "@angular/router";
 import { MatButtonModule } from "@angular/material/button";
 import { firstValueFrom } from "rxjs";
-import { PreparationApiService, QueueEntry, waitingForTestData } from "./preparation-api.service";
+import { PreparationApiService, QueueEntry, missingTestInputs } from "./preparation-api.service";
 import { AuthStore } from "../../shared/auth/auth.store";
 import { mapApiErrorMessage } from "../../shared/api-error-message";
 
@@ -15,20 +15,17 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
   template: `
     <div class="queue-page">
       <header class="header-row">
-        <div>
-          <h1 class="page-title">Engineering queue</h1>
-          <p class="page-subtitle">
-            Claim model handoffs, prepare verified workspaces, and validate candidates for release.
-          </p>
-        </div>
+        <h1 class="page-title">Engineering queue</h1>
         <div class="header-actions">
           <button mat-stroked-button type="button" (click)="load(true)" [disabled]="busy()">
             <span class="material-icons queue-action-icon" aria-hidden="true">refresh</span>
             Refresh
           </button>
-          <a mat-flat-button routerLink="/preparation/handoffs/new" color="primary">
-            Submit model
-          </a>
+          @if (canSubmit()) {
+            <a mat-flat-button routerLink="/preparation/handoffs/new" color="primary">
+              Submit model
+            </a>
+          }
         </div>
       </header>
 
@@ -76,7 +73,7 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
         <div role="status">
           @if (claimed(); as entry) {
             <div class="status-banner claimed-banner">
-              <span>Assigned to you ({{ assignee(entry) }}).</span>
+              <span>Assigned to you · {{ entry.task.title }}</span>
               <a
                 class="task-link"
                 [routerLink]="['/preparation/tasks', entry.task.id]"
@@ -101,8 +98,8 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
             <table>
               <thead>
                 <tr>
-                  <th scope="col">Task</th>
-                  <th scope="col">Team</th>
+                  <th scope="col">Submission</th>
+
                   <th scope="col">Status</th>
                   <th scope="col">Assigned to</th>
                   <th scope="col"><span class="visually-hidden">Action</span></th>
@@ -123,11 +120,14 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
                       </small>
                       @if (entry.source.previous_handoff_id; as previous) {
                         <small class="task-meta">
-                          @if (entry.source.breaking_api_change) {
-                            Breaking API change ·
-                          }
-                          <a [routerLink]="['/preparation/handoffs', previous]">Previous handoff</a>
+                          <a class="previous" [routerLink]="['/preparation/handoffs', previous]"
+                            >Previous version ·
+                            {{ entry.source.previous_label || "View submission" }}</a
+                          >
                         </small>
+                      }
+                      @if (entry.source.breaking_api_change) {
+                        <small class="missing">Breaking API change</small>
                       }
                       @if (entry.source.models.length) {
                         <div class="model-tags">
@@ -137,35 +137,53 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
                         </div>
                       }
                     </th>
-                    <td class="team-cell">
-                      <span class="mobile-label">Team </span>{{ entry.team_name }}
-                    </td>
-                    <td>
+                    <td class="state-cell">
                       <span class="status" [attr.data-state]="entry.task.state">{{
                         status(entry)
                       }}</span>
-                      @if (entry.task.missing_inputs.length) {
-                        <small class="missing">
-                          Missing: {{ entry.task.missing_inputs.map(inputLabel).join(", ") }}
-                        </small>
+                      @if (entry.test_data_needed) {
+                        <small class="missing">Test data needed before publishing</small>
+                      }
+                      @if (missingDetails(entry); as missing) {
+                        <small class="missing">Missing · {{ missing }}</small>
+                      }
+                      @if (entry.last_published_at) {
+                        <small
+                          >Last published {{ entry.last_published_at | date: "mediumDate" }}</small
+                        >
                       }
                     </td>
                     <td class="owner">
-                      <span class="mobile-label">Assigned to </span>
-                      <span [class.unassigned]="entry.task.assignee_user_id === null">{{
-                        assignee(entry)
-                      }}</span>
+                      @if (entry.assignee_name || entry.task.assignee_user_id !== null) {
+                        <span class="mobile-label">Assigned to </span>{{ assignee(entry) }}
+                      } @else {
+                        <span class="unassigned">Unassigned</span>
+                      }
+                      <small>Team · {{ entry.team_name }}</small>
                     </td>
                     <td class="row-action">
-                      @if (entry.actions.claim) {
+                      @if (
+                        entry.actions.add_test_data &&
+                        entry.source.handoff_id &&
+                        (!entry.actions.claim || view() === "submitted")
+                      ) {
+                        <a
+                          mat-flat-button
+                          color="primary"
+                          routerLink="/preparation/handoffs/new"
+                          [queryParams]="{ previous: entry.source.handoff_id, evaluation: 1 }"
+                          [attr.aria-label]="'Add test data for ' + entry.task.title"
+                          >Add test data</a
+                        >
+                      } @else if (entry.actions.claim) {
                         <button
                           mat-stroked-button
                           type="button"
                           (click)="claim(entry)"
                           [disabled]="busy()"
-                          [attr.aria-label]="'Claim task: ' + entry.task.title"
+                          [attr.aria-label]="'Assign to me: ' + entry.task.title"
                         >
-                          Claim task
+                          Assign to me
                         </button>
                       } @else {
                         <a
@@ -206,14 +224,17 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
 export class EngineeringQueueComponent {
   private readonly api = inject(PreparationApiService);
   private readonly auth = inject(AuthStore);
+  readonly canSubmit = this.auth.canWriteInstances;
   readonly views = [
     { value: "all", label: "All active" },
+    { value: "submitted", label: "My submissions" },
     { value: "unassigned", label: "Unassigned" },
-    { value: "mine", label: "My tasks" },
+    { value: "mine", label: "Assigned to me" },
   ] as const;
   readonly view = signal<(typeof this.views)[number]["value"]>("all");
   readonly emptyMessages = {
     all: "No active preparation tasks.",
+    submitted: "You have no active submissions.",
     mine: "No tasks are assigned to you.",
     unassigned: "No unassigned preparation tasks.",
   };
@@ -228,6 +249,7 @@ export class EngineeringQueueComponent {
   }
   selectView(view: (typeof this.views)[number]["value"]) {
     if (this.busy() || view === this.view()) return;
+    this.claimed.set(null);
     this.view.set(view);
     this.entries.set([]);
     this.hasMore.set(false);
@@ -236,6 +258,7 @@ export class EngineeringQueueComponent {
   applySearch(value: string, event: Event) {
     event.preventDefault();
     if (this.busy()) return;
+    this.claimed.set(null);
     this.search = value.trim();
     this.entries.set([]);
     this.hasMore.set(false);
@@ -248,7 +271,9 @@ export class EngineeringQueueComponent {
     );
   }
   status(entry: QueueEntry) {
-    if (entry.source.handoff_id && waitingForTestData(entry.task)) return "Waiting for test data";
+    if (entry.task.blocked_reasons.includes("no_eligible_engineers"))
+      return "No engineer available";
+    if (entry.task.blocked_reasons.includes("assignee_ineligible")) return "Needs reassignment";
     return (
       (
         {
@@ -258,6 +283,13 @@ export class EngineeringQueueComponent {
         } as Record<string, string>
       )[entry.task.state] ?? this.inputLabel(entry.task.state)
     );
+  }
+  missingDetails(entry: QueueEntry) {
+    const testInputs = entry.source.handoff_id ? missingTestInputs(entry.task) : [];
+    return entry.task.missing_inputs
+      .filter((name) => !testInputs.includes(name))
+      .map(this.inputLabel)
+      .join(", ");
   }
   inputLabel(value: string) {
     const label = value.replaceAll("_", " ");

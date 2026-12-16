@@ -23,15 +23,17 @@ from app.repositories import handoffs as handoff_records
 from app.schemas.handoffs import S3RepositoryInput
 from app.schemas.preparation import ReasonRequest
 from app.schemas.preparation_settings import PreparationLimits
-from app.services import handoff_repositories as repositories
 from app.services import (
+    engineering_queue,
     handoff_sources,
     handoffs,
     preparation,
     preparation_settings,
     task_workspace_access,
     task_workspaces,
+    teams,
 )
+from app.services import handoff_repositories as repositories
 from app.services.development.task_stage_runner import stage
 from tests.test_handoffs import HandoffFixture
 
@@ -162,6 +164,22 @@ class RepositoryTests(HandoffFixture, unittest.TestCase):
         self.assertEqual(handoffs.instance_predecessors(self.session, self.submitter, "lab", 16, "iris", 2), [])
         self.assertEqual(handoffs.instance_predecessors(self.session, self.submitter, "other", 16, "iris", 11), [])
         self.assertEqual(handoffs.instance_predecessors(self.session, self.submitter, "lab", 16, "other", 11), [])
+
+    def test_queue_shows_the_previous_model_version_only_while_access_is_current(self):
+        # Arrange
+        previous = self.instance_handoff(1, "original")
+        current = self.instance_handoff(2, "update", previous.id, claims=self.engineer)
+
+        # Act
+        before = engineering_queue.overview(self.session, self.engineer, current.task.id)
+        teams.set_member(self.session, self.admin, self.team.id, 2, active=False)
+        after = engineering_queue.overview(self.session, self.engineer, current.task.id)
+
+        # Assert
+        self.assertEqual(before.source.previous_label, "iris:1")
+        self.assertEqual(before.source.previous_handoff_id, previous.id)
+        self.assertIsNone(after.source.previous_label)
+        self.assertIsNone(after.source.previous_handoff_id)
 
     def test_predecessor_endpoint_omits_cancelled_tasks_and_rejects_viewers(self):
         # Arrange

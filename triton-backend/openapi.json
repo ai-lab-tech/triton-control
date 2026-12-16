@@ -5086,6 +5086,7 @@
                   "enum": [
                     "all",
                     "mine",
+                    "submitted",
                     "unassigned",
                     "handoffs"
                   ],
@@ -18900,6 +18901,23 @@
           },
           "actions": {
             "$ref": "#/components/schemas/TaskActions"
+          },
+          "test_data_needed": {
+            "type": "boolean",
+            "title": "Test Data Needed",
+            "default": false
+          },
+          "last_published_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Published At"
           }
         },
         "type": "object",
@@ -21447,6 +21465,11 @@
             "title": "Select Destination",
             "default": false
           },
+          "add_test_data": {
+            "type": "boolean",
+            "title": "Add Test Data",
+            "default": false
+          },
           "claim": {
             "type": "boolean",
             "title": "Claim",
@@ -21667,6 +21690,23 @@
           "actions": {
             "$ref": "#/components/schemas/TaskActions"
           },
+          "test_data_needed": {
+            "type": "boolean",
+            "title": "Test Data Needed",
+            "default": false
+          },
+          "last_published_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Published At"
+          },
           "handoff_inputs": {
             "anyOf": [
               {
@@ -21828,6 +21868,17 @@
               }
             ],
             "title": "Previous Handoff Id"
+          },
+          "previous_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Label"
           },
           "breaking_api_change": {
             "type": "boolean",

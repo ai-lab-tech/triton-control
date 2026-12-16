@@ -13,6 +13,7 @@ class TaskSource(BaseModel):
     revision: str | None = None
     models: list[str] = Field(default_factory=list)
     previous_handoff_id: UUID | None = None
+    previous_label: str | None = None
     breaking_api_change: bool = False
     mlflow_model: str | None = None
     previous_mlflow_model: str | None = None
@@ -22,6 +23,7 @@ class TaskSource(BaseModel):
 
 class TaskActions(BaseModel):
     select_destination: bool = False
+    add_test_data: bool = False
     claim: bool = False
     release: bool = False
     request_information: bool = False
@@ -37,6 +39,8 @@ class QueueEntry(BaseModel):
     submitter_name: str
     assignee_name: str | None
     actions: TaskActions
+    test_data_needed: bool = False
+    last_published_at: datetime | None = None
 
 class CandidateModelSummary(BaseModel):
     name: str
