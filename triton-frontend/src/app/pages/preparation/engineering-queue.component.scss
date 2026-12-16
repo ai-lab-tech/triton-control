@@ -64,7 +64,7 @@
     background 140ms ease,
     color 140ms ease;
 
-  &:hover:enabled {
+  &:hover:enabled:not([aria-pressed="true"]) {
     color: var(--ink-900);
   }
 

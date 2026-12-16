@@ -722,19 +722,24 @@
             </button>
           }
           @if (item.actions.release || item.actions.select_destination) {
-            <a mat-stroked-button [routerLink]="['/preparation/tasks', item.task.id, 'builds']">
-              Build serving image
-            </a>
-          }
-          @if (item.actions.release) {
-            <button
-              mat-stroked-button
-              type="button"
-              (click)="action('release-claim')"
-              [disabled]="busy()"
-            >
-              Release claim
-            </button>
+            <details>
+              <summary class="app-disclosure">More actions</summary>
+              <div class="task-actions">
+                <a mat-stroked-button [routerLink]="['/preparation/tasks', item.task.id, 'builds']"
+                  >Build serving image</a
+                >
+                @if (item.actions.release) {
+                  <button
+                    mat-stroked-button
+                    type="button"
+                    (click)="action('release-claim')"
+                    [disabled]="busy()"
+                  >
+                    {{ item.actions.open_workspace ? "Unassign myself" : "Unassign engineer" }}
+                  </button>
+                }
+              </div>
+            </details>
           }
           @if (!publishOpen) {
             <ng-container [ngTemplateOutlet]="workspaceAlert" />

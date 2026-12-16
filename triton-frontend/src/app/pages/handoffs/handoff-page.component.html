@@ -24,7 +24,7 @@
             : originalId
               ? completingHandoff()
                 ? "Add missing information"
-                : "Revise handoff"
+                : "Submit new version"
               : "Submit model for preparation"
         }}</span>
       }
@@ -35,25 +35,22 @@
           <span class="material-icons action-glyph" aria-hidden="true">refresh</span> Refresh
         </button>
         @if (canSubmit()) {
-          <a mat-stroked-button routerLink="/preparation/handoffs/new">Submit model</a>
-          @if (receipt(); as item) {
-            @if (!waitingForTestData(item.task)) {
-              @if (item.can_update_test_data && !missingTestInputs(item.task).length) {
-                <a
-                  mat-stroked-button
-                  routerLink="/preparation/handoffs/new"
-                  [queryParams]="{ previous: item.id, evaluation: 1 }"
-                  >Update test data</a
-                >
+          <details>
+            <summary class="app-disclosure">Submission actions</summary>
+            <div class="secondary-actions">
+              @if (receipt(); as item) {
+                @if (!waitingForTestData(item.task)) {
+                  <a
+                    mat-stroked-button
+                    routerLink="/preparation/handoffs/new"
+                    [queryParams]="{ previous: item.id }"
+                    >Submit new version</a
+                  >
+                }
               }
-              <a
-                mat-stroked-button
-                routerLink="/preparation/handoffs/new"
-                [queryParams]="{ previous: item.id }"
-                >New revision</a
-              >
-            }
-          }
+              <a mat-stroked-button routerLink="/preparation/handoffs/new">Submit model</a>
+            </div>
+          </details>
         }
       </div>
     }
@@ -71,33 +68,43 @@
               : originalId
                 ? completingHandoff()
                   ? "Add missing information"
-                  : "Revise handoff"
+                  : "Submit new version"
                 : "Submit model for preparation"
         }}
       </h1>
-      <p class="subtitle" [hidden]="!!servingInstance || detail()">
-        {{
-          editingEvaluation
-            ? "Save the test data on this task."
-            : originalId
-              ? "Review the copied details and submit a new revision for engineering."
+      @if (editingEvaluation) {
+        @if (original(); as submission) {
+          <a class="inline-link" [routerLink]="['/preparation/handoffs', submission.id]">{{
+            submission.request.title
+          }}</a>
+        }
+      } @else if (!servingInstance && !detail()) {
+        <p class="subtitle">
+          {{
+            originalId
+              ? "Review the copied details before submitting a new version."
               : "Engineering will prepare your model. Deployment requires a separate step."
-        }}
-      </p>
+          }}
+        </p>
+      }
     </div>
   </header>
   @if (error()) {
     <div class="notice error" role="alert">{{ error() }}</div>
   }
   @if (draftLoading()) {
-    <p role="status">{{ originalId ? "Loading original handoff…" : "Loading source profiles…" }}</p>
+    <p role="status">
+      {{ originalId ? "Loading original submission…" : "Loading source profiles…" }}
+    </p>
   }
   @if (draftLoadFailed() && !capture()) {
     <button mat-stroked-button (click)="loadDraft()">Retry loading form</button>
   }
   @if (busy()) {
     <p role="status">
-      {{ detail() ? "Loading handoff…" : "Verifying source versions and checksums. Please wait…" }}
+      {{
+        detail() ? "Loading submission…" : "Verifying source versions and checksums. Please wait…"
+      }}
     </p>
   }
   <ng-template #versionHelp>
@@ -114,7 +121,7 @@
       <li>
         <strong>Or allow unversioned files.</strong>
         @if (versioningOptional) {
-          Clear “Require versioned S3 files” for this handoff.
+          Clear “Require versioned S3 files” for this submission.
         } @else if (isAdmin()) {
           Set S3 input versioning to Optional or Disabled in
           <a
@@ -200,7 +207,7 @@
   }
   @if (!canSubmit()) {
     <p class="notice">
-      Submitting and inspecting handoffs requires member or administrator access.
+      Submitting and inspecting submissions requires member or administrator access.
     </p>
   } @else if (!detail() && !capture() && !draftLoading() && !draftLoadFailed()) {
     <div class="submission-layout">
@@ -214,11 +221,11 @@
             <a [routerLink]="['/preparation/handoffs', previous.id]">{{
               previous.request.title
             }}</a>
-            · {{ previous.created_at | date: "medium" }}. A new revision will be created
+            · {{ previous.created_at | date: "medium" }}. A new version will be created
             automatically.
             <a routerLink="/preparation/handoffs/new">Start over</a>
             @if (completingHandoff()) {
-              Add any evaluation details you want to include in the new revision.
+              Add any evaluation details you want to include in the new version.
             }
           </p>
         }
@@ -266,7 +273,7 @@
                 </mat-form-field>
               }
               <mat-form-field appearance="outline">
-                <mat-label>Handoff title</mat-label>
+                <mat-label>Submission title</mat-label>
                 @if (servingInstance) {
                   <textarea
                     matInput
@@ -432,7 +439,7 @@
             }
             @if (!servingInstance && !originalId) {
               <details class="repository">
-                <summary>Revision details</summary>
+                <summary>Technical details</summary>
                 <mat-form-field appearance="outline">
                   <mat-label>Submission revision</mat-label>
                   <input matInput name="revision" [(ngModel)]="revision" required maxlength="256" />
@@ -450,7 +457,7 @@
                   <p role="alert">Couldn’t check previous versions.</p>
                   <button type="button" mat-stroked-button (click)="findPrevious()">Retry</button>
                 } @else if (lookup() === "choose") {
-                  <strong>Which handoff are you updating?</strong>
+                  <strong>Which submission are you updating?</strong>
                   @for (item of candidates(); track item.id) {
                     <button
                       class="candidate"
@@ -502,7 +509,10 @@
         }
         <fieldset [disabled]="busy()" class="form-card">
           <legend>
-            <span class="step-number" aria-hidden="true">02</span> Test data
+            @if (!editingEvaluation) {
+              <span class="step-number" aria-hidden="true">02</span>
+            }
+            Test data
             {{ validationRequired() ? "(required before publishing)" : "(optional)" }}
           </legend>
           @if (validationOptional) {
@@ -512,13 +522,15 @@
               >Require validation before publishing</mat-checkbox
             >
           }
-          <p class="section-intro">
-            {{
-              validationRequired()
-                ? "You can submit now and add test data later. The model must pass a check before publication."
-                : "You can skip this step. We mark releases without a check as “Not tested”."
-            }}
-          </p>
+          @if (!editingEvaluation) {
+            <p class="section-intro">
+              {{
+                validationRequired()
+                  ? "You can submit now and add test data later. The model must pass a check before publication."
+                  : "You can skip this step. We mark releases without a check as “Not tested”."
+              }}
+            </p>
+          }
           @if (servingInstance) {
             <button
               type="button"
@@ -764,7 +776,7 @@
                 : editingEvaluation
                   ? "Save test data"
                   : originalId
-                    ? "Submit revision"
+                    ? "Submit new version"
                     : "Submit to engineering"
             }}
             <span class="material-icons" aria-hidden="true">arrow_forward</span>
@@ -789,10 +801,10 @@
             <dt>API compatibility</dt>
             <dd>Breaking change · production approval required</dd>
           }
-          <dt>Previous handoff</dt>
+          <dt>Previous version</dt>
           <dd>
             <a class="inline-link" [routerLink]="['/preparation/handoffs', previous]"
-              >View previous handoff</a
+              >View previous version</a
             >
           </dd>
         }
@@ -837,12 +849,15 @@
       <div class="actions">
         <a mat-stroked-button [routerLink]="['/preparation/tasks', item.task.id]">Open task</a>
         @if (canSubmit() && item.task.state !== "cancelled") {
-          @if (item.can_update_test_data && missingTestInputs(item.task).length) {
+          @if (
+            item.can_update_test_data &&
+            (missingTestInputs(item.task).length || !waitingForTestData(item.task))
+          ) {
             <a
               mat-stroked-button
               routerLink="/preparation/handoffs/new"
               [queryParams]="{ previous: item.id, evaluation: 1 }"
-              >Add test data</a
+              >{{ missingTestInputs(item.task).length ? "Add test data" : "Update test data" }}</a
             >
           }
           @if (item.can_claim) {
@@ -879,7 +894,7 @@
       <details>
         <summary class="app-disclosure">Technical details</summary>
         <dl>
-          <dt>Handoff ID</dt>
+          <dt>Submission ID</dt>
           <dd>
             <code>{{ item.id }}</code>
           </dd>
@@ -897,8 +912,8 @@
         <h3>Verified source inputs</h3>
         @if (hasUnversionedInputs(item)) {
           <p class="notice">
-            This handoff includes unversioned files. If a file changes or disappears, submit a new
-            handoff so engineering can access it.
+            This submission includes unversioned files. If a file changes or disappears, submit a
+            new submission so engineering can access it.
           </p>
         }
         @if (item.request.source.kind === "s3_repository") {

@@ -19,10 +19,10 @@
 .actions {
   margin: 1.25rem 0 0.75rem;
 }
-.workspace-note {
-  color: #64748b;
-  font-size: 0.9rem;
-  line-height: 1.55;
+.secondary-actions {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
 }
 .inline-link {
   color: #0f766e;

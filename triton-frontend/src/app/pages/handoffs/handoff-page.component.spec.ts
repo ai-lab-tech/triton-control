@@ -482,6 +482,27 @@ describe("HandoffPageComponent", () => {
     expect(navigate).toHaveBeenCalledWith(["/preparation/handoffs", "receipt-new"]);
   });
 
+  it("identifies the submission when adding test data after submission", async () => {
+    // Arrange
+    const fixture = await setup(null, "member", true, receipt.id, "", true);
+    http
+      .expectOne("/api/s3-profiles")
+      .flush([{ id: 1, name: "Models", bucket: "models", prefix: "" }]);
+
+    // Act
+    http.expectOne("/api/preparation/handoffs/receipt-1").flush(receipt);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const host = fixture.nativeElement as HTMLElement;
+    expect(
+      host.querySelector('header a[href="/preparation/handoffs/receipt-1"]')?.textContent?.trim(),
+    ).toBe("Iris");
+    expect(host.querySelector(".step-number")).toBeNull();
+    expect(host.textContent).not.toContain("You can submit now");
+  });
+
   it("adds test data to the existing handoff and keeps the model source fixed", async () => {
     const fixture = await setup(null, "member", true, receipt.id, "", true);
     http

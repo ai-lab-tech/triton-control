@@ -317,8 +317,8 @@ export class HandoffPageComponent {
         mapApiErrorMessage(
           error,
           this.originalId
-            ? "Could not load the original handoff or its source profiles."
-            : "Could not load handoff settings or source profiles.",
+            ? "Could not load the original submission or its source profiles."
+            : "Could not load submission settings or source profiles.",
         ),
       );
     } finally {
@@ -352,7 +352,7 @@ export class HandoffPageComponent {
       this.error.set(
         !this.readyVersions.length
           ? "This instance has no ready model versions."
-          : "No handoff S3 profile covers the serving repository. Configure a profile for its endpoint, bucket and prefix.",
+          : "No S3 profile covers the serving repository. Configure a profile for its endpoint, bucket and prefix.",
       );
       return;
     }
@@ -418,7 +418,7 @@ export class HandoffPageComponent {
       if (generation === this.receiptGeneration) this.receipt.set(receipt);
     } catch (error) {
       if (generation === this.receiptGeneration)
-        this.error.set(mapApiErrorMessage(error, "Could not load handoff."));
+        this.error.set(mapApiErrorMessage(error, "Could not load submission."));
     } finally {
       if (generation === this.receiptGeneration) this.busy.set(false);
     }
@@ -632,7 +632,7 @@ export class HandoffPageComponent {
       }
       if (this.editingEvaluation && original) {
         if (original.task.revision === undefined)
-          throw new Error("Reload the handoff before updating test data.");
+          throw new Error("Reload the submission before updating test data.");
         const updated = await firstValueFrom(
           this.api.updateEvaluation(original.id, original.task.revision, draft),
         );
@@ -650,7 +650,10 @@ export class HandoffPageComponent {
       await this.acceptCapture(operation);
     } catch (error) {
       this.error.set(
-        mapApiErrorMessage(error, "Could not submit handoff. Retry with the same revision."),
+        mapApiErrorMessage(
+          error,
+          "Could not submit the model. Retry with the same submission revision.",
+        ),
       );
     } finally {
       this.busy.set(false);

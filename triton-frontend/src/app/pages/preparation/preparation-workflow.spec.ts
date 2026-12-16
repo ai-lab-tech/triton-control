@@ -252,6 +252,29 @@ describe("Engineering preparation workflow", () => {
     expect(text).not.toContain("Open task workspace");
     fixture.destroy();
   });
+  it("keeps the workspace visible and groups secondary engineer actions", async () => {
+    // Arrange
+    const fixture = TestBed.createComponent(PreparationDetailComponent);
+    await finishDetailLoad({
+      ...entry,
+      actions: { ...entry.actions, claim: false, open_workspace: true, release: true },
+    });
+
+    // Act
+    fixture.detectChanges();
+
+    // Assert
+    const host = fixture.nativeElement as HTMLElement;
+    const actions = host.querySelector(".assignment details");
+    expect(actions?.hasAttribute("open")).toBeFalse();
+    expect(actions?.textContent).toContain("Unassign myself");
+    expect(actions?.textContent).toContain("Build serving image");
+    expect(actions?.textContent).not.toContain("Open task workspace");
+    expect(host.querySelector(".task-actions > button")?.textContent).toContain(
+      "Open task workspace",
+    );
+    fixture.destroy();
+  });
   it("loads build history without changing task status", async () => {
     // Arrange
     const fixture = TestBed.createComponent(PreparationDetailComponent);

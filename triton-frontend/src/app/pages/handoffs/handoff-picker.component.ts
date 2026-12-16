@@ -19,7 +19,7 @@ import { PreparationApiService, QueueEntry } from "../preparation/preparation-ap
             ? linked()
               ? "Change previous version"
               : "Link a previous version"
-            : "Start a revision from an existing handoff"
+            : "Copy a previous submission"
         }}
       </summary>
       @if (linked()) {
@@ -32,10 +32,10 @@ import { PreparationApiService, QueueEntry } from "../preparation/preparation-ap
         </button>
       }
       @if (!linkOnly()) {
-        <p>Choose a handoff to replace this draft with a copy. The original stays unchanged.</p>
+        <p>Copying replaces this draft. The original submission stays unchanged.</p>
       }
       <mat-form-field appearance="outline">
-        <mat-label>Search by handoff title</mat-label>
+        <mat-label>Search by submission title</mat-label>
         <input
           matInput
           #search
@@ -46,10 +46,10 @@ import { PreparationApiService, QueueEntry } from "../preparation/preparation-ap
         />
       </mat-form-field>
       @if (loading()) {
-        <p role="status">Finding handoffs…</p>
+        <p role="status">Finding submissions…</p>
       } @else if (failed()) {
         <p role="alert">
-          Could not load handoffs.
+          Could not load submissions.
           <button type="button" mat-button (click)="load(search.value, offset)">Retry</button>
         </p>
       } @else {
@@ -77,17 +77,17 @@ import { PreparationApiService, QueueEntry } from "../preparation/preparation-ap
               </a>
             }
           } @empty {
-            <p role="status">{{ offset ? "No more handoffs." : "No matching handoffs." }}</p>
+            <p role="status">{{ offset ? "No more submissions." : "No matching submissions." }}</p>
           }
         </div>
         @if (offset) {
           <button mat-button type="button" (click)="load(search.value, offset - 50)">
-            Newer handoffs
+            Newer submissions
           </button>
         }
         @if (rows().length === 50) {
           <button mat-button type="button" (click)="load(search.value, offset + 50)">
-            Older handoffs
+            Older submissions
           </button>
         }
       }
