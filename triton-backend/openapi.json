@@ -501,6 +501,126 @@
         ]
       }
     },
+    "/api/models/targets": {
+      "get": {
+        "tags": [
+          "model-import"
+        ],
+        "summary": "List Targets",
+        "operationId": "listServingTargets",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TargetStatus"
+                  },
+                  "type": "array",
+                  "title": "Response Listservingtargets"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "model-import"
+        ],
+        "summary": "Create Target",
+        "operationId": "createServingTarget",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTarget"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TargetStatus"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/models/serve": {
+      "post": {
+        "tags": [
+          "model-import"
+        ],
+        "summary": "Serve Release",
+        "operationId": "serveRelease",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServeRelease"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TargetStatus"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/publish-destinations": {
       "get": {
         "tags": [
@@ -12627,6 +12747,61 @@
         ],
         "title": "CreateS3ProfileRequest"
       },
+      "CreateTarget": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 63,
+            "minLength": 1,
+            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+            "title": "Name"
+          },
+          "namespace": {
+            "type": "string",
+            "maxLength": 63,
+            "minLength": 1,
+            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+            "title": "Namespace"
+          },
+          "catalog": {
+            "type": "string",
+            "maxLength": 63,
+            "minLength": 1,
+            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+            "title": "Catalog"
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Digest"
+          },
+          "users": {
+            "items": {
+              "type": "integer",
+              "exclusiveMinimum": 0.0
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "title": "Users"
+          },
+          "replicas": {
+            "type": "integer",
+            "maximum": 32.0,
+            "minimum": 1.0,
+            "title": "Replicas",
+            "default": 1
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "namespace",
+          "catalog",
+          "digest"
+        ],
+        "title": "CreateTarget"
+      },
       "CreateTritonInstanceRequest": {
         "properties": {
           "url": {
@@ -19595,6 +19770,35 @@
         ],
         "title": "SelfRegisterRequest"
       },
+      "ServeRelease": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 63,
+            "minLength": 1,
+            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+            "title": "Name"
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Digest"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Revision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "digest",
+          "revision"
+        ],
+        "title": "ServeRelease"
+      },
       "ServingCandidateV1": {
         "properties": {
           "schema_version": {
@@ -20411,6 +20615,141 @@
           "rollout"
         ],
         "title": "TargetSpec"
+      },
+      "TargetStatus": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "namespace": {
+            "type": "string",
+            "title": "Namespace"
+          },
+          "catalog": {
+            "type": "string",
+            "title": "Catalog"
+          },
+          "replicas": {
+            "type": "integer",
+            "title": "Replicas"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "applied": {
+            "type": "integer",
+            "title": "Applied"
+          },
+          "phase": {
+            "type": "string",
+            "title": "Phase"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          },
+          "ready": {
+            "type": "integer",
+            "title": "Ready"
+          },
+          "preparing": {
+            "type": "integer",
+            "title": "Preparing"
+          },
+          "active": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active"
+          },
+          "requested": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested"
+          },
+          "endpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endpoint"
+          },
+          "history": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "History"
+          },
+          "writable": {
+            "type": "boolean",
+            "title": "Writable"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "repository": {
+            "type": "string",
+            "title": "Repository"
+          },
+          "storage": {
+            "type": "string",
+            "title": "Storage"
+          },
+          "registry": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registry"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "namespace",
+          "catalog",
+          "replicas",
+          "revision",
+          "applied",
+          "phase",
+          "detail",
+          "ready",
+          "preparing",
+          "active",
+          "requested",
+          "endpoint",
+          "history",
+          "writable",
+          "source",
+          "repository",
+          "storage",
+          "registry"
+        ],
+        "title": "TargetStatus"
       },
       "TaskActions": {
         "properties": {

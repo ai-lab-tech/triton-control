@@ -734,7 +734,7 @@ class ReleaseSourceEventEntity(SQLModel, table=True):
 
 
 class ImportBindingEntity(SQLModel, table=True):
-    """Production-only read grant. Never used by a publisher or workload."""
+    """Production read profile. Only explicitly enrolled targets may reuse it for serving."""
     __tablename__ = "import_bindings"
     target: str = Field(primary_key=True)
     name: str = Field(primary_key=True)
@@ -913,3 +913,40 @@ class TaskPublishDestinationEntity(SQLModel, table=True):
     __tablename__ = "task_publish_destinations"
     task_id: UUID = Field(foreign_key="preparation_tasks.id", primary_key=True)
     destination_id: UUID = Field(foreign_key="publish_destinations.id")
+
+
+class ServingTargetEntity(SQLModel, table=True):
+    """Only explicit enrollment grants ownership. Never adopt an existing workload."""
+
+    __tablename__ = "serving_targets"
+    name: str = Field(primary_key=True)
+    identity: UUID = Field(default_factory=uuid4, unique=True)
+    namespace: str
+    writer: str
+    catalog: str
+    source: str
+    repository: str
+    storage: str
+    registry: str | None = None
+    profiles: dict[str, int] = Field(sa_column=Column(JSON, nullable=False))
+    users: list[int] = Field(sa_column=Column(JSON, nullable=False))
+    replicas: int
+    revision: int = 0
+    applied: int = 0
+    retiring: int = 0
+    service_uid: str | None = None
+    ready: int = 0
+    observed_at: datetime | None = None
+
+
+class ServingOperationEntity(SQLModel, table=True):
+    __tablename__ = "serving_operations"
+    target: str = Field(primary_key=True, foreign_key="serving_targets.name")
+    revision: int = Field(primary_key=True)
+    actor: int
+    digest: str
+    phase: str = "Queued"
+    detail: str = ""
+    workload_uid: str | None = None
+    ready: int = 0
+    created_at: datetime = Field(default_factory=datetime.utcnow)

@@ -106,6 +106,46 @@
   <p role="status">{{ notice }}</p>
 }
 @if (!importing) {
+  @if (deployments().length) {
+    <h2>Serving targets</h2>
+    @for (t of deployments(); track t.name) {
+      <section aria-live="polite">
+        <h3>{{ t.name }} · {{ t.phase }}</h3>
+        <p>
+          {{ t.ready }} / {{ t.replicas }} replicas serving
+          @if (t.active) {
+            · {{ activeModel(t) }} · revision {{ t.applied }}
+          }
+        </p>
+        @if (t.revision !== t.applied && t.phase !== "Failed") {
+          <p>{{ t.preparing }} / {{ t.replicas }} new replicas ready</p>
+        }
+        @if (t.detail) {
+          <p class="problem">{{ t.detail }}</p>
+        }
+        @if (t.endpoint) {
+          <p>
+            In-cluster inference endpoint · <code>{{ t.endpoint }}</code>
+          </p>
+          @if (servingEntry(t); as live) {
+            <p>Active release · {{ live.release.metadata.release }}</p>
+            @for (model of live.release.spec.models; track model.name) {
+              @for (version of model.versions; track version) {
+                <p>
+                  <code
+                    >POST {{ t.endpoint }}/v2/models/{{ model.name }}/versions/{{
+                      version
+                    }}/infer</code
+                  >
+                </p>
+              }
+            }
+          }
+        }
+      </section>
+    }
+    <h2>Imported releases</h2>
+  }
   @if (editableRegistries.length) {
     <details>
       <summary>Registry profiles</summary>
@@ -128,7 +168,28 @@
   @for (entry of catalog.entries; track entry.target + entry.digest) {
     <article>
       <h3>{{ entry.release.metadata.name }}</h3>
+      @if (entry.release.spec.repositoryAccess === "direct-s3") {
+        <p>Release · {{ entry.release.metadata.release }}</p>
+      }
       <ng-container [ngTemplateOutlet]="summary" [ngTemplateOutletContext]="{ $implicit: entry }" />
+      @if (catalog.role === "member" || catalog.role === "admin") {
+        @if (entry.release.spec.repositoryAccess !== "direct-s3") {
+          <p>Republish this model with direct S3 access to start serving.</p>
+        } @else if (!entry.release.spec.resourcesPerReplica) {
+          <p>Publish with CPU and memory settings to start serving.</p>
+        } @else if (serving === entry) {
+          <app-serving-panel
+            [entry]="entry"
+            [targets]="deployments()"
+            [admin]="catalog.role === 'admin'"
+            [namespace]="catalog.namespace || ''"
+            (changed)="updateTarget($event)"
+            (closed)="serving = undefined"
+          />
+        } @else {
+          <button mat-stroked-button (click)="serving = entry">{{ servingLabel(entry) }}</button>
+        }
+      }
     </article>
   } @empty {
     @if (!busy() && !error) {
@@ -151,7 +212,7 @@
       {{
         entry.release.spec.repositoryAccess === "direct-s3"
           ? "Load directly from S3"
-          : "Prepare repository before loading"
+          : "Local repository · catalog only"
       }}
       @for (model of entry.release.spec.models; track model.name) {
         <div>{{ model.name }} · versions {{ model.versions.join(", ") }}</div>

@@ -1,0 +1,194 @@
+"""A revision gets a separate Deployment. Only ready candidates can receive the stable Service."""
+
+from typing import Any, Callable
+
+from kubernetes import client  # type: ignore[import-untyped]
+from kubernetes.client.rest import ApiException  # type: ignore[import-untyped]
+from sqlmodel import Session
+
+from app.db.entities import ServingOperationEntity, ServingTargetEntity
+from app.exceptions import ConflictError
+from app.repositories import community_serving as store
+from app.services.serving.admission import service_name
+from app.services.serving.render import Workload, prepare
+
+TIMEOUT = (3, 10)
+OWNER = "triton-control/owner"
+REVISION = "triton-control/revision"
+RELEASE = "triton-control/release"
+
+
+def read(method: Callable[..., Any], name: str, namespace: str) -> Any:
+    try:
+        return method(name, namespace, _request_timeout=TIMEOUT)
+    except ApiException as error:
+        if error.status != 404:
+            raise
+        return None
+
+
+def require_owned(resource: Any, labels: dict[str, str], uid: str | None) -> None:
+    actual = resource.metadata.labels or {}
+    if (uid and resource.metadata.uid != uid) or any(actual.get(k) != v for k, v in labels.items()):
+        raise ConflictError("The Kubernetes resource belongs to another writer or was replaced.")
+
+
+def progress(pods: list[Any]) -> tuple[str, str]:
+    loading = False
+    for pod in pods:
+        for condition in pod.status.conditions or []:
+            if condition.reason == "Unschedulable":
+                return "Waiting for capacity", "Check available CPU, memory and GPUs in the serving namespace."
+        for container in (pod.status.init_container_statuses or []) + (pod.status.container_statuses or []):
+            waiting = container.state.waiting
+            if waiting and waiting.reason in {"ErrImagePull", "ImagePullBackOff", "InvalidImageName"}:
+                return "Pulling image", "Check registry access, the pinned image and node certificate trust."
+            if waiting and waiting.reason == "CrashLoopBackOff":
+                return "Failed", f"{container.name} repeatedly failed. Check its startup logs."
+            if container.name == "triton" and container.state.running:
+                loading = True
+    return ("Loading model" if loading else "Pulling image"), ""
+
+
+class Executor:
+    def __init__(self, api: Any, target: ServingTargetEntity):
+        self.apps = client.AppsV1Api(api)
+        self.core = client.CoreV1Api(api)
+        self.target = target
+        self.ns = target.namespace
+        self.name = service_name(target)
+        self.owner = {OWNER: target.identity.hex}
+
+    def selector(self, revision: int) -> dict[str, str]:
+        return {**self.owner, REVISION: str(revision)}
+
+    def deployment(self, change: ServingOperationEntity) -> Any:
+        obj = read(self.apps.read_namespaced_deployment, f"{self.name}-{change.revision}", self.ns)
+        if obj:
+            labels = self.selector(change.revision)
+            require_owned(obj, labels, change.workload_uid)
+            if (
+                (obj.metadata.annotations or {}).get(RELEASE) != change.digest
+                or obj.spec.selector.match_labels != labels
+                or obj.spec.replicas != self.target.replicas
+            ):
+                raise ConflictError("Deployment no longer matches the admitted revision.")
+        return obj
+
+    def install(self, change: ServingOperationEntity, work: Workload) -> None:
+        name = f"{self.name}-{change.revision}"
+        labels = self.selector(change.revision)
+        work.template["metadata"]["labels"] = labels
+        body = {
+            "metadata": {"name": name, "labels": labels, "annotations": {RELEASE: change.digest}},
+            "spec": {"replicas": self.target.replicas, "selector": {"matchLabels": labels}, "template": work.template},
+        }
+        obj = self.deployment(change)
+        if not obj:
+            if change.workload_uid:
+                raise ConflictError("The prepared Deployment was removed.")
+            obj = self.apps.create_namespaced_deployment(self.ns, body, _request_timeout=TIMEOUT)
+        change.workload_uid = obj.metadata.uid
+        parent = {"apiVersion": "apps/v1", "kind": "Deployment", "name": name, "uid": change.workload_uid}
+        for doc in work.secrets:
+            meta = doc["metadata"]
+            meta.update(labels=labels, ownerReferences=[parent])
+            existing = read(self.core.read_namespaced_secret, meta["name"], self.ns)
+            if existing:
+                require_owned(existing, labels, None)
+                if not existing.immutable or not any(
+                    ref.uid == change.workload_uid for ref in existing.metadata.owner_references or []
+                ):
+                    raise ConflictError("Unowned serving credentials. Check namespace ownership.")
+            else:
+                self.core.create_namespaced_secret(self.ns, doc, _request_timeout=TIMEOUT)
+        change.phase = "Pulling image"
+
+    def route(self, service: Any, revision: int) -> Any:
+        selector = self.selector(revision)
+        if not service:
+            if self.target.service_uid:
+                raise ConflictError("The managed Service was removed.")
+            body = {
+                "metadata": {"name": self.name, "labels": self.owner},
+                "spec": {"selector": selector, "ports": [{"name": "http", "port": 8000}]},
+            }
+            return self.core.create_namespaced_service(self.ns, body, _request_timeout=TIMEOUT)
+        changes = [
+            {"op": "test", "path": "/metadata/resourceVersion", "value": service.metadata.resource_version},
+            {"op": "test", "path": "/metadata/uid", "value": self.target.service_uid},
+            {"op": "replace", "path": "/spec/selector", "value": selector},
+        ]
+        return self.core.patch_namespaced_service(self.name, self.ns, changes, _request_timeout=TIMEOUT)
+
+    def retire(self, change: ServingOperationEntity) -> None:
+        if obj := self.deployment(change):
+            self.apps.delete_namespaced_deployment(
+                obj.metadata.name,
+                self.ns,
+                body={"preconditions": {"uid": obj.metadata.uid}},
+                _request_timeout=TIMEOUT,
+            )
+
+    def reconcile(self, db: Session, change: ServingOperationEntity) -> None:
+        target = self.target
+        if target.retiring:
+            pending = store.operation(db, target.name, target.retiring)
+            if pending:
+                self.retire(pending)
+            target.retiring = 0
+        service = read(self.core.read_namespaced_service, self.name, self.ns)
+        if service:
+            require_owned(service, self.owner, target.service_uid)
+            expected = [self.selector(target.applied)] if target.applied else []
+            if change.workload_uid and change.phase != "Failed":
+                expected.append(self.selector(change.revision))
+            if service.spec.selector not in expected:
+                raise ConflictError("Unexpected Service revision. Check target ownership.")
+        elif target.service_uid:
+            raise ConflictError("The managed Service is missing.")
+        previous = store.operation(db, target.name, target.applied)
+        if previous:
+            live = self.deployment(previous)
+            target.ready = (live.status.ready_replicas or 0) if live else 0
+        if change.phase == "Ready":
+            change.detail = "" if target.ready == target.replicas else "Check pod readiness and available capacity."
+            return
+        if change.phase == "Failed":
+            return
+        change.detail = ""
+        if change.phase == "Queued":
+            change.phase = "Fetching files"
+            return
+        if change.phase == "Fetching files":
+            work = prepare(db, target, change.digest, f"{self.name}-{change.revision}")
+            self.install(change, work)
+            return
+        candidate = self.deployment(change)
+        if not candidate:
+            raise ConflictError("The candidate Deployment disappeared.")
+        state = candidate.status
+        change.ready = state.ready_replicas or 0
+        routed = service and service.spec.selector == self.selector(change.revision)
+        if not routed and (
+            state.observed_generation != candidate.metadata.generation
+            or state.available_replicas != target.replicas
+            or change.ready != target.replicas
+        ):
+            selector = ",".join(f"{k}={v}" for k, v in self.selector(change.revision).items())
+            pods = self.core.list_namespaced_pod(self.ns, label_selector=selector, _request_timeout=TIMEOUT)
+            change.phase, change.detail = progress(pods.items)
+            if any(c.reason == "ProgressDeadlineExceeded" for c in state.conditions or []):
+                change.phase = "Failed"
+                change.detail = change.detail or "Startup timed out. Check model versions and pod events."
+            if change.phase == "Failed":
+                target.retiring = change.revision
+            return
+        if not routed:
+            service = self.route(service, change.revision)
+        target.service_uid = service.metadata.uid
+        # Save the observed switch before cleanup. A timed-out delete must never mask live traffic.
+        target.retiring = target.applied
+        target.applied = change.revision
+        target.ready = change.ready
+        change.phase, change.detail = "Ready", ""

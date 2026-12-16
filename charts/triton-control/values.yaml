@@ -499,3 +499,11 @@ candidateValidation:
   # For GitOps, reference a persistent Secret with a seed key (64 hex characters).
   signingKeyExistingSecret: ""
   namespace: ""
+
+# Production only. The worker runs beside the hub with a distinct service account.
+communityServing:
+  enabled: true
+  # Empty creates a dedicated namespace. A supplied namespace must already exist.
+  namespace: ""
+  enterpriseTargets: []
+  gpuRuntimeClass: ""

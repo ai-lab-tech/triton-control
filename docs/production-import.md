@@ -9,6 +9,34 @@ Two S3 buckets on the same endpoint can use different credentials. Check the buc
 
 Members can add profiles to targets they can access. Other members of that target can reuse them without seeing passwords. Manage saved profiles under **S3 Profiles** or **Git Profiles**. Admins can grant access by name under **Manage access**.
 
+## Serve a model in Community
+
+1. Open **Production → Models** and choose **Start serving** on a Direct S3 release.
+2. Select a serving target. For the first release, an administrator chooses
+   **New target**, names it, sets the replica count and selects users. Members
+   can start, update and restore releases. Viewers can inspect the target.
+   Choose **Create target** to save these settings without starting a pod.
+3. Review the release, model versions, CPU, memory, GPUs and replicas. If Dev
+   allowed publication without testing, the confirmation says so. Choose
+   **Confirm start serving**.
+4. Watch **Serving targets** for progress. Once ready, use the displayed
+   in-cluster URL and version-specific inference path. A pod must report the
+   exact published model versions before it can receive traffic.
+5. To change versions, import the desired release and select **Update** or
+   **Restore** on its card. With several matching targets choose **Start serving**
+   first, then select the target. Confirm the selected release. The Service
+   keeps its address. Both versions need capacity until the replacement is
+   ready. A failed preparation leaves the previous release in service.
+
+The target pins the catalog, release source, storage and registry profiles,
+their revisions, and the exact image repository. Use a trusted publication
+location and read-only credentials scoped to the published files. The serving
+pod receives the storage credentials. Kubernetes uses private pull credentials
+for image pulls. Protect published objects against changes after verification.
+If a profile changes, review its permissions before enrolling a new target.
+Community follows Dev's test decision. It does not independently certify Dev
+signatures or run model tests. Enterprise targets require their own workflow.
+
 ## Where are the IDs and checksums stored?
 
 New workspace releases keep the model settings and history in **one release JSON**. To find the original task, open `advanced.lineage.taskId`. You can read it directly.

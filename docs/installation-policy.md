@@ -11,6 +11,11 @@ Production permits serving inventory, health, model configuration, logs and arti
 reads, identity administration, and admin rotation/revocation of existing credentials
 without scope changes. Production also allows [manual catalog imports](production-import.md).
 Administrators can create and rotate dedicated read connections for this purpose.
+The [Community serving workflow](production-import.md#serve-a-model-in-community)
+admits only imported Direct S3 releases on explicitly enrolled Community targets.
+A separate namespace-scoped worker executes persisted operations. The hub
+retains read-only Kubernetes access. Enterprise-owned targets are excluded,
+even when the private extension is absent.
 Triton's own serving endpoints remain independent.
 
 Production disables Control's interactive inference, code-server, MLflow, Argo,

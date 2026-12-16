@@ -3,6 +3,7 @@
 This chart runs:
 
 - one combined `app` image containing frontend and backend
+- a production-only serving worker using that same image
 - one optional PostgreSQL Deployment as the only extra image
 - one optional, globally shared Argo Workflows installation
 - one Service for the app ports
@@ -670,3 +671,28 @@ Triton Control's own hostname is configured under `ingress.hosts`.
 namespace, policy ConfigMap and NetworkPolicy. It does not run builds or create
 registry/S3 credentials. Build execution remains disabled pending successful site
 qualification and the runtime-build service.
+
+
+## Community serving
+
+The standard production installation creates a dedicated serving namespace,
+ServiceAccount, Role and RoleBinding. Create the first target in
+[Production → Models](../../docs/production-import.md#serve-a-model-in-community).
+No workload YAML or per-model Helm configuration is required.
+
+- Leave `communityServing.namespace` empty to create the namespace, or specify
+  an existing dedicated workload namespace. The installer needs namespace
+  creation permission for the default. Keep other writers out of this namespace.
+- With `rbac.create=false`, provision the worker Role and RoleBinding separately.
+  The hub service account requires no new writes.
+- Set `communityServing.enterpriseTargets` to reserved catalog or target names
+  before enabling a governed workflow. Persisted non-Community ownership also
+  blocks admission and execution.
+- Set `communityServing.gpuRuntimeClass` only if GPU pods need a specific runtime.
+- The worker reads the same PostgreSQL database and S3 encryption key as the hub.
+  For external PostgreSQL provide `DATABASE_URL` in the app Secret or `app.env`.
+  Startup adds `serving_targets` and `serving_operations` tables. No existing
+  workload is adopted.
+- Setting `communityServing.enabled=false` stops management. Existing workloads
+  and the dedicated namespace survive disabling or uninstalling the chart.
+  Decommission them separately after draining clients.

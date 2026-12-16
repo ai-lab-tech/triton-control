@@ -1,0 +1,415 @@
+"""API admission, ownership and recovery, independent of the Kubernetes cluster."""
+
+import json
+import os
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+from unittest.mock import MagicMock, patch
+from uuid import uuid4
+
+from sqlalchemy import text
+from sqlmodel import Session, create_engine
+
+from app.db.entities import CatalogReleaseEntity, ServingTargetEntity
+from app.db.schema import create_tables
+from app.exceptions import ConflictError
+from app.repositories import community_serving as store
+from app.schemas.community_serving import ServeRelease
+from app.services.import_bindings import resolve
+from app.services.serving import admission, executor, render, worker
+from tests import test_model_import
+
+FIRST = "sha256:" + "1" * 64
+SECOND = "sha256:" + "2" * 64
+CREATE = {"name": "iris", "namespace": "serve", "catalog": "production", "digest": FIRST, "users": [2, 3]}
+START = {"name": "iris", "digest": FIRST, "revision": 0}
+DATABASE = os.getenv("PREPARATION_TEST_DATABASE_URL", "")
+
+
+def release(digest, repository="registry.example.org/team/iris"):
+    spec = {"repositoryAccess": "direct-s3", "image": repository + "@" + digest, "resourcesPerReplica": {"gpuCount": 0}}
+    return CatalogReleaseEntity(
+        target="production",
+        digest=digest,
+        actor_id=1,
+        snapshot={
+            "release": {"spec": spec},
+            "validation": "passed",
+            "digest": digest,
+            "target": "production",
+            "storage": "releases",
+            "registry": None,
+            "metadata": "releases",
+            "revisions": {"releases": 1},
+        },
+    )
+
+
+class CommunityTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.dict(os.environ, TRITON_SERVING_NAMESPACE="serve", TRITON_ENTERPRISE_TARGETS=""))
+        self.case = test_model_import.ImportTests()
+        self.addCleanup(self.case.doCleanups)
+        self.case.setUp()
+        self.case.save({**self.case.binding, "users": []})
+        self.db = self.case.session
+        self.api = self.case.api
+        self.db.add_all([release(FIRST), release(SECOND)])
+        self.db.commit()
+        self.api.post("/api/models/targets", json=CREATE).raise_for_status()
+
+    def submit(self, **overrides):
+        return self.api.post("/api/models/serve", json={**START, **overrides})
+
+    def test_member_can_start_and_persist_the_pinned_release(self):
+        # Arrange
+        self.case.uid = 2
+
+        # Act
+        result = self.submit()
+
+        # Assert
+        self.assertEqual(result.status_code, 202)
+        self.assertEqual(result.json()["phase"], "Queued")
+        self.assertEqual(store.operation(self.db, "iris", 1).digest, FIRST)
+
+    def test_viewer_can_inspect_granted_releases_without_credentials(self):
+        # Arrange
+        self.case.uid = 3
+
+        # Act
+        response = self.api.get("/api/models").json()
+
+        # Assert
+        self.assertEqual(len(response["entries"]), 2)
+        self.assertFalse(response["targets"][0]["writable"])
+        self.assertEqual(response["bindings"], [])
+
+    def test_viewer_cannot_start(self):
+        # Arrange
+        self.case.uid = 3
+
+        # Act
+        result = self.submit()
+
+        # Assert
+        self.assertEqual(result.status_code, 403)
+
+    def test_ungranted_member_cannot_start(self):
+        # Arrange
+        self.case.uid = 4
+
+        # Act
+        result = self.submit()
+
+        # Assert
+        self.assertEqual(result.status_code, 403)
+
+    def test_only_admins_create_targets(self):
+        # Arrange
+        self.case.uid = 2
+
+        # Act
+        result = self.api.post("/api/models/targets", json={**CREATE, "name": "other"})
+
+        # Assert
+        self.assertEqual(result.status_code, 403)
+
+    def test_other_namespace_is_forbidden(self):
+        # Arrange
+        body = {**CREATE, "namespace": "default", "name": "other"}
+
+        # Act
+        result = self.api.post("/api/models/targets", json=body)
+
+        # Assert
+        self.assertEqual(result.status_code, 403)
+
+    def test_enterprise_enrollment_blocks_all_release_selections_without_extension(self):
+        # Arrange
+        target = self.db.get(ServingTargetEntity, "iris")
+        target.writer = "enterprise"
+        store.save(self.db, target)
+        for digest in (FIRST, SECOND):
+            with self.subTest(digest=digest):
+                # Act
+                result = self.submit(digest=digest)
+
+                # Assert
+                self.assertEqual(result.status_code, 403)
+
+    def test_reserved_catalog_cannot_be_aliased(self):
+        # Arrange
+        self.enterContext(patch.dict(os.environ, TRITON_ENTERPRISE_TARGETS="production"))
+
+        # Act
+        result = self.api.post("/api/models/targets", json={**CREATE, "name": "alias"})
+
+        # Assert
+        self.assertEqual(result.status_code, 403)
+
+    def test_arbitrary_workload_rejected(self):
+        # Arrange
+        body = {"manifest": {"kind": "Deployment"}}
+
+        # Act
+        result = self.submit(**body)
+
+        # Assert
+        self.assertEqual(result.status_code, 422)
+
+    def test_repeat_after_lost_response_reuses_revision(self):
+        # Arrange
+        self.submit().raise_for_status()
+
+        # Act
+        result = self.submit()
+
+        # Assert
+        self.assertEqual(result.json()["revision"], 1)
+        self.assertIsNone(store.operation(self.db, "iris", 2))
+
+    def test_conflicting_update_during_preparation_is_rejected(self):
+        # Arrange
+        self.submit().raise_for_status()
+
+        # Act
+        result = self.submit(digest=SECOND, revision=1)
+
+        # Assert
+        self.assertEqual(result.status_code, 409)
+
+    def test_dev_publication_without_optional_tests_can_start(self):
+        # Arrange
+        digest = "sha256:" + "5" * 64
+        published = release(digest)
+        published.snapshot["validation"] = "not_tested"
+        self.db.add(published)
+        self.db.commit()
+
+        # Act
+        result = self.submit(digest=digest)
+
+        # Assert
+        self.assertEqual(result.status_code, 202)
+        self.assertEqual(result.json()["requested"], digest)
+
+    def test_member_cannot_substitute_a_different_release_source(self):
+        # Arrange
+        digest = "sha256:" + "6" * 64
+        published = release(digest)
+        published.snapshot["metadata"] = "another-source"
+        self.db.add(published)
+        self.db.commit()
+        self.case.uid = 2
+
+        # Act
+        result = self.submit(digest=digest)
+
+        # Assert
+        self.assertEqual(result.status_code, 403)
+
+    def test_cannot_grant_a_future_user_access(self):
+        # Arrange
+        body = {**CREATE, "name": "unknown", "users": [9999]}
+
+        # Act
+        result = self.api.post("/api/models/targets", json=body)
+
+        # Assert
+        self.assertEqual(result.status_code, 409)
+
+    def test_local_repository_cannot_be_submitted(self):
+        # Arrange
+        digest = "sha256:" + "4" * 64
+        old = release(digest)
+        del old.snapshot["release"]["spec"]["repositoryAccess"]
+        self.db.add(old)
+        self.db.commit()
+
+        # Act
+        result = self.submit(digest=digest)
+
+        # Assert
+        self.assertEqual(result.status_code, 409)
+        self.assertIn("direct S3", result.json()["detail"])
+
+    def test_unapproved_image_repository_rejected(self):
+        # Arrange
+        third = "sha256:" + "3" * 64
+        self.db.add(release(third, "registry.example.org/team/iris-other"))
+        self.db.commit()
+
+        # Act
+        result = self.submit(digest=third)
+
+        # Assert
+        self.assertEqual(result.status_code, 403)
+
+    def test_changed_storage_binding_blocks_start(self):
+        # Arrange
+        self.case.save({**self.case.binding, "revision": 1, "bucket": "another-bucket"})
+
+        # Act
+        result = self.submit()
+
+        # Assert
+        self.assertEqual(result.status_code, 409)
+
+    def test_registry_credentials_are_isolated_from_model_storage(self):
+        # Arrange
+        self.case.save(
+            dict(
+                target="production",
+                name="pull",
+                provider="registry",
+                endpoint="https://registry.example.org",
+                prefix="team/iris",
+                username="reader",
+                password="registry-only",
+            )
+        )
+        files = resolve(store.binding(self.db, "production", "releases"))
+        pull = resolve(store.binding(self.db, "production", "pull"))
+
+        # Act
+        storage, registry = render.credentials("iris-1", files, pull)
+
+        # Assert
+        auths = json.loads(registry["stringData"][".dockerconfigjson"])["auths"]
+        self.assertEqual(list(auths), ["registry.example.org"])
+        self.assertEqual(registry["type"], "kubernetes.io/dockerconfigjson")
+        self.assertEqual(storage["stringData"]["AWS_SECRET_ACCESS_KEY"], "secret-token")
+        self.assertNotIn(".dockerconfigjson", storage["stringData"])
+
+    def test_denied_worker_access_explains_the_missing_permission(self):
+        # Arrange
+        self.submit().raise_for_status()
+        core = self.enterContext(patch.object(executor.client, "CoreV1Api")).return_value
+        core.read_namespaced_service.side_effect = executor.ApiException(status=403)
+
+        # Act
+        worker.tick(self.db, MagicMock(), "iris")
+
+        # Assert
+        self.assertIn("RoleBinding", store.operation(self.db, "iris", 1).detail)
+        core.create_namespaced_service.assert_not_called()
+
+    def test_worker_stops_when_ownership_changes_after_admission(self):
+        # Arrange
+        self.submit().raise_for_status()
+        target = store.lock(self.db, "iris")
+        target.writer = "enterprise"
+        store.save(self.db, target)
+        execute = self.enterContext(patch.object(worker, "Executor"))
+
+        # Act
+        worker.tick(self.db, MagicMock(), "iris")
+
+        # Assert
+        execute.assert_not_called()
+
+    def test_unowned_service_is_not_adopted(self):
+        # Arrange
+        self.submit().raise_for_status()
+        core = self.enterContext(patch.object(executor.client, "CoreV1Api")).return_value
+        core.read_namespaced_service.return_value.metadata.labels = {}
+
+        # Act
+        worker.tick(self.db, MagicMock(), "iris")
+
+        # Assert
+        self.assertEqual(store.operation(self.db, "iris", 1).phase, "Failed")
+        core.patch_namespaced_service.assert_not_called()
+
+    def test_uncertain_service_write_recovers_without_reapplying(self):
+        # Arrange
+        self.submit().raise_for_status()
+        target = store.lock(self.db, "iris")
+        change = store.operation(self.db, "iris", 1)
+        change.phase, change.workload_uid = "Loading model", "uid"
+        store.save(self.db, target, change)
+        engine = executor.Executor(MagicMock(), target)
+        engine.core = MagicMock()
+        service = engine.core.read_namespaced_service.return_value
+        service.metadata.labels = engine.owner
+        service.metadata.uid = "service-uid"
+        service.spec.selector = engine.selector(1)
+        engine.apps = MagicMock()
+        candidate = engine.apps.read_namespaced_deployment.return_value
+        candidate.metadata.labels = candidate.spec.selector.match_labels = engine.selector(1)
+        candidate.metadata.annotations = {executor.RELEASE: FIRST}
+        candidate.metadata.uid = "uid"
+        candidate.spec.replicas = candidate.status.ready_replicas = 1
+
+        # Act
+        engine.reconcile(self.db, change)
+
+        # Assert
+        self.assertEqual(target.applied, 1)
+        self.assertEqual(target.service_uid, "service-uid")
+        engine.core.patch_namespaced_service.assert_not_called()
+
+    def test_failed_preparation_keeps_working_version(self):
+        # Arrange
+        self.submit().raise_for_status()
+        target = store.lock(self.db, "iris")
+        target.applied = 1
+        first = store.operation(self.db, "iris", 1)
+        first.phase = "Ready"
+        store.save(self.db, target, first)
+        self.submit(digest=SECOND, revision=1).raise_for_status()
+        self.enterContext(patch.object(executor.Executor, "reconcile", side_effect=ConflictError("hash mismatch")))
+
+        # Act
+        worker.tick(self.db, MagicMock(), "iris")
+
+        # Assert
+        status = self.api.get("/api/models/targets").json()[0]
+        self.assertEqual(status["active"], FIRST)
+        self.assertEqual(status["phase"], "Failed")
+        self.assertEqual(status["detail"], "hash mismatch")
+
+
+@unittest.skipUnless(DATABASE, "Set PREPARATION_TEST_DATABASE_URL for PostgreSQL")
+class PostgresTests(unittest.TestCase):
+    def test_concurrent_releases_have_one_writer(self):
+        # Arrange
+        schema = "serving_" + uuid4().hex
+        admin = create_engine(DATABASE)
+        self.addCleanup(admin.dispose)
+        with admin.begin() as conn:
+            conn.execute(text(f'CREATE SCHEMA "{schema}"'))
+
+        def cleanup():
+            with admin.begin() as conn:
+                conn.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
+
+        self.addCleanup(cleanup)
+        engine = create_engine(DATABASE, connect_args={"options": f"-csearch_path={schema}"})
+        self.addCleanup(engine.dispose)
+        create_tables(engine)
+        self.enterContext(patch.dict(os.environ, TRITON_SERVING_NAMESPACE="serve"))
+        self.enterContext(patch.object(admission, "actor", return_value=(1, "admin")))
+        with Session(engine) as db:
+            db.add_all([release(FIRST), release(SECOND)])
+            db.commit()
+            self.enterContext(patch.object(admission, "check_scope"))
+            admission.create(db, {}, admission.CreateTarget(**{**CREATE, "users": []}))
+        gate = Barrier(2)
+
+        def start(digest):
+            with Session(engine) as db:
+                gate.wait(timeout=10)
+                try:
+                    return admission.submit(db, {}, ServeRelease(name="iris", digest=digest, revision=0)).phase
+                except ConflictError:
+                    return "Conflict"
+
+        # Act
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(start, [FIRST, SECOND]))
+
+        # Assert
+        self.assertCountEqual(outcomes, ["Queued", "Conflict"])
