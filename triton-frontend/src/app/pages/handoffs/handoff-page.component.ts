@@ -475,7 +475,7 @@ export class HandoffPageComponent {
     ++this.captureGeneration;
     clearTimeout(this.captureTimer);
     this.submissionId = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
-    if (this.servingInstance) this.revision = `revision-${this.submissionId}`;
+    if (this.servingInstance || this.originalId) this.revision = `revision-${this.submissionId}`;
     this.capture.set(null);
     this.error.set("");
     this.checkSource();
@@ -486,6 +486,7 @@ export class HandoffPageComponent {
       this.sourceBlocked ||
       !this.canSubmit() ||
       (this.originalId && !this.original()) ||
+      (this.editingEvaluation && this.missingTests) ||
       this.capture() !== null ||
       (this.instanceId && !this.originalId && !this.readyVersions.includes(this.selectedVersion)) ||
       this.profileId === null ||

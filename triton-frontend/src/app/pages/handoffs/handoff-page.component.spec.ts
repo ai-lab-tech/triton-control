@@ -256,6 +256,53 @@ describe("HandoffPageComponent", () => {
     http.expectNone("/api/preparation/handoff-captures");
   });
 
+  it("keeps comparison inputs visible and restores them after engineer review", async () => {
+    // Arrange
+    const fixture = await setup();
+    http
+      .expectOne("/api/s3-profiles")
+      .flush([{ id: 1, name: "Lab", bucket: "models", prefix: "" }]);
+    await fixture.whenStable();
+    const page = fixture.componentInstance;
+    page.title = "Iris";
+    page.sourcePath = "iris.onnx";
+    page.profileId = 1;
+    page.datasetPath = "inputs.json";
+    page.baselinePath = "answers.json";
+    page.criteria = "accuracy >= 0.95";
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const host = fixture.nativeElement as HTMLElement;
+    const methods = host.querySelectorAll<HTMLInputElement>('[name="reviewMethod"]');
+    const baseline = host.querySelector<HTMLInputElement>('[name="baseline"]')!;
+    const criteria = host.querySelector<HTMLTextAreaElement>('[name="criteria"]')!;
+
+    // Act
+    methods[1].click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const excluded =
+      baseline.disabled && criteria.disabled && host.contains(baseline) && host.contains(criteria);
+    const pending = page.submit();
+    const request = http.expectOne("/api/preparation/handoff-captures");
+    request.flush({}, { status: 400, statusText: "Invalid fixture" });
+    await pending;
+    fixture.detectChanges();
+    methods[0].click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    // Assert
+    expect(excluded).toBeTrue();
+    expect(request.request.body.baseline).toBeNull();
+    expect(request.request.body.acceptance_criteria).toBe("human-review == 1");
+    expect(request.request.body.dataset.path).toBe("inputs.json");
+    expect(baseline.disabled).toBeFalse();
+    expect(criteria.disabled).toBeFalse();
+    expect(baseline.value).toBe("answers.json");
+    expect(criteria.value).toBe("accuracy >= 0.95");
+  });
+
   it("prefills an incomplete handoff and submits the missing data as a new revision", async () => {
     // Arrange
     const fixture = await setup(null, "member", true, receipt.id);
@@ -685,6 +732,7 @@ describe("HandoffPageComponent", () => {
     // Assert
     expect(page.original()).toBeNull();
     expect(page.revision).toBe("1");
+    expect(page.originalId).toBe("");
     expect(page.previousHandoffId).toBe("");
     expect(page.title).toBe("");
   });

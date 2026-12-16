@@ -207,7 +207,7 @@
   } @else if (!detail() && !capture() && !draftLoading() && !draftLoadFailed()) {
     <div class="submission-layout">
       <form #form="ngForm" (ngSubmit)="submit()" class="submission-form">
-        @if (!editingEvaluation) {
+        @if (!editingEvaluation && !busy()) {
           <app-handoff-picker [linkOnly]="!!instanceId" (selected)="previousHandoffId = $event" />
         }
         @if (editingEvaluation ? null : original(); as previous) {
@@ -216,7 +216,9 @@
             <a [routerLink]="['/preparation/handoffs', previous.id]">{{
               previous.request.title
             }}</a>
-            (revision {{ previous.request.revision }}).
+            (revision {{ previous.request.revision }}) · {{ previous.created_at | date: "medium" }}.
+            A new revision will be created automatically.
+            <a routerLink="/preparation/handoffs/new">Start over</a>
             @if (completingHandoff()) {
               Add any evaluation details you want to include in the new revision.
             }
@@ -498,10 +500,37 @@
               {{ help.text }}
             </p>
           </ng-template>
-          <label
-            ><input type="checkbox" name="engineerReview" [(ngModel)]="engineerReview" /> Have the
-            ML engineer review the model answers</label
+          <div
+            class="review-options"
+            role="radiogroup"
+            aria-label="How should the answers be checked?"
           >
+            <label>
+              <input
+                type="radio"
+                name="reviewMethod"
+                [value]="false"
+                [(ngModel)]="engineerReview"
+              />
+              <span
+                ><strong>Compare with expected results</strong> Provide test inputs, expected
+                results and a passing criterion.</span
+              >
+            </label>
+            <label>
+              <input type="radio" name="reviewMethod" [value]="true" [(ngModel)]="engineerReview" />
+              <span
+                ><strong>ML engineer review</strong> Provide test inputs. An engineer reads the
+                answers and decides whether they pass.</span
+              >
+            </label>
+          </div>
+          @if (engineerReview) {
+            <p class="evaluation-file-note" role="status">
+              Expected results and the passing criterion are excluded from this submission. Switch
+              back to use them.
+            </p>
+          }
           <div class="fields">
             <div class="evaluation-field">
               <mat-form-field appearance="outline">
@@ -539,43 +568,43 @@
                 </mat-select>
               </mat-form-field>
             }
-            @if (!engineerReview) {
-              <div class="evaluation-field">
-                <mat-form-field appearance="outline">
-                  <mat-label>Expected results (S3 path)</mat-label>
-                  <input
-                    matInput
-                    name="baseline"
-                    aria-describedby="evaluation-help-baseline"
-                    [(ngModel)]="baselinePath"
-                    maxlength="1024"
-                    placeholder="baselines/results.json"
-                  />
-                </mat-form-field>
-                <ng-container
-                  *ngTemplateOutlet="
-                    fieldHelp;
-                    context: { $implicit: 'baseline', help: evaluationHelp.baseline }
-                  "
+            <div class="evaluation-field">
+              <mat-form-field appearance="outline">
+                <mat-label>Expected results (S3 path)</mat-label>
+                <input
+                  matInput
+                  name="baseline"
+                  [disabled]="engineerReview"
+                  aria-describedby="evaluation-help-baseline"
+                  [(ngModel)]="baselinePath"
+                  maxlength="1024"
+                  placeholder="baselines/results.json"
                 />
-              </div>
-              @if (originalId && baselinePath.trim()) {
-                <mat-form-field appearance="outline">
-                  <mat-label>Baseline S3 profile</mat-label>
-                  <mat-select
-                    name="baselineProfile"
-                    [(ngModel)]="baselineProfileId"
-                    [canSelectNullableOptions]="true"
-                  >
-                    <mat-option [value]="null">Use model profile</mat-option>
-                    @for (profile of profiles(); track profile.id) {
-                      <mat-option [value]="profile.id"
-                        >{{ profile.name }} · {{ profile.bucket }}/{{ profile.prefix }}</mat-option
-                      >
-                    }
-                  </mat-select>
-                </mat-form-field>
-              }
+              </mat-form-field>
+              <ng-container
+                *ngTemplateOutlet="
+                  fieldHelp;
+                  context: { $implicit: 'baseline', help: evaluationHelp.baseline }
+                "
+              />
+            </div>
+            @if (originalId && baselinePath.trim()) {
+              <mat-form-field appearance="outline">
+                <mat-label>Baseline S3 profile</mat-label>
+                <mat-select
+                  name="baselineProfile"
+                  [disabled]="engineerReview"
+                  [(ngModel)]="baselineProfileId"
+                  [canSelectNullableOptions]="true"
+                >
+                  <mat-option [value]="null">Use model profile</mat-option>
+                  @for (profile of profiles(); track profile.id) {
+                    <mat-option [value]="profile.id"
+                      >{{ profile.name }} · {{ profile.bucket }}/{{ profile.prefix }}</mat-option
+                    >
+                  }
+                </mat-select>
+              </mat-form-field>
             }
           </div>
           @if (!engineerReview) {
@@ -604,29 +633,28 @@
               "
             />
           </div>
-          @if (!engineerReview) {
-            <div class="evaluation-field">
-              <mat-form-field appearance="outline" class="wide">
-                <mat-label>Passing criterion</mat-label>
-                <textarea
-                  matInput
-                  name="criteria"
-                  aria-describedby="evaluation-help-criteria"
-                  [(ngModel)]="criteria"
-                  rows="3"
-                  maxlength="8000"
-                  placeholder="accuracy >= 0.95"
-                ></textarea>
-              </mat-form-field>
-              <ng-container
-                *ngTemplateOutlet="
-                  fieldHelp;
-                  context: { $implicit: 'criteria', help: evaluationHelp.criteria }
-                "
-              />
-            </div>
-          }
-          @if (!completingHandoff()) {
+          <div class="evaluation-field">
+            <mat-form-field appearance="outline" class="wide">
+              <mat-label>Passing criterion</mat-label>
+              <textarea
+                matInput
+                name="criteria"
+                [disabled]="engineerReview"
+                aria-describedby="evaluation-help-criteria"
+                [(ngModel)]="criteria"
+                rows="3"
+                maxlength="8000"
+                placeholder="accuracy >= 0.95"
+              ></textarea>
+            </mat-form-field>
+            <ng-container
+              *ngTemplateOutlet="
+                fieldHelp;
+                context: { $implicit: 'criteria', help: evaluationHelp.criteria }
+              "
+            />
+          </div>
+          @if (!completingHandoff() && !editingEvaluation) {
             <p class="evaluation-note">
               <span class="material-icons" aria-hidden="true">info_outline</span> You can add these
               later on this handoff.
@@ -716,9 +744,9 @@
           }
           <dt>Previous handoff</dt>
           <dd>
-            <a class="inline-link" [routerLink]="['/preparation/handoffs', previous]">{{
-              previous
-            }}</a>
+            <a class="inline-link" [routerLink]="['/preparation/handoffs', previous]"
+              >View previous handoff</a
+            >
           </dd>
         }
         @if (item.requirements; as policy) {
@@ -839,7 +867,13 @@
       <h3>Expected behavior</h3>
       <p class="preserve">{{ item.request.expected_behavior || "Not supplied" }}</p>
       <h3>Acceptance criteria</h3>
-      <p class="preserve">{{ item.request.acceptance_criteria || "Not supplied" }}</p>
+      <p class="preserve">
+        {{
+          item.request.acceptance_criteria === "human-review == 1"
+            ? "ML engineer review"
+            : item.request.acceptance_criteria || "Not supplied"
+        }}
+      </p>
     </article>
   }
 </section>

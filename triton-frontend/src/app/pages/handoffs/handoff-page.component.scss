@@ -264,6 +264,37 @@ code {
     color: #24574d;
   }
 }
+.review-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+  label {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 14px;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: #475569;
+    cursor: pointer;
+    &:has(:checked) {
+      border-color: #0f766e;
+      background: #f0fdfa;
+    }
+  }
+  strong {
+    display: block;
+    color: #243247;
+    margin-bottom: 4px;
+  }
+  input {
+    accent-color: #0f766e;
+    margin: 3px 0 0;
+  }
+}
 .revision-details {
   border-top: 1px solid #e8edf2;
   padding-top: 18px;
