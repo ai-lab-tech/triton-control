@@ -348,7 +348,8 @@ def submit(session: Session, claims: dict[str, Any], request: HandoffRequest, *,
 
         inferred_id = None
         if (isinstance(request.source, S3RepositoryInput) and request.source.model is None
-                and not request.lineage and not request.previous_handoff_id and isinstance(source, ResolvedRepository)):
+                and not request.new_model and not request.lineage and not request.previous_handoff_id
+                and isinstance(source, ResolvedRepository)):
             # Use the verified inventory under the submission lock, even when
             # the client skipped the preview or another version arrived since.
             inherited_target = task.id

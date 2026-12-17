@@ -30,11 +30,21 @@ export function waitingForTestData(task: Pick<Task, "state" | "blocked_reasons">
 }
 
 export interface QueueEntry {
+  stage?: string;
+  validation_status?: string;
+  validation_method?: string;
+  current_release_link?: string | null;
+  engineer?: boolean;
+  can_edit_tests?: boolean;
+  submitted_by_me?: boolean;
+  assigned_to_me?: boolean;
   test_data_needed?: boolean;
   last_published_at?: string | null;
   task: Task;
   source: {
     kind: string;
+    location?: string | null;
+    model_version?: string | null;
     revision: string | null;
     models: string[];
     snapshot_id: string | null;

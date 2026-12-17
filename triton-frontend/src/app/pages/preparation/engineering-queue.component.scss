@@ -446,3 +446,40 @@ a.task-link {
     --mat-button-filled-container-color: #b42318;
   }
 }
+
+.search-form {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.8rem;
+}
+.search-form select {
+  padding: 0.55rem;
+  border: 1px solid #ccd5de;
+  border-radius: 0.5rem;
+  background: white;
+}
+.toolbar,
+.view-tabs {
+  flex-wrap: wrap;
+}
+th[scope="row"] {
+  width: 30%;
+  overflow-wrap: anywhere;
+}
+td small {
+  display: block;
+  margin-top: 0.35rem;
+}
+.queue-surface {
+  min-width: 0;
+}
+
+.criterion {
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 900px) {
+  .view-tabs {
+    border-radius: 1rem;
+  }
+}

@@ -6231,6 +6231,65 @@
         }
       }
     },
+    "/api/preparation/handoff-files": {
+      "get": {
+        "tags": [
+          "handoffs"
+        ],
+        "summary": "Browse Source",
+        "operationId": "browse_source_api_preparation_handoff_files_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "profile_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "title": "Profile Id"
+            }
+          },
+          {
+            "name": "prefix",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 1024,
+              "default": "",
+              "title": "Prefix"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/S3ListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/preparation/handoff-source-check": {
       "post": {
         "tags": [
@@ -15532,6 +15591,11 @@
           "origin": {
             "$ref": "#/components/schemas/Origin"
           },
+          "new_model": {
+            "type": "boolean",
+            "title": "New Model",
+            "default": false
+          },
           "breaking_api_change": {
             "type": "boolean",
             "title": "Breaking Api Change",
@@ -18887,6 +18951,52 @@
       },
       "QueueEntry": {
         "properties": {
+          "stage": {
+            "type": "string",
+            "title": "Stage",
+            "default": "Queued"
+          },
+          "validation_status": {
+            "type": "string",
+            "title": "Validation Status",
+            "default": ""
+          },
+          "validation_method": {
+            "type": "string",
+            "title": "Validation Method",
+            "default": ""
+          },
+          "current_release_link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Release Link"
+          },
+          "submitted_by_me": {
+            "type": "boolean",
+            "title": "Submitted By Me",
+            "default": false
+          },
+          "assigned_to_me": {
+            "type": "boolean",
+            "title": "Assigned To Me",
+            "default": false
+          },
+          "engineer": {
+            "type": "boolean",
+            "title": "Engineer",
+            "default": false
+          },
+          "can_edit_tests": {
+            "type": "boolean",
+            "title": "Can Edit Tests",
+            "default": false
+          },
           "task": {
             "$ref": "#/components/schemas/TaskDTO"
           },
@@ -21734,6 +21844,52 @@
       },
       "TaskOverview": {
         "properties": {
+          "stage": {
+            "type": "string",
+            "title": "Stage",
+            "default": "Queued"
+          },
+          "validation_status": {
+            "type": "string",
+            "title": "Validation Status",
+            "default": ""
+          },
+          "validation_method": {
+            "type": "string",
+            "title": "Validation Method",
+            "default": ""
+          },
+          "current_release_link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Release Link"
+          },
+          "submitted_by_me": {
+            "type": "boolean",
+            "title": "Submitted By Me",
+            "default": false
+          },
+          "assigned_to_me": {
+            "type": "boolean",
+            "title": "Assigned To Me",
+            "default": false
+          },
+          "engineer": {
+            "type": "boolean",
+            "title": "Engineer",
+            "default": false
+          },
+          "can_edit_tests": {
+            "type": "boolean",
+            "title": "Can Edit Tests",
+            "default": false
+          },
           "task": {
             "$ref": "#/components/schemas/TaskDTO"
           },
@@ -21915,6 +22071,28 @@
             "type": "string",
             "title": "Kind",
             "default": "unavailable"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location"
+          },
+          "model_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version"
           },
           "revision": {
             "anyOf": [

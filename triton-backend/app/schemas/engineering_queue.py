@@ -10,6 +10,8 @@ from app.schemas.preparation import TaskDTO
 
 class TaskSource(BaseModel):
     kind: str = "unavailable"
+    location: str | None = None
+    model_version: str | None = None
     revision: str | None = None
     models: list[str] = Field(default_factory=list)
     previous_handoff_id: UUID | None = None
@@ -33,6 +35,14 @@ class TaskActions(BaseModel):
     workspace_blocked_reason: str | None = None
 
 class QueueEntry(BaseModel):
+    stage: str = "Queued"
+    validation_status: str = ""
+    validation_method: str = ""
+    current_release_link: str | None = None
+    submitted_by_me: bool = False
+    assigned_to_me: bool = False
+    engineer: bool = False
+    can_edit_tests: bool = False
     task: TaskDTO
     source: TaskSource
     team_name: str

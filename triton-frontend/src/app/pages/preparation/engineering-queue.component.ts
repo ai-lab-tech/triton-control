@@ -1,4 +1,5 @@
-import { Component, inject, signal } from "@angular/core";
+import { Component, computed, DestroyRef, inject, signal } from "@angular/core";
+import { MatMenuModule } from "@angular/material/menu";
 import { DatePipe } from "@angular/common";
 import { RouterLink } from "@angular/router";
 import { MatButtonModule } from "@angular/material/button";
@@ -10,7 +11,7 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
 @Component({
   selector: "app-engineering-queue",
   standalone: true,
-  imports: [DatePipe, RouterLink, MatButtonModule],
+  imports: [MatMenuModule, DatePipe, RouterLink, MatButtonModule],
   styleUrl: "./engineering-queue.component.scss",
   template: `
     <div class="queue-page">
@@ -66,34 +67,32 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
                 [disabled]="busy()"
                 (click)="selectView(option.value)"
               >
-                {{ option.label }}
+                {{ option.label }} ({{ counts()[option.value] }})
               </button>
             }
           </div>
-          <form class="search-form" (submit)="applySearch(searchInput.value, $event)">
+          <div class="search-form">
             <div class="search-field">
               <span class="material-icons search-icon" aria-hidden="true">search</span>
               <input
-                #searchInput
                 type="search"
                 maxlength="200"
-                [value]="search"
-                aria-label="Search task titles"
-                placeholder="Search task titles"
+                aria-label="Filter by model, title or submitter"
+                placeholder="Model, title or submitter"
+                (input)="filter($any($event.target).value)"
               />
             </div>
-            <button mat-stroked-button type="submit" [disabled]="busy()">Search</button>
-            @if (search) {
-              <button
-                mat-button
-                type="button"
-                [disabled]="busy()"
-                (click)="searchInput.value = ''; applySearch('', $event)"
-              >
-                Clear
-              </button>
-            }
-          </form>
+            <select aria-label="Source" (change)="source.set($any($event.target).value)">
+              <option value="">All sources</option>
+              @for (kind of kinds(); track kind) {
+                <option>{{ kind }}</option>
+              }
+            </select>
+            <label
+              ><input type="checkbox" (change)="breaking.set($any($event.target).checked)" />
+              Breaking API</label
+            >
+          </div>
         </div>
 
         <div role="status">
@@ -119,31 +118,38 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
           <p class="alert-banner" role="alert">{{ error() }}</p>
         }
 
-        @if (entries().length) {
+        @if (visible().length) {
           <div class="table-scroll" role="region" aria-label="Preparation tasks" tabindex="0">
             <table>
               <thead>
                 <tr>
-                  <th scope="col">Submission</th>
+                  <th scope="col">Model &amp; lineage</th>
 
-                  <th scope="col">Status</th>
-                  <th scope="col">Assigned to</th>
+                  <th scope="col">Stage</th>
+                  <th scope="col">Validation</th>
+                  <th scope="col">Owner</th>
                   <th scope="col"><span class="visually-hidden">Action</span></th>
                 </tr>
               </thead>
               <tbody>
-                @for (entry of entries(); track entry.task.id) {
+                @for (entry of visible().slice(0, limit()); track entry.task.id) {
                   <tr>
                     <th scope="row">
                       <a
                         class="task-title-link"
                         [routerLink]="['/preparation/tasks', entry.task.id]"
-                        >{{ entry.task.title }}</a
-                      >
-                      <small class="task-meta">
-                        Submitted by {{ entry.submitter_name }} ·
-                        {{ entry.task.created_at | date: "mediumDate" }}
-                      </small>
+                        >{{ entry.source.models.join(", ") || entry.task.title }}
+                        @if (entry.source.model_version) {
+                          · v{{ entry.source.model_version }}
+                        }
+                      </a>
+                      @if (
+                        entry.source.models.length &&
+                        entry.task.title !== entry.source.models.join(", ")
+                      ) {
+                        <small class="task-meta">{{ entry.task.title }}</small>
+                      }
+                      <small class="task-meta">{{ kind(entry) }} {{ entry.source.location }}</small>
                       @if (entry.source.previous_handoff_id; as previous) {
                         <small class="task-meta">
                           <a class="previous" [routerLink]="['/preparation/handoffs', previous]"
@@ -155,21 +161,11 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
                       @if (entry.source.breaking_api_change) {
                         <small class="missing">Breaking API change</small>
                       }
-                      @if (entry.source.models.length) {
-                        <div class="model-tags">
-                          @for (model of entry.source.models; track model) {
-                            <span class="model-tag">{{ model }}</span>
-                          }
-                        </div>
-                      }
                     </th>
                     <td class="state-cell">
                       <span class="status" [attr.data-state]="entry.task.state">{{
                         status(entry)
                       }}</span>
-                      @if (entry.test_data_needed) {
-                        <small class="missing">Test data needed before publishing</small>
-                      }
                       @if (missingDetails(entry); as missing) {
                         <small class="missing">Missing · {{ missing }}</small>
                       }
@@ -179,16 +175,27 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
                         >
                       }
                     </td>
+                    <td>
+                      <strong class="criterion">{{ method(entry.validation_method) }}</strong
+                      ><small [class.missing]="entry.test_data_needed">{{
+                        entry.validation_status ||
+                          (entry.test_data_needed ? "Test data needed before publishing" : "—")
+                      }}</small>
+                    </td>
                     <td class="owner">
                       @if (entry.assignee_name || entry.task.assignee_user_id !== null) {
                         <span class="mobile-label">Assigned to </span>{{ assignee(entry) }}
                       } @else {
                         <span class="unassigned">Unassigned</span>
                       }
-                      <small>Team · {{ entry.team_name }}</small>
+                      <small
+                        >By {{ entry.submitter_name }} ·
+                        {{ entry.task.created_at | date: "mediumDate" }}</small
+                      >
                     </td>
                     <td class="row-action">
                       @if (
+                        !entry.current_release_link &&
                         entry.actions.add_test_data &&
                         entry.source.handoff_id &&
                         (!entry.actions.claim || view() === "submitted")
@@ -196,12 +203,12 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
                         <a
                           mat-flat-button
                           color="primary"
-                          routerLink="/preparation/handoffs/new"
-                          [queryParams]="{ previous: entry.source.handoff_id, evaluation: 1 }"
+                          [routerLink]="['/preparation/tasks', entry.task.id]"
+                          [queryParams]="{ evaluation: 1 }"
                           [attr.aria-label]="'Add test data for ' + entry.task.title"
                           >Add test data</a
                         >
-                      } @else if (entry.actions.claim) {
+                      } @else if (!entry.current_release_link && entry.actions.claim) {
                         <button
                           mat-stroked-button
                           type="button"
@@ -223,18 +230,29 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
                           >
                         </a>
                       }
+                      @if (entry.current_release_link) {
+                        <button mat-button (click)="copy(entry)">
+                          {{ copied() === entry.task.id ? "Copied" : "Copy release link" }}
+                        </button>
+                      }
                       @if (isAdmin()) {
                         <button
                           mat-icon-button
-                          type="button"
-                          class="delete-task"
-                          [attr.aria-label]="'Delete from queue: ' + entry.task.title"
-                          title="Delete from queue"
-                          [disabled]="busy()"
-                          (click)="deleting.set(entry); deleteDialog.showModal()"
+                          [matMenuTriggerFor]="menu"
+                          [attr.aria-label]="'More actions for ' + entry.task.title"
                         >
-                          <span class="material-icons" aria-hidden="true">delete_outline</span>
+                          <span class="material-icons">more_horiz</span>
                         </button>
+                        <mat-menu #menu="matMenu"
+                          ><button
+                            mat-menu-item
+                            class="delete-task"
+                            [disabled]="busy()"
+                            (click)="deleting.set(entry); deleteDialog.showModal()"
+                          >
+                            Delete from queue
+                          </button></mat-menu
+                        >
                       }
                     </td>
                   </tr>
@@ -245,13 +263,24 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
         } @else if (!busy() && !error()) {
           <div class="empty">
             <span class="material-icons empty-icon" aria-hidden="true">assignment_turned_in</span>
-            <p>{{ search ? "No tasks match your search." : emptyMessages[view()] }}</p>
+            <p>
+              {{
+                search() || source() || breaking()
+                  ? "No tasks match your search."
+                  : emptyMessages[view()]
+              }}
+            </p>
           </div>
         }
 
-        @if (hasMore()) {
+        @if (visible().length > limit()) {
           <div class="queue-footer">
-            <button mat-stroked-button type="button" (click)="load()" [disabled]="busy()">
+            <button
+              mat-stroked-button
+              type="button"
+              (click)="limit.set(limit() + 50)"
+              [disabled]="busy()"
+            >
               Load more tasks
             </button>
           </div>
@@ -268,42 +297,94 @@ export class EngineeringQueueComponent {
   readonly deleting = signal<QueueEntry | null>(null);
   readonly views = [
     { value: "all", label: "All active" },
-    { value: "submitted", label: "My submissions" },
-    { value: "unassigned", label: "Unassigned" },
+    { value: "unassigned", label: "Needs triage" },
     { value: "mine", label: "Assigned to me" },
+    { value: "waiting", label: "Waiting on data" },
+    { value: "submitted", label: "My submissions" },
+    { value: "published", label: "Published" },
   ] as const;
   readonly view = signal<(typeof this.views)[number]["value"]>("all");
   readonly emptyMessages = {
+    published: "No current releases.",
+    waiting: "No tasks waiting on data.",
     all: "No active preparation tasks.",
     submitted: "You have no active submissions.",
     mine: "No tasks are assigned to you.",
     unassigned: "No unassigned preparation tasks.",
   };
   readonly claimed = signal<QueueEntry | null>(null);
-  search = "";
   readonly entries = signal<QueueEntry[]>([]);
   readonly busy = signal(false);
   readonly error = signal("");
-  readonly hasMore = signal(false);
+  readonly copied = signal("");
+  readonly limit = signal(50);
+  readonly search = signal("");
+  readonly source = signal("");
+  readonly breaking = signal(false);
+  private timer?: ReturnType<typeof setTimeout>;
+  private readonly destroyRef = inject(DestroyRef);
   constructor() {
+    this.destroyRef.onDestroy(() => clearTimeout(this.timer));
     void this.load(true);
   }
-  selectView(view: (typeof this.views)[number]["value"]) {
-    if (this.busy() || view === this.view()) return;
+  selectView(v: (typeof this.views)[number]["value"]) {
     this.claimed.set(null);
-    this.view.set(view);
-    this.entries.set([]);
-    this.hasMore.set(false);
-    void this.load(true);
+    this.view.set(v);
+    this.limit.set(50);
   }
-  applySearch(value: string, event: Event) {
-    event.preventDefault();
-    if (this.busy()) return;
-    this.claimed.set(null);
-    this.search = value.trim();
-    this.entries.set([]);
-    this.hasMore.set(false);
-    void this.load(true);
+  method(rule?: string) {
+    const match = /^Automatic · accuracy >= (0(?:\.\d+)?|1(?:\.0+)?)$/.exec(rule || "");
+    return match ? "Automatic ≥ " + Number((Number(match[1]) * 100).toFixed(2)) + "%" : rule;
+  }
+  kind(e: QueueEntry) {
+    return e.source.instance_id || e.source.kind === "instance"
+      ? "Instance"
+      : e.source.mlflow_model
+        ? "MLflow"
+        : e.source.kind === "s3_repository"
+          ? "S3 repository"
+          : e.source.kind === "s3"
+            ? "S3 file"
+            : this.inputLabel(e.source.kind);
+  }
+  readonly kinds = computed(() => Array.from(new Set(this.entries().map((e) => this.kind(e)))));
+  filter(q: string) {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.search.set(q.trim().toLowerCase()), 220);
+  }
+  readonly groups = computed(() => {
+    const rows = this.entries().filter(
+      (e) =>
+        (!this.breaking() || e.source.breaking_api_change) &&
+        (!this.source() || this.kind(e) === this.source()) &&
+        [e.task.title, ...e.source.models, e.submitter_name]
+          .join(" ")
+          .toLowerCase()
+          .includes(this.search()),
+    );
+    const all = rows.filter((e) => !e.current_release_link);
+    return {
+      all,
+      unassigned: all.filter((e) => e.task.assignee_user_id === null),
+      mine: all.filter((e) => e.assigned_to_me),
+      waiting: all.filter((e) => e.test_data_needed || e.task.state === "awaiting_information"),
+      submitted: all.filter((e) => e.submitted_by_me).reverse(),
+      published: rows
+        .filter((e) => e.current_release_link)
+        .sort((a, b) => (b.last_published_at || "").localeCompare(a.last_published_at || "")),
+    };
+  });
+  readonly counts = computed(() =>
+    Object.fromEntries(Object.entries(this.groups()).map(([k, v]) => [k, v.length])),
+  );
+  readonly visible = computed(() => this.groups()[this.view()]);
+  async copy(e: QueueEntry) {
+    try {
+      await navigator.clipboard.writeText(e.current_release_link!);
+      this.copied.set(e.task.id);
+    } catch {
+      this.error.set("Clipboard unavailable. Open the task to copy the link.");
+    }
   }
   assignee(entry: QueueEntry) {
     return (
@@ -316,13 +397,15 @@ export class EngineeringQueueComponent {
       return "No engineer available";
     if (entry.task.blocked_reasons.includes("assignee_ineligible")) return "Needs reassignment";
     return (
-      (
+      entry.stage ||
+      ((
         {
           queued: "Queued",
           claimed: "Assigned",
           awaiting_information: "Awaiting information",
         } as Record<string, string>
-      )[entry.task.state] ?? this.inputLabel(entry.task.state)
+      )[entry.task.state] ??
+        this.inputLabel(entry.task.state))
     );
   }
   missingDetails(entry: QueueEntry) {
@@ -341,11 +424,27 @@ export class EngineeringQueueComponent {
     this.busy.set(true);
     this.error.set("");
     try {
-      const rows = await firstValueFrom(
-        this.api.queue(reset ? 0 : this.entries().length, this.view(), this.search),
-      );
-      this.entries.set(reset ? rows : [...this.entries(), ...rows]);
-      this.hasMore.set(rows.length === 50);
+      const entries: QueueEntry[] = [];
+      while (true) {
+        const rows = await firstValueFrom(this.api.queue(entries.length));
+        if (this.destroyRef.destroyed) return;
+        entries.push(...rows);
+        if (rows.length < 50) break;
+      }
+      if (!this.entries().length && reset && entries.length && this.view() === "all") {
+        this.view.set(
+          entries.every((e) => e.current_release_link)
+            ? "published"
+            : entries.every((e) => e.engineer === false) && this.canSubmit() && !this.isAdmin()
+              ? "submitted"
+              : entries.some((e) => e.assigned_to_me && !e.current_release_link)
+                ? "mine"
+                : entries.some((e) => e.actions.claim && !e.current_release_link)
+                  ? "unassigned"
+                  : "all",
+        );
+      }
+      this.entries.set(Array.from(new Map(entries.map((e) => [e.task.id, e])).values()));
     } catch (error) {
       this.error.set(mapApiErrorMessage(error, "Could not load engineering tasks."));
     } finally {

@@ -9,7 +9,6 @@ import { BehaviorSubject } from "rxjs";
 import { AuthStore } from "../../shared/auth/auth.store";
 import { HandoffPageComponent } from "./handoff-page.component";
 import { HandoffPickerComponent } from "./handoff-picker.component";
-import { TaskWorkspaceOptionsComponent } from "./task-workspace-options.component";
 
 const receipt = {
   id: "receipt-1",
@@ -233,7 +232,7 @@ describe("HandoffPageComponent", () => {
     expect(page.suggestedTitle).toBe("iris");
     expect(fixture.nativeElement.textContent).toContain("iris · Version 2");
     expect(fixture.nativeElement.textContent).toContain("Previous version: 1");
-    expect(fixture.nativeElement.querySelector("app-handoff-picker")).toBeNull();
+    expect(fixture.nativeElement.querySelectorAll("app-handoff-picker").length).toBe(1);
     expect(fixture.nativeElement.textContent).not.toContain(previous.id);
     const pending = page.submit();
     const post = http.expectOne("/api/preparation/handoff-captures");
@@ -439,7 +438,7 @@ describe("HandoffPageComponent", () => {
     fixture.detectChanges();
     const form = fixture.nativeElement as HTMLElement;
     expect(form.querySelector('[name="dataset"]')).toBeNull();
-    form.querySelector<HTMLButtonElement>(".test-toggle")!.click();
+    form.querySelectorAll<HTMLInputElement>('input[name="reviewMethod"]')[1].click();
     fixture.detectChanges();
     const fields = [
       ["dataset", "Test inputs", "representative inputs"],
@@ -495,7 +494,7 @@ describe("HandoffPageComponent", () => {
     const input = (name: string) => host.querySelector<HTMLInputElement>(`[name="${name}"]`);
 
     // Act
-    methods[1].click();
+    methods[2].click();
     fixture.detectChanges();
     await fixture.whenStable();
     const excluded = !input("baseline") && !input("criteria");
@@ -505,7 +504,7 @@ describe("HandoffPageComponent", () => {
     request.flush({}, { status: 400, statusText: "Invalid fixture" });
     await pending;
     fixture.detectChanges();
-    methods[0].click();
+    methods[1].click();
     fixture.detectChanges();
     await fixture.whenStable();
 
@@ -559,7 +558,7 @@ describe("HandoffPageComponent", () => {
         await fixture.whenStable();
 
         // Act
-        fixture.nativeElement.querySelector(".test-toggle").click();
+        fixture.nativeElement.querySelector('input[name="reviewMethod"]').click();
         fixture.detectChanges();
         await fixture.whenStable();
         fixture.detectChanges();
@@ -730,7 +729,7 @@ describe("HandoffPageComponent", () => {
     expect(put.request.body.dataset.path).toBe("inputs.json");
     put.flush(receipt);
     await saved;
-    expect(navigate).toHaveBeenCalledWith(["/preparation/handoffs", receipt.id]);
+    expect(navigate).toHaveBeenCalledWith(["/preparation/tasks", receipt.task.id]);
   });
 
   it("blocks submission and offers retry if the linked handoff cannot be loaded", async () => {
@@ -910,12 +909,10 @@ describe("HandoffPageComponent", () => {
     );
 
     // Act
-    const sourceType = await loader.getHarness(
-      MatSelectHarness.with({ selector: '[name="sourceKind"]' }),
-    );
-    expect(await sourceType.getValueText()).toBe("Triton repository folder");
-    await sourceType.open();
-    await sourceType.clickOptions({ text: /Single file or archive/ });
+    const cards = fixture.nativeElement.querySelectorAll('input[name="sourceKind"]');
+    expect(cards[0].checked).toBeTrue();
+    cards[2].click();
+    fixture.detectChanges();
     await profile.open();
     await profile.clickOptions({ text: /Lab/ });
     for (const [name, value] of [
@@ -965,6 +962,7 @@ describe("HandoffPageComponent", () => {
     fixture.detectChanges();
     const host = fixture.nativeElement as HTMLElement;
     fixture.componentInstance.sourceKind = "s3";
+    fixture.componentInstance.sourcePath = "model.onnx";
     fixture.detectChanges();
     const picker = host.querySelector("app-handoff-picker details") as HTMLDetailsElement;
     http.expectNone((req) => req.url.endsWith("/queue"));
@@ -986,9 +984,8 @@ describe("HandoffPageComponent", () => {
     expect(request.request.params.get("view")).toBe("handoffs");
     expect(picker.textContent).toContain("Prepare Iris");
     expect(picker.textContent).toContain("Alex");
-    expect(picker.querySelector("a")?.getAttribute("href")).toBe(
-      "/preparation/handoffs/new?previous=receipt-1",
-    );
+    picker.querySelector<HTMLButtonElement>(".result")!.click();
+    expect(fixture.componentInstance.previousHandoffId).toBe("receipt-1");
   });
 
   it("submits explicit inputs and keeps the same identity after a retry", async () => {
@@ -1123,130 +1120,32 @@ describe("HandoffPageComponent", () => {
     await pending;
   });
 
-  for (const [missing, action] of [
-    ["evaluation_dataset", "Add test data"],
-    ["license_review", "Update test data"],
-  ]) {
-    it(`shows only the appropriate evaluation action when missing ${missing}`, async () => {
-      // Arrange
-      const fixture = await setup(receipt.id);
-      const response = http.expectOne("/api/preparation/handoffs/" + receipt.id);
-
-      // Act
-      response.flush({
-        ...receipt,
-        can_update_test_data: true,
-        requirements: { require_model_validation: true, require_s3_versioning: false },
-        task: { ...receipt.task, missing_inputs: [missing] },
-      });
-      await fixture.whenStable();
-      fixture.detectChanges();
-
-      // Assert
-      const host = fixture.nativeElement as HTMLElement;
-      const links = Array.from(host.querySelectorAll('a[href*="evaluation=1"]'));
-      expect(links.map((link) => link.textContent?.trim())).toEqual([action]);
-      expect(host.textContent?.includes("Add test data before publishing")).toBe(
-        missing === "evaluation_dataset",
-      );
-    });
-  }
-
-  it("allows optional test data without a warning", async () => {
-    // Arrange
+  it("redirects an old submission link to its task without another history entry", async () => {
     const fixture = await setup(receipt.id);
-    const response = http.expectOne("/api/preparation/handoffs/" + receipt.id);
-
-    // Act
-    response.flush({
-      ...receipt,
-      can_update_test_data: true,
-      requirements: { require_model_validation: false },
+    const navigate = spyOn(TestBed.inject(Router), "navigate").and.resolveTo(true);
+    http.expectOne("/api/preparation/handoffs/" + receipt.id).flush(receipt);
+    await fixture.whenStable();
+    expect(navigate).toHaveBeenCalledWith(["/preparation/tasks", receipt.task.id], {
+      replaceUrl: true,
+      queryParamsHandling: "preserve",
     });
-    await fixture.whenStable();
-    fixture.detectChanges();
-
-    // Assert
-    const host = fixture.nativeElement as HTMLElement;
-    expect(host.textContent).not.toContain("Missing information");
-    expect(host.textContent).toContain("Add test data");
+    expect(fixture.nativeElement.querySelector("article")).toBeNull();
   });
-  it("renders missing inputs, pinned object version, and consistent navigation actions", async () => {
-    // Arrange
-    const fixture = await setup("receipt-1");
-    http.expectOne("/api/preparation/handoffs/receipt-1").flush(receipt);
-
-    // Act
+  it("ignores an older response after moving to another submission", async () => {
+    const fixture = await setup(receipt.id);
+    const navigate = spyOn(TestBed.inject(Router), "navigate").and.resolveTo(true);
+    const old = http.expectOne("/api/preparation/handoffs/" + receipt.id);
+    params.next(convertToParamMap({ handoffId: "next" }));
+    http
+      .expectOne("/api/preparation/handoffs/next")
+      .flush({ ...receipt, task: { id: "next-task" } });
+    old.flush(receipt);
     await fixture.whenStable();
-    fixture.detectChanges();
-
-    // Assert
-    const host = fixture.nativeElement as HTMLElement;
-    const text = host.textContent ?? "";
-    const breadcrumbs = host.querySelector('nav[aria-label="Breadcrumb"]');
-    expect(text).toContain("Missing information");
-    expect(text).toContain("Evaluation dataset");
-    expect(text).toContain("v1");
-    expect(text).not.toContain("task-1");
-    expect(text).not.toContain("receipt-1");
-    expect(breadcrumbs?.querySelector('a[href="/preparation"]')?.textContent?.trim()).toBe(
-      "Engineering queue",
+    expect(navigate).toHaveBeenCalledOnceWith(
+      ["/preparation/tasks", "next-task"],
+      jasmine.anything(),
     );
-    expect(
-      breadcrumbs?.querySelector('a[href="/preparation/tasks/task-1"]')?.textContent?.trim(),
-    ).toBe("Iris");
-    expect(
-      host
-        .querySelector('.header-actions a[href="/preparation/handoffs/new"]')
-        ?.textContent?.trim(),
-    ).toBe("Submit model");
-    expect(
-      host.querySelector('.actions a[href="/preparation/tasks/task-1"]')?.textContent?.trim(),
-    ).toBe("Open task");
-    expect(text).not.toContain("Build serving image");
-    expect(text).not.toContain("Assign to me");
-    expect(text).not.toContain("Open task workspace");
-    expect(host.querySelector("article details")?.hasAttribute("open")).toBeFalse();
-    expect(host.querySelector('a[href="/preparation/handoffs/previous-receipt"]')).not.toBeNull();
   });
-  it("hides submission and revision links on a read-only receipt", async () => {
-    const fixture = await setup(receipt.id, "viewer");
-    http.expectOne("/api/preparation/handoffs/" + receipt.id).flush({
-      ...receipt,
-      task: { ...receipt.task, missing_inputs: [] },
-    });
-    await fixture.whenStable();
-    fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector(".header-actions a")).toBeNull();
-  });
-
-  for (const staleResult of ["success", "failure"]) {
-    it(`ignores stale refresh ${staleResult} after navigation to another receipt`, async () => {
-      const fixture = await setup(receipt.id);
-      const page = fixture.componentInstance;
-      const endpoint = "/api/preparation/handoffs/";
-      http.expectOne(endpoint + receipt.id).flush(receipt);
-      await fixture.whenStable();
-      page.reloadReceipt();
-      const refresh = http.expectOne(endpoint + receipt.id);
-      params.next(convertToParamMap({ handoffId: "next" }));
-      const next = http.expectOne(endpoint + "next");
-      if (staleResult === "success") {
-        next.flush({ ...receipt, id: "next" });
-        await Promise.resolve();
-        refresh.flush(receipt);
-      } else {
-        refresh.flush({}, { status: 500, statusText: "Failed" });
-        await Promise.resolve();
-        expect(page.busy()).toBeTrue();
-        next.flush({ ...receipt, id: "next" });
-      }
-      await fixture.whenStable();
-      expect(page.receipt()?.id).toBe("next");
-      expect(page.error()).toBe("");
-      expect(page.busy()).toBeFalse();
-    });
-  }
   it("does not load source profiles or submit for viewers", async () => {
     const fixture = await setup(null, "viewer");
     await fixture.componentInstance.submit();
@@ -1268,168 +1167,7 @@ describe("HandoffPageComponent", () => {
     expect(fixture.nativeElement.querySelector('[role="alert"]').textContent).toContain(
       "access denied",
     );
-    expect(fixture.componentInstance.receipt()).toBeNull();
-  });
-  it("claims using the current revision and reloads the receipt", async () => {
-    const fixture = await setup("receipt-1");
-    http.expectOne("/api/preparation/handoffs/receipt-1").flush({
-      ...receipt,
-      can_claim: true,
-      task: { ...receipt.task, revision: 4, assignee_user_id: null },
-    });
-    await fixture.whenStable();
-    const pending = fixture.componentInstance.claimTask();
-    const claim = http.expectOne("/api/preparation-tasks/task-1/claim");
-    expect(claim.request.body.expected_revision).toBe(4);
-    claim.flush({});
-    await Promise.resolve();
-    http.expectOne("/api/preparation/handoffs/receipt-1").flush({
-      ...receipt,
-      task: { ...receipt.task, revision: 5, assignee_user_id: 2 },
-    });
-    await pending;
-    expect(fixture.componentInstance.receipt()?.task.assignee_user_id).toBe(2);
-  });
-  it("previews actual input storage before creating with the chosen capacity", async () => {
-    // Arrange
-    const fixture = await setup("receipt-1");
-    http
-      .expectOne("/api/preparation/handoffs/receipt-1")
-      .flush({ ...receipt, can_open_workspace: true });
-    await fixture.whenStable();
-    const page = fixture.componentInstance;
-    spyOn(TestBed.inject(Router), "navigate").and.resolveTo(true);
-    // Act
-    const preview = page.prepareWorkspace();
-    http.expectOne("/api/preparation/tasks/task-1/workspace-sizing").flush({
-      input_bytes: 16 * 1073741824,
-      recommended_gib: 24,
-      maximum_gib: 50,
-      existing_storage_size: null,
-      default_image: "registry.test/default:1",
-    });
-    await preview;
-    fixture.detectChanges();
-    const options = fixture.debugElement.query(By.directive(TaskWorkspaceOptionsComponent))
-      .componentInstance as TaskWorkspaceOptionsComponent;
-    // Assert
-    expect(options.draft().storage).toBe(24);
-    expect(options.draft().image).toBe("registry.test/default:1");
-    expect(options.draft().gpu).toBe(0);
-    http.expectNone("/api/preparation/tasks/task-1/workspace");
-    // Act
-    options.draft.set({
-      storage: 30,
-      image: "registry.test/converter:2",
-      gpu: 1,
-      cpu: 1.5,
-      memory: 4096,
-    });
-    options.confirm();
-    const request = http.expectOne("/api/preparation/tasks/task-1/workspace");
-    const body = request.request.body;
-    request.flush({ workspace: { id: 42 } });
-    await fixture.whenStable();
-    // Assert
-    expect(body).toEqual({
-      workspace: {
-        storage_size: "30Gi",
-        image: "registry.test/converter:2",
-        gpu_count: 1,
-        cpu: "1500m",
-        memory: "4096Mi",
-      },
-    });
-  });
-  it("blocks workspace creation when the estimate exceeds the admin maximum", async () => {
-    // Arrange
-    const fixture = await setup("receipt-1");
-    http
-      .expectOne("/api/preparation/handoffs/receipt-1")
-      .flush({ ...receipt, can_open_workspace: true });
-    await fixture.whenStable();
-    const page = fixture.componentInstance;
-    page.workspaceSizing.set({
-      input_bytes: 40 * 1073741824,
-      recommended_gib: 60,
-      maximum_gib: 50,
-      existing_storage_size: null,
-      default_image: "registry.test/default:1",
-    });
-    fixture.detectChanges();
-    const options = fixture.debugElement.query(By.directive(TaskWorkspaceOptionsComponent))
-      .componentInstance as TaskWorkspaceOptionsComponent;
-    // Act
-    options.confirm();
-    // Assert
-    expect(options.valid()).toBeFalse();
-    http.expectNone("/api/preparation/tasks/task-1/workspace");
-  });
-  it("shows saved workspace resources and reopens without sending overrides", async () => {
-    // Arrange
-    const fixture = await setup("receipt-1");
-    http
-      .expectOne("/api/preparation/handoffs/receipt-1")
-      .flush({ ...receipt, can_open_workspace: true });
-    await fixture.whenStable();
-    spyOn(TestBed.inject(Router), "navigate").and.resolveTo(true);
-    fixture.componentInstance.workspaceSizing.set({
-      input_bytes: 10,
-      recommended_gib: 6,
-      maximum_gib: 50,
-      existing_storage_size: "10Gi",
-      default_image: "registry.test/default:1",
-      existing_image: "registry.test/converter:2",
-      existing_gpu_count: 1,
-      existing_cpu: "1500m",
-      existing_memory: "4096Mi",
-    });
-    fixture.detectChanges();
-    const settings = fixture.debugElement.query(By.directive(TaskWorkspaceOptionsComponent))
-      .nativeElement as HTMLElement;
-
-    // Act
-    settings.querySelector("button")?.click();
-    const request = http.expectOne("/api/preparation/tasks/task-1/workspace");
-    request.flush({ workspace: { id: 42 } });
-    await fixture.whenStable();
-
-    // Assert
-    expect(settings.textContent).toContain("registry.test/converter:2");
-    expect(settings.textContent).toContain("GPUs: 1");
-    expect(settings.textContent).toContain("CPU: 1500m");
-    expect(settings.textContent).toContain("RAM: 4096Mi");
-    expect(settings.querySelector("input")).toBeNull();
-    expect(request.request.body).toEqual({});
-  });
-  it("opens the task workspace and navigates to its exact instance", async () => {
-    const fixture = await setup("receipt-1");
-    http
-      .expectOne("/api/preparation/handoffs/receipt-1")
-      .flush({ ...receipt, can_open_workspace: true });
-    await fixture.whenStable();
-    const navigate = spyOn(TestBed.inject(Router), "navigate").and.resolveTo(true);
-    const pending = fixture.componentInstance.openWorkspace();
-    http.expectOne("/api/preparation/tasks/task-1/workspace").flush({ workspace: { id: 42 } });
-    await pending;
-    expect(navigate).toHaveBeenCalledWith(["/workspaces"], { queryParams: { workspace: 42 } });
-  });
-  it("shows assignment revocation errors and permits retry", async () => {
-    const fixture = await setup("receipt-1");
-    http
-      .expectOne("/api/preparation/handoffs/receipt-1")
-      .flush({ ...receipt, can_open_workspace: true });
-    await fixture.whenStable();
-    const pending = fixture.componentInstance.openWorkspace();
-    http
-      .expectOne("/api/preparation/tasks/task-1/workspace")
-      .flush(
-        { detail: "Only the current eligible assignee may open this task workspace" },
-        { status: 403, statusText: "Forbidden" },
-      );
-    await pending;
-    expect(fixture.componentInstance.error()).toContain("current eligible assignee");
-    expect(fixture.componentInstance.busy()).toBeFalse();
+    expect(fixture.nativeElement.querySelector("form")).toBeNull();
   });
   it("submits a repository folder while keeping evaluation inputs as individual objects", async () => {
     // Arrange
@@ -1474,46 +1212,6 @@ describe("HandoffPageComponent", () => {
     expect(navigate).toHaveBeenCalledWith(["/preparation/handoffs", "receipt-1"]);
   });
 
-  it("renders repository files with their exact versions and inventory hash", async () => {
-    // Arrange
-    const fixture = await setup("receipt-1");
-    http.expectOne("/api/preparation/handoffs/receipt-1").flush({
-      ...receipt,
-      request: { ...receipt.request, source: { kind: "s3_repository" } },
-      source_snapshot: { inventory: "sha256:inventory" },
-      source: {
-        key: "repositories/iris",
-        files: [
-          {
-            key: "repositories/iris/iris/config.pbtxt",
-            version_id: "config-v1",
-            file: { path: "iris/config.pbtxt", digest: "sha256:config", size: 12 },
-          },
-          {
-            key: "repositories/iris/iris/1/model.onnx",
-            version_id: "model-v2",
-            file: { path: "iris/1/model.onnx", digest: "sha256:model", size: 42 },
-          },
-        ],
-      },
-    });
-
-    // Act
-    await fixture.whenStable();
-    fixture.detectChanges();
-
-    // Assert
-    const text = fixture.nativeElement.textContent;
-    for (const expected of [
-      "config-v1",
-      "model-v2",
-      "sha256:inventory",
-      "iris/1/model.onnx",
-      "/inputs/verified/source",
-    ]) {
-      expect(text).toContain(expected);
-    }
-  });
   it("shows queued capture progress and allows cancellation without holding the submission request", async () => {
     // Arrange
     const fixture = await setup();

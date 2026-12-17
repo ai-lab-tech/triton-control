@@ -35,7 +35,20 @@
           <span class="task-status" [attr.data-state]="item.task.state">{{
             label(item.task.state)
           }}</span>
-          <h1 class="page-title">{{ item.task.title }}</h1>
+          <h1 class="page-title">
+            {{ item.source.models.join(", ") || item.task.title }}
+            @if (item.source.model_version) {
+              · v{{ item.source.model_version }}
+            }
+          </h1>
+          @if (item.source.previous_handoff_id; as previous) {
+            <a class="destination-pill" [routerLink]="['/preparation/handoffs', previous]"
+              >Updates {{ item.source.previous_label || "previous version" }}</a
+            >
+          }
+          @if (item.source.breaking_api_change) {
+            <strong>Breaking API change</strong>
+          }
         </div>
         <div class="hero-meta">
           <span
@@ -45,7 +58,19 @@
           <span class="hero-meta-sep" aria-hidden="true">·</span>
           <span>Team: {{ item.team_name }}</span>
           <span class="hero-meta-sep" aria-hidden="true">·</span>
-          <span>Source: {{ sourceLabel(item.source.kind) }}</span>
+          @if (item.source.models.length && item.task.title !== item.source.models.join(", ")) {
+            <span>{{ item.task.title }}</span>
+          }
+          @if (item.source.instance_id) {
+            <a [routerLink]="['/instances', item.source.instance_id]"
+              >Instance · {{ item.source.location }}</a
+            >
+          } @else {
+            <span
+              >{{ item.source.mlflow_model || sourceLabel(item.source.kind) }} ·
+              {{ item.source.location }}</span
+            >
+          }
           @if (item.publish_destination) {
             <span class="hero-meta-sep" aria-hidden="true">·</span>
             <span class="destination-pill"
@@ -86,16 +111,38 @@
       }
     </header>
 
+    <ol class="milestones" aria-label="Task progress">
+      @for (step of milestones(item); track step.name) {
+        <li [class.done]="step.state === 'Complete' || step.state === 'Passed'">
+          <strong>{{ step.name }}</strong> · {{ step.state }}
+        </li>
+      }
+    </ol>
+    @if ((item.can_edit_tests || item.actions.add_test_data) && item.source.handoff_id) {
+      <dialog #testDialog class="test-drawer" aria-label="Test data" (close)="closeTests()">
+        <div class="dialog-heading">
+          <h2>Test data</h2>
+          <button mat-button (click)="testDialog.close()">Close</button>
+        </div>
+        @if (testsOpen()) {
+          <app-handoff-page
+            [evaluationId]="item.source.handoff_id"
+            (saved)="testDialog.close(); closeTests(); load()"
+          />
+        }
+      </dialog>
+    }
     <div class="task-grid">
       <div class="task-body card">
         @let progress = releaseProgress(item);
         <section class="detail-section release-status" aria-label="Release status">
           <div class="section-heading">
             <h2>Release status</h2>
-            <span>{{ progress.completed }} of {{ progress.steps.length }} complete</span>
           </div>
           <details>
-            <summary class="app-disclosure">Release steps</summary>
+            <summary class="app-disclosure">
+              Release steps · {{ progress.completed }} of {{ progress.steps.length }} complete
+            </summary>
             <ol class="release-steps" aria-label="Release progress">
               @for (step of progress.steps; track step.label) {
                 <li [class.done]="step.done" [attr.data-status]="step.status">
@@ -136,19 +183,9 @@
               item.source.handoff_id
             ) {
               <p>Engineering requested test data. Publishing is still possible without it.</p>
-              <a mat-button [routerLink]="['/preparation/handoffs', item.source.handoff_id]"
-                >View submission</a
-              >
             }
             @if (progress.waiting && item.actions.add_test_data) {
               <p>Add test data before publishing. Engineering can start now.</p>
-              <a
-                mat-button
-                [class.primary-action]="!item.actions.claim && !item.actions.open_workspace"
-                routerLink="/preparation/handoffs/new"
-                [queryParams]="{ previous: item.source.handoff_id, evaluation: 1 }"
-                >Add test data</a
-              >
             } @else if (progress.next) {
               <p>{{ progress.next }}</p>
             }
@@ -394,15 +431,15 @@
             <details class="request">
               <summary class="app-disclosure">Request information</summary>
               <form (ngSubmit)="action('request-information')">
-                <label>
-                  Missing inputs (comma-separated identifiers)
-                  <input
-                    name="missing"
-                    [(ngModel)]="missing"
-                    placeholder="For example, evaluation_dataset, baseline"
-                    required
-                  />
-                </label>
+                @for (option of inputOptions; track option[0]) {
+                  <label class="input-option"
+                    ><input
+                      type="checkbox"
+                      [checked]="missing.split(',').includes(option[0])"
+                      (change)="toggleInput(option[0], $any($event.target).checked)"
+                    />{{ option[1] }}</label
+                  >
+                }
                 <label>
                   Information needed
                   <textarea
@@ -431,11 +468,14 @@
           <div class="section-heading">
             <h2>Model source</h2>
             <div class="source-links">
-              @if (item.source.handoff_id) {
+              @if (
+                item.source.handoff_id && item.submitted_by_me && item.task.state !== "cancelled"
+              ) {
                 <a
-                  mat-stroked-button
-                  [routerLink]="['/preparation/handoffs', item.source.handoff_id]"
-                  >View submission</a
+                  mat-button
+                  routerLink="/preparation/handoffs/new"
+                  [queryParams]="{ previous: item.source.handoff_id }"
+                  >Submit new version</a
                 >
               }
               @if (item.source.instance_id) {
@@ -473,7 +513,7 @@
               <dd>{{ item.source.models.join(", ") }}</dd>
             }
           </dl>
-          @if (item.source.revision && item.source.kind !== "s3_repository") {
+          @if (item.source.revision && !item.source.handoff_id) {
             <details>
               <summary class="app-disclosure">Submission revision</summary>
               <code>{{ item.source.revision }}</code>
@@ -542,6 +582,35 @@
           </section>
         }
 
+        @if (item.source.handoff_id; as id) {
+          <details class="records" #inventory (toggle)="inventory.open && showAudit(id)">
+            <summary class="app-disclosure">Verified source files &amp; checksums</summary>
+            @if (audit(); as receipt) {
+              @if (hasUnversionedInputs(receipt)) {
+                <p>Some files have no S3 version ID.</p>
+              }
+              @if (receipt.source_snapshot?.inventory) {
+                <p>
+                  Repository inventory · <code>{{ receipt.source_snapshot?.inventory }}</code>
+                </p>
+              }
+              @for (input of verifiedInputs(receipt); track input.label) {
+                @if (input.value; as value) {
+                  <h3>{{ input.label }}</h3>
+                  <p>{{ value.key }} · {{ value.file.size | number }} bytes</p>
+                  <p>
+                    S3 version · <code>{{ value.version_id || "Unversioned" }}</code>
+                  </p>
+                  <p>
+                    SHA-256 · <code>{{ value.file.digest }}</code>
+                  </p>
+                }
+              }
+            } @else {
+              <p>{{ auditError() || "Loading verified files…" }}</p>
+            }
+          </details>
+        }
         <details class="records">
           <summary class="app-disclosure">Build history</summary>
           <p class="muted-note">
@@ -671,6 +740,11 @@
           }
         </dl>
         <div class="task-actions">
+          @if ((item.can_edit_tests || item.actions.add_test_data) && item.source.handoff_id) {
+            <button mat-stroked-button (click)="editTests()">
+              {{ item.handoff_inputs?.test_inputs_provided ? "Update" : "Add" }} test data
+            </button>
+          }
           @if (item.actions.claim) {
             <button
               mat-flat-button
@@ -693,7 +767,11 @@
               "
               color="primary"
             >
-              Open task workspace
+              {{
+                releaseProgress(item).next.includes("Choose Publish model")
+                  ? "Publish in workspace"
+                  : "Open task workspace"
+              }}
             </button>
             @if (!item.actions.open_workspace) {
               <p id="workspace-blocked-reason" class="blocked-hint" role="status">

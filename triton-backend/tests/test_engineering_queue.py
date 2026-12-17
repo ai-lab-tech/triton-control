@@ -73,7 +73,11 @@ class EngineeringQueueTests(PreparationFixture, unittest.TestCase):
         release = engineering_queue.overview(self.session, self.engineer, task.id).published_release
         assert release is not None
         self.assertEqual(release.release_link, "s3://artifacts/new")
-        self.assertIsNotNone(engineering_queue.queue(self.session, self.submitter)[0].last_published_at)
+        summary = engineering_queue.queue(self.session, self.submitter)[0]
+        self.assertIsNotNone(summary.last_published_at)
+        self.assertEqual(summary.current_release_link, release.release_link)
+        self.assertEqual(summary.stage, "Published")
+        self.assertTrue(summary.submitted_by_me)
 
     def test_submitter_visibility_does_not_grant_engineer_actions(self):
         task = self.create()

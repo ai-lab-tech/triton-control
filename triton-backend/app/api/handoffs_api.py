@@ -23,6 +23,7 @@ from app.schemas.handoffs import (
 from app.schemas.lineage import Identity
 from app.schemas.model_names import TritonModelName
 from app.schemas.operations import OperationResponse
+from app.schemas.s3 import S3ListResponse
 from app.services import handoff_capture, handoff_repositories, handoff_sources, handoffs
 
 router = APIRouter(prefix="/api/preparation", tags=["handoffs"])
@@ -43,6 +44,15 @@ def instance_predecessors(
     session: Session = Depends(get_session), claims: dict[str, Any] = Depends(get_claims),
 ) -> list[PreviousHandoff]:
     return handoffs.instance_predecessors(session, claims, instance_id, model, int(version))
+
+
+@router.get("/handoff-files")
+@translate_app_errors
+def browse_source(profile_id: int = Query(gt=0), prefix: str = Query(default="", max_length=1024),
+                  session: Session = Depends(get_session),
+                  claims: dict[str, Any] = Depends(get_claims)) -> S3ListResponse:
+    handoffs.submission_policy(session, claims)
+    return handoff_sources.browse(session, profile_id, prefix)
 
 
 @router.post("/handoff-source-check", response_model_exclude_none=True)

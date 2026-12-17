@@ -246,8 +246,9 @@ code {
     display: block;
   }
 }
-.submission-form .tests.collapsed {
-  padding: 8px 12px;
+.submission-form .tests .review-options {
+  clear: both;
+  width: 100%;
 }
 .test-note {
   font-size: 13px;
@@ -293,36 +294,11 @@ code {
 .rule-toggle {
   margin: 6px 0 14px;
 }
-.review-options {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
-  gap: 12px;
-  margin-bottom: 20px;
-  label {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    padding: 14px;
-    border: 1px solid #cbd5e1;
-    border-radius: 10px;
-    font-size: 13px;
-    line-height: 1.5;
-    color: #475569;
-    cursor: pointer;
-    &:has(:checked) {
-      border-color: #0f766e;
-      background: #f0fdfa;
-    }
-  }
-  strong {
-    display: block;
-    color: #243247;
-    margin-bottom: 4px;
-  }
-  input {
-    accent-color: #0f766e;
-    margin: 3px 0 0;
-  }
+.review-options label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.9rem;
 }
 .repository {
   color: #475569;
@@ -454,4 +430,68 @@ code {
 }
 .notice code {
   overflow-wrap: anywhere;
+}
+
+.source-choices,
+.review-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.75rem;
+  border: none;
+  margin: 0 0 1rem;
+  padding: 0;
+}
+.source-choices legend {
+  margin-bottom: 0.75rem;
+  font-weight: 600;
+}
+.source-choices label,
+.review-options label {
+  padding: 1rem;
+  border: 1px solid #d5dee6;
+  border-radius: 0.75rem;
+  background: white;
+  cursor: pointer;
+  accent-color: #00796b;
+}
+.source-choices label:has(:checked),
+.review-options label:has(:checked) {
+  background: #effbf9;
+  border-color: #008779;
+}
+.browser {
+  width: min(32rem, 90vw);
+  border: none;
+  border-radius: 1rem;
+  overflow-wrap: anywhere;
+}
+.browser::backdrop {
+  background: #15253866;
+}
+.browser button,
+.browser small {
+  display: block;
+  padding: 0.6rem;
+}
+.browser button:not([mat-flat-button]) {
+  border: none;
+  background: white;
+  color: #00695c;
+  cursor: pointer;
+}
+.browser button:hover {
+  background: #effbf9;
+}
+progress {
+  display: block;
+  width: 100%;
+  accent-color: #00796b;
+}
+
+.browser button .material-icons {
+  vertical-align: middle;
+  font-size: 1.2rem;
+}
+.folder-previous a {
+  color: inherit;
 }

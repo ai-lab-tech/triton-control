@@ -67,6 +67,7 @@ class HandoffRequest(Request):
     require_model_validation: StrictBool | None = Field(default=None, exclude_if=lambda value: value is None)
     schema_version: Literal[1] = 1
     origin: Origin
+    new_model: StrictBool = Field(default=False, exclude_if=lambda value: not value)
     breaking_api_change: StrictBool = Field(default=False, exclude_if=lambda value: not value)
     previous_handoff_id: UUID | None = None
     revision: str = Field(min_length=1, max_length=256)
@@ -81,6 +82,8 @@ class HandoffRequest(Request):
 
     @model_validator(mode="after")
     def lineage_origin(self) -> "HandoffRequest":
+        if self.new_model and (self.previous_handoff_id or self.lineage or self.breaking_api_change):
+            raise ValueError("A new model cannot update a previous submission")
         if (self.breaking_api_change and not self.previous_handoff_id
                 and not (self.lineage and self.lineage.previous_serving_model)):
             raise ValueError("Link the previous handoff for a breaking API change")

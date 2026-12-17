@@ -1,11 +1,14 @@
 """Compose authorized task summaries without provider calls or resource access grants."""
+import re
+from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 
 from sqlmodel import Session
 
 from app.core import installation_policy
-from app.db.entities import HandoffEntity
+from app.core.identity import require_user_entity
+from app.db.entities import CandidateImportEntity, HandoffEntity, PreparationTaskEventEntity
 from app.repositories import conversion_exports, handoffs, operations, publish_destinations, task_workspaces
 from app.repositories import engineering_queue as repository
 from app.repositories import preparation as tasks
@@ -22,7 +25,8 @@ from app.schemas.engineering_queue import (
 )
 from app.schemas.handoffs import MANUAL_REVIEW, missing_evaluation_inputs, passing_criterion
 from app.schemas.preparation import TaskDTO
-from app.services import preparation, task_workspace_access
+from app.services import handoff_repositories, preparation, task_workspace_access
+from app.services.access import effective_instance_names
 from app.services.handoffs import evaluation_signature
 from app.services.preparation_settings import effective, recorded
 
@@ -39,10 +43,25 @@ def _entries(session: Session, claims: dict[str, Any], rows: list[TaskDTO],
         row.task_id: UUID(value) for row in handoff_rows
         if (value := row.payload["request"].get("previous_handoff_id") or row.payload.get("inferred_handoff_id"))
     }
-    labels = repository.previous_labels(
+    prior_sources = repository.previous_sources(
         session, set(previous.values()), actor, [] if admin else list(tasks.eligible_members(session, actor_id=actor)),
         admin=admin,
-    ) if previous else {}
+    ) if previous else []
+    labels = {}
+    for prior_source in prior_sources:
+        inventory = prior_source.payload["source"].get("files", [])
+        detected = handoff_repositories.single_model(f["file"]["path"] for f in inventory)
+        labels[prior_source.id] = (f"{detected[0]}:{detected[1][-1]}" if detected
+                                   else prior_source.payload["request"]["title"])
+    origins = {}
+    for row in handoff_rows:
+        match = re.fullmatch(r"instance:([0-9]{1,9}):.+", row.payload["request"]["origin"]["record_id"])
+        if match:
+            origins[row.task_id] = int(match[1])
+    instances = repository.instance_names(session, set(origins.values()))
+    if instances and not admin:
+        allowed = effective_instance_names(session, require_user_entity(session, claims))
+        instances = {key: name for key, name in instances.items() if name in allowed}
     published = repository.publication_dates(session, [row.id for row in rows]) if rows else {}
     limits = effective(session) if handoff_rows else None
     result = []
@@ -72,6 +91,18 @@ def _entries(session: Session, claims: dict[str, Any], rows: list[TaskDTO],
                 mlflow_model=lineage.get("origin", {}).get("record_id"),
                 previous_mlflow_model=(lineage.get("previous_serving_model") or {}).get("model_uri"),
             )
+            captured = handoff.payload["source"]
+            source.location = f"s3://{captured['bucket']}/{captured['key']}"
+            if task.id in origins and origins[task.id] in instances:
+                source.instance_id = origins[task.id]
+                source.location = instances[origins[task.id]]
+            if source.kind == "s3_repository":
+                model = handoff_repositories.single_model(f["file"]["path"] for f in captured["files"])
+                if model:
+                    source.models = [model[0]]
+                    source.model_version = model[1][-1]
+                if task.id in origins:
+                    source.kind = "instance"
         member = actor in eligible.get(task.assigned_team_id, set()) and role in {"admin", "member"}
         assigned = member and task.assignee_user_id == actor
         mutable = task.state != "cancelled" and role in {"admin", "member"}
@@ -81,6 +112,8 @@ def _entries(session: Session, claims: dict[str, Any], rows: list[TaskDTO],
             task, assigned=assigned, has_snapshot=snapshot is not None, assignee_name=assignee,
         )
         result.append(QueueEntry(
+            submitted_by_me=task.submitter_user_id == actor, assigned_to_me=task.assignee_user_id == actor,
+            engineer=member or admin, can_edit_tests=bool(handoff and mutable and task.submitter_user_id == actor),
             task=task, source=source, team_name=team.name if team else str(task.assigned_team_id),
             submitter_name=users.get(task.submitter_user_id, str(task.submitter_user_id)),
             assignee_name=assignee,
@@ -104,7 +137,74 @@ def queue(session: Session, claims: dict[str, Any], limit: int = 50, offset: int
           view: str | None = None, search: str = "") -> list[QueueEntry]:
     installation_policy.require("development_jobs")
     rows = preparation.list_tasks(session, claims, limit, offset, view=view, search=search)
-    return _entries(session, claims, rows, handoffs.for_tasks(session, [row.id for row in rows]))
+    ids = [row.id for row in rows]
+    receipts = handoffs.for_tasks(session, ids)
+    entries = _entries(session, claims, rows, receipts)
+    if not entries or view == "handoffs":
+        return entries
+    latest, publications, spaces, destinations, checks = repository.queue_state(session, ids)
+    sources = {row.task_id: row for row in receipts}
+    limits = effective(session)
+    for entry in entries:
+        key = entry.task.id
+        receipt, candidate, published = sources.get(key), latest.get(key), publications.get(key)
+        required = (recorded(session, limits, receipt.payload).require_model_validation if receipt
+                    else limits.require_model_validation is not False)
+        current_inputs, current = _current(receipt, candidate, published, required, destinations.get(key))
+        if published and current:
+            entry.current_release_link = published.changes.get("release_link")
+        if receipt:
+            rule = receipt.payload["request"].get("acceptance_criteria")
+            entry.validation_method = ("Engineer review" if rule == MANUAL_REVIEW else
+                                       f"Automatic · {rule[:80]}" if rule else "")
+        run = checks.get(str(key)) if current_inputs else None
+        state = run.state if run else ""
+        result = (run.result or {}) if run else {}
+        valid = False
+        if state == "succeeded":
+            try:
+                valid = datetime.fromisoformat(result["envelope"]["validUntil"]) > datetime.now(timezone.utc)
+            except (KeyError, TypeError, ValueError):
+                pass
+        check = {"pending": "Checking", "running": "Checking", "failed": "Check failed",
+                 "cancelled": "Cancelled", "succeeded": "Passed" if valid else "Retest required"}.get(state)
+        if result.get("outcome") == "awaiting_review":
+            check, valid = "Awaiting review", False
+        entry.validation_status = check or ("Optional" if not required else "Needs test data" if entry.test_data_needed
+                                             else "Ready to run" if candidate else "Pending")
+        if entry.current_release_link and published:
+            entry.stage = "Published"
+            entry.validation_status = "Not tested" if published.changes.get("validation") == "not_tested" else "Passed"
+        elif entry.task.state == "awaiting_information":
+            entry.stage = "Waiting on data"
+        elif check in ("Checking", "Check failed", "Awaiting review"):
+            entry.stage = check
+        elif (valid or not required) and key in destinations and (candidate or key in spaces):
+            entry.stage = "Ready to publish"
+        elif valid:
+            entry.stage = "Validated"
+        elif candidate:
+            entry.stage = "Prepared"
+        elif key in spaces:
+            entry.stage = "In workspace"
+        elif entry.task.assignee_user_id:
+            entry.stage = "Assigned"
+    return entries
+
+
+def _current(handoff: HandoffEntity | None, latest: CandidateImportEntity | None,
+             publication: PreparationTaskEventEntity | None,
+             required: bool, destination: str | None) -> tuple[bool, bool]:
+    current_inputs = True
+    if latest and handoff:
+        captured = latest.result.get("source_receipt", {}).get("evaluation", {})
+        current_inputs = captured.get("signature") == evaluation_signature(handoff.payload)
+    current = not publication or (
+        (not latest or latest.created_at <= publication.created_at)
+        and (not required or current_inputs)
+        and (destination is None or publication.changes.get("destination") == destination)
+    )
+    return current_inputs, current
 
 
 def _handoff_inputs(payload: dict[str, Any]) -> HandoffInputs:
@@ -141,15 +241,7 @@ def overview(session: Session, claims: dict[str, Any], task_id: UUID) -> TaskOve
     policy = effective(session, task_id)
     required = policy.require_model_validation is not False
     latest = rows[-1] if rows else None
-    current_inputs = True
-    if latest and handoff:
-        captured = latest.result.get("source_receipt", {}).get("evaluation", {})
-        current_inputs = captured.get("signature") == evaluation_signature(handoff.payload)
-    current = not publication or (
-        (not latest or latest.created_at <= publication.created_at)
-        and (not required or current_inputs)
-        and (destination is None or publication.changes.get("destination") == destination)
-    )
+    current_inputs, current = _current(handoff, latest, publication, required, destination)
     run = (operations.latest_candidate_validation(session, task_id, latest.candidate_digest)
            if latest and current_inputs else None)
     envelope = ((run.result or {}).get("envelope") or {}) if run else {}

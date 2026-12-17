@@ -1,87 +1,60 @@
 <section class="handoff-page" [class.draft]="!detail()">
-  <div class="page-top-bar">
-    <nav class="page-breadcrumbs" aria-label="Breadcrumb">
-      @if (servingInstance; as instance) {
-        <a routerLink="/instances">Triton Instances</a>
-        <span class="breadcrumb-separator">/</span>
-        <a [routerLink]="['/instances', instance.id]">{{ instance.name }}</a>
-        <span class="breadcrumb-separator">/</span>
-        <span aria-current="page">Submit model</span>
-      } @else if (detail()) {
-        <a routerLink="/preparation">Engineering queue</a>
-        @if (receipt(); as item) {
+  @if (!embedded) {
+    <div class="page-top-bar">
+      <nav class="page-breadcrumbs" aria-label="Breadcrumb">
+        @if (servingInstance; as instance) {
+          <a routerLink="/instances">Triton Instances</a>
           <span class="breadcrumb-separator">/</span>
-          <a [routerLink]="['/preparation/tasks', item.task.id]">{{ item.request.title }}</a>
+          <a [routerLink]="['/instances', instance.id]">{{ instance.name }}</a>
+          <span class="breadcrumb-separator">/</span>
+          <span aria-current="page">Submit model</span>
+        } @else {
+          <a routerLink="/preparation">Engineering queue</a>
+          <span class="breadcrumb-separator">/</span>
+          <span aria-current="page">{{
+            detail()
+              ? "Opening task"
+              : editingEvaluation
+                ? "Update test data"
+                : originalId
+                  ? completingHandoff()
+                    ? "Add missing information"
+                    : "Submit new version"
+                  : "Submit model"
+          }}</span>
         }
-        <span class="breadcrumb-separator">/</span>
-        <span aria-current="page">Submission details</span>
-      } @else {
-        <a routerLink="/preparation">Engineering queue</a>
-        <span class="breadcrumb-separator">/</span>
-        <span aria-current="page">{{
-          editingEvaluation
-            ? "Update test data"
-            : originalId
-              ? completingHandoff()
-                ? "Add missing information"
-                : "Submit new version"
-              : "Submit model"
-        }}</span>
-      }
-    </nav>
-    @if (detail()) {
-      <div class="header-actions">
-        <button mat-stroked-button type="button" (click)="reloadReceipt()" [disabled]="busy()">
-          <span class="material-icons action-glyph" aria-hidden="true">refresh</span> Refresh
-        </button>
-        @if (canSubmit()) {
-          <details>
-            <summary class="app-disclosure">Submission actions</summary>
-            <div class="secondary-actions">
-              @if (receipt(); as item) {
-                @if (!waitingForTestData(item.task)) {
-                  <a
-                    mat-stroked-button
-                    routerLink="/preparation/handoffs/new"
-                    [queryParams]="{ previous: item.id }"
-                    >Submit new version</a
-                  >
-                }
-              }
-              <a mat-stroked-button routerLink="/preparation/handoffs/new">Submit model</a>
-            </div>
-          </details>
+      </nav>
+    </div>
+    <header class="page-heading">
+      <div>
+        <h1>
+          {{
+            detail()
+              ? "Opening task"
+              : editingEvaluation
+                ? "Update test data"
+                : originalId
+                  ? completingHandoff()
+                    ? "Add missing information"
+                    : "Submit new version"
+                  : "Submit model"
+          }}
+        </h1>
+        @if (editingEvaluation) {
+          @if (original(); as submission) {
+            <a class="inline-link" [routerLink]="['/preparation/handoffs', submission.id]">{{
+              submission.request.title
+            }}</a>
+          }
         }
       </div>
-    }
-  </div>
-
-  <header class="page-heading">
-    <div>
-      <h1>
-        {{
-          detail()
-            ? "Submission details"
-            : editingEvaluation
-              ? "Update test data"
-              : originalId
-                ? completingHandoff()
-                  ? "Add missing information"
-                  : "Submit new version"
-                : "Submit model"
-        }}
-      </h1>
-      @if (editingEvaluation) {
-        @if (original(); as submission) {
-          <a class="inline-link" [routerLink]="['/preparation/handoffs', submission.id]">{{
-            submission.request.title
-          }}</a>
-        }
-      }
-    </div>
-  </header>
+    </header>
+  }
   @if (error()) {
     <div class="notice error" role="alert">{{ error() }}</div>
+  }
+  @if (detail() && error()) {
+    <button mat-button (click)="reloadReceipt()">Retry</button>
   }
   @if (draftLoading()) {
     <p role="status">
@@ -175,6 +148,9 @@
     } @else {
       <section class="notice" aria-live="polite">
         <strong>Model capture: {{ operation.state }}</strong>
+        @if (operation.state !== "cancelled" && operation.state !== "succeeded") {
+          <progress aria-label="Verifying model files"></progress>
+        }
         <p>{{ operation.message || "Queued for source verification" }}</p>
         @if (operation.state === "cancelled") {
           <a mat-stroked-button routerLink="/preparation/handoffs/new" (click)="newSubmission()"
@@ -193,16 +169,71 @@
       </section>
     }
   }
+  @if (canSubmit() && !originalId && !capture() && !detail()) {
+    <fieldset class="source-choices" [disabled]="busy()">
+      <legend>Where is your model?</legend>
+      <label
+        ><input
+          type="radio"
+          name="sourceKind"
+          [checked]="!instanceMode && sourceKind === 's3_repository'"
+          (change)="chooseSource('s3_repository')"
+        />
+        Triton repository folder</label
+      >
+      <label
+        ><input
+          type="radio"
+          name="sourceKind"
+          [checked]="instanceMode"
+          (change)="chooseSource('instance')"
+        />
+        Triton instance</label
+      >
+      <label
+        ><input
+          type="radio"
+          name="sourceKind"
+          [checked]="!instanceMode && sourceKind === 's3'"
+          (change)="chooseSource('s3')"
+        />
+        Single file or archive</label
+      >
+    </fieldset>
+    @if (instanceMode) {
+      <mat-form-field appearance="outline"
+        ><mat-label>Instance</mat-label>
+        <mat-select
+          [value]="instanceId"
+          (openedChange)="$event && listInstances()"
+          (selectionChange)="pickInstance($event.value)"
+        >
+          @if (!choices().length && servingInstance) {
+            <mat-option [value]="instanceId">{{ servingInstance.name }}</mat-option>
+          }
+          @for (item of choices(); track item.id) {
+            <mat-option [value]="item.id">{{ item.name }}</mat-option>
+          }
+          @if (!choices().length && !servingInstance) {
+            <mat-option disabled>No instances available</mat-option>
+          }
+        </mat-select></mat-form-field
+      >
+    }
+  }
   @if (!canSubmit()) {
     <p class="notice">
       Submitting and inspecting submissions requires member or administrator access.
     </p>
-  } @else if (!detail() && !capture() && !draftLoading() && !draftLoadFailed()) {
+  } @else if (
+    (!instanceMode || !!servingInstance) &&
+    !detail() &&
+    !capture() &&
+    !draftLoading() &&
+    !draftLoadFailed()
+  ) {
     <div class="submission-layout">
       <form #form="ngForm" (ngSubmit)="submit()" class="submission-form">
-        @if (!editingEvaluation && !busy() && !instanceId && sourceKind !== "s3_repository") {
-          <app-handoff-picker />
-        }
         @if (editingEvaluation ? null : original(); as previous) {
           <p class="notice">
             Based on
@@ -239,17 +270,6 @@
                 </mat-form-field>
               }
               @if (!servingInstance) {
-                <mat-form-field appearance="outline">
-                  <mat-label>Source type</mat-label>
-                  <mat-select
-                    name="sourceKind"
-                    [(ngModel)]="sourceKind"
-                    (ngModelChange)="checkSource()"
-                  >
-                    <mat-option value="s3_repository">Triton repository folder</mat-option>
-                    <mat-option value="s3">Single file or archive</mat-option>
-                  </mat-select>
-                </mat-form-field>
                 <mat-form-field appearance="outline">
                   <mat-label>S3 profile</mat-label>
                   <mat-select
@@ -293,6 +313,15 @@
                       <span class="material-icons" aria-hidden="true">help_outline</span>
                     </button>
                   }
+                  <button
+                    type="button"
+                    matSuffix
+                    mat-button
+                    [disabled]="!profileId"
+                    (click)="picker.showModal(); browse()"
+                  >
+                    Browse S3
+                  </button>
                   <mat-hint>Relative to your S3 profile’s prefix.</mat-hint>
                 </mat-form-field>
               }
@@ -397,9 +426,57 @@
                 No source profiles available. Ask an administrator to configure an S3 profile.
               </p>
             }
+            <dialog #picker aria-label="Browse S3" class="browser">
+              <button type="button" mat-button (click)="picker.close()">Close</button>
+              <h3>
+                {{ selectedProfile?.bucket }}/{{ selectedProfile?.prefix
+                }}{{ prefix && selectedProfile?.prefix ? "/" : "" }}{{ prefix }}
+              </h3>
+              @if (prefix) {
+                <button
+                  mat-button
+                  type="button"
+                  (click)="browse(prefix.split('/').slice(0, -1).join('/'))"
+                >
+                  ↑ Parent folder
+                </button>
+              }
+              @if (loading()) {
+                <p>Loading…</p>
+              } @else if (pickerError()) {
+                <p role="alert">{{ pickerError() }}</p>
+              } @else {
+                @for (item of listing(); track item.type + item.name) {
+                  @let path = (prefix ? prefix + "/" : "") + item.name;
+                  @if (item.type === "folder") {
+                    <button type="button" (click)="browse(path)">
+                      <span aria-hidden="true" class="material-icons">folder</span>
+                      {{ item.name }} /
+                    </button>
+                  } @else if (sourceKind === "s3") {
+                    <button type="button" (click)="pickPath(path, picker)">{{ item.name }}</button>
+                  } @else {
+                    <small>{{ item.name }}</small>
+                  }
+                } @empty {
+                  <p>Empty folder</p>
+                }
+                @if (prefix && sourceKind === "s3_repository") {
+                  <button type="button" mat-flat-button (click)="pickPath(prefix, picker)">
+                    Use this folder
+                  </button>
+                }
+              }
+            </dialog>
             @if (detectedModel() && previousHandoffId) {
               <p class="folder-previous" role="status">
-                Previous version: {{ previousTitle }} <span aria-hidden="true">✓</span>
+                <a
+                  [routerLink]="['/preparation/handoffs', previousHandoffId]"
+                  target="_blank"
+                  rel="noopener"
+                  >Previous version: {{ previousTitle }}</a
+                >
+                <span aria-hidden="true">✓</span>
               </p>
             } @else if (
               (servingInstance && selectedVersion) ||
@@ -440,21 +517,48 @@
                 }
                 @if (!busy() && lookup() !== "loading") {
                   @if (lookup() === "choose" || lookup() === "failed") {
-                    <button type="button" mat-button (click)="linkPrevious()">
+                    <button type="button" mat-button (click)="overrideHistory()">
                       Start as a new model
                     </button>
                   }
-                  <app-handoff-picker
-                    [linkOnly]="true"
-                    [linked]="!!previousHandoffId"
-                    (selected)="linkPrevious($event.id, $event.title)"
-                  />
                 }
               </section>
             }
-            @if (versioningOptional || validationOptional || originalId || previousHandoffId) {
+            @if (
+              versioningOptional ||
+              validationOptional ||
+              originalId ||
+              previousHandoffId ||
+              sourcePath
+            ) {
               <details class="options">
                 <summary>More options</summary>
+                @if (!originalId && (sourcePath || previousHandoffId) && lookup() !== "loading") {
+                  <app-handoff-picker
+                    [linkOnly]="true"
+                    [linked]="!!previousHandoffId"
+                    (selected)="overrideHistory($event.id, $event.title)"
+                  />
+                  @if (previousHandoffId) {
+                    <button mat-button type="button" (click)="overrideHistory()">
+                      Treat as new model
+                    </button>
+                  }
+                  @if (newModel) {
+                    <span>New model</span
+                    ><button
+                      mat-button
+                      type="button"
+                      (click)="
+                        manualHistory = false;
+                        newModel = false;
+                        servingInstance ? findPrevious() : checkSource(0)
+                      "
+                    >
+                      Restore automatic link
+                    </button>
+                  }
+                }
                 @if (versioningOptional) {
                   <mat-checkbox
                     [checked]="requireS3Versioning()"
@@ -488,24 +592,36 @@
             }
           </fieldset>
         }
-        <fieldset [disabled]="busy()" class="form-card tests" [class.collapsed]="!includeTestData">
-          @if (originalId) {
-            <legend>Test data</legend>
-          } @else {
-            <button
-              type="button"
-              class="test-toggle"
-              mat-button
-              aria-controls="test-inputs"
-              [attr.aria-expanded]="showTestData()"
-              (click)="showTestData.set(!showTestData())"
+        <fieldset [disabled]="busy()" class="form-card tests">
+          <legend>How should engineering verify it?</legend>
+          <div class="review-options" role="radiogroup" aria-label="Verification">
+            @if (!originalId) {
+              <label
+                ><input
+                  name="reviewMethod"
+                  type="radio"
+                  [checked]="!includeTestData"
+                  (change)="showTestData.set(false)"
+                />Add test data later</label
+              >
+            }
+            <label
+              ><input
+                name="reviewMethod"
+                type="radio"
+                [checked]="includeTestData && !engineerReview"
+                (change)="showTestData.set(true); engineerReview = false"
+              />Check automatically</label
             >
-              <span class="material-icons" aria-hidden="true">{{
-                showTestData() ? "remove" : "add"
-              }}</span>
-              {{ showTestData() ? "Leave out test data" : "Add test data" }}
-            </button>
-          }
+            <label
+              ><input
+                name="reviewMethod"
+                type="radio"
+                [checked]="includeTestData && engineerReview"
+                (change)="showTestData.set(true); engineerReview = true"
+              />Engineer review</label
+            >
+          </div>
           @if (validationRequired() && !editingEvaluation) {
             <span class="test-note">Required before publishing. You can add it later.</span>
           }
@@ -531,27 +647,6 @@
                   {{ help.text }}
                 </p>
               </ng-template>
-              <h3 id="check-question">How should we check the results?</h3>
-              <div class="review-options" role="radiogroup" aria-labelledby="check-question">
-                <label>
-                  <input
-                    type="radio"
-                    name="reviewMethod"
-                    [value]="false"
-                    [(ngModel)]="engineerReview"
-                  />
-                  <strong>Check automatically</strong>
-                </label>
-                <label>
-                  <input
-                    type="radio"
-                    name="reviewMethod"
-                    [value]="true"
-                    [(ngModel)]="engineerReview"
-                  />
-                  <strong>Ask an engineer to check</strong>
-                </label>
-              </div>
               <p class="evaluation-file-note" role="status">
                 @if (engineerReview) {
                   Provide only the test inputs. Review notes are optional.
@@ -716,6 +811,9 @@
           </div>
         </fieldset>
         <footer class="submission-footer">
+          @if (!embedded) {
+            <a mat-button routerLink="/preparation">Cancel</a>
+          }
           <button
             mat-flat-button
             type="submit"
@@ -745,159 +843,5 @@
         </footer>
       </form>
     </div>
-  }
-  @if (receipt(); as item) {
-    <article class="panel">
-      <div class="receipt-heading">
-        <h2>{{ item.request.title }}</h2>
-        <span class="status" [attr.data-state]="item.task.state">{{
-          waitingForTestData(item.task) ? "Waiting for test data" : taskStateLabel(item.task.state)
-        }}</span>
-      </div>
-      <dl>
-        <dt>Submitted</dt>
-        <dd>{{ item.created_at | date: "medium" }}</dd>
-        @if (item.request.previous_handoff_id || item.inferred_handoff_id; as previous) {
-          @if (item.request.breaking_api_change) {
-            <dt>API compatibility</dt>
-            <dd>Breaking change · production approval required</dd>
-          }
-          <dt>Previous version</dt>
-          <dd>
-            <a class="inline-link" [routerLink]="['/preparation/handoffs', previous]"
-              >View previous version</a
-            >
-          </dd>
-        }
-        @if (item.requirements; as policy) {
-          <dt>Validation before publishing</dt>
-          <dd>{{ policy.require_model_validation ? "Required" : "Not required" }}</dd>
-        }
-      </dl>
-      @if (item.request.expected_behavior) {
-        <h3>Expected behavior</h3>
-        <p class="preserve">{{ item.request.expected_behavior }}</p>
-      }
-      @if (item.request.acceptance_criteria; as criteria) {
-        <h3>How to check results</h3>
-        <p class="preserve">
-          {{ criteria === "human-review == 1" ? "An engineer checks the answers" : criteria }}
-        </p>
-      }
-      @let missing = missingRequiredInputs(item);
-      @if (missing.length && item.task.state !== "cancelled") {
-        <div class="notice">
-          <strong>Missing information</strong>
-          @if (
-            missingTestInputs(item.task).length &&
-            (item.requirements?.require_model_validation || waitingForTestData(item.task))
-          ) {
-            <p>
-              {{
-                item.can_update_test_data
-                  ? "Add test data before publishing."
-                  : "The submitter must add test data before publishing."
-              }}
-            </p>
-          }
-          <ul>
-            @for (name of missing; track name) {
-              <li>{{ inputLabel(name) }}</li>
-            }
-          </ul>
-        </div>
-      }
-      <div class="actions">
-        <a mat-stroked-button [routerLink]="['/preparation/tasks', item.task.id]">Open task</a>
-        @if (canSubmit() && item.task.state !== "cancelled") {
-          @if (
-            item.can_update_test_data &&
-            (missingTestInputs(item.task).length || !waitingForTestData(item.task))
-          ) {
-            <a
-              mat-stroked-button
-              routerLink="/preparation/handoffs/new"
-              [queryParams]="{ previous: item.id, evaluation: 1 }"
-              >{{ missingTestInputs(item.task).length ? "Add test data" : "Update test data" }}</a
-            >
-          }
-          @if (item.can_claim) {
-            <button mat-stroked-button type="button" (click)="claimTask()" [disabled]="busy()">
-              Assign to me
-            </button>
-          }
-          @if (item.can_open_workspace && !workspaceSizing()) {
-            <button
-              mat-flat-button
-              type="button"
-              (click)="prepareWorkspace()"
-              [disabled]="busy()"
-              color="primary"
-            >
-              Open task workspace
-            </button>
-          }
-        }
-      </div>
-      @if (canSubmit() && item.can_open_workspace && workspaceSizing(); as sizing) {
-        <app-task-workspace-options
-          [sizing]="sizing"
-          [busy]="busy()"
-          (confirmOptions)="openWorkspace($event)"
-        />
-      }
-      @if (item.task.blocked_reasons.includes("no_eligible_engineers")) {
-        <p class="notice">
-          No eligible engineers are assigned to the installation group. An administrator must assign
-          engineering responsibility.
-        </p>
-      }
-      <details>
-        <summary class="app-disclosure">Source files</summary>
-        <dl>
-          @if (item.requirements; as policy) {
-            <dt>S3 input versioning</dt>
-            <dd>{{ policy.require_s3_versioning ? "Required" : "Not required" }}</dd>
-          }
-        </dl>
-        <h3>Verified source inputs</h3>
-        @if (hasUnversionedInputs(item)) {
-          <p class="notice">
-            This submission includes unversioned files. If a file changes or disappears, submit a
-            new submission so engineering can access it.
-          </p>
-        }
-        @if (item.request.source.kind === "s3_repository") {
-          <p>
-            The repository structure is restored under /inputs/verified/source in the task
-            workspace.
-          </p>
-          <p>
-            Repository inventory: <code>{{ item.source_snapshot?.inventory }}</code>
-          </p>
-        }
-        @for (input of verifiedInputs(item); track input.label) {
-          @if (input.value; as value) {
-            <section class="source">
-              <strong>{{ input.label }}</strong>
-              <dl>
-                <dt>Object</dt>
-                <dd>{{ value.key }}</dd>
-                <dt>Version</dt>
-                <dd>
-                  <code>{{ value.version_id ?? "Unversioned" }}</code>
-                </dd>
-                <dt>SHA-256</dt>
-                <dd>
-                  <code>{{ value.file.digest }}</code>
-                </dd>
-                <dt>Size</dt>
-                <dd>{{ value.file.size | number }} bytes</dd>
-              </dl>
-            </section>
-          }
-        }
-      </details>
-    </article>
   }
 </section>

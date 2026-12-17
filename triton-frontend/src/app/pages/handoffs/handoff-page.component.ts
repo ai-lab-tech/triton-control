@@ -1,8 +1,6 @@
-import { verifiedInputs, hasUnversionedInputs, taskStateLabel, inputLabel } from "./handoff-view";
-import { missingTestInputs, waitingForTestData } from "../preparation/preparation-api.service";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
-import { Component, DestroyRef, inject, signal } from "@angular/core";
+import { Component, Input, output, DestroyRef, inject, signal } from "@angular/core";
 import { DOCUMENT, DatePipe, DecimalPipe, NgTemplateOutlet } from "@angular/common";
 import { FormsModule } from "@angular/forms";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
@@ -29,10 +27,7 @@ import {
   ResolvedInput,
   SourceInput,
   SourceProfile,
-  TaskWorkspaceOptions,
-  WorkspaceSizing,
 } from "./handoffs-api.service";
-import { TaskWorkspaceOptionsComponent } from "./task-workspace-options.component";
 
 import { HandoffPickerComponent } from "./handoff-picker.component";
 import { HandoffSourceCheck } from "./handoff-source-check.service";
@@ -54,7 +49,6 @@ import { HandoffSourceCheck } from "./handoff-source-check.service";
     MatProgressSpinnerModule,
     MatInputModule,
     MatSelectModule,
-    TaskWorkspaceOptionsComponent,
     HandoffPickerComponent,
   ],
   templateUrl: "./handoff-page.component.html",
@@ -68,15 +62,16 @@ export class HandoffPageComponent {
   private readonly document = inject(DOCUMENT);
   readonly isAdmin = inject(AuthStore).isAdmin;
   readonly canSubmit = inject(AuthStore).canWriteInstances;
-  readonly waitingForTestData = waitingForTestData;
-  readonly missingTestInputs = missingTestInputs;
   readonly profiles = signal<SourceProfile[]>([]);
   versioningOptional = false;
   validationOptional = false;
   readonly validationRequired = signal(false);
   readonly showTestData = signal(false);
   get editingEvaluation() {
-    return !!this.originalId && this.route.snapshot.queryParamMap.get("evaluation") === "1";
+    return (
+      this.embedded ||
+      (!!this.originalId && this.route.snapshot.queryParamMap.get("evaluation") === "1")
+    );
   }
   engineerReview = false;
   get missingTests() {
@@ -89,10 +84,8 @@ export class HandoffPageComponent {
   readonly checkState = this.verification.checkState;
   readonly checkError = this.verification.checkError;
   readonly requireS3Versioning = this.verification.requireS3Versioning;
-  readonly receipt = signal<HandoffReceipt | null>(null);
   readonly busy = signal(false);
   readonly error = signal("");
-  readonly workspaceSizing = signal<WorkspaceSizing | null>(null);
   readonly detail = signal(false);
   readonly draftLoading = signal(false);
   readonly draftLoadFailed = signal(false);
@@ -161,6 +154,7 @@ export class HandoffPageComponent {
   }
 
   linkPrevious(id = "", title = "") {
+    this.manualHistory = this.newModel = false;
     ++this.lookupGeneration;
     this.previousHandoffId = id;
     this.previousTitle = title;
@@ -231,11 +225,86 @@ export class HandoffPageComponent {
     return percent !== null && (!Number.isFinite(percent) || percent > 100);
   }
 
+  embedded = false;
+  @Input() set evaluationId(id: string) {
+    this.embedded = true;
+    this.originalId = id;
+    void this.loadDraft();
+  }
+  readonly saved = output<void>();
+  instanceMode = false;
+  readonly choices = signal<{ id: string; name: string }[]>([]);
+  readonly listing = signal<{ type: string; name: string }[]>([]);
+  readonly loading = signal(false);
+  readonly pickerError = signal("");
+  prefix = "";
+  manualHistory = false;
+  newModel = false;
+  chooseSource(kind: "instance" | "s3" | "s3_repository") {
+    this.instanceMode = kind === "instance";
+    if (kind === "instance") {
+      void this.listInstances();
+      return;
+    }
+    this.sourceKind = kind;
+    this.sourcePath = "";
+    this.linkPrevious();
+    if (this.instanceId)
+      void this.router.navigate(["/preparation/handoffs/new"]).then(() => {
+        this.sourceKind = kind;
+        this.checkSource();
+      });
+    else this.checkSource();
+  }
+  async listInstances() {
+    try {
+      const items = await firstValueFrom(this.instances.listInstancesApiInstancesGet(100));
+      this.choices.set(
+        items.map((item: { id: number; name: string }) => ({
+          id: String(item.id),
+          name: item.name,
+        })),
+      );
+    } catch {
+      this.error.set("Could not list instances. Try again.");
+    }
+  }
+  pickInstance(instance: string) {
+    void this.router.navigate(["/preparation/handoffs/new"], { queryParams: { instance } });
+  }
+  async browse(prefix = "") {
+    if (!this.profileId || this.loading()) return;
+    this.pickerError.set("");
+    this.loading.set(true);
+    this.listing.set([]);
+    this.prefix = prefix;
+    try {
+      const result = await firstValueFrom(this.api.browse(this.profileId, prefix));
+      this.listing.set(result.entries);
+    } catch (e) {
+      this.pickerError.set(
+        mapApiErrorMessage(e, "Cannot browse this folder. Enter a path instead."),
+      );
+    } finally {
+      this.loading.set(false);
+    }
+  }
+  pickPath(path: string, dialog: HTMLDialogElement) {
+    this.sourcePath = path;
+    this.checkSource(0);
+    dialog.close();
+  }
+  overrideHistory(id = "", title = "") {
+    this.linkPrevious(id, title);
+    this.newModel = !id;
+    this.manualHistory = true;
+  }
   constructor() {
     inject(DestroyRef).onDestroy(() => {
       this.destroyed = true;
       clearTimeout(this.captureTimer);
     });
+    if (this.route.snapshot.paramMap?.has("taskId")) return;
     const captureId = this.route.snapshot.queryParamMap.get("capture");
     if (captureId && this.canSubmit()) void this.monitorCapture(captureId);
     const draftSource = this.route.queryParamMap.pipe(
@@ -251,6 +320,7 @@ export class HandoffPageComponent {
         if (previous !== this.originalId || instance !== this.instanceId) {
           this.originalId = previous;
           this.instanceId = instance;
+          this.instanceMode = !!instance;
           this.servingInstance = null;
           this.showTestData.set(false);
           this.readyVersions = [];
@@ -273,8 +343,7 @@ export class HandoffPageComponent {
         if (this.handoffId) this.busy.set(false);
         this.handoffId = id ?? "";
         this.detail.set(!!id);
-        this.receipt.set(null);
-        this.workspaceSizing.set(null);
+
         this.error.set("");
         if (id) void this.loadReceipt(id);
         else if (this.canSubmit()) void this.loadDraft();
@@ -429,79 +498,19 @@ export class HandoffPageComponent {
     }
     return input;
   }
-  readonly hasUnversionedInputs = hasUnversionedInputs;
   private async loadReceipt(id: string) {
     const generation = this.receiptGeneration;
-    this.workspaceSizing.set(null);
     this.busy.set(true);
     try {
       const receipt = await firstValueFrom(this.api.get(id));
-      if (generation === this.receiptGeneration) this.receipt.set(receipt);
+      if (!this.destroyed && generation === this.receiptGeneration)
+        await this.router.navigate(["/preparation/tasks", receipt.task.id], {
+          replaceUrl: true,
+          queryParamsHandling: "preserve",
+        });
     } catch (error) {
       if (generation === this.receiptGeneration)
         this.error.set(mapApiErrorMessage(error, "Could not load submission."));
-    } finally {
-      if (generation === this.receiptGeneration) this.busy.set(false);
-    }
-  }
-  async claimTask() {
-    const receipt = this.receipt();
-    if (
-      !this.canSubmit() ||
-      !receipt?.can_claim ||
-      receipt.task.revision === undefined ||
-      this.busy()
-    )
-      return;
-    const generation = this.receiptGeneration;
-    this.busy.set(true);
-    this.error.set("");
-    try {
-      await firstValueFrom(this.api.claim(receipt.task.id, receipt.task.revision));
-      if (generation === this.receiptGeneration) await this.loadReceipt(receipt.id);
-    } catch (error) {
-      if (generation === this.receiptGeneration)
-        this.error.set(mapApiErrorMessage(error, "Could not claim this task."));
-    } finally {
-      if (generation === this.receiptGeneration) this.busy.set(false);
-    }
-  }
-  async prepareWorkspace() {
-    const receipt = this.receipt();
-    if (!this.canSubmit() || !receipt?.can_open_workspace || this.busy()) return;
-    const generation = this.receiptGeneration;
-    this.busy.set(true);
-    this.error.set("");
-    try {
-      const sizing = await firstValueFrom(this.api.workspaceSizing(receipt.task.id));
-      if (generation === this.receiptGeneration) this.workspaceSizing.set(sizing);
-    } catch (error) {
-      if (generation !== this.receiptGeneration) return;
-      this.error.set(mapApiErrorMessage(error, "Could not calculate workspace storage."));
-    } finally {
-      if (generation === this.receiptGeneration) this.busy.set(false);
-    }
-  }
-  async openWorkspace(options?: TaskWorkspaceOptions) {
-    const receipt = this.receipt();
-    if (!this.canSubmit() || !receipt?.can_open_workspace || this.busy()) return;
-    const generation = this.receiptGeneration;
-    this.busy.set(true);
-    this.error.set("");
-    try {
-      const result = await firstValueFrom(this.api.openWorkspace(receipt.task.id, options));
-      if (generation !== this.receiptGeneration) return;
-      await this.router.navigate(["/workspaces"], {
-        queryParams: { workspace: result.workspace.id },
-      });
-    } catch (error) {
-      if (generation !== this.receiptGeneration) return;
-      this.error.set(
-        mapApiErrorMessage(
-          error,
-          "Could not open task workspace. Check your assignment and input access.",
-        ),
-      );
     } finally {
       if (generation === this.receiptGeneration) this.busy.set(false);
     }
@@ -581,7 +590,7 @@ export class HandoffPageComponent {
         this.folderModel = model;
         this.detectedModel.set(model + " · Version " + versions[versions.length - 1]);
         const prior = previous[0];
-        if ((prior?.id ?? "") !== this.previousHandoffId) {
+        if (!this.manualHistory && (prior?.id ?? "") !== this.previousHandoffId) {
           this.linkPrevious(prior?.id, prior?.version);
         }
       },
@@ -635,12 +644,13 @@ export class HandoffPageComponent {
       // Resolve folder history against the captured files on the server.
       previous_handoff_id:
         original?.id ??
-        (this.checkedFolder && !this.breakingApiChange
+        (this.checkedFolder && !this.manualHistory && !this.breakingApiChange
           ? null
           : this.previousHandoffId.trim() || null),
       ...(this.breakingApiChange && (original || this.previousHandoffId.trim())
         ? { breaking_api_change: true }
         : {}),
+      ...(this.newModel && !original ? { new_model: true } : {}),
       revision: this.revision,
       title: this.title.trim() || this.suggestedTitle,
       source,
@@ -683,7 +693,8 @@ export class HandoffPageComponent {
         const updated = await firstValueFrom(
           this.api.updateEvaluation(original.id, original.task.revision, draft),
         );
-        await this.router.navigate(["/preparation/handoffs", updated.id]);
+        if (this.embedded) this.saved.emit();
+        else await this.router.navigate(["/preparation/tasks", updated.task.id]);
         return;
       }
       const operation = await firstValueFrom(this.api.submit(draft, this.submissionId));
@@ -741,22 +752,9 @@ export class HandoffPageComponent {
     }
   }
 
-  readonly verifiedInputs = verifiedInputs;
-
-  missingRequiredInputs(item: HandoffReceipt) {
-    if (item.requirements?.require_model_validation !== false || waitingForTestData(item.task))
-      return item.task.missing_inputs;
-    const optional = missingTestInputs(item.task);
-    return item.task.missing_inputs.filter((name) => !optional.includes(name));
-  }
-
   reloadReceipt(): void {
     if (!this.handoffId || this.busy()) return;
     this.error.set("");
     void this.loadReceipt(this.handoffId);
   }
-
-  readonly taskStateLabel = taskStateLabel;
-
-  readonly inputLabel = inputLabel;
 }

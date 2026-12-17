@@ -64,6 +64,27 @@ class RepositoryTests(HandoffFixture, unittest.TestCase):
         self.enterContext(patch.object(repositories, "build_s3_client", return_value=self.client))
         self.enterContext(patch.object(handoff_sources, "build_s3_client", return_value=self.client))
 
+    def test_browse_scopes_keys_to_profile_and_filters_invalid_entries(self):
+        pages = self.client.get_paginator.return_value.paginate
+        pages.side_effect = None
+        pages.return_value = [{"CommonPrefixes": [{"Prefix": "allowed/repo/iris/"}]},
+                              {"Contents": [{"Key": key} for key in
+                                ("allowed/repo/model", "elsewhere", "allowed/repo/../secret")]}]
+        result = handoff_sources.browse(self.session, 1, "repo")
+        pages.assert_called_once_with(Bucket="models", Prefix="allowed/repo/", Delimiter="/")
+        self.assertEqual([(e.type, e.name) for e in result.entries], [("folder", "iris"), ("file", "model")])
+        with self.assertRaises(BadRequestError):
+            handoff_sources.browse(self.session, 1, "../other")
+
+    def test_new_model_skips_inference_and_requires_no_explicit_link(self):
+        first = handoffs.submit(self.session, self.submitter, self.repository_request())
+        self.contents["repo/iris/2/model.onnx"] = b"second"
+        second = handoffs.submit(self.session, self.submitter, self.repository_request(revision="v2", new_model=True))
+        self.assertIsNone(second.inferred_handoff_id)
+        self.assertNotEqual(first.api_target_id, second.api_target_id)
+        with self.assertRaises(ValidationError):
+            self.repository_request(new_model=True, previous_handoff_id=first.id)
+
     def test_folder_check_detects_versions_and_latest_visible_submission(self):
         request = self.repository_request()
         first = handoffs.submit(self.session, self.submitter, request)
@@ -113,6 +134,9 @@ class RepositoryTests(HandoffFixture, unittest.TestCase):
         self.assertIsNone(third.request.previous_handoff_id)
         entry = engineering_queue.overview(self.session, self.submitter, third.task.id)
         self.assertEqual(entry.source.previous_handoff_id, second.id)
+        self.assertEqual(entry.source.previous_label, "iris:2")
+        self.assertEqual(entry.source.model_version, "3")
+        self.assertTrue(entry.can_edit_tests)
         self.assertEqual(handoff_history(self.session, third.task.id).previous_handoff_id, second.id)
 
     def test_folder_history_through_capture_api_and_worker(self):

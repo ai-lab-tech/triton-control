@@ -20,6 +20,7 @@ from __future__ import annotations
 import os
 from datetime import datetime
 
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
 from app.db.entities import OidcConfigEntity
@@ -105,7 +106,15 @@ def get_or_create_settings_entity(session: Session) -> OidcConfigEntity:
         ca_certificate=defaults.ca_certificate,
         api_base_url=defaults.api_base_url,
     )
-    return oidc_config.save(session, row)
+    try:
+        return oidc_config.save(session, row)
+    except IntegrityError:
+        # Parallel first visits can both observe an empty configuration table.
+        session.rollback()
+        existing = oidc_config.get(session)
+        if existing is None:
+            raise
+        return existing
 
 
 def get_settings(session: Session) -> OidcSettingsDTO:

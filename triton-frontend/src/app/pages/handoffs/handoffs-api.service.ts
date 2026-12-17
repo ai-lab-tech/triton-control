@@ -70,6 +70,7 @@ export interface HandoffRequest extends Partial<Requirements> {
   schema_version: 1;
   origin: { installation_id: string; record_id: string };
   breaking_api_change?: boolean;
+  new_model?: boolean;
   previous_handoff_id?: string | null;
   revision: string;
   title: string;
@@ -189,6 +190,12 @@ export class HandoffsApiService {
     return this.http.post<{ task_id: string; workspace: CodeServerDTO }>(
       this.base + "/api/preparation/tasks/" + encodeURIComponent(taskId) + "/workspace",
       workspace ? { workspace } : {},
+    );
+  }
+  browse(profile_id: number, prefix: string) {
+    return this.http.get<{ entries: { name: string; type: "folder" | "file" }[] }>(
+      this.base + "/api/preparation/handoff-files",
+      { params: { profile_id, prefix } },
     );
   }
   profiles() {
