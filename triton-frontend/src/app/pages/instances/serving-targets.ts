@@ -22,6 +22,7 @@ export class ServingTargets {
 
   refresh() {
     if (!this.enabled() || this.loading()) return;
+    const before = this.items();
     this.loading.set(true);
     this.injector
       .get(ModelImportService)
@@ -32,6 +33,7 @@ export class ServingTargets {
       )
       .subscribe({
         next: (items) => {
+          if (before !== this.items()) return;
           this.items.set(items);
           this.loaded.set(true);
           this.error.set("");

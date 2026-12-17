@@ -5,11 +5,19 @@ import { MatAutocompleteModule } from "@angular/material/autocomplete";
 import { CopyValueComponent } from "../../shared/copy-value.component";
 import { MatCardModule } from "@angular/material/card";
 import { ActivatedRoute } from "@angular/router";
-import { TargetAdminComponent } from "./target-admin.component";
 import { RouterLink } from "@angular/router";
 import { HttpErrorResponse } from "@angular/common/http";
 import { NgTemplateOutlet } from "@angular/common";
-import { Component, inject, signal, OnInit, DestroyRef, NgZone } from "@angular/core";
+import {
+  Component,
+  inject,
+  signal,
+  OnInit,
+  DestroyRef,
+  NgZone,
+  ViewChild,
+  ElementRef,
+} from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { MatButtonModule } from "@angular/material/button";
 import { firstValueFrom } from "rxjs";
@@ -70,7 +78,6 @@ function values(entry: Entry) {
   imports: [
     CopyValueComponent,
     MatCardModule,
-    TargetAdminComponent,
     MatFormFieldModule,
     MatInputModule,
     MatSelectModule,
@@ -92,6 +99,12 @@ export class ModelsComponent implements OnInit {
   error = "";
   notice = "";
   importing = false;
+  @ViewChild("importHeading")
+  set importHeading(heading: ElementRef<HTMLElement> | undefined) {
+    if (!heading) return;
+    heading.nativeElement.focus({ preventScroll: true });
+    heading.nativeElement.scrollIntoView({ block: "start" });
+  }
   target = "";
   metadata = "";
   link = "";
@@ -109,7 +122,6 @@ export class ModelsComponent implements OnInit {
   groupFilter = this.params.get("target") ?? "";
   query = "";
   filter = "all";
-  managing = "";
   isLive(e: Entry) {
     return (
       this.catalog.live[e.target]?.digest === e.digest ||
@@ -117,36 +129,32 @@ export class ModelsComponent implements OnInit {
     );
   }
   get groupNames() {
-    return [
-      ...new Set<string>([
-        ...this.catalog.entries.map((e) => e.target),
-        ...this.deployments().map((t) => t.catalog),
-      ]),
-    ].sort();
+    return [...new Set<string>(this.catalog.entries.map((e) => e.target))].sort();
+  }
+  instancesFor(entry: Entry) {
+    return this.deployments().filter(
+      (t) =>
+        t.catalog === entry.target && (t.active === entry.digest || t.requested === entry.digest),
+    );
   }
   get groups() {
     const term = this.query.trim().toLowerCase();
     return this.groupNames
       .filter((name) => !this.groupFilter || this.groupFilter === name)
       .map((name) => {
-        const endpoints = this.deployments().filter((t) => t.catalog === name);
         const entries = this.catalog.entries.filter((e) => e.target === name);
         const governed = this.catalog.review_targets?.includes(name) || !!this.catalog.live[name];
         const active = entries.filter((e) => this.isLive(e));
         const firstLive = entries.findIndex((e) => this.isLive(e));
         const candidates = entries.slice(0, firstLive < 0 ? 1 : firstLive);
-        const liveEndpoints =
-          this.filter === "live" ? endpoints.filter((t) => t.active) : endpoints;
-        const matchesGroup = [name, ...endpoints.map((t) => t.name)]
-          .join(" ")
-          .toLowerCase()
-          .includes(term);
+        const matchesGroup = name.toLowerCase().includes(term);
         const matches = (e: Entry) =>
           matchesGroup ||
           [
             e.release.metadata.name,
             e.release.metadata.release,
             e.digest,
+            ...this.instancesFor(e).map((t) => t.name),
             ...e.release.spec.models.map((m: { name: string }) => m.name),
           ]
             .join(" ")
@@ -165,28 +173,19 @@ export class ModelsComponent implements OnInit {
             : [];
         return {
           name,
-          endpoints: liveEndpoints,
           primary,
           history,
           governed,
           pending,
-          showEndpoint:
-            matchesGroup &&
-            endpoints.some((t) => this.filter === "all" || (this.filter === "live" && t.active)),
         };
       })
-      .filter((g) => g.showEndpoint || g.primary.length || g.history.length);
+      .filter((g) => g.primary.length || g.history.length);
   }
   linkLabel(url: string) {
     return (url.split("?")[0].split("/").pop() || url)
       .replace(/^release-/, "")
       .replace(/\.json$/, "")
       .replace(/\.(r-?[^.]+)$/, " · $1");
-  }
-  managed(name: string, target: TargetStatus | null) {
-    this.managing = "";
-    if (target) this.updateTarget(target);
-    else this.deployments.update((items) => items.filter((t) => t.name !== name));
   }
   requiresReview(entry: Entry) {
     return (
@@ -198,6 +197,8 @@ export class ModelsComponent implements OnInit {
     return options.length === 1 ? actionFor(options[0], entry.digest) : "Start serving";
   }
   updateTarget(target: TargetStatus) {
+    this.notice =
+      (target.phase === "Idle" ? "Endpoint created · " : "Deployment requested for ") + target.name;
     this.deployments.update((items) =>
       items.some((t) => t.name === target.name)
         ? items.map((t) => (t.name === target.name ? target : t))
@@ -222,19 +223,6 @@ export class ModelsComponent implements OnInit {
     } finally {
       this.polling = false;
     }
-  }
-  servingEntry(target: TargetStatus) {
-    return this.catalog.entries.find(
-      (e) => e.target === target.catalog && e.digest === target.active,
-    );
-  }
-  activeModel(target: TargetStatus) {
-    const entry = this.servingEntry(target);
-    return (
-      entry?.release.spec.models
-        .map((m: { name: string; versions: string[] }) => m.name + " v" + m.versions.join(", "))
-        .join(", ") || target.active
-    );
   }
   review?: Review;
   acknowledge = false;

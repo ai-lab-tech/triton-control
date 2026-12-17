@@ -8,7 +8,8 @@ import { HttpTestingController, provideHttpClientTesting } from "@angular/common
 import { TestBed } from "@angular/core/testing";
 import { ActivatedRoute, convertToParamMap, provideRouter } from "@angular/router";
 
-import { ModelImportService, TargetStatus } from "../../api/generated";
+import { AuthStore } from "../../shared/auth/auth.store";
+import { ModelImportService, TargetStatus, UsersService } from "../../api/generated";
 import { InstallationService } from "../../shared/installation/installation.service";
 import { InstanceDetailPageComponent } from "./detail/instance-detail-page.component";
 
@@ -47,6 +48,7 @@ describe("Serving target details", () => {
         provideMockActions(() => EMPTY),
         provideHttpClientTesting(),
         provideRouter([]),
+        { provide: UsersService, useValue: { listUsersApiAuthUsersGet: () => of([]) } },
         {
           provide: ActivatedRoute,
           useValue: {
@@ -118,6 +120,39 @@ describe("Serving target details", () => {
     expect(page.textContent).toContain("Release models · iris-release");
     expect(page.textContent).not.toContain("Revision 0");
     http.verify();
+  });
+
+  it("keeps endpoint controls admin-only and shows active inference URLs", async () => {
+    const t = {
+      ...governed,
+      governed: false,
+      revision: 1,
+      applied: 1,
+      endpoint: "http://iris.svc:8000",
+      catalog: "production",
+      active: "new",
+      token: "current",
+      users: [],
+    };
+    list.and.returnValue(of([t]));
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    const page: HTMLElement = fixture.nativeElement;
+    fixture.detectChanges();
+    TestBed.inject(HttpTestingController)
+      .expectOne(base + "1/pods")
+      .flush({ managed: true, pods: [] });
+    await Promise.resolve();
+    fixture.detectChanges();
+    expect(page.textContent).toContain("http://iris.svc:8000/v2/models/iris/versions/2/infer");
+    expect(page.textContent).not.toContain("Manage endpoint");
+    TestBed.inject(AuthStore).setAuthenticatedUser({ name: "Admin", role: "admin" });
+    fixture.detectChanges();
+    Array.from(page.querySelectorAll("button"))
+      .find((b) => b.textContent?.includes("Manage endpoint"))!
+      .click();
+    fixture.detectChanges();
+    expect(page.querySelector("app-target-admin")?.textContent).toContain("Stop serving");
+    expect(page.querySelector("app-target-admin")?.textContent).toContain("Apply replicas");
   });
 
   it("isolates failed candidate logs from the active deployment and displays resource samples", async () => {

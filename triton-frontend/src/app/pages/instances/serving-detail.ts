@@ -1,14 +1,25 @@
 import { Injectable, computed, effect, inject, signal, untracked } from "@angular/core";
 import { rxResource, takeUntilDestroyed, toSignal } from "@angular/core/rxjs-interop";
-import { ActivatedRoute } from "@angular/router";
+import { ActivatedRoute, Router } from "@angular/router";
 import { interval, map } from "rxjs";
-import { CatalogEntry, ModelImportService } from "../../api/generated";
+import { CatalogEntry, ModelImportService, TargetStatus } from "../../api/generated";
 import { ServingTargets } from "./serving-targets";
 
 @Injectable()
 export class ServingDetail {
   private readonly api = inject(ModelImportService);
   readonly serving = inject(ServingTargets);
+  private readonly router = inject(Router);
+  readonly managing = signal("");
+  managed(name: string, result: TargetStatus | null) {
+    this.managing.set("");
+    this.serving.items.update((items) =>
+      result
+        ? items.map((t) => (t.name === name ? result : t))
+        : items.filter((t) => t.name !== name),
+    );
+    if (!result && this.params()?.get("name") === name) void this.router.navigate(["/instances"]);
+  }
   private readonly params = toSignal(inject(ActivatedRoute).paramMap);
   readonly target = computed(() =>
     this.serving.items().find((t) => t.name === this.params()?.get("name")),
@@ -42,14 +53,12 @@ export class ServingDetail {
     );
   });
   readonly isActive = computed(() => this.revision() === this.target()?.applied);
-  // Only the active deployment has a summary on the target. Resolve failed
-  // and pending revisions by their exact catalog and release digest.
+  // Match model versions to the selected revision, including a failed rollout.
   private readonly requested = computed(
     () => {
       const t = this.target();
-      return t && !this.isActive() && t.requested
-        ? { catalog: t.catalog, digest: t.requested }
-        : undefined;
+      const digest = this.isActive() ? t?.endpoint && t.active : t?.requested;
+      return digest ? { catalog: t?.catalog, digest } : undefined;
     },
     { equal: (a, b) => a?.catalog === b?.catalog && a?.digest === b?.digest },
   );
@@ -67,6 +76,9 @@ export class ServingDetail {
           ),
         ),
   });
+  readonly inferenceModels = computed<{ name: string; versions: string[] }[]>(() =>
+    this.isActive() && !this.release.error() ? (this.release.value()?.models ?? []) : [],
+  );
   readonly models = computed<string[]>(() => {
     if (this.isActive()) return this.target()?.models ?? [];
     if (this.release.error()) return [];

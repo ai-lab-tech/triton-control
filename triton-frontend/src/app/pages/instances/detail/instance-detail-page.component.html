@@ -76,6 +76,14 @@
           >
             <mat-icon>refresh</mat-icon>Refresh health
           </button>
+          @if (target.rotations?.length) {
+            <span class="chip" data-tone="warn">Profile rotation pending</span>
+          }
+          @if (canManageEndpoint() && production.managing() !== target.name) {
+            <button mat-stroked-button (click)="production.managing.set(target.name)">
+              Manage endpoint
+            </button>
+          }
           <a
             mat-flat-button
             color="primary"
@@ -135,6 +143,13 @@
         }
       </div>
     </header>
+    @if (target && production && canManageEndpoint() && production.managing() === target.name) {
+      <app-target-admin
+        [target]="target"
+        (done)="production.managed(target.name, $event)"
+        (cancelled)="production.managing.set('')"
+      />
+    }
     @if (legacyCapture && instance(); as instance) {
       <app-experiment-preparation [instance]="instance" [unavailable]="!!loadError()" />
     }
@@ -459,6 +474,27 @@
                       <mat-icon>content_copy</mat-icon>
                     </button>
                   </div>
+                  @if (target.release_id) {
+                    <p class="panel-hint">Active release · {{ target.release_id }}</p>
+                  }
+                  @for (model of production.inferenceModels(); track model.name) {
+                    @for (version of model.versions; track version) {
+                      <div>
+                        POST
+                        <app-copy-value
+                          [value]="
+                            target.endpoint +
+                            '/v2/models/' +
+                            model.name +
+                            '/versions/' +
+                            version +
+                            '/infer'
+                          "
+                          label="inference URL"
+                        />
+                      </div>
+                    }
+                  }
                   @if (overviewCopy(); as feedback) {
                     <p role="status">{{ feedback.message }}</p>
                   }

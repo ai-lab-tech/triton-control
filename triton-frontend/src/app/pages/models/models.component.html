@@ -1,16 +1,21 @@
-<header>
-  <div>
-    <h1 class="page-title">Models</h1>
-    <p class="page-subtitle">Verified releases and serving endpoints</p>
-  </div>
+<header class="models-header">
+  <h1 class="page-title">Models</h1>
   @if (!importing && !imageDraft && (catalog.role === "admin" || catalog.role === "member")) {
-    <button mat-flat-button (click)="importing = true; notice = ''">Import model</button>
+    <button
+      mat-flat-button
+      type="button"
+      class="import-model"
+      (click)="importing = true; notice = ''"
+    >
+      <span class="material-icons" aria-hidden="true">add</span>
+      Import model
+    </button>
   }
 </header>
 @if (importing) {
   <mat-card class="panel"
     ><fieldset [disabled]="busy()">
-      <h2>Import model</h2>
+      <h2 #importHeading tabindex="-1">Import model</h2>
       <p>
         Paste a release link. We’ll check the metadata, model files and image using your saved
         profiles.
@@ -208,73 +213,6 @@
         <span class="chip" data-state="review">Independent approval</span>
       }
     </h2>
-    @for (t of group.endpoints; track t.name) {
-      <mat-card class="panel endpoint" aria-live="polite">
-        <h3>
-          Serving endpoint · <a [routerLink]="['/instances/serving', t.name]">{{ t.name }}</a>
-          <span class="chip" [attr.data-state]="t.phase">{{ t.phase }}</span>
-        </h3>
-        <p>
-          {{ t.ready }} / {{ t.replicas }} replicas serving
-          @if (t.active && !t.governed) {
-            · {{ activeModel(t) }} · revision {{ t.applied }}
-          }
-        </p>
-        @if (t.revision !== t.applied && !["Failed", "Stopping", "Stopped"].includes(t.phase)) {
-          <p>{{ t.preparing }} / {{ t.replicas }} new replicas ready</p>
-        }
-        @if (t.governed && t.models?.length) {
-          <p>{{ t.models.join(", ") }} · {{ t.release_id }}</p>
-        }
-        @if (t.memory_floor) {
-          <p>Minimum RAM per replica · {{ t.memory_floor }}</p>
-        }
-        @if (t.limits) {
-          <p>{{ t.memory_floor ? "Published limits" : "Limits per replica" }} · {{ t.limits }}</p>
-        }
-        @if (t.detail) {
-          <p [class.problem]="t.phase === 'Failed' || t.phase === 'Degraded'">{{ t.detail }}</p>
-        }
-        @if (t.endpoint) {
-          <p>
-            In-cluster inference endpoint · <app-copy-value [value]="t.endpoint" label="endpoint" />
-          </p>
-          @if (servingEntry(t); as live) {
-            <p>Active release · {{ live.release.metadata.release }}</p>
-            @for (model of live.release.spec.models; track model.name) {
-              @for (version of model.versions; track version) {
-                <p>
-                  POST
-                  <app-copy-value
-                    [value]="
-                      t.endpoint + '/v2/models/' + model.name + '/versions/' + version + '/infer'
-                    "
-                    label="inference URL"
-                  />
-                </p>
-              }
-            }
-          }
-        }
-        <div class="row">
-          <a mat-stroked-button [routerLink]="['/instances/serving', t.name]">Pods &amp; logs</a>
-          @if (t.rotations?.length) {
-            <span class="chip" data-state="review">Profile rotation pending</span>
-          }
-          @if (t.token && catalog.role === "admin") {
-            @if (managing === t.name) {
-              <app-target-admin
-                [target]="t"
-                (done)="managed(t.name, $event)"
-                (cancelled)="managing = ''"
-              />
-            } @else {
-              <button mat-stroked-button (click)="managing = t.name">Manage endpoint</button>
-            }
-          }
-        </div></mat-card
-      >
-    }
     @for (item of group.primary; track item.digest) {
       <ng-container
         [ngTemplateOutlet]="releaseCard"
@@ -314,8 +252,16 @@
       @if (entry.imported_by) {
         <p>Imported by {{ entry.imported_by }}</p>
       }
-      @if (entry.release.spec.repositoryAccess === "direct-s3") {
-        <p>Release · {{ entry.release.metadata.release }}</p>
+      @if (instancesFor(entry); as instances) {
+        @if (instances.length) {
+          <div class="row">
+            @for (t of instances; track t.name) {
+              <a mat-stroked-button [routerLink]="['/instances/serving', t.name]"
+                >View details · {{ t.name }}</a
+              >
+            }
+          </div>
+        }
       }
       @if (isLive(entry) && !catalog.live[entry.target]) {
         <span class="chip">Live</span>
@@ -465,7 +411,7 @@
       }
     </dd>
     @if (entry.release.spec.resourcesPerReplica; as r) {
-      <dt>Per replica</dt>
+      <dt>Published per replica</dt>
       <dd>
         {{ r.gpuCount }} GPU · CPU {{ r.requests.cpu }} to {{ r.limits.cpu }} · Memory
         {{ r.requests.memory }} to {{ r.limits.memory }}

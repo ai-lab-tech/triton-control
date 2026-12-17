@@ -1,3 +1,5 @@
+import { TargetAdminComponent } from "../../models/target-admin.component";
+import { CopyValueComponent } from "../../../shared/copy-value.component";
 import { ServingDetail } from "../serving-detail";
 import { ServingTargets } from "../serving-targets";
 import { ExperimentPreparationComponent } from "../../preparation/experiment-preparation.component";
@@ -66,6 +68,8 @@ import { isSelfDeployedStarting } from "../../../state/instances.utils";
   standalone: true,
   providers: [ServingTargets, ServingDetail],
   imports: [
+    TargetAdminComponent,
+    CopyValueComponent,
     ExperimentPreparationComponent,
     DeploymentOperationComponent,
     S3ProfileLabelComponent,
@@ -460,6 +464,10 @@ export class InstanceDetailPageComponent implements OnInit {
     return !!instance && isSelfDeployedStarting(instance);
   });
 
+  readonly canManageEndpoint = computed(() => {
+    const target = this.production?.target();
+    return !!target?.token && !target.governed && this.auth.isAdmin() && !this.loadError();
+  });
   readonly header = computed(() => {
     const t = this.production?.target();
     if (t)

@@ -37,6 +37,7 @@ nav:
     - Local Credential Bindings: local-bindings.md
     - Model Config Validation: model-config-validation.md
   - Operations:
+    - Production Import Reference: production-import-reference.md
     - Configuration: configuration.md
     - Deployment: deployment.md
     - Multi-use-case development with Argo CD: dev-multi-use-case.md

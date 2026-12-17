@@ -60,6 +60,18 @@ describe("Production model imports", () => {
     fixture.detectChanges();
     return { fixture, service, directory, page: fixture.componentInstance };
   }
+  for (const role of ["member", "admin"]) {
+    it("opens the import form from the Models heading for " + role, async () => {
+      const { fixture } = await setup(role);
+      const host: HTMLElement = fixture.nativeElement;
+      const button = host.querySelector<HTMLButtonElement>(".models-header button");
+      expect(button?.textContent).toContain("Import model");
+      button!.click();
+      fixture.detectChanges();
+      expect(host.querySelector(".models-header button")).toBeNull();
+      expect(host.querySelector("fieldset h2")?.textContent).toContain("Import model");
+    });
+  }
   it("normalizes pasted Git links and waits for target selection", async () => {
     const { page, service } = await setup("admin");
     page.catalog.review_targets = ["iris"];
