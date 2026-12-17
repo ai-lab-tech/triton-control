@@ -143,6 +143,10 @@ spec:
               value: production
             - name: TRITON_SERVING_NAMESPACE
               value: {{ $ns | quote }}
+            {{- with .Values.communityServing.memoryFloors }}
+            - name: TRITON_SERVING_MEMORY_FLOORS
+              value: {{ . | toJson | quote }}
+            {{- end }}
             - name: TRITON_ENTERPRISE_TARGETS
               value: {{ join "," $cfg.enterpriseTargets | quote }}
             - name: NVIDIA_RUNTIME_CLASS_NAME

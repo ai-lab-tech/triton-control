@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from pydantic import TypeAdapter
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
@@ -15,11 +16,19 @@ from app.exceptions import ConflictError, ForbiddenError, NotFoundError
 from app.repositories import community_serving as store
 from app.repositories.release_sources import lock_registry
 from app.schemas.community_serving import CreateTarget, ManageTarget, ServeRelease, TargetStatus
+from app.schemas.serving_metadata import Memory
 from app.services.import_bindings import Claims, actor, catalog, policy_for
 
 
 def namespace() -> str:
     return os.getenv("TRITON_SERVING_NAMESPACE", "")
+
+
+def memory_floor(target: ServingTargetEntity) -> str | None:
+    raw = os.getenv("TRITON_SERVING_MEMORY_FLOORS")
+    if not raw or not owned(target):
+        return None
+    return TypeAdapter(dict[str, Memory]).validate_json(raw).get(target.name)
 
 
 def review_targets() -> set[str] | None:
@@ -102,6 +111,7 @@ def status(db: Session, target: ServingTargetEntity, role: str) -> TargetStatus:
     admin = management(db, target) if role == "admin" and owned(target) else {}
     return TargetStatus(
         **admin,
+        memory_floor=memory_floor(target),
         **summary(db, target.catalog, current.digest if current else None),
         created_at=first.created_at if first else None,
         name=target.name,

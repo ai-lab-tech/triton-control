@@ -482,9 +482,19 @@
                     production.models().join(", ") || production.message()
                   }}</span>
                 </div>
+                @if (target.memory_floor) {
+                  <div class="kv">
+                    <span class="kv-label">Minimum RAM per replica</span>
+                    <span class="kv-value"
+                      >{{ target.memory_floor }} · Request and limit for new pods</span
+                    >
+                  </div>
+                }
                 @if (production.limits(); as limits) {
                   <div class="kv">
-                    <span class="kv-label">Limits per replica</span
+                    <span class="kv-label">{{
+                      target.memory_floor ? "Published limits" : "Limits per replica"
+                    }}</span
                     ><span class="kv-value">{{ limits }}</span>
                   </div>
                 }

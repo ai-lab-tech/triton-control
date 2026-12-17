@@ -15,6 +15,7 @@ from app.db.entities import ServingTargetEntity
 from app.exceptions import ConflictError
 from app.repositories import community_serving as store
 from app.schemas.materialization import StorageBinding
+from app.schemas.serving_metadata import memory_value
 from app.services import model_import
 from app.services.candidates.artifacts import CaptureLimits
 from app.services.gate_evidence import POLICY_FILE
@@ -23,7 +24,7 @@ from app.services.local_bindings import ResolvedCredential
 from app.services.materialization.kubernetes import direct_s3_pod
 from app.services.publication.errors import PublicationError
 from app.services.release_reader.published import read_published
-from app.services.serving.admission import check_scope, pinned
+from app.services.serving.admission import check_scope, memory_floor, pinned
 
 
 @dataclass
@@ -52,6 +53,16 @@ def credentials(name: str, storage: ResolvedCredential, pull: ResolvedCredential
             }
         )
     return secrets
+
+
+def apply_memory_floor(pod: dict[str, Any], target: ServingTargetEntity) -> None:
+    floor = memory_floor(target)
+    if floor:
+        server = next(c for c in pod["spec"]["containers"] if c["name"] == "triton")
+        for key in ("requests", "limits"):
+            quantities = server["resources"][key]
+            if memory_value(quantities["memory"]) < memory_value(floor):
+                quantities["memory"] = floor
 
 
 def prepare(db: Session, target: ServingTargetEntity, digest: str, name: str) -> Workload:
@@ -94,6 +105,7 @@ def prepare(db: Session, target: ServingTargetEntity, digest: str, name: str) ->
     )
     # Community follows the published Dev validation decision. Never infer approval for governed releases.
     pod = direct_s3_pod(release, publication.plan, binding, name, target.namespace, CaptureLimits(), None)
+    apply_memory_floor(pod, target)
     # The worker can list pods but cannot read pods/log. Capture the last
     # failed run in Kubernetes status before the candidate is retired.
     for container in pod["spec"]["containers"] + pod["spec"].get("initContainers", []):

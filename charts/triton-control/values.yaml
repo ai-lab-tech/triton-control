@@ -508,4 +508,5 @@ communityServing:
   # Empty creates a dedicated namespace. A supplied namespace must already exist.
   namespace: ""
   enterpriseTargets: []
+  memoryFloors: {}
   gpuRuntimeClass: ""

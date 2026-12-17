@@ -22247,6 +22247,17 @@
             ],
             "title": "Limits"
           },
+          "memory_floor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Floor"
+          },
           "name": {
             "type": "string",
             "title": "Name"
