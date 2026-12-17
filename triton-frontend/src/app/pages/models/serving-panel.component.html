@@ -116,9 +116,13 @@
           @for (model of entry().release.spec.models; track model.name) {
             <p>{{ model.name }} · versions {{ model.versions.join(", ") }}</p>
           }
+          @if (t.memory_floor) {
+            <p>Minimum RAM per replica · {{ t.memory_floor }} for both request and limit</p>
+          }
           @if (entry().release.spec.resourcesPerReplica; as r) {
             <p>
-              Per replica · {{ r.requests.cpu }}–{{ r.limits.cpu }} CPU · {{ r.requests.memory }}–{{
+              {{ t.memory_floor ? "Published resources per replica" : "Per replica" }} ·
+              {{ r.requests.cpu }}–{{ r.limits.cpu }} CPU · {{ r.requests.memory }}–{{
                 r.limits.memory
               }}
               RAM · {{ r.gpuCount }} GPU

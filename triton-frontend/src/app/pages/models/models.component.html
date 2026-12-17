@@ -226,8 +226,11 @@
         @if (t.governed && t.models?.length) {
           <p>{{ t.models.join(", ") }} · {{ t.release_id }}</p>
         }
+        @if (t.memory_floor) {
+          <p>Minimum RAM per replica · {{ t.memory_floor }}</p>
+        }
         @if (t.limits) {
-          <p>Limits per replica · {{ t.limits }}</p>
+          <p>{{ t.memory_floor ? "Published limits" : "Limits per replica" }} · {{ t.limits }}</p>
         }
         @if (t.detail) {
           <p [class.problem]="t.phase === 'Failed' || t.phase === 'Degraded'">{{ t.detail }}</p>

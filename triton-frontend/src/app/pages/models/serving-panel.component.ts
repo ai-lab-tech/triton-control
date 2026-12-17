@@ -56,7 +56,9 @@ export class ServingPanelComponent {
     this.users = this.users.includes(id) ? this.users.filter((x) => x !== id) : [...this.users, id];
   }
   sameTarget(a?: TargetStatus, b?: TargetStatus) {
-    return a?.name === b?.name && a?.revision === b?.revision;
+    return (
+      a?.name === b?.name && a?.revision === b?.revision && a?.memory_floor === b?.memory_floor
+    );
   }
   get available() {
     return this.targets().filter((t) => t.writable && accepts(t, this.entry()));

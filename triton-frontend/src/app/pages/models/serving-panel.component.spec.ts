@@ -192,6 +192,24 @@ describe("Community serving", () => {
     expect(api.serveRelease).not.toHaveBeenCalled();
   });
 
+  it("shows a target RAM minimum separately and requires review if it changes", async () => {
+    const target = { ...idle, memory_floor: "4Gi", limits: "2 CPU · 2Gi RAM · 1 GPU" };
+    const { api, click, select, fixture, render, host } = await setup([target]);
+    const card = host.querySelector(".endpoint")?.textContent;
+    expect(card).toContain("Minimum RAM per replica · 4Gi");
+    expect(card).toContain("Published limits · 2 CPU · 2Gi RAM");
+    await click("Start serving");
+    await select();
+    const review = host.querySelector("app-serving-panel section")?.textContent;
+    expect(review).toContain("Minimum RAM per replica · 4Gi");
+    expect(review).toContain("Published resources per replica");
+    api.listServingTargets.and.returnValue(of([{ ...target, memory_floor: "6Gi" }]));
+    await fixture.componentInstance.refreshServing();
+    await render();
+    expect(host.textContent).toContain("Endpoint changed");
+    expect(host.textContent).not.toContain("Confirm start serving");
+  });
+
   it("invalidates the confirmation when another user updates the target", async () => {
     // Arrange
     const { api, click, select, fixture, render, host } = await setup([idle]);

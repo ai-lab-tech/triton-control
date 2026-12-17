@@ -5,9 +5,9 @@ import json
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import TypeAdapter
+from pydantic import Field, TypeAdapter, ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
@@ -16,7 +16,7 @@ from app.exceptions import ConflictError, ForbiddenError, NotFoundError
 from app.repositories import community_serving as store
 from app.repositories.release_sources import lock_registry
 from app.schemas.community_serving import CreateTarget, ManageTarget, ServeRelease, TargetStatus
-from app.schemas.serving_metadata import Memory
+from app.schemas.serving_metadata import Name
 from app.services.import_bindings import Claims, actor, catalog, policy_for
 
 
@@ -24,11 +24,20 @@ def namespace() -> str:
     return os.getenv("TRITON_SERVING_NAMESPACE", "")
 
 
+_MEMORY_FLOORS = TypeAdapter(dict[Name, Annotated[str, Field(max_length=24, pattern=r"^[1-9][0-9]*(Mi|Gi)$")]])
+
+
 def memory_floor(target: ServingTargetEntity) -> str | None:
     raw = os.getenv("TRITON_SERVING_MEMORY_FLOORS")
-    if not raw or not owned(target):
+    if raw is None or not owned(target):
         return None
-    return TypeAdapter(dict[str, Memory]).validate_json(raw).get(target.name)
+    try:
+        return _MEMORY_FLOORS.validate_json(raw).get(target.name)
+    except ValidationError:
+        raise ConflictError(
+            "Invalid TRITON_SERVING_MEMORY_FLOORS. Use a JSON object mapping target names "
+            "to positive memory values in Mi or Gi, such as 512Mi or 4Gi."
+        ) from None
 
 
 def review_targets() -> set[str] | None:
