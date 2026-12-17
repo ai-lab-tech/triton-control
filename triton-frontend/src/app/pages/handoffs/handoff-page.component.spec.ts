@@ -205,6 +205,97 @@ describe("HandoffPageComponent", () => {
     expect(page.previousTitle).toBe("iris:2");
   });
 
+  it("selects the profile root and never offers the inside of a model as a repository", async () => {
+    const fixture = await setup();
+    http
+      .expectOne("/api/s3-profiles")
+      .flush([{ id: 1, name: "Team", bucket: "models", prefix: "repo" }]);
+    await fixture.whenStable();
+    const page = fixture.componentInstance;
+    const load = page.browse();
+    http
+      .expectOne((req) => req.url.endsWith("/handoff-files"))
+      .flush({ entries: [{ name: "iris", type: "folder" }] });
+    await load;
+    fixture.detectChanges();
+    const dialog = fixture.nativeElement.querySelector("dialog.browser") as HTMLDialogElement;
+    const use = () =>
+      Array.from(dialog.querySelectorAll("button")).find((b) =>
+        b.textContent?.includes("Use this folder"),
+      );
+    use()!.click();
+    expect(page.sourcePath).toBe(".");
+    const check = http.expectOne((req) => req.url === "/api/preparation/handoff-source-check");
+    expect(check.request.body.path).toBe(".");
+    check.flush({
+      versioned: true,
+      require_s3_versioning: true,
+      repository: { model: "iris", versions: ["1"], previous: [] },
+    });
+    fixture.detectChanges();
+    const reset = Array.from(
+      fixture.nativeElement.querySelectorAll(".options button") as NodeListOf<HTMLButtonElement>,
+    ).find((button) => button.textContent?.includes("Treat as new model"));
+    expect(reset).toBeDefined();
+    reset?.click();
+    expect(page.newModel).toBeTrue();
+    const model = page.browse("iris");
+    http
+      .expectOne((req) => req.params.get("prefix") === "iris")
+      .flush({ entries: [{ name: "config.pbtxt", type: "file" }] });
+    await model;
+    fixture.detectChanges();
+    expect(use()).toBeUndefined();
+    expect(dialog.textContent).toContain("parent repository");
+  });
+  it("discards a late listing from a different profile", async () => {
+    const fixture = await setup();
+    http.expectOne("/api/s3-profiles").flush([{ id: 1 }, { id: 2 }]);
+    await fixture.whenStable();
+    const page = fixture.componentInstance;
+    page.profileId = 1;
+    const first = page.browse();
+    const old = http.expectOne((req) => req.params.get("profile_id") === "1");
+    page.profileId = 2;
+    const second = page.browse();
+    http
+      .expectOne((req) => req.params.get("profile_id") === "2")
+      .flush({ entries: [{ type: "folder", name: "new" }] });
+    await second;
+    old.flush({ entries: [{ type: "folder", name: "old" }] });
+    await first;
+    expect(page.listing().map((e) => e.name)).toEqual(["new"]);
+    expect(page.loading()).toBeFalse();
+  });
+  it("filters workspace deployments and clears instance errors when switching to folders", async () => {
+    const fixture = await setup();
+    http.expectOne("/api/s3-profiles").flush([]);
+    await fixture.whenStable();
+    const page = fixture.componentInstance;
+    page.chooseSource("instance");
+    http
+      .expectOne((req) => req.url.endsWith("/api/instances"))
+      .flush([
+        { id: 1, name: "workspace", preparation_task_id: "task" },
+        { id: 2, name: "live" },
+      ]);
+    await fixture.whenStable();
+    expect(page.choices()).toEqual([{ id: "2", name: "live" }]);
+    const pending = page.listInstances();
+    http
+      .expectOne((req) => req.url.endsWith("/api/instances"))
+      .flush({}, { status: 503, statusText: "Unavailable" });
+    await pending;
+    expect(page.error()).toContain("Could not list");
+    page.chooseSource("s3_repository");
+    expect(page.error()).toBe("");
+    page.sourcePath = "multi";
+    page.overrideHistory("previous", "Prior submission");
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector(".linked-version")?.textContent).toContain(
+      "Prior submission",
+    );
+  });
   it("detects folder versions, links one previous submission and clears it on a path change", async () => {
     const fixture = await setup();
     http

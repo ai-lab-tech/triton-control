@@ -56,6 +56,8 @@ def _scan(client: Any, bucket: str, prefix: str, deadline: float, max_bytes: int
             relative = key[len(prefix):]
             if key.endswith("/") and item["Size"] == 0:
                 continue  # S3 folder markers have no filesystem bytes to restore.
+            if not model and relative == "config.pbtxt":
+                raise BadRequestError("This is a model folder. Select its parent Triton repository folder.")
             if model:
                 directory = relative.split("/", 1)[0]
                 if directory.isdigit() and directory not in model.versions:

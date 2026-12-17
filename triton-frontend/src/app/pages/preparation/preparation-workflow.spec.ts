@@ -433,6 +433,80 @@ describe("Engineering preparation workflow", () => {
       expect(text).toContain(expected);
     }
   });
+  it("loads one page at a time and clears a vanished source on refresh", async () => {
+    const fixture = TestBed.createComponent(EngineeringQueueComponent);
+    const page = fixture.componentInstance;
+    http
+      .expectOne((req) => req.params.get("offset") === "0")
+      .flush(
+        Array.from({ length: 50 }, (_, i) => ({
+          ...entry,
+          task: { ...entry.task, id: String(i) },
+          source: { ...entry.source, instance_id: 1 },
+        })),
+      );
+    await fixture.whenStable();
+    fixture.detectChanges();
+    http.expectNone((req) => req.params.get("offset") === "50");
+    expect(page.busy()).toBeFalse();
+    expect(page.hasMore()).toBeTrue();
+    const pending = page.load();
+    http.expectOne((req) => req.params.get("offset") === "50").flush([entry]);
+    await pending;
+    expect(page.entries().length).toBe(51);
+    page.source.set("Instance");
+    fixture.detectChanges();
+    const refresh = page.load(true);
+    http.expectOne((req) => req.params.get("offset") === "0").flush([entry]);
+    await refresh;
+    fixture.detectChanges();
+    expect(page.source()).toBe("");
+    expect(page.visible().length).toBe(1);
+  });
+  it("searches visible fields and prioritizes test data in the waiting view", async () => {
+    const fixture = TestBed.createComponent(EngineeringQueueComponent);
+    const page = fixture.componentInstance;
+    http
+      .expectOne((req) => req.params.get("view") === "all")
+      .flush([
+        {
+          ...entry,
+          stage: "Check failed",
+          assignee_name: "Alex",
+          task: { ...entry.task, state: "claimed" },
+          source: { ...entry.source, location: "lab/path", model_version: "2" },
+          test_data_needed: true,
+          actions: { ...entry.actions, add_test_data: true },
+        },
+      ]);
+    await fixture.whenStable();
+    page.selectView("waiting");
+    fixture.detectChanges();
+    for (const term of ["lab/path", "alex", "v2"]) {
+      page.search.set(term);
+      expect(page.visible().length).toBe(1);
+    }
+    expect(fixture.nativeElement.querySelector(".row-action").textContent).toContain(
+      "Add test data",
+    );
+    expect(fixture.nativeElement.querySelector(".status").getAttribute("data-state")).toBe(
+      "Check failed",
+    );
+  });
+  it("uses the computed stage on detail and does not reopen a visible drawer", async () => {
+    const fixture = TestBed.createComponent(PreparationDetailComponent);
+    await finishDetailLoad({ ...entry, stage: "Ready to publish", can_edit_tests: true });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector(".task-status").textContent).toContain(
+      "Ready to publish",
+    );
+    const dialog = fixture.nativeElement.querySelector(".test-drawer") as HTMLDialogElement;
+    dialog.showModal();
+    const show = spyOn(dialog, "showModal");
+    fixture.componentInstance.editTests();
+    expect(show).not.toHaveBeenCalled();
+    dialog.close();
+  });
   it("keeps stale releases active and filters current releases by submitter and source", async () => {
     const fixture = TestBed.createComponent(EngineeringQueueComponent);
     http

@@ -8,7 +8,7 @@ from sqlmodel import Session
 
 from app.core import installation_policy
 from app.core.identity import require_user_entity
-from app.db.entities import CandidateImportEntity, HandoffEntity, PreparationTaskEventEntity
+from app.db.entities import CandidateImportEntity, HandoffEntity, OperationEntity, PreparationTaskEventEntity
 from app.repositories import conversion_exports, handoffs, operations, publish_destinations, task_workspaces
 from app.repositories import engineering_queue as repository
 from app.repositories import preparation as tasks
@@ -150,46 +150,58 @@ def queue(session: Session, claims: dict[str, Any], limit: int = 50, offset: int
         receipt, candidate, published = sources.get(key), latest.get(key), publications.get(key)
         required = (recorded(session, limits, receipt.payload).require_model_validation if receipt
                     else limits.require_model_validation is not False)
-        current_inputs, current = _current(receipt, candidate, published, required, destinations.get(key))
-        if published and current:
-            entry.current_release_link = published.changes.get("release_link")
-        if receipt:
-            rule = receipt.payload["request"].get("acceptance_criteria")
-            entry.validation_method = ("Engineer review" if rule == MANUAL_REVIEW else
-                                       f"Automatic · {rule[:80]}" if rule else "")
-        run = checks.get(str(key)) if current_inputs else None
-        state = run.state if run else ""
-        result = (run.result or {}) if run else {}
-        valid = False
-        if state == "succeeded":
-            try:
-                valid = datetime.fromisoformat(result["envelope"]["validUntil"]) > datetime.now(timezone.utc)
-            except (KeyError, TypeError, ValueError):
-                pass
-        check = {"pending": "Checking", "running": "Checking", "failed": "Check failed",
-                 "cancelled": "Cancelled", "succeeded": "Passed" if valid else "Retest required"}.get(state)
-        if result.get("outcome") == "awaiting_review":
-            check, valid = "Awaiting review", False
-        entry.validation_status = check or ("Optional" if not required else "Needs test data" if entry.test_data_needed
-                                             else "Ready to run" if candidate else "Pending")
-        if entry.current_release_link and published:
-            entry.stage = "Published"
-            entry.validation_status = "Not tested" if published.changes.get("validation") == "not_tested" else "Passed"
-        elif entry.task.state == "awaiting_information":
-            entry.stage = "Waiting on data"
-        elif check in ("Checking", "Check failed", "Awaiting review"):
-            entry.stage = check
-        elif (valid or not required) and key in destinations and (candidate or key in spaces):
-            entry.stage = "Ready to publish"
-        elif valid:
-            entry.stage = "Validated"
-        elif candidate:
-            entry.stage = "Prepared"
-        elif key in spaces:
-            entry.stage = "In workspace"
-        elif entry.task.assignee_user_id:
-            entry.stage = "Assigned"
+        _summarize(entry, receipt, candidate, published, required, destinations.get(key),
+                   key in spaces, checks.get(str(key)))
     return entries
+
+
+def _summarize(entry: QueueEntry, receipt: HandoffEntity | None, candidate: CandidateImportEntity | None,
+               published: PreparationTaskEventEntity | None, required: bool, destination: str | None,
+               has_workspace: bool, run: OperationEntity | None) -> tuple[bool, bool]:
+    current_inputs, current = _current(receipt, candidate, published, required, destination)
+    if entry.task.state == "cancelled":
+        entry.stage = "Cancelled"
+        return current_inputs, current
+    if published and current:
+        entry.current_release_link = published.changes.get("release_link")
+    if receipt:
+        rule = receipt.payload["request"].get("acceptance_criteria")
+        entry.validation_method = ("Engineer review" if rule == MANUAL_REVIEW else
+                                   f"Automatic · {rule[:80]}" if rule else "")
+    if not current_inputs:
+        run = None
+    state = run.state if run else ""
+    result = (run.result or {}) if run else {}
+    valid = False
+    if state == "succeeded":
+        try:
+            valid = datetime.fromisoformat(result["envelope"]["validUntil"]) > datetime.now(timezone.utc)
+        except (KeyError, TypeError, ValueError):
+            pass
+    check = {"pending": "Checking", "running": "Checking", "failed": "Check failed",
+             "cancelled": "Cancelled", "succeeded": "Passed" if valid else "Retest required"}.get(state)
+    if result.get("outcome") == "awaiting_review":
+        check, valid = "Awaiting review", False
+    entry.validation_status = check or ("Optional" if not required else "Needs test data" if entry.test_data_needed
+                                         else "Ready to run" if candidate else "Pending")
+    if entry.current_release_link and published:
+        entry.stage = "Published"
+        entry.validation_status = "Not tested" if published.changes.get("validation") == "not_tested" else "Passed"
+    elif entry.task.state == "awaiting_information":
+        entry.stage = "Waiting on data"
+    elif check in ("Checking", "Check failed", "Awaiting review"):
+        entry.stage = check
+    elif (valid or not required) and destination and (candidate or has_workspace):
+        entry.stage = "Ready to publish"
+    elif valid:
+        entry.stage = "Validated"
+    elif candidate:
+        entry.stage = "Prepared"
+    elif has_workspace:
+        entry.stage = "In workspace"
+    elif entry.task.assignee_user_id:
+        entry.stage = "Assigned"
+    return current_inputs, current
 
 
 def _current(handoff: HandoffEntity | None, latest: CandidateImportEntity | None,
@@ -241,14 +253,16 @@ def overview(session: Session, claims: dict[str, Any], task_id: UUID) -> TaskOve
     policy = effective(session, task_id)
     required = policy.require_model_validation is not False
     latest = rows[-1] if rows else None
-    current_inputs, current = _current(handoff, latest, publication, required, destination)
-    run = (operations.latest_candidate_validation(session, task_id, latest.candidate_digest)
-           if latest and current_inputs else None)
+    workspace = task_workspaces.get(session, task_id)
+    run = operations.latest_candidate_validation(session, task_id, latest.candidate_digest) if latest else None
+    current_inputs, current = _summarize(entry, handoff, latest, publication, required, destination,
+                                         bool(workspace and workspace.workspace_id is not None), run)
+    if not current_inputs:
+        run = None
     envelope = ((run.result or {}).get("envelope") or {}) if run else {}
     last_test_state = run.state if run else None
     if run and run.state == "succeeded" and run.result.get("outcome") == "awaiting_review":
         last_test_state = "awaiting_review"
-    workspace = task_workspaces.get(session, task_id)
     return TaskOverview(workspace_state=("not_created" if workspace is None else
                                          "deleted" if workspace.workspace_id is None else "created"),
                         test_data_requested=handoff is not None and tasks.test_data_requested(session, task_id),

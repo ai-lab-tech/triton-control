@@ -86,6 +86,53 @@ class RepositoryTests(HandoffFixture, unittest.TestCase):
         with self.assertRaises(ValidationError):
             self.repository_request(new_model=True, previous_handoff_id=first.id)
 
+    def test_repository_at_profile_root_is_verified_and_captured(self):
+        profile = self.session.get(S3ProfileEntity, 1)
+        assert profile is not None
+        profile.prefix = "allowed/repo/"
+        self.session.commit()
+        source = S3RepositoryInput(kind="s3_repository", profile_id=1, path=".")
+        self.assertEqual(repositories.inspect_source(self.session, source)[1], ("iris", ["1"]))
+        result = repositories.resolve(self.session, source)
+        self.assertEqual(result.key, "allowed/repo")
+        self.assertIn("iris/config.pbtxt", [item.file.path for item in result.files])
+        self.assertTrue(all(item.key.startswith("allowed/repo/") for item in result.files))
+        for path in ("..", "./iris", "iris/.."):
+            with self.assertRaises(BadRequestError):
+                handoff_sources.authorize(self.session, source.model_copy(update={"path": path}))
+        with self.assertRaisesRegex(BadRequestError, "parent Triton repository"):
+            repositories.inspect_source(self.session, source.model_copy(update={"path": "iris"}))
+
+    def test_reset_stays_on_new_target_even_when_old_versions_are_closer(self):
+        self.contents["repo/iris/2/model.onnx"] = b"old"
+        old = handoffs.submit(self.session, self.submitter, self.repository_request())
+        del self.contents["repo/iris/2/model.onnx"]
+        reset = handoffs.submit(self.session, self.submitter, self.repository_request(revision="new", new_model=True))
+        self.assertNotEqual(reset.api_target_id, old.api_target_id)
+        previous = reset
+        for version in ("2", "3"):
+            self.contents[f"repo/iris/{version}/model.onnx"] = b"new"
+            request = self.repository_request(revision=version)
+            history = handoffs.folder_history(
+                self.session, self.submitter, request.source, "iris", [version], "dev-lab",
+            )
+            self.assertEqual([item.id for item in history.previous], [previous.id])
+            current = handoffs.submit(self.session, self.submitter, request)
+            self.assertEqual(current.api_target_id, reset.api_target_id)
+            self.assertEqual(current.inferred_handoff_id, previous.id)
+            previous = current
+
+    def test_folder_manually_linked_to_mlflow_continues_from_local_installation(self):
+        external = self.submit(self.request(
+            origin={"installation_id": "mlflow-lab", "record_id": "models:/iris/1"}, revision="external",
+        ))
+        linked = handoffs.submit(self.session, self.submitter, self.repository_request(
+            previous_handoff_id=external.id, origin={"installation_id": "mlflow-lab", "record_id": "iris"}))
+        self.contents["repo/iris/2/model.onnx"] = b"second"
+        current = handoffs.submit(self.session, self.submitter, self.repository_request(revision="next"))
+        self.assertEqual(current.inferred_handoff_id, linked.id)
+        self.assertEqual(current.api_target_id, external.task.id)
+
     def test_folder_check_detects_versions_and_latest_visible_submission(self):
         request = self.repository_request()
         first = handoffs.submit(self.session, self.submitter, request)

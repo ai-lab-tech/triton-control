@@ -77,12 +77,16 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
               <input
                 type="search"
                 maxlength="200"
-                aria-label="Filter by model, title or submitter"
-                placeholder="Model, title or submitter"
+                aria-label="Search model, version, title, source or owner"
+                placeholder="Search tasks…"
                 (input)="filter($any($event.target).value)"
               />
             </div>
-            <select aria-label="Source" (change)="source.set($any($event.target).value)">
+            <select
+              aria-label="Source"
+              [value]="source()"
+              (change)="source.set($any($event.target).value)"
+            >
               <option value="">All sources</option>
               @for (kind of kinds(); track kind) {
                 <option>{{ kind }}</option>
@@ -132,7 +136,7 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
                 </tr>
               </thead>
               <tbody>
-                @for (entry of visible().slice(0, limit()); track entry.task.id) {
+                @for (entry of visible(); track entry.task.id) {
                   <tr>
                     <th scope="row">
                       <a
@@ -163,7 +167,7 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
                       }
                     </th>
                     <td class="state-cell">
-                      <span class="status" [attr.data-state]="entry.task.state">{{
+                      <span class="status" [attr.data-state]="status(entry)">{{
                         status(entry)
                       }}</span>
                       @if (missingDetails(entry); as missing) {
@@ -198,7 +202,7 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
                         !entry.current_release_link &&
                         entry.actions.add_test_data &&
                         entry.source.handoff_id &&
-                        (!entry.actions.claim || view() === "submitted")
+                        (!entry.actions.claim || view() === "submitted" || view() === "waiting")
                       ) {
                         <a
                           mat-flat-button
@@ -273,14 +277,10 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
           </div>
         }
 
-        @if (visible().length > limit()) {
+        @if (hasMore()) {
           <div class="queue-footer">
-            <button
-              mat-stroked-button
-              type="button"
-              (click)="limit.set(limit() + 50)"
-              [disabled]="busy()"
-            >
+            <small>Counts and filters cover the {{ entries().length }} loaded tasks.</small>
+            <button mat-stroked-button type="button" (click)="load()" [disabled]="busy()">
               Load more tasks
             </button>
           </div>
@@ -317,7 +317,8 @@ export class EngineeringQueueComponent {
   readonly busy = signal(false);
   readonly error = signal("");
   readonly copied = signal("");
-  readonly limit = signal(50);
+  readonly hasMore = signal(false);
+  private offset = 0;
   readonly search = signal("");
   readonly source = signal("");
   readonly breaking = signal(false);
@@ -330,7 +331,6 @@ export class EngineeringQueueComponent {
   selectView(v: (typeof this.views)[number]["value"]) {
     this.claimed.set(null);
     this.view.set(v);
-    this.limit.set(50);
   }
   method(rule?: string) {
     const match = /^Automatic · accuracy >= (0(?:\.\d+)?|1(?:\.0+)?)$/.exec(rule || "");
@@ -357,7 +357,20 @@ export class EngineeringQueueComponent {
       (e) =>
         (!this.breaking() || e.source.breaking_api_change) &&
         (!this.source() || this.kind(e) === this.source()) &&
-        [e.task.title, ...e.source.models, e.submitter_name]
+        [
+          e.task.title,
+          ...e.source.models,
+          e.submitter_name,
+          e.source.location,
+          e.source.mlflow_model,
+          e.assignee_name || "Unassigned",
+          e.source.model_version ? "v" + e.source.model_version : "",
+          e.source.previous_label,
+          this.kind(e),
+          this.status(e),
+          this.method(e.validation_method),
+          e.validation_status,
+        ]
           .join(" ")
           .toLowerCase()
           .includes(this.search()),
@@ -393,6 +406,7 @@ export class EngineeringQueueComponent {
     );
   }
   status(entry: QueueEntry) {
+    if (entry.current_release_link) return "Published";
     if (entry.task.blocked_reasons.includes("no_eligible_engineers"))
       return "No engineer available";
     if (entry.task.blocked_reasons.includes("assignee_ineligible")) return "Needs reassignment";
@@ -424,13 +438,12 @@ export class EngineeringQueueComponent {
     this.busy.set(true);
     this.error.set("");
     try {
-      const entries: QueueEntry[] = [];
-      while (true) {
-        const rows = await firstValueFrom(this.api.queue(entries.length));
-        if (this.destroyRef.destroyed) return;
-        entries.push(...rows);
-        if (rows.length < 50) break;
-      }
+      const offset = reset ? 0 : this.offset;
+      const rows = await firstValueFrom(this.api.queue(offset));
+      if (this.destroyRef.destroyed) return;
+      this.offset = offset + rows.length;
+      this.hasMore.set(rows.length === 50);
+      const entries = reset ? rows : [...this.entries(), ...rows];
       if (!this.entries().length && reset && entries.length && this.view() === "all") {
         this.view.set(
           entries.every((e) => e.current_release_link)
@@ -445,11 +458,15 @@ export class EngineeringQueueComponent {
         );
       }
       this.entries.set(Array.from(new Map(entries.map((e) => [e.task.id, e])).values()));
+      this.syncSource();
     } catch (error) {
       this.error.set(mapApiErrorMessage(error, "Could not load engineering tasks."));
     } finally {
       this.busy.set(false);
     }
+  }
+  private syncSource() {
+    if (this.source() && !this.kinds().includes(this.source())) this.source.set("");
   }
   async deleteFromQueue() {
     const entry = this.deleting();
@@ -463,6 +480,8 @@ export class EngineeringQueueComponent {
         }),
       );
       this.entries.update((rows) => rows.filter((row) => row.task.id !== entry.task.id));
+      this.offset = Math.max(0, this.offset - 1);
+      this.syncSource();
       if (this.claimed()?.task.id === entry.task.id) this.claimed.set(null);
     } catch (error) {
       this.error.set(

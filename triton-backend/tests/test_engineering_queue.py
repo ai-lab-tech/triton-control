@@ -78,6 +78,24 @@ class EngineeringQueueTests(PreparationFixture, unittest.TestCase):
         self.assertEqual(summary.current_release_link, release.release_link)
         self.assertEqual(summary.stage, "Published")
         self.assertTrue(summary.submitted_by_me)
+        detail = engineering_queue.overview(self.session, self.submitter, task.id)
+        self.assertEqual(detail.stage, summary.stage)
+        self.assertEqual(detail.current_release_link, summary.current_release_link)
+        self.assertEqual(detail.validation_status, "Not tested")
+
+    def test_first_queue_page_prefers_new_work_over_older_releases(self):
+        old = self.create()
+        row = task_records.get(self.session, old.id)
+        row.revision += 1
+        task_records.add_event(self.session, row, 2, "published", {
+            "destination": "Dev", "release_link": "s3://artifacts/release", "validation": "not_tested",
+        })
+        self.session.commit()
+        new = self.create()
+        first = engineering_queue.queue(self.session, self.submitter, limit=1, view="all")
+        self.assertEqual([item.task.id for item in first], [new.id])
+        second = engineering_queue.queue(self.session, self.submitter, limit=1, offset=1, view="all")
+        self.assertEqual([item.task.id for item in second], [old.id])
 
     def test_submitter_visibility_does_not_grant_engineer_actions(self):
         task = self.create()

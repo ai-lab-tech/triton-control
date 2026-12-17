@@ -137,6 +137,10 @@ export class HandoffPageComponent {
     if (this.servingInstance || this.originalId) return "";
     return (
       this.folderModel ||
+      (this.sourcePath.trim() === "."
+        ? this.selectedProfile?.prefix?.split("/").filter(Boolean).pop() ||
+          this.selectedProfile?.bucket
+        : "") ||
       this.sourcePath.trim().split("/").filter(Boolean).pop() ||
       ""
     ).slice(0, 200);
@@ -237,10 +241,23 @@ export class HandoffPageComponent {
   readonly listing = signal<{ type: string; name: string }[]>([]);
   readonly loading = signal(false);
   readonly pickerError = signal("");
+  private browseGeneration = 0;
+  private instanceGeneration = 0;
+  get insideModel() {
+    return this.listing().some((item) => item.type === "file" && item.name === "config.pbtxt");
+  }
+  get hasSubfolders() {
+    return this.listing().some((item) => item.type === "folder");
+  }
+  get parentPrefix() {
+    return this.prefix.split("/").slice(0, -1).join("/");
+  }
   prefix = "";
   manualHistory = false;
   newModel = false;
   chooseSource(kind: "instance" | "s3" | "s3_repository") {
+    this.error.set("");
+    ++this.instanceGeneration;
     this.instanceMode = kind === "instance";
     if (kind === "instance") {
       void this.listInstances();
@@ -257,15 +274,21 @@ export class HandoffPageComponent {
     else this.checkSource();
   }
   async listInstances() {
+    const generation = ++this.instanceGeneration;
+    this.error.set("");
     try {
       const items = await firstValueFrom(this.instances.listInstancesApiInstancesGet(100));
+      if (this.destroyed || generation !== this.instanceGeneration) return;
       this.choices.set(
-        items.map((item: { id: number; name: string }) => ({
-          id: String(item.id),
-          name: item.name,
-        })),
+        items
+          .filter((item: { preparation_task_id?: string | null }) => !item.preparation_task_id)
+          .map((item: { id: number; name: string }) => ({
+            id: String(item.id),
+            name: item.name,
+          })),
       );
     } catch {
+      if (this.destroyed || generation !== this.instanceGeneration) return;
       this.error.set("Could not list instances. Try again.");
     }
   }
@@ -273,20 +296,25 @@ export class HandoffPageComponent {
     void this.router.navigate(["/preparation/handoffs/new"], { queryParams: { instance } });
   }
   async browse(prefix = "") {
-    if (!this.profileId || this.loading()) return;
+    const profileId = this.profileId;
+    if (!profileId) return;
+    const generation = ++this.browseGeneration;
+    const current = () =>
+      !this.destroyed && generation === this.browseGeneration && profileId === this.profileId;
     this.pickerError.set("");
     this.loading.set(true);
     this.listing.set([]);
     this.prefix = prefix;
     try {
-      const result = await firstValueFrom(this.api.browse(this.profileId, prefix));
-      this.listing.set(result.entries);
+      const result = await firstValueFrom(this.api.browse(profileId, prefix));
+      if (current()) this.listing.set(result.entries);
     } catch (e) {
-      this.pickerError.set(
-        mapApiErrorMessage(e, "Cannot browse this folder. Enter a path instead."),
-      );
+      if (current())
+        this.pickerError.set(
+          mapApiErrorMessage(e, "Cannot browse this folder. Enter a path instead."),
+        );
     } finally {
-      this.loading.set(false);
+      if (generation === this.browseGeneration) this.loading.set(false);
     }
   }
   pickPath(path: string, dialog: HTMLDialogElement) {

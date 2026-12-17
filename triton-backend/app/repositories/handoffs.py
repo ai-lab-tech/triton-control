@@ -73,7 +73,10 @@ def folder_history(
     task = PreparationTaskEntity
     query = select(HandoffEntity).join(task, col(task.id) == col(HandoffEntity.task_id)).where(
         col(task.state) != "cancelled",
-        payload["request"]["origin"]["installation_id"].as_string() == installation,
+        # Explicitly linked folders can inherit the MLflow installation. The
+        # service checks their predecessor before accepting a foreign origin.
+        (payload["request"]["origin"]["installation_id"].as_string() == installation)
+        | payload["request"]["previous_handoff_id"].as_string().is_not(None),
         payload["request"]["lineage"]["origin"]["record_id"].as_string().is_(None),
         payload["request"]["source"]["model"]["name"].as_string().is_(None),
         payload["request"]["source"]["kind"].as_string() == "s3_repository",

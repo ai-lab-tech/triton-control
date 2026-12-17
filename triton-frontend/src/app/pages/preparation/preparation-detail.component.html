@@ -32,8 +32,8 @@
     <header class="detail-hero">
       <div class="hero-main">
         <div class="hero-title-row">
-          <span class="task-status" [attr.data-state]="item.task.state">{{
-            label(item.task.state)
+          <span class="task-status" [attr.data-state]="item.stage || item.task.state">{{
+            item.stage || label(item.task.state)
           }}</span>
           <h1 class="page-title">
             {{ item.source.models.join(", ") || item.task.title }}

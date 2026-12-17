@@ -24,7 +24,7 @@ from app.services.storage.s3_client import S3Config, build_s3_client
 
 
 def authorize(session: Session, source: S3Input | S3RepositoryInput) -> tuple[S3Config, str, str]:
-    root = isinstance(source, S3RepositoryInput) and source.model is not None and source.path == "."
+    root = isinstance(source, S3RepositoryInput) and source.path == "."
     return _location(session, source.profile_id, "" if root else source.path)
 
 

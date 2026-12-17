@@ -77,13 +77,13 @@ export class PreparationDetailComponent {
   }
   readonly testsOpen = signal(false);
   @ViewChild("testDialog") set drawer(el: ElementRef<HTMLDialogElement> | undefined) {
-    if (el) this.testDialog = el.nativeElement;
-    if (el && this.testsOpen()) el.nativeElement.showModal();
+    this.testDialog = el?.nativeElement;
+    if (el && !el.nativeElement.open && this.testsOpen()) el.nativeElement.showModal();
   }
   testDialog?: HTMLDialogElement;
   editTests() {
     this.testsOpen.set(true);
-    this.testDialog?.showModal();
+    if (this.testDialog && !this.testDialog.open) this.testDialog.showModal();
   }
   closeTests() {
     this.testsOpen.set(false);

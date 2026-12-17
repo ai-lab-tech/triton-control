@@ -432,12 +432,9 @@
                 {{ selectedProfile?.bucket }}/{{ selectedProfile?.prefix
                 }}{{ prefix && selectedProfile?.prefix ? "/" : "" }}{{ prefix }}
               </h3>
-              @if (prefix) {
-                <button
-                  mat-button
-                  type="button"
-                  (click)="browse(prefix.split('/').slice(0, -1).join('/'))"
-                >
+              @let modelFolder = sourceKind === "s3_repository" && insideModel;
+              @if (prefix && !modelFolder) {
+                <button mat-button type="button" (click)="browse(parentPrefix)">
                   ↑ Parent folder
                 </button>
               }
@@ -445,6 +442,18 @@
                 <p>Loading…</p>
               } @else if (pickerError()) {
                 <p role="alert">{{ pickerError() }}</p>
+              } @else if (modelFolder) {
+                @if (prefix) {
+                  <p>This folder contains config.pbtxt. Select the parent repository.</p>
+                  <button type="button" mat-flat-button (click)="browse(parentPrefix)">
+                    Show parent repository
+                  </button>
+                } @else {
+                  <p>
+                    This profile points to a model folder. Choose a profile that includes its parent
+                    repository.
+                  </p>
+                }
               } @else {
                 @for (item of listing(); track item.type + item.name) {
                   @let path = (prefix ? prefix + "/" : "") + item.name;
@@ -461,8 +470,8 @@
                 } @empty {
                   <p>Empty folder</p>
                 }
-                @if (prefix && sourceKind === "s3_repository") {
-                  <button type="button" mat-flat-button (click)="pickPath(prefix, picker)">
+                @if (sourceKind === "s3_repository" && hasSubfolders) {
+                  <button type="button" mat-flat-button (click)="pickPath(prefix || '.', picker)">
                     Use this folder
                   </button>
                 }
@@ -482,8 +491,7 @@
               (servingInstance && selectedVersion) ||
               (!instanceId &&
                 !originalId &&
-                sourceKind !== "s3_repository" &&
-                (sourcePath || previousHandoffId))
+                (previousHandoffId || (sourceKind !== "s3_repository" && sourcePath)))
             ) {
               <section class="version-link" aria-label="Previous version">
                 @if (lookup() === "loading") {
@@ -539,7 +547,7 @@
                     [linked]="!!previousHandoffId"
                     (selected)="overrideHistory($event.id, $event.title)"
                   />
-                  @if (previousHandoffId) {
+                  @if (!newModel && (previousHandoffId || detectedModel())) {
                     <button mat-button type="button" (click)="overrideHistory()">
                       Treat as new model
                     </button>

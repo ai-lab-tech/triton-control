@@ -7,7 +7,7 @@ from sqlmodel import Session
 
 from app.core import installation_policy
 from app.db.entities import HandoffEntity, HandoffNotificationEntity
-from app.exceptions import BadRequestError, ConflictError, ForbiddenError
+from app.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from app.repositories import handoffs as repository
 from app.repositories import preparation as tasks
 from app.repositories import teams
@@ -86,18 +86,30 @@ def folder_history(session: Session, claims: dict[str, Any], source: S3Repositor
     closest: PreviousHandoff | None = None
     seen = set()
     for row in rows:
-        target = row.payload.get("api_target_id") or str(row.task_id)
-        if target in seen:
-            continue
+        request = row.payload["request"]
         files = row.payload["source"]["files"]
         prior = handoff_repositories.single_model(item["file"]["path"] for item in files)
         if not prior or prior[0] != model:
             continue
-        seen.add(target)
-        latest = prior[1][-1]
-        if int(latest) <= int(versions[-1]) and (closest is None or int(latest) > int(closest.version)):
-            closest = PreviousHandoff(id=row.id, title=row.payload["request"]["title"],
-                                      version=latest, created_at=row.created_at)
+        if request["origin"]["installation_id"] != installation:
+            # Only follow an explicit bridge to an accessible MLflow predecessor.
+            previous_id = UUID(request["previous_handoff_id"])
+            try:
+                previous = get(session, claims, previous_id)
+            except (ForbiddenError, NotFoundError):
+                continue
+            if not (previous.request.lineage or previous.request.origin.record_id.startswith("models:/")):
+                continue
+        target = row.payload.get("api_target_id") or str(row.task_id)
+        if target not in seen:
+            seen.add(target)
+            latest = prior[1][-1]
+            if int(latest) <= int(versions[-1]) and (closest is None or int(latest) > int(closest.version)):
+                closest = PreviousHandoff(id=row.id, title=request["title"], version=latest, created_at=row.created_at)
+        # A reset or explicit link supersedes all earlier targets for this model.
+        # Its target may have already contributed a newer version above.
+        if request.get("new_model") or request.get("previous_handoff_id"):
+            break
     return RepositoryHistory(model=model, versions=versions, previous=[closest] if closest else [])
 
 
