@@ -119,6 +119,12 @@ spec:
             {{- end }}
             - name: TRITON_CONTROL_MODE
               value: {{ include "triton-control.installationMode" . | quote }}
+            {{- if and (not $development) .Values.communityServing.enabled }}
+            - name: TRITON_SERVING_NAMESPACE
+              value: {{ include "triton-control.servingNamespace" . | quote }}
+            - name: TRITON_ENTERPRISE_TARGETS
+              value: {{ join "," .Values.communityServing.enterpriseTargets | quote }}
+            {{- end }}
             {{- if $snapshotVolume }}
             - name: TRITON_PREPARATION_SNAPSHOT_DEFAULT_ROOT
               value: /var/lib/triton-control/preparation/snapshots

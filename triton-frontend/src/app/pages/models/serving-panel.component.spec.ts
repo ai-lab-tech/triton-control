@@ -1,0 +1,207 @@
+import { TestBed } from "@angular/core/testing";
+import { of } from "rxjs";
+import { ModelImportService, UsersService } from "../../api/generated";
+import { ModelsComponent } from "./models.component";
+
+describe("Community serving", () => {
+  const entry = {
+    target: "lab",
+    metadata: "published",
+    digest: "v2",
+    storage: "files",
+    registry: null,
+    validation: "passed",
+    object: {},
+    release: {
+      metadata: { name: "iris", release: "second" },
+      spec: {
+        repositoryAccess: "direct-s3",
+        image: "team/iris@sha256:abc",
+        repository: { uri: "s3://models/iris" },
+        models: [{ name: "iris", versions: ["2"] }],
+        resourcesPerReplica: {
+          requests: { cpu: "1", memory: "1Gi" },
+          limits: { cpu: "2", memory: "2Gi" },
+          gpuCount: 1,
+        },
+      },
+    },
+  };
+  const idle = {
+    name: "blue",
+    namespace: "serve",
+    catalog: "lab",
+    source: "published",
+    writable: true,
+    repository: "team/iris",
+    replicas: 2,
+    storage: "files",
+    registry: null,
+    revision: 0,
+    phase: "Idle",
+    history: [],
+    active: null,
+  };
+  async function setup(targets: object[], role = "member", validation = "passed") {
+    const api = jasmine.createSpyObj("ModelImportService", [
+      "catalogApiModelsGet",
+      "listServingTargets",
+      "serveRelease",
+      "createServingTarget",
+    ]);
+    api.catalogApiModelsGet.and.returnValue(
+      of({ role, entries: [{ ...entry, validation }], bindings: [], targets, namespace: "serve" }),
+    );
+    api.listServingTargets.and.returnValue(of(targets));
+    api.serveRelease.and.returnValue(of({ ...idle, revision: 1, phase: "Queued" }));
+    api.createServingTarget.and.returnValue(of(idle));
+    const directory = jasmine.createSpyObj("UsersService", ["listUsersApiAuthUsersGet"]);
+    directory.listUsersApiAuthUsersGet.and.returnValue(
+      of([{ id: 2, name: "Sam", email: "sam@lab", role: "member", is_active: true }]),
+    );
+    TestBed.configureTestingModule({
+      imports: [ModelsComponent],
+      providers: [
+        { provide: ModelImportService, useValue: api },
+        { provide: UsersService, useValue: directory },
+      ],
+    });
+    const fixture = TestBed.createComponent(ModelsComponent);
+    const host = fixture.nativeElement as HTMLElement;
+    const render = async () => {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+    const click = async (label: string) => {
+      const button = Array.from(host.querySelectorAll("button")).find(
+        (b) => b.textContent?.trim() === label,
+      );
+      if (!button) throw new Error("Missing button " + label);
+      button.click();
+      await render();
+    };
+    const select = async () => {
+      const select = host.querySelector("app-serving-panel select") as HTMLSelectElement;
+      select.selectedIndex = 1;
+      select.dispatchEvent(new Event("change"));
+      await render();
+    };
+    await render();
+    return { api, host, click, select, render, fixture };
+  }
+
+  it("creates an isolated target before requesting confirmation", async () => {
+    // Arrange
+    const { api, click, host } = await setup([], "admin");
+    await click("Start serving");
+    await click("New target");
+    const grant = host.querySelector("select") as HTMLSelectElement;
+    grant.options[0].selected = true;
+    grant.dispatchEvent(new Event("change"));
+
+    // Act
+    await click("Create target");
+
+    // Assert
+    expect(api.createServingTarget).toHaveBeenCalledWith({
+      name: "iris",
+      namespace: "serve",
+      catalog: "lab",
+      digest: "v2",
+      users: [2],
+      replicas: 1,
+    });
+    expect(api.serveRelease).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Confirm start serving");
+  });
+
+  for (const [action, revision, history] of [
+    ["Start serving", 0, []],
+    ["Update", 1, ["v1"]],
+    ["Restore", 2, ["v1", "v2"]],
+  ] as const) {
+    it("confirms the selected release for " + action, async () => {
+      // Arrange
+      const { api, click, select, host } = await setup([
+        {
+          ...idle,
+          revision,
+          history,
+          active: revision ? "v1" : null,
+          phase: revision ? "Ready" : "Idle",
+        },
+      ]);
+      await click(action);
+      await select();
+      const review = host.querySelector("app-serving-panel section")?.textContent;
+
+      // Act
+      await click("Confirm " + action.toLowerCase());
+
+      // Assert
+      expect(review).toContain("iris · versions 2");
+      expect(review).toContain("2 replica");
+      expect(review).toContain("1 GPU");
+      expect(api.serveRelease).toHaveBeenCalledOnceWith({ name: "blue", digest: "v2", revision });
+      expect(host.textContent).toContain("Queued");
+    });
+  }
+
+  it("warns before serving an untested Dev publication", async () => {
+    // Arrange
+    const { api, click, select, host } = await setup([idle], "member", "not_tested");
+    await click("Start serving");
+
+    // Act
+    await select();
+
+    // Assert
+    expect(host.textContent).toContain("Published without model tests in Dev");
+    expect(host.textContent).toContain("Confirm start serving");
+    expect(api.serveRelease).not.toHaveBeenCalled();
+  });
+
+  it("invalidates the confirmation when another user updates the target", async () => {
+    // Arrange
+    const { api, click, select, fixture, render, host } = await setup([idle]);
+    await click("Start serving");
+    await select();
+    api.listServingTargets.and.returnValue(of([{ ...idle, revision: 1, phase: "Loading model" }]));
+
+    // Act
+    await fixture.componentInstance.refreshServing();
+    await render();
+
+    // Assert
+    expect(host.textContent).toContain("Target changed");
+    expect(host.textContent).not.toContain("Confirm start serving");
+  });
+
+  it("shows ready capacity and version to a viewer without change controls", async () => {
+    // Arrange
+    const { host } = await setup(
+      [
+        {
+          ...idle,
+          active: "v2",
+          applied: 1,
+          revision: 1,
+          phase: "Ready",
+          ready: 2,
+          endpoint: "http://blue.serve.svc:8000",
+        },
+      ],
+      "viewer",
+    );
+
+    // Act
+    const text = host.textContent;
+
+    // Assert
+    expect(text).toContain("2 / 2 replicas serving");
+    expect(text).toContain("iris v2");
+    expect(text).toContain("http://blue.serve.svc:8000");
+    expect(text).not.toContain("Start serving");
+  });
+});

@@ -1,0 +1,198 @@
+"""Community admission. Authority is positive, durable and independent of any extension."""
+
+import json
+import os
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy.exc import IntegrityError
+from sqlmodel import Session
+
+from app.db.entities import ServingOperationEntity, ServingTargetEntity
+from app.exceptions import ConflictError, ForbiddenError, NotFoundError
+from app.repositories import community_serving as store
+from app.schemas.community_serving import CreateTarget, ServeRelease, TargetStatus
+from app.services.import_bindings import Claims, actor, catalog, policy_for
+
+
+def namespace() -> str:
+    return os.getenv("TRITON_SERVING_NAMESPACE", "")
+
+
+def review_targets() -> set[str] | None:
+    """Reserve enrolled targets even when their Kubernetes status is unavailable."""
+    path = os.getenv("TRITON_ROLLOUT_TARGETS_FILE")
+    if not path:
+        return set()
+    try:
+        targets = json.loads(Path(path).read_text(encoding="utf-8"))
+        return set(targets) if isinstance(targets, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def owned(target: ServingTargetEntity) -> bool:
+    reserved = {name.strip() for name in os.getenv("TRITON_ENTERPRISE_TARGETS", "").split(",")}
+    reviewed = review_targets()
+    if reviewed is None:
+        return False
+    reserved.update(reviewed)
+    return (
+        target.writer == "community"
+        and target.namespace == namespace()
+        and target.name not in reserved
+        and target.catalog not in reserved
+    )
+
+
+def permitted(db: Session, target: ServingTargetEntity, uid: int, role: str) -> bool:
+    grant = policy_for(db).targets.get(target.catalog)
+    return role == "admin" or (uid in target.users and (not grant or uid in grant.user_ids))
+
+
+def status(db: Session, target: ServingTargetEntity, role: str) -> TargetStatus:
+    current = store.operation(db, target.name, target.applied)
+    latest = store.operation(db, target.name, target.revision)
+    phase, detail = (latest.phase, latest.detail) if latest else ("Idle", "")
+    if phase == "Ready" and target.ready != target.replicas:
+        phase = "Degraded"
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    if latest and (target.observed_at or latest.created_at) < now - timedelta(minutes=2):
+        phase = "Unknown"
+        detail = "Status is stale. Check the serving worker and its namespace permissions."
+    if not owned(target):
+        phase = "Externally managed"
+        detail = "This target is managed outside Community. Use its assigned approval workflow."
+    return TargetStatus(
+        name=target.name,
+        namespace=target.namespace,
+        catalog=target.catalog,
+        replicas=target.replicas,
+        revision=target.revision,
+        applied=target.applied,
+        phase=phase,
+        detail=detail,
+        ready=target.ready,
+        preparing=latest.ready if latest and latest.revision != target.applied else 0,
+        active=current.digest if current else None,
+        requested=latest.digest if latest else None,
+        endpoint=f"http://{service_name(target)}.{target.namespace}.svc:8000" if current else None,
+        history=store.history(db, target.name),
+        writable=owned(target) and role != "viewer",
+        source=target.source,
+        repository=target.repository,
+        storage=target.storage,
+        registry=target.registry,
+    )
+
+
+def service_name(target: ServingTargetEntity) -> str:
+    return "tc-" + target.identity.hex
+
+
+def visible(db: Session, claims: Claims) -> list[TargetStatus]:
+    uid, role = actor(db, claims)
+    return [status(db, t, role) for t in store.targets(db) if permitted(db, t, uid, role)]
+
+
+def pinned(db: Session, catalog: str, digest: str) -> dict[str, Any]:
+    row = store.release(db, catalog, digest)
+    if not row:
+        raise NotFoundError("Import this release into the target catalog first.")
+    entry = row.snapshot
+    if entry["release"]["spec"].get("repositoryAccess") != "direct-s3":
+        raise ConflictError("Republish this model with direct S3 access before serving.")
+    if entry["release"]["spec"].get("security") is not None:
+        raise ForbiddenError("Use the governed approval workflow for this release.")
+    if entry["validation"] not in {"passed", "not_tested"} or not entry["release"]["spec"]["resourcesPerReplica"]:
+        raise ConflictError("Publish a release with a supported test status and CPU and memory requirements.")
+    return entry
+
+
+def matches(target: ServingTargetEntity, entry: dict[str, Any]) -> bool:
+    return bool(
+        entry["metadata"] == target.source
+        and entry["release"]["spec"]["image"].partition("@")[0] == target.repository
+        and entry["storage"] == target.storage
+        and entry["registry"] == target.registry
+    )
+
+
+def serving_catalog(db: Session, claims: Claims) -> dict[str, Any]:
+    result = catalog(db, claims)
+    uid, role = actor(db, claims)
+    entries = {(row["target"], row["digest"]): row for row in result["entries"]}
+    targets = []
+    for target in store.targets(db):
+        if not permitted(db, target, uid, role):
+            continue
+        targets.append(status(db, target, role))
+        if role != "admin" and owned(target):
+            for release in store.matching(db, target):
+                if matches(target, release.snapshot):
+                    entries[target.catalog, release.digest] = release.snapshot
+    reviewed = review_targets()
+    catalogs = {key[0] for key in entries}
+    return {**result, "entries": list(entries.values()), "namespace": namespace(), "targets": targets,
+            "review_targets": sorted(catalogs if reviewed is None else catalogs & reviewed)}
+
+
+def check_scope(db: Session, target: ServingTargetEntity, entry: dict[str, Any]) -> None:
+    if not matches(target, entry):
+        raise ForbiddenError("Choose a target with the same release source, image repository and read profiles.")
+    for name, revision in target.profiles.items():
+        row = store.binding(db, target.catalog, name)
+        if not row or row.revision != revision or entry["revisions"].get(name) != revision:
+            raise ConflictError("Serving credentials changed. Ask an administrator to review the target.")
+
+
+def create(db: Session, claims: Claims, data: CreateTarget) -> TargetStatus:
+    _, role = actor(db, claims)
+    if role != "admin" or data.namespace != namespace():
+        raise ForbiddenError("Only an administrator can create a target in the configured serving namespace.")
+    if data.users and store.active_users(db, data.users) != set(data.users):
+        raise ConflictError("Refresh the user list and select active users.")
+    entry = pinned(db, data.catalog, data.digest)
+    target = ServingTargetEntity(
+        name=data.name,
+        namespace=data.namespace,
+        catalog=data.catalog,
+        writer="community",
+        repository=entry["release"]["spec"]["image"].partition("@")[0],
+        source=entry["metadata"],
+        storage=entry["storage"],
+        registry=entry["registry"],
+        replicas=data.replicas,
+        profiles=dict(entry["revisions"]),
+        users=sorted(set(data.users)),
+    )
+    if not owned(target):
+        raise ForbiddenError("Enterprise owns this target.")
+    check_scope(db, target, entry)
+    try:
+        store.save(db, target)
+    except IntegrityError:
+        db.rollback()
+        raise ConflictError("That target name is already in use.") from None
+    return status(db, target, role)
+
+
+def submit(db: Session, claims: Claims, data: ServeRelease) -> TargetStatus:
+    uid, role = actor(db, claims)
+    target = store.lock(db, data.name)
+    if not target or role == "viewer" or not owned(target) or not permitted(db, target, uid, role):
+        raise ForbiddenError("Serving requires a Community target grant and a member or administrator account.")
+    previous = store.operation(db, target.name, target.revision)
+    if previous and previous.digest == data.digest and data.revision + 1 == target.revision:
+        return status(db, target, role)
+    if target.revision != data.revision or (previous and previous.phase not in {"Ready", "Failed"}):
+        raise ConflictError("The target has changed or is busy. Refresh and review the current release.")
+    entry = pinned(db, target.catalog, data.digest)
+    check_scope(db, target, entry)
+    if previous and previous.phase == "Ready" and previous.digest == data.digest:
+        return status(db, target, role)
+    target.revision += 1
+    change = ServingOperationEntity(target=target.name, revision=target.revision, digest=data.digest, actor=uid)
+    store.save(db, target, change)
+    return status(db, target, role)

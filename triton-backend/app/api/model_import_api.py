@@ -8,6 +8,7 @@ from sqlmodel import Session
 from app.api.errors import translate_app_errors
 from app.core.security import get_claims
 from app.db.database import get_session
+from app.schemas.community_serving import CreateTarget, ServeRelease, TargetStatus
 from app.schemas.model_import import (
     ImportBinding,
     ImportCheck,
@@ -22,6 +23,7 @@ from app.schemas.model_import import (
     SavedBinding,
 )
 from app.services import import_bindings, model_import, production_rollout
+from app.services.serving import admission
 
 router = APIRouter(prefix="/api/models", tags=["model-import"])
 Claims = Annotated[dict[str, Any], Depends(get_claims)]
@@ -31,7 +33,7 @@ Database = Annotated[Session, Depends(get_session)]
 @router.get("", response_model_exclude_unset=True)
 @translate_app_errors
 def catalog(session: Database, claims: Claims) -> ModelCatalog:
-    data = import_bindings.catalog(session, claims)
+    data = admission.serving_catalog(session, claims)
     data["live"] = production_rollout.live_releases({entry["target"] for entry in data["entries"]})
     return ModelCatalog.model_validate(data)
 
@@ -72,3 +74,21 @@ def review_rollout(data: RolloutReview, session: Database, claims: Claims) -> Ro
 @translate_app_errors
 def approve_rollout(data: RolloutApproval, session: Database, claims: Claims) -> RolloutResult:
     return RolloutResult.model_validate(production_rollout.rollout(session, claims, data))
+
+
+@router.post("/targets", operation_id="createServingTarget")
+@translate_app_errors
+def create_target(data: CreateTarget, session: Database, claims: Claims) -> TargetStatus:
+    return admission.create(session, claims, data)
+
+
+@router.post("/serve", operation_id="serveRelease", status_code=202)
+@translate_app_errors
+def serve_release(data: ServeRelease, session: Database, claims: Claims) -> TargetStatus:
+    return admission.submit(session, claims, data)
+
+
+@router.get("/targets", operation_id="listServingTargets")
+@translate_app_errors
+def list_targets(session: Database, claims: Claims) -> list[TargetStatus]:
+    return admission.visible(session, claims)

@@ -1,0 +1,128 @@
+<fieldset [disabled]="busy()">
+  <legend>Serve this release</legend>
+  @if (error()) {
+    <p role="alert" class="problem">{{ error() }}</p>
+  }
+  @if (!namespace()) {
+    <p>Ask an administrator to enable Community serving in the production installation.</p>
+  } @else if (creating) {
+    <h3>Create a serving target</h3>
+    <p>Namespace · {{ namespace() }}</p>
+    <div class="row">
+      <label
+        >Target name<input
+          [(ngModel)]="name"
+          #targetName="ngModel"
+          required
+          maxlength="63"
+          pattern="[a-z0-9]([a-z0-9-]*[a-z0-9])?"
+      /></label>
+      <label
+        >Replicas<input
+          [(ngModel)]="replicas"
+          #count="ngModel"
+          type="number"
+          min="1"
+          max="32"
+          required
+      /></label>
+    </div>
+    @if (targetName.invalid) {
+      <p>Use lowercase letters, digits and internal hyphens.</p>
+    }
+    <p>
+      Allow published releases from <strong>{{ entry().metadata }}</strong
+      >. Use read-only storage profile <strong>{{ entry().storage }}</strong> and
+      {{ entry().registry || "public image access" }} for
+      {{ entry().release.spec.image.split("@")[0] }}.
+    </p>
+    <label
+      >Grant access (optional)
+      <select multiple [(ngModel)]="users">
+        @for (person of people(); track person.id) {
+          <option [ngValue]="person.id">
+            {{ person.name }} · {{ person.email }} · {{ person.role }}
+          </option>
+        }
+      </select>
+    </label>
+    <p>Members can change the release. Viewers can inspect it. Admins always have access.</p>
+    <button
+      mat-flat-button
+      [disabled]="targetName.invalid || count.invalid || replicas % 1 !== 0"
+      (click)="create()"
+    >
+      Create target
+    </button>
+    <button mat-button (click)="creating = false">Back</button>
+  } @else {
+    @if (available.length) {
+      <label
+        >Serving target
+        <select [compareWith]="sameTarget" [(ngModel)]="selected">
+          <option [ngValue]="undefined">Choose a target</option>
+          @for (t of available; track t.name) {
+            <option [ngValue]="t">
+              {{ t.name }} · {{ t.phase }} · {{ t.replicas }} replica(s)
+            </option>
+          }
+        </select>
+      </label>
+    } @else {
+      <p>
+        {{
+          admin()
+            ? "Create a target to serve this model."
+            : "Ask an administrator for access to a target with matching storage and image settings."
+        }}
+      </p>
+    }
+    @if (admin()) {
+      <button mat-stroked-button (click)="newTarget()">New target</button>
+    }
+    @if (selected; as t) {
+      @if (stale) {
+        <p role="alert">Target changed. Select it again to review the latest revision.</p>
+      } @else if (!["Ready", "Failed", "Idle", "Degraded"].includes(t.phase)) {
+        <p>Wait for the current operation to finish.</p>
+      } @else if (t.active === entry().digest) {
+        <p>Already serving this release.</p>
+      } @else {
+        <section>
+          <h3>{{ action }} · {{ t.name }}</h3>
+          <p>
+            Release {{ entry().release.metadata.release }} · {{ t.replicas }} replica(s) in
+            {{ t.namespace }}
+          </p>
+          @if (entry().validation === "not_tested") {
+            <p class="problem" role="note">
+              Published without model tests in Dev. Confirm only if you intend to serve this
+              untested release.
+            </p>
+          } @else {
+            <p>Model tests passed in Dev.</p>
+          }
+          @for (model of entry().release.spec.models; track model.name) {
+            <p>{{ model.name }} · versions {{ model.versions.join(", ") }}</p>
+          }
+          @if (entry().release.spec.resourcesPerReplica; as r) {
+            <p>
+              Per replica · {{ r.requests.cpu }}–{{ r.limits.cpu }} CPU · {{ r.requests.memory }}–{{
+                r.limits.memory
+              }}
+              RAM · {{ r.gpuCount }} GPU
+            </p>
+          }
+          @if (t.active) {
+            <p>
+              The existing release keeps serving until all new replicas are ready. Allow capacity
+              for both versions during the switch.
+            </p>
+          }
+          <button mat-flat-button (click)="confirm()">Confirm {{ action.toLowerCase() }}</button>
+        </section>
+      }
+    }
+  }
+  <button mat-button (click)="closed.emit()">Cancel</button>
+</fieldset>

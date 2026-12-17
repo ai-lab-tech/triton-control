@@ -1,0 +1,136 @@
+{{- $cfg := .Values.communityServing -}}
+{{- if and $cfg.enabled (eq (include "triton-control.installationMode" .) "production") }}
+{{- $ns := include "triton-control.servingNamespace" . -}}
+{{- if eq $ns .Release.Namespace }}{{ fail "Use a dedicated serving namespace outside the hub" }}{{ end -}}
+{{- $name := printf "%s-serving" (include "triton-control.fullname" . | trunc 55 | trimSuffix "-") -}}
+{{- $secret := default (printf "%s-app" (include "triton-control.fullname" .)) .Values.app.existingSecret -}}
+{{- if not $cfg.namespace }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $ns }}
+  annotations:
+    helm.sh/resource-policy: keep
+---
+{{- end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+{{- if .Values.rbac.create }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["create", "get", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["list"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create", "get"]
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "create", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: {{ $name }}
+  template:
+    metadata:
+      labels:
+        app: {{ $name }}
+    spec:
+      serviceAccountName: {{ $name }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.app.rolloutConfigMap }}
+      volumes:
+        - name: enrolled-targets
+          configMap:
+            name: {{ . | quote }}
+            items:
+              - key: targets.json
+                path: targets.json
+      {{- end }}
+      containers:
+        - name: executor
+          image: "{{ .Values.app.image.repository }}:{{ .Values.app.image.tag }}"
+          imagePullPolicy: {{ .Values.app.image.pullPolicy }}
+          command: ["python", "-m", "app.services.serving.worker"]
+          {{- if .Values.app.rolloutConfigMap }}
+          volumeMounts:
+            - name: enrolled-targets
+              mountPath: /etc/triton-control/rollout
+              readOnly: true
+          {{- end }}
+          env:
+            {{- if .Values.app.rolloutConfigMap }}
+            - name: TRITON_ROLLOUT_TARGETS_FILE
+              value: /etc/triton-control/rollout/targets.json
+            {{- end }}
+            - name: TRITON_CONTROL_MODE
+              value: production
+            - name: TRITON_SERVING_NAMESPACE
+              value: {{ $ns | quote }}
+            - name: TRITON_ENTERPRISE_TARGETS
+              value: {{ join "," $cfg.enterpriseTargets | quote }}
+            - name: NVIDIA_RUNTIME_CLASS_NAME
+              value: {{ $cfg.gpuRuntimeClass | quote }}
+            {{- $encryptionKeyName := "S3_SECRET_ENCRYPTION_KEY" }}
+            - name: {{ $encryptionKeyName }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: {{ $encryptionKeyName }}
+            {{- if .Values.postgresql.enabled }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "triton-control.postgresqlSecretName" . }}
+                  key: database-url
+            {{- else }}
+            {{- $db := list }}
+            {{- range .Values.app.env }}{{ if eq .name "DATABASE_URL" }}{{ $db = append $db . }}{{ end }}{{ end }}
+            {{- if $db }}
+            {{- toYaml $db | nindent 12 }}
+            {{- else }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: DATABASE_URL
+            {{- end }}
+            {{- end }}
+{{- end }}

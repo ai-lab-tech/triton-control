@@ -1,17 +1,21 @@
 import { HttpErrorResponse } from "@angular/common/http";
 import { NgTemplateOutlet } from "@angular/common";
-import { Component, inject, signal, OnInit } from "@angular/core";
+import { Component, inject, signal, OnInit, DestroyRef, NgZone } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { MatButtonModule } from "@angular/material/button";
 import { firstValueFrom } from "rxjs";
+import { ServingPanelComponent, accepts, actionFor } from "./serving-panel.component";
+export type { CatalogEntry as Entry } from "../../api/generated";
 import {
   ModelImportService,
+  TargetStatus,
   CatalogEntry as Entry,
   ImportCheck as Check,
   RolloutResult as Review,
   ModelCatalog,
   DeploymentStatus,
 } from "../../api/generated";
+
 import { mapApiErrorMessage } from "../../shared/api-error-message";
 
 import { ImportProfileEditorComponent } from "./import-profile-editor.component";
@@ -25,7 +29,9 @@ import {
   releaseLocation,
 } from "./import-profiles";
 
-type Catalog = Omit<ModelCatalog, "bindings" | "entries" | "live"> & {
+type Catalog = Omit<ModelCatalog, "namespace" | "targets" | "bindings" | "entries" | "live"> & {
+  namespace?: string;
+  targets?: TargetStatus[];
   bindings: Profile[];
   entries: Entry[];
   live: Record<string, DeploymentStatus>;
@@ -51,7 +57,13 @@ function values(entry: Entry) {
 
 @Component({
   selector: "app-models",
-  imports: [NgTemplateOutlet, FormsModule, MatButtonModule, ImportProfileEditorComponent],
+  imports: [
+    ServingPanelComponent,
+    NgTemplateOutlet,
+    FormsModule,
+    MatButtonModule,
+    ImportProfileEditorComponent,
+  ],
   templateUrl: "./models.component.html",
   styleUrl: "./models.component.scss",
 })
@@ -69,6 +81,49 @@ export class ModelsComponent implements OnInit {
   check?: Check;
   editor?: Profile;
   purpose: Purpose = "metadata";
+  serving?: Entry;
+  readonly deployments = signal<TargetStatus[]>([]);
+  private readonly destroy = inject(DestroyRef);
+  private readonly zone = inject(NgZone);
+  private polling = false;
+  requiresReview(entry: Entry) {
+    return (
+      !!this.catalog.live[entry.target] || !!this.catalog.review_targets?.includes(entry.target)
+    );
+  }
+  servingLabel(entry: Entry) {
+    const options = this.deployments().filter((t) => t.writable && accepts(t, entry));
+    return options.length === 1 ? actionFor(options[0], entry.digest) : "Start serving";
+  }
+  updateTarget(target: TargetStatus) {
+    this.deployments.update((items) => [target, ...items.filter((t) => t.name !== target.name)]);
+  }
+  async refreshServing() {
+    if (this.polling || !this.deployments().length) return;
+    this.polling = true;
+    const before = this.deployments();
+    try {
+      const next = await firstValueFrom(this.api.listServingTargets());
+      if (before === this.deployments()) this.deployments.set(next);
+    } catch {
+      this.error = "Serving status could not be refreshed. Check your access.";
+    } finally {
+      this.polling = false;
+    }
+  }
+  servingEntry(target: TargetStatus) {
+    return this.catalog.entries.find(
+      (e) => e.target === target.catalog && e.digest === target.active,
+    );
+  }
+  activeModel(target: TargetStatus) {
+    const entry = this.servingEntry(target);
+    return (
+      entry?.release.spec.models
+        .map((m: { name: string; versions: string[] }) => m.name + " v" + m.versions.join(", "))
+        .join(", ") || target.active
+    );
+  }
   review?: Review;
   acknowledge = false;
   differences(change: Review, entry: Entry) {
@@ -123,11 +178,16 @@ export class ModelsComponent implements OnInit {
     });
   }
   ngOnInit() {
+    const timer = this.zone.runOutsideAngular(() =>
+      setInterval(() => void this.refreshServing(), 5000),
+    );
+    this.destroy.onDestroy(() => clearInterval(timer));
     void this.run(() => this.load());
   }
   private async load() {
     const catalog = await firstValueFrom(this.api.catalogApiModelsGet());
     this.catalog = { ...catalog, live: catalog.live ?? {} };
+    this.deployments.set(this.catalog.targets ?? []);
     if (!this.target)
       this.target =
         this.targets.length === 1

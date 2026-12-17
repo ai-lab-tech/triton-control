@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from typing_extensions import Self
 
+from app.schemas.community_serving import TargetStatus
 from app.schemas.lineage import Digest, ReleaseLineageV1
 from app.schemas.serving_metadata import Name, Path, S3Location, ServingRelease, safe_uri
 
@@ -89,7 +90,7 @@ class CatalogProfile(Strict):
     endpoint: str
     bucket: str
     storage_only: bool
-    share_target: bool
+    share_target: bool = False
     prefix: str | None
     region: str
     path_style: bool
@@ -129,6 +130,9 @@ class DeploymentStatus(Strict):
 
 
 class ModelCatalog(Strict):
+    namespace: str
+    targets: list[TargetStatus]
+    review_targets: list[str] = Field(default_factory=list)
     role: str
     bindings: list[CatalogProfile]
     entries: list[CatalogEntry]

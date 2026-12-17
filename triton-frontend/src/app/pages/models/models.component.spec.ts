@@ -58,6 +58,14 @@ describe("Production model imports", () => {
     fixture.detectChanges();
     return { fixture, service, directory, page: fixture.componentInstance };
   }
+  it("keeps an enrolled target on review when cluster status is unavailable", async () => {
+    const { fixture, page } = await setup("admin");
+    page.catalog.review_targets = [entry.target];
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain("Review deployment");
+    expect(fixture.nativeElement.textContent).not.toContain("Start serving");
+    expect(fixture.nativeElement.textContent).not.toContain("Republish this model");
+  });
   async function arrangeReview() {
     const state = await setup("admin");
     const { fixture, service, page } = state;

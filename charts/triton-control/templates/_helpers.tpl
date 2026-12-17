@@ -105,3 +105,8 @@ true
 {{- end -}}
 {{- if and (eq (include "triton-control.installationMode" .) "development") (default dict .Values.modelPreparation.snapshotVolume).enabled (not $external) -}}true{{- end -}}
 {{- end -}}
+
+{{- define "triton-control.servingNamespace" -}}
+{{- $suffix := printf "%s/%s" .Release.Namespace .Release.Name | sha256sum | trunc 8 -}}
+{{- default (printf "%s-serve-%s" (.Release.Namespace | trunc 47 | trimSuffix "-") $suffix) .Values.communityServing.namespace -}}
+{{- end -}}
