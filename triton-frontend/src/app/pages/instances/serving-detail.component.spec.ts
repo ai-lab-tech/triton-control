@@ -1,19 +1,40 @@
 import { provideMockStore } from "@ngrx/store/testing";
 import { provideMockActions } from "@ngrx/effects/testing";
 import { provideNoopAnimations } from "@angular/platform-browser/animations";
-import { EMPTY, of } from "rxjs";
+import { EMPTY, of, throwError, Subject } from "rxjs";
 import { selectDetailInstance } from "../../state/instances-detail/instances-detail.selectors";
 import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { TestBed } from "@angular/core/testing";
 import { ActivatedRoute, convertToParamMap, provideRouter } from "@angular/router";
 
-import { ModelImportService } from "../../api/generated";
+import { ModelImportService, TargetStatus } from "../../api/generated";
 import { InstallationService } from "../../shared/installation/installation.service";
 import { InstanceDetailPageComponent } from "./detail/instance-detail-page.component";
 
 describe("Serving target details", () => {
-  it("isolates failed candidate logs from the active deployment and displays resource samples", async () => {
+  const base = "/api/models/targets/iris/";
+  const governed = {
+    name: "iris",
+    phase: "Ready",
+    governed: true,
+    revision: 0,
+    applied: 0,
+    ready: 2,
+    replicas: 2,
+    endpoint: null,
+    models: ["iris v1"],
+    release_id: "iris-release",
+  };
+  const list = jasmine.createSpy("listServingTargets");
+  const enable = () =>
+    TestBed.inject(InstallationService).snapshot.set({
+      mode: "production",
+      capabilities: { serving_read: true },
+      explanation: "",
+    });
+  beforeEach(() => {
+    list.calls.reset();
     TestBed.configureTestingModule({
       imports: [InstanceDetailPageComponent],
       providers: [
@@ -50,35 +71,77 @@ describe("Serving target details", () => {
                   },
                 ],
               }),
-            listServingTargets: () =>
-              of([
-                {
-                  name: "iris",
-                  phase: "Failed",
-                  detail: "triton repeatedly failed. Check its startup logs.",
-                  catalog: "production",
-                  requested: "new",
-                  models: ["iris v1"],
-                  revision: 2,
-                  applied: 1,
-                  ready: 1,
-                  replicas: 1,
-                  writable: false,
-                },
-              ]),
+            listServingTargets: list,
           },
         },
       ],
     });
-    TestBed.inject(InstallationService).snapshot.set({
-      mode: "production",
-      capabilities: { serving_read: true },
-      explanation: "",
-    });
+    enable();
+  });
+
+  it("waits for capabilities and a successful response before reporting a missing target", () => {
+    TestBed.inject(InstallationService).snapshot.set(null);
+    const response = new Subject<TargetStatus[]>();
+    list.and.returnValue(response);
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    fixture.detectChanges();
+    expect(list).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).toContain("Loading instance");
+    enable();
+    fixture.detectChanges();
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(fixture.componentInstance.showNotFound()).toBeFalse();
+    response.next([]);
+    response.complete();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain("Instance not found");
+  });
+
+  it("shows governed release and Service information while monitoring revision zero", async () => {
+    list.and.returnValue(of([governed]));
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    fixture.detectChanges();
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne(base + "0/pods").flush({ managed: true, pods: [] });
+    await Promise.resolve();
+    fixture.detectChanges();
+    const page = fixture.nativeElement;
+    expect(page.textContent).toContain("2 / 2");
+    expect(page.textContent).toContain("Kubernetes Service");
+    expect(page.textContent).not.toMatch(
+      /No active revision|Unavailable|No active serving endpoint|Latest revision/,
+    );
+    fixture.componentInstance.selectedDetailTabIndex.set(1);
+    fixture.detectChanges();
+    await Promise.resolve();
+    fixture.detectChanges();
+    expect(page.textContent).toContain("Release models · iris-release");
+    expect(page.textContent).not.toContain("Revision 0");
+    http.verify();
+  });
+
+  it("isolates failed candidate logs from the active deployment and displays resource samples", async () => {
+    list.and.returnValue(
+      of([
+        {
+          name: "iris",
+          phase: "Failed",
+          detail: "triton repeatedly failed. Check its startup logs.",
+          catalog: "production",
+          requested: "new",
+          models: ["iris v1"],
+          revision: 2,
+          applied: 1,
+          ready: 1,
+          replicas: 1,
+          writable: false,
+        },
+      ]),
+    );
     const http = TestBed.inject(HttpTestingController);
     const fixture = TestBed.createComponent(InstanceDetailPageComponent);
     fixture.detectChanges();
-    const base = "/api/models/targets/iris/";
+
     const removed = { managed: true, pods: [], message: "Removed pods and logs unavailable." };
     http.expectOne(base + "2/pods").flush(removed);
     await Promise.resolve();
@@ -107,6 +170,42 @@ describe("Serving target details", () => {
     http
       .expectOne((req) => req.url === base + "1/pod-logs")
       .flush({ streams: [], truncated: false });
+    http.verify();
+  });
+
+  it("keeps Logs mounted across a failed refresh and returns to Overview when stopping", async () => {
+    const target = { ...governed, governed: false, revision: 1, applied: 1 };
+    list.and.returnValues(
+      of([target]),
+      throwError(() => ({ status: 503 })),
+      of([{ ...target, phase: "Stopping" }]),
+    );
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    const page = fixture.nativeElement;
+    const component = fixture.componentInstance;
+    const http = TestBed.inject(HttpTestingController);
+    fixture.detectChanges();
+    const removed = { managed: true, pods: [], message: "Removed" };
+    http.expectOne(base + "1/pods").flush(removed);
+    component.openPodLogs("selected-pod");
+    fixture.detectChanges();
+    http.expectOne(base + "1/pods").flush(removed);
+    await Promise.resolve();
+    fixture.detectChanges();
+    const panel = page.querySelector(".logs-panel app-workload-panel");
+    expect(panel).toBeTruthy();
+    component.production!.serving.refresh();
+    fixture.detectChanges();
+    expect(page.textContent).toContain("Last known state");
+    expect(page.querySelector(".logs-panel app-workload-panel")).toBe(panel);
+    expect(component.selectedPodUid()).toBe("selected-pod");
+    component.production!.serving.refresh();
+    fixture.detectChanges();
+    await Promise.resolve();
+    fixture.detectChanges();
+    expect(page.textContent).not.toContain("Last known state");
+    expect(component.selectedDetailTabIndex()).toBe(0);
+    expect(page.querySelector(".logs-panel")).toBeNull();
     http.verify();
   });
 });

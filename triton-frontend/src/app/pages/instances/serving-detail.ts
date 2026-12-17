@@ -1,4 +1,4 @@
-import { Injectable, computed, inject, signal } from "@angular/core";
+import { Injectable, computed, effect, inject, signal, untracked } from "@angular/core";
 import { rxResource, takeUntilDestroyed, toSignal } from "@angular/core/rxjs-interop";
 import { ActivatedRoute } from "@angular/router";
 import { interval, map } from "rxjs";
@@ -92,7 +92,9 @@ export class ServingDetail {
     this.release.reload();
   }
   constructor() {
-    this.serving.refresh();
+    effect(() => {
+      if (this.serving.enabled()) untracked(() => this.serving.refresh());
+    });
     interval(10000)
       .pipe(takeUntilDestroyed())
       .subscribe(() => this.serving.refresh());

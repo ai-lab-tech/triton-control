@@ -1,7 +1,8 @@
+@let target = production?.target();
 @if (loadError() && !showNotFound()) {
   <div class="empty" role="alert">
     <div>{{ loadError() }}</div>
-    @if (instance()) {
+    @if (instance() || target) {
       <div>Last known state. Updates and actions are temporarily unavailable.</div>
     }
     <a mat-stroked-button routerLink="/instances"
@@ -10,7 +11,6 @@
     >
   </div>
 }
-@let target = production?.target();
 @if (header(); as heading) {
   <div class="instance-detail">
     @if (instanceId(); as id) {
@@ -156,17 +156,27 @@
           <span class="label">Serving replicas</span
           ><span class="value">{{ target.ready }} / {{ target.replicas }}</span
           ><span class="stat-sub">{{
-            target.applied ? "Active revision " + target.applied : "No active revision"
+            target.governed
+              ? "Enrolled deployment"
+              : target.applied
+                ? "Active revision " + target.applied
+                : "No active revision"
           }}</span>
         </div>
         <div class="stat-block">
-          <span class="label">Latest revision</span
-          ><span class="value">{{ target.revision || "—" }}</span
-          ><span class="stat-sub">{{
-            target.revision && target.revision !== target.applied
-              ? target.preparing + " / " + target.replicas + " new replicas ready"
-              : target.phase
-          }}</span>
+          @if (target.governed) {
+            <span class="label">Release</span>
+            <span class="value">{{ target.release_id || "Governed deployment" }}</span>
+            <span class="stat-sub">{{ target.phase }}</span>
+          } @else {
+            <span class="label">Latest revision</span
+            ><span class="value">{{ target.revision || "—" }}</span
+            ><span class="stat-sub">{{
+              target.revision && target.revision !== target.applied
+                ? target.preparing + " / " + target.replicas + " new replicas ready"
+                : target.phase
+            }}</span>
+          }
         </div>
         <div class="stat-block">
           <span class="label">Release models</span
@@ -175,9 +185,15 @@
         </div>
         <div class="stat-block">
           <span class="label">Endpoint</span
-          ><span class="value">{{ target.endpoint ? "Configured" : "Unavailable" }}</span
+          ><span class="value">{{
+            target.endpoint ? "Configured" : target.governed ? "Kubernetes Service" : "Unavailable"
+          }}</span
           ><span class="stat-sub">{{
-            target.endpoint ? "Cluster service" : "No serving address"
+            target.endpoint
+              ? "Cluster service"
+              : target.governed
+                ? "Managed by Kubernetes"
+                : "No serving address"
           }}</span>
         </div>
       } @else if (instance(); as instance) {
@@ -446,6 +462,8 @@
                   @if (overviewCopy(); as feedback) {
                     <p role="status">{{ feedback.message }}</p>
                   }
+                } @else if (target.governed) {
+                  <p class="panel-hint">The Kubernetes Service manages the serving address.</p>
                 } @else {
                   <p class="panel-hint">No active serving endpoint.</p>
                 }
@@ -680,7 +698,14 @@
         <mat-tab [label]="'Model versions (' + production.models().length + ')'"
           ><div class="tab-panel">
             <div class="panel-card">
-              <div class="panel-title">Release models · Revision {{ production.revision() }}</div>
+              <div class="panel-title">
+                Release models ·
+                {{
+                  target?.governed
+                    ? target.release_id || "Enrolled deployment"
+                    : "Revision " + production.revision()
+                }}
+              </div>
               @for (model of production.models(); track model) {
                 <div class="kv">
                   <span class="kv-value">{{ model }}</span>

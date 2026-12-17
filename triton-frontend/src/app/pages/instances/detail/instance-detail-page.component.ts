@@ -242,12 +242,12 @@ export class InstanceDetailPageComponent implements OnInit {
   });
   readonly showInitialLoading = computed(() =>
     this.production
-      ? this.production.serving.loading() && !this.production.target()
+      ? !this.production.serving.loaded() && !this.loadError()
       : this.hasValidInstanceId() && !this.instance() && (!this.loadRequested() || this.loading()),
   );
   readonly showNotFound = computed(() =>
     this.production
-      ? !this.production.target() && !this.loadError() && !this.showInitialLoading()
+      ? this.production.serving.loaded() && !this.production.target() && !this.loadError()
       : !this.hasValidInstanceId() || this.loadErrorStatus() === 404,
   );
   readonly s3Saving = toSignal(this.store.select(selectDetailS3Saving), { initialValue: false });
@@ -479,7 +479,15 @@ export class InstanceDetailPageComponent implements OnInit {
   });
   constructor() {
     this.destroyRef.onDestroy(() => clearTimeout(this.copyTimer));
-    if (this.production) return;
+    if (this.production) {
+      const production = this.production;
+      effect(() => {
+        if (!production.monitor() && this.selectedDetailTabIndex() === this.tabs.logs) {
+          this.selectedDetailTabIndex.set(this.tabs.overview);
+        }
+      });
+      return;
+    }
     effect(() => {
       if (this.managedModelState()) void this.refreshModelState();
     });

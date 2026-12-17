@@ -16,6 +16,7 @@ export class ServingTargets {
       this.installation.allows("serving_read"),
   );
   readonly items = signal<TargetStatus[]>([]);
+  readonly loaded = signal(false);
   readonly loading = signal(false);
   readonly error = signal("");
 
@@ -32,10 +33,12 @@ export class ServingTargets {
       .subscribe({
         next: (items) => {
           this.items.set(items);
+          this.loaded.set(true);
           this.error.set("");
         },
         error: (e) => {
-          this.items.set([]);
+          // Keep the last snapshot on transient errors, but drop it on access loss.
+          if (e?.status === 401 || e?.status === 403) this.items.set([]);
           this.error.set(mapApiErrorMessage(e, "Could not load serving targets."));
         },
       });
