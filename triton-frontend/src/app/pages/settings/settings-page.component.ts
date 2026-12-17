@@ -3,7 +3,6 @@ import { BuildSettingsComponent } from "./build-settings.component";
 import { PreparationSettingsComponent } from "./preparation-settings.component";
 import { InstallationService } from "../../shared/installation/installation.service";
 import { RegistrySettingsComponent } from "./registry-settings.component";
-import { ReleaseSourceSettingsComponent } from "./release-source-settings.component";
 import { Component, computed, inject, signal } from "@angular/core";
 import { ActivatedRoute } from "@angular/router";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
@@ -66,7 +65,6 @@ type EmailValidationField = (typeof EMAIL_VALIDATION_FIELDS)[number];
     BuildSettingsComponent,
     RegistrySettingsComponent,
     PreparationSettingsComponent,
-    ReleaseSourceSettingsComponent,
     FormsModule,
     MatCardModule,
     MatButtonModule,
@@ -87,11 +85,7 @@ export class SettingsPageComponent {
     if (this.queryParams()?.get("tab") === "preparation") {
       if (!this.installation.allows("development_jobs")) return 0;
       const credentials = this.installation.allows("credential_admin");
-      return (
-        3 +
-        Number(credentials) +
-        Number(credentials && this.installation.snapshot()?.mode === "production")
-      );
+      return 3 + Number(credentials);
     }
     if (
       this.queryParams()?.get("tab") !== "registries" ||
@@ -101,7 +95,7 @@ export class SettingsPageComponent {
     }
     const development = this.installation.allows("development_jobs");
     const credentials = this.installation.allows("credential_admin");
-    return 3 + Number(development) + Number(credentials) + Number(development && credentials);
+    return 3 + 2 * Number(development) + Number(development && credentials);
   });
   private readonly store = inject(Store);
   private readonly usersApi = inject(UsersService);

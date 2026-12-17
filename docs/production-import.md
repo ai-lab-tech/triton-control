@@ -7,7 +7,7 @@
 
 Two S3 buckets on the same endpoint can use different credentials. Check the bucket shown before saving.
 
-Members can add profiles to targets they can access. Other members of that target can reuse them without seeing passwords. Manage saved profiles under **S3 Profiles**, **Git Profiles** or **Registry Profiles**. Choose **Model files** when an S3 profile should only read model storage. Admins can grant access by name under **Manage access**.
+Members can add profiles to targets they can access. Other members of that target can reuse them without seeing passwords. Manage saved profiles under **S3 Profiles** or **Git Profiles**. If the container image requires credentials, enter them during import. Update saved credentials in **Models → Container image access**. Choose **Model files** when an S3 profile should only read model storage. Admins can grant access by name under **Manage access**.
 
 ## Serve a model in Community
 

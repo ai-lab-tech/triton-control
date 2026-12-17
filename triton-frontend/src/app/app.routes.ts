@@ -119,14 +119,6 @@ export const APP_ROUTES: Routes = [
       },
       { path: "instances/:id/s3", component: InstanceS3BrowserPageComponent },
       {
-        path: "registry-profiles",
-        data: { productionOnly: true, capability: "artifact_read" },
-        loadComponent: () =>
-          import("./pages/models/import-profile-list.component").then(
-            (m) => m.RegistryProfilesComponent,
-          ),
-      },
-      {
         path: "git-profiles",
         canMatch: [
           async () => {

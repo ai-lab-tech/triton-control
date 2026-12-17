@@ -4,9 +4,9 @@ import { ModelImportService } from "../../api/generated";
 import { ImportProfileListComponent } from "./import-profile-list.component";
 
 describe("Production profiles", () => {
-  for (const provider of ["git", "s3", "registry"]) {
+  for (const provider of ["git", "s3"]) {
     it("lists only authorized " + provider + " connections and respects edit grants", async () => {
-      const bindings = ["git", "s3", "registry"].map((kind) => ({
+      const bindings = ["git", "s3"].map((kind) => ({
         target: "production",
         provider: kind,
         name: kind,

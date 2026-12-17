@@ -801,27 +801,6 @@
         ></ng-template>
       </mat-tab>
     }
-    @if (
-      installation.snapshot()?.mode === "production" && installation.allows("credential_admin")
-    ) {
-      <mat-tab label="Model sources">
-        <ng-template matTabContent>
-          <div class="tab-content">
-            <mat-card class="card"
-              ><h2>Release imports</h2>
-              <p>
-                Import a published release in <a href="/models">Models</a>. Manage read access in
-                <a href="/s3-profiles">S3 Profiles</a>, <a href="/git-profiles">Git Profiles</a> or
-                <a href="/registry-profiles">Registry Profiles</a>.
-              </p>
-              <h2>Metadata watchers</h2>
-              <p>These connections monitor configured sources separately from release links.</p>
-            </mat-card>
-            <mat-card class="card"><app-release-source-settings /></mat-card>
-          </div>
-        </ng-template>
-      </mat-tab>
-    }
     @if (installation.allows("development_jobs")) {
       <mat-tab label="Model preparation">
         <ng-template matTabContent>

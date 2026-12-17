@@ -266,6 +266,17 @@ export class ModelsComponent implements OnInit {
       ),
     ].sort();
   }
+  imageDraft?: Profile;
+  get imageCredentials() {
+    return this.catalog.bindings.filter((p) => p.provider === "registry" && p.editable);
+  }
+  editImageAccess(profile: Profile) {
+    this.imageDraft = { ...profile, users: [...(profile.users ?? [])] };
+  }
+  imageAccessSaved() {
+    this.imageDraft = undefined;
+    return this.run(() => this.load());
+  }
   get sources() {
     return this.catalog.bindings.filter(
       (p) => p.target === this.target && !p.storage_only && p.provider !== "registry",

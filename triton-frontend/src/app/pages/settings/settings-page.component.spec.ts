@@ -27,7 +27,7 @@ describe("SettingsPageComponent", () => {
 
   for (const [mode, index] of [
     ["development", 6],
-    ["production", 4],
+    ["production", 3],
     ["unknown", 0],
   ] as const) {
     it(`resolves the Registries deep link in ${mode} mode`, () => {
@@ -257,7 +257,7 @@ describe("SettingsPageComponent", () => {
     ]);
   });
 
-  it("shows Model sources in production", async () => {
+  it("omits Model sources in production", async () => {
     TestBed.inject(InstallationService).snapshot.set({
       mode: "production",
       capabilities: { credential_admin: true },
@@ -270,7 +270,7 @@ describe("SettingsPageComponent", () => {
     const tabs = Array.from(
       fixture.nativeElement.querySelectorAll('[role="tab"]') as NodeListOf<HTMLElement>,
     );
-    expect(tabs.map((tab) => tab.textContent.trim())).toContain("Model sources");
+    expect(tabs.map((tab) => tab.textContent.trim())).not.toContain("Model sources");
   });
 
   it("SaveSettings_SaveSucceeds_ShowsSuccessMessage", async () => {

@@ -214,6 +214,32 @@ describe("Production model imports", () => {
     expect(details.textContent).toContain("r-abcdef");
   });
 
+  it("asks for container image access only when the image needs credentials", async () => {
+    const { fixture, service, page } = await setup("member");
+    page.importing = true;
+    page.link = entry.link;
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain("Container image access");
+    service.testImportApiModelsTestPost.and.returnValue(
+      of({
+        entry: {
+          ...entry,
+          release: {
+            ...entry.release,
+            spec: { ...entry.release.spec, image: "private.example.org/team/iris@sha256:abc" },
+          },
+        },
+        errors: { registry: "Pull denied" },
+        needs: ["registry"],
+      }),
+    );
+    await page.test();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain("Container image access");
+    expect(fixture.nativeElement.textContent).toContain("private.example.org/team/iris");
+    expect(fixture.nativeElement.textContent).not.toContain("registry profile");
+  });
+
   it("blocks import when the registry check fails", async () => {
     // Arrange
     const { fixture, service, page } = await setup("member");

@@ -67,13 +67,7 @@ import { Profile, newProfile } from "./import-profiles";
         </h3>
         <p>
           {{ profile.target }} ·
-          {{
-            profile.provider === "registry"
-              ? profile.prefix
-              : profile.storage_only
-                ? "Model files"
-                : "Release metadata"
-          }}
+          {{ profile.storage_only ? "Model files" : "Release metadata" }}
           ·
           {{ profile.share_target ? "Shared with target" : "Restricted access" }}
         </p>
@@ -92,9 +86,9 @@ import { Profile, newProfile } from "./import-profiles";
   `,
 })
 export class ImportProfileListComponent implements OnInit {
-  readonly provider = input<"git" | "s3" | "registry">("git");
+  readonly provider = input<"git" | "s3">("git");
   get label() {
-    return this.provider() === "registry" ? "Registry" : this.provider() === "git" ? "Git" : "S3";
+    return this.provider() === "git" ? "Git" : "S3";
   }
   readonly profiles = signal<Profile[]>([]);
   readonly error = signal("");
@@ -145,15 +139,9 @@ export class ImportProfileListComponent implements OnInit {
   add() {
     this.editor = newProfile(
       this.targets[0] || "production",
-      this.provider() === "registry" ? "registry" : "metadata",
+      "metadata",
       { provider: this.provider(), endpoint: "", bucket: "", prefix: "" },
       this.profiles(),
     );
   }
 }
-
-@Component({
-  imports: [ImportProfileListComponent],
-  template: '<app-import-profile-list provider="registry" />',
-})
-export class RegistryProfilesComponent {}

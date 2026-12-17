@@ -33,7 +33,7 @@
     <p>
       Allow published releases from <strong>{{ entry().metadata }}</strong
       >. Use read-only storage profile <strong>{{ entry().storage }}</strong> and
-      {{ entry().registry || "public image access" }} for
+      {{ entry().registry ? "saved container image credentials" : "public image access" }} for
       {{ entry().release.spec.image.split("@")[0] }}.
     </p>
     <fieldset>

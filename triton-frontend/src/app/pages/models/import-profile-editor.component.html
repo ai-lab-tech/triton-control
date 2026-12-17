@@ -1,23 +1,31 @@
 @let d = profile();
 <fieldset [disabled]="busy()">
-  <h3>
-    {{ d.revision ? "Edit" : "Add" }}
-    {{ d.provider === "s3" ? "S3" : d.provider === "git" ? "Git" : "registry" }} profile
-  </h3>
-  @if (d.revision || retry()) {
+  @if (d.provider === "registry") {
+    <h3>Container image access</h3>
     <p>
-      {{ d.provider === "s3" ? "s3://" + d.bucket + "/" + (d.prefix || "") : d.endpoint }} ·
-      {{ d.target }}
+      Use a read-only account to download <strong>{{ d.endpoint }}/{{ d.prefix }}</strong> for
+      {{ d.target }}.
+    </p>
+    @if (d.share_target) {
+      <p>People with access to this target can reuse these credentials.</p>
+    }
+  } @else {
+    <h3>{{ d.revision ? "Edit" : "Add" }} {{ d.provider === "s3" ? "S3" : "Git" }} profile</h3>
+    @if (d.revision || retry()) {
+      <p>
+        {{ d.provider === "s3" ? "s3://" + d.bucket + "/" + (d.prefix || "") : d.endpoint }} ·
+        {{ d.target }}
+      </p>
+    }
+    <p>
+      Use read-only credentials.
+      {{
+        d.share_target
+          ? "People with access to this target can reuse this profile."
+          : "Only authorized users can reuse this profile."
+      }}
     </p>
   }
-  <p>
-    Use read-only credentials.
-    {{
-      d.share_target
-        ? "People with access to this target can reuse this profile."
-        : "Only authorized users can reuse this profile."
-    }}
-  </p>
   <div class="grid">
     @if (d.provider === "git" && !retry()) {
       <label
@@ -49,7 +57,7 @@
     }
     @if (d.provider === "registry" && !retry()) {
       <label
-        >Registry URL<input
+        >Image host URL<input
           type="url"
           [(ngModel)]="d.endpoint"
           placeholder="https://registry.example.com"
@@ -80,7 +88,10 @@
     </details>
   }
   @if (d.provider === "registry") {
-    <label>Private registry CA certificate (PEM)<textarea [(ngModel)]="d.ca"></textarea></label>
+    <details [open]="!!d.ca">
+      <summary>Custom certificate (optional)</summary>
+      <label>Image host CA certificate (PEM)<textarea [(ngModel)]="d.ca"></textarea></label>
+    </details>
   }
   @if (admin()) {
     <details (toggle)="$any($event.target).open && loadPeople()">
@@ -89,9 +100,7 @@
         ><input type="checkbox" [(ngModel)]="d.share_target" /> Share with everyone who has access
         to this target</label
       >
-      <p>
-        Give additional people access to this target and profile. Viewers can only see the catalog.
-      </p>
+      <p>Give additional people access to this target. Viewers can only see the catalog.</p>
       @for (person of people(); track person.id) {
         <label
           ><input
@@ -109,7 +118,15 @@
   }
   <div class="row">
     <button mat-flat-button (click)="save()" [disabled]="!valid()">
-      {{ busy() ? "Saving…" : retry() ? "Save and check access" : "Save profile" }}
+      {{
+        busy()
+          ? "Saving…"
+          : retry()
+            ? "Save and check access"
+            : d.provider === "registry"
+              ? "Save access"
+              : "Save profile"
+      }}
     </button>
     <button mat-button (click)="cancelled.emit()">Cancel</button>
   </div>

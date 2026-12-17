@@ -3,7 +3,7 @@
     <h1>Models</h1>
     <p>Verified releases in the production catalog</p>
   </div>
-  @if (!importing && (catalog.role === "admin" || catalog.role === "member")) {
+  @if (!importing && !imageDraft && (catalog.role === "admin" || catalog.role === "member")) {
     <button mat-flat-button (click)="importing = true; notice = ''">Import model</button>
   }
 </header>
@@ -200,6 +200,25 @@
         }
       </mat-card>
     }
+  }
+  @if (imageCredentials.length) {
+    <details>
+      <summary>Container image access</summary>
+      @if (imageDraft; as draft) {
+        <app-import-profile-editor
+          [profile]="draft"
+          [admin]="catalog.role === 'admin'"
+          (saved)="imageAccessSaved()"
+          (cancelled)="imageDraft = undefined"
+        />
+      } @else {
+        @for (p of imageCredentials; track p.target + ":" + p.name) {
+          <button mat-button (click)="editImageAccess(p)">
+            Edit {{ p.endpoint }}/{{ p.prefix }} · {{ p.target }}
+          </button>
+        }
+      }
+    </details>
   }
   <header>
     <h2>Imported releases</h2>
