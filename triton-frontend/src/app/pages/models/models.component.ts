@@ -1,3 +1,4 @@
+import { RouterLink } from "@angular/router";
 import { HttpErrorResponse } from "@angular/common/http";
 import { NgTemplateOutlet } from "@angular/common";
 import { Component, inject, signal, OnInit, DestroyRef, NgZone } from "@angular/core";
@@ -58,6 +59,7 @@ function values(entry: Entry) {
 @Component({
   selector: "app-models",
   imports: [
+    RouterLink,
     ServingPanelComponent,
     NgTemplateOutlet,
     FormsModule,

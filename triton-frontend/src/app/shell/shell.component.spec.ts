@@ -182,6 +182,24 @@ describe("ShellComponent", () => {
     expect(component.fleetHealthPercentage()).toBe(50);
   });
 
+  it("shows production profiles to members without direct deployment access", () => {
+    const installation = TestBed.inject(InstallationService);
+    const current = installation.snapshot()!;
+    installation.snapshot.set({
+      ...current,
+      mode: "production",
+      capabilities: { ...current.capabilities, direct_deployment: false },
+    });
+    const shell = TestBed.createComponent(ShellComponent).componentInstance;
+    authState.setAuthenticatedUser({ name: "Member", role: "member", accessAllowed: true });
+    expect(shell.navItems().map((item) => item.path)).toEqual(
+      jasmine.arrayContaining(["/models", "/instances", "/git-profiles", "/s3-profiles"]),
+    );
+    expect(shell.navItems().map((item) => item.path)).not.toContain("/deployments/new");
+    authState.setAuthenticatedUser({ name: "Viewer", role: "viewer", accessAllowed: true });
+    expect(shell.navItems().some((item) => item.section === "Profiles")).toBeFalse();
+  });
+
   it("NavItems_KubernetesDisabled_ShowsDisabledKubernetesActions", () => {
     // Arrange
     const fixture = TestBed.createComponent(ShellComponent);

@@ -74,6 +74,52 @@ class CommunityTests(unittest.TestCase):
     def submit(self, **overrides):
         return self.api.post("/api/models/serve", json={**START, **overrides})
 
+    def test_monitor_requires_target_grant_and_owned_revision(self):
+        self.submit().raise_for_status()
+        self.case.uid = 4
+        for path in ("pods", "pod-logs"):
+            self.assertEqual(self.api.get(f"/api/models/targets/iris/1/{path}").status_code, 404)
+        self.case.uid = 3
+        self.assertEqual(self.api.get("/api/models/targets/iris/9/pods").status_code, 404)
+        result = self.api.get("/api/models/targets/iris/1/pods")
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.headers["cache-control"], "no-store")
+        self.assertIn("unavailable", result.json()["message"])
+        with patch.dict(os.environ, TRITON_ENTERPRISE_TARGETS="iris"):
+            self.assertEqual(self.api.get("/api/models/targets/iris/1/pods").status_code, 404)
+
+    def test_monitor_checks_recorded_uid_before_metrics_or_logs(self):
+        self.submit().raise_for_status()
+        change = store.operation(self.db, "iris", 1)
+        change.workload_uid = "expected"
+        self.db.add(change)
+        self.db.commit()
+        self.case.uid = 2
+        base = "/api/models/targets/iris/1/"
+        with (
+            patch("app.services.serving.monitor.api_client"),
+            patch("app.services.deployment.pods.api_client"),
+            patch("app.services.deployment.pod_provider.PodProvider") as factory,
+            patch("app.services.serving.monitor.kubernetes.read_workload_usage") as metrics,
+        ):
+            from app.schemas.pods import DeploymentState
+
+            deployment = DeploymentState(uid="wrong", name="d", generation=1, stale=False,
+                                         desired=1, updated=1, ready=1, available=1)
+            provider = factory.return_value
+            provider.workload_snapshot.return_value = (deployment, [], {})
+            provider.snapshot.return_value = (deployment, [])
+            self.assertEqual(self.api.get(base + "pods").status_code, 409)
+            self.assertEqual(self.api.get(base + "pod-logs").status_code, 409)
+            provider.logs.assert_not_called()
+            metrics.assert_not_called()
+            deployment.uid = "expected"
+            metrics.return_value = {"cpu_millicores": 250, "memory_bytes": 2048}
+            data = self.api.get(base + "pods").json()
+            self.assertEqual(data["cpu_millicores"], 250)
+            self.assertEqual(data["memory_bytes"], 2048)
+            self.assertIn("triton-control/revision=1", metrics.call_args.kwargs["selector"])
+
     def test_member_can_start_and_persist_the_pinned_release(self):
         # Arrange
         self.case.uid = 2

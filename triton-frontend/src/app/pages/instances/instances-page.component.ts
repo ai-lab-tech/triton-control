@@ -1,3 +1,4 @@
+import { ServingTargets } from "./serving-targets";
 import { InstallationService } from "../../shared/installation/installation.service";
 import { Component, computed, DestroyRef, inject, OnInit, signal } from "@angular/core";
 import { takeUntilDestroyed, toSignal } from "@angular/core/rxjs-interop";
@@ -33,6 +34,7 @@ import { type Instance } from "./instances.data";
 @Component({
   selector: "app-instances-page",
   standalone: true,
+  providers: [ServingTargets],
   imports: [
     FormsModule,
     RouterLink,
@@ -86,6 +88,26 @@ export class InstancesPageComponent implements OnInit {
     () => this.auth.isAdmin() && this.installation.allows("direct_deployment"),
   );
 
+  readonly serving = inject(ServingTargets);
+  health(phase: string, ready: number) {
+    if (phase === "Ready") return "healthy";
+    if (phase === "Failed" && !ready) return "down";
+    return "warning";
+  }
+  readonly filteredTargets = computed(() => {
+    const q = this._query().trim().toLowerCase();
+    return this.serving
+      .items()
+      .filter(
+        (t) =>
+          [t.name, t.namespace, t.catalog, t.endpoint, t.phase]
+            .join(" ")
+            .toLowerCase()
+            .includes(q) &&
+          (this.status === "all" || this.status === this.health(t.phase, t.ready)),
+      );
+  });
+
   readonly filteredInstances = computed(() => {
     const q = this._query().trim().toLowerCase();
     const status = this._status();
@@ -113,11 +135,12 @@ export class InstancesPageComponent implements OnInit {
       .then((options) => this.kubernetesEnabled.set(options.kubernetesEnabled))
       .catch(() => this.kubernetesEnabled.set(false));
     this.store.dispatch(instancesListPageOpened());
+    this.serving.refresh();
 
     interval(this.pollingIntervalMs)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => {
-        this.store.dispatch(instancesListRefreshRequested());
+        this.refresh();
       });
 
     this.router.events
@@ -129,12 +152,13 @@ export class InstancesPageComponent implements OnInit {
         if (this.router.url.startsWith("/instances")) {
           this._query.set("");
           this._status.set("all");
-          this.store.dispatch(instancesListRefreshRequested());
+          this.refresh();
         }
       });
   }
 
   refresh(): void {
+    this.serving.refresh();
     this.store.dispatch(instancesListRefreshRequested());
   }
 

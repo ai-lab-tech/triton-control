@@ -10,7 +10,9 @@
     <p role="status">Loading pod state…</p>
   }
   @if (state(); as snapshot) {
-    @if (!snapshot.managed) {
+    @if (servingRevision && snapshot.message) {
+      <p role="status">{{ snapshot.message }}</p>
+    } @else if (!snapshot.managed) {
       <p>External endpoint — pod state and Kubernetes logs are unavailable.</p>
       <p>
         Endpoint live: {{ snapshot.endpoint_live ? "Yes" : "No" }} · Ready:
@@ -18,6 +20,25 @@
       </p>
       <p>Last checked: {{ snapshot.endpoint_checked_at | date: "medium" }}</p>
     } @else if (view === "pods") {
+      @if (servingRevision) {
+        <p>
+          <strong>CPU</strong>
+          {{
+            snapshot.cpu_millicores === null || snapshot.cpu_millicores === undefined
+              ? "—"
+              : (snapshot.cpu_millicores | number: "1.0-1") + " m"
+          }}
+          · <strong>Memory</strong>
+          {{
+            snapshot.memory_bytes === null || snapshot.memory_bytes === undefined
+              ? "—"
+              : (snapshot.memory_bytes / 1048576 | number: "1.0-1") + " MiB"
+          }}
+        </p>
+        @if (snapshot.workload_error) {
+          <p>{{ snapshot.workload_error }}</p>
+        }
+      }
       <header class="logs-heading">
         <div class="heading-title">
           <span class="heading-icon"><mat-icon>dns</mat-icon></span>

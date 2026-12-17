@@ -22,7 +22,7 @@ from app.services.deployment import pod_provider
 from app.services.kubernetes_client import api_client
 
 # Bounded per-worker throttle. Cluster-wide request quotas belong at the ingress.
-_log_reads: TTLCache[tuple[str, int], bool] = TTLCache(maxsize=4096, ttl=5)
+_log_reads: TTLCache[tuple[str, int | str], bool] = TTLCache(maxsize=4096, ttl=5)
 _log_lock = Lock()
 MAX_STREAMS = 16
 
@@ -73,6 +73,26 @@ def get_logs(
 ) -> PodLogs:
     instance = get_instance_or_404(session, instance_id, claims)
     namespace, name = _target(instance)
+    return workload_logs(
+        claims, instance_id, namespace, name, pod_uid=pod_uid, container=container,
+        previous=previous, since=since, lines=lines, byte_limit=byte_limit,
+    )
+
+
+def workload_logs(
+    claims: dict[str, Any],
+    instance_id: int | str,
+    namespace: str,
+    name: str,
+    *,
+    expected_uid: str | None = None,
+    pod_uid: str | None,
+    container: str | None,
+    previous: bool,
+    since: datetime | None,
+    lines: int,
+    byte_limit: int,
+) -> PodLogs:
     if since and (since.tzinfo is None or since > datetime.now(timezone.utc)):
         raise UnprocessableEntityError("since must be a timezone-aware timestamp in the past")
     key = (str(claims.get("sub") or claims.get("email") or ""), instance_id)
@@ -84,6 +104,8 @@ def get_logs(
         with api_client() as api:
             provider = pod_provider.PodProvider(api)
             deployment, pods = provider.snapshot(namespace, name)
+            if expected_uid is not None and deployment.uid != expected_uid:
+                raise ConflictError("The serving deployment was replaced.")
             if pod_uid:
                 pods = [p for p in pods if p.uid == pod_uid]
                 if not pods:

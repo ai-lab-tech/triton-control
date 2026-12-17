@@ -1,4 +1,4 @@
-import { DatePipe } from "@angular/common";
+import { DatePipe, DecimalPipe } from "@angular/common";
 import { HttpClient, HttpErrorResponse, HttpParams } from "@angular/common/http";
 import {
   Component,
@@ -34,6 +34,7 @@ import { mapApiErrorMessage } from "../../../shared/api-error-message";
   standalone: true,
   imports: [
     DatePipe,
+    DecimalPipe,
     FormsModule,
     MatButtonModule,
     MatFormFieldModule,
@@ -48,6 +49,13 @@ import { mapApiErrorMessage } from "../../../shared/api-error-message";
 })
 export class WorkloadPanelComponent implements OnChanges {
   @Input({ required: true }) instanceId = "";
+  @Input() servingRevision?: number;
+  private get workloadUrl() {
+    const id = encodeURIComponent(this.instanceId);
+    return this.servingRevision === undefined
+      ? `${this.base}/api/instances/${id}`
+      : `${this.base}/api/models/targets/${id}/${this.servingRevision}`;
+  }
   @Input() view: "pods" | "logs" = "pods";
   @Input() active = true;
   readonly embedded = input(false);
@@ -213,6 +221,7 @@ export class WorkloadPanelComponent implements OnChanges {
       !this.logsLoading() &&
       !this.unavailable() &&
       !!this.state()?.managed &&
+      !this.state()?.message &&
       this.now() >= this.nextRead(),
   );
   readonly output = computed(() =>
@@ -244,8 +253,8 @@ export class WorkloadPanelComponent implements OnChanges {
   }
 
   ngOnChanges(changes: SimpleChanges): void {
-    if (this.identity !== this.instanceId) {
-      this.identity = this.instanceId;
+    if (this.identity !== this.workloadUrl) {
+      this.identity = this.workloadUrl;
       this.podSectionOverrides.clear();
       this.stateRequest++;
       this.logRequest++;
@@ -278,7 +287,7 @@ export class WorkloadPanelComponent implements OnChanges {
     try {
       const state = await firstValueFrom(
         this.http
-          .get<InstancePods>(`${this.base}/api/instances/${this.instanceId}/pods`)
+          .get<InstancePods>(`${this.workloadUrl}/pods`)
           .pipe(takeUntilDestroyed(this.destroyRef)),
       );
       if (request !== this.stateRequest) return;
@@ -297,6 +306,7 @@ export class WorkloadPanelComponent implements OnChanges {
         this.selectionInitialized = true;
       }
       if (
+        !state.message &&
         this.view === "logs" &&
         this.active &&
         (initialSelection || (includeLogs && this.autoRefresh()))
@@ -395,7 +405,7 @@ export class WorkloadPanelComponent implements OnChanges {
     try {
       const logs = await firstValueFrom(
         this.http
-          .get<PodLogs>(`${this.base}/api/instances/${this.instanceId}/pod-logs`, { params })
+          .get<PodLogs>(`${this.workloadUrl}/pod-logs`, { params })
           .pipe(takeUntilDestroyed(this.destroyRef)),
       );
       if (request === this.logRequest) {

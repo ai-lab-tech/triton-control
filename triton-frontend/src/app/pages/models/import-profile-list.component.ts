@@ -13,14 +13,24 @@ import { Profile, newProfile } from "./import-profiles";
   styleUrl: "./models.component.scss",
   template: `
     <header>
-      <h2>{{ provider() === "git" ? "Git Profiles" : "S3 import profiles" }}</h2>
+      <h1 class="page-title">{{ provider() === "git" ? "Git Profiles" : "S3 Profiles" }}</h1>
       @if ((admin || targets.length) && !editor) {
         <button mat-stroked-button (click)="add()">
           Add {{ provider() === "git" ? "Git" : "S3" }} profile
         </button>
       }
     </header>
-    <p>These profiles give read access to published models.</p>
+    @if (loading()) {
+      <p role="status">Loading profiles…</p>
+    }
+    @if (profiles().length) {
+      <label
+        >Search profiles<input
+          type="search"
+          [(ngModel)]="query"
+          placeholder="Name, target or location"
+      /></label>
+    }
     @if (error()) {
       <p role="alert" class="problem">{{ error() }}</p>
     }
@@ -48,9 +58,15 @@ import { Profile, newProfile } from "./import-profiles";
         (cancelled)="editor = undefined"
       />
     }
-    @for (profile of profiles(); track profile.target + ":" + profile.name) {
+    @for (profile of filtered; track profile.target + ":" + profile.name) {
       <article>
-        <h3>{{ profile.bucket || profile.endpoint }} {{ profile.prefix || "" }}</h3>
+        <h3>
+          {{
+            profile.bucket
+              ? "s3://" + profile.bucket + "/" + (profile.prefix || "")
+              : profile.endpoint
+          }}
+        </h3>
         <p>
           {{ profile.target }} · {{ profile.storage_only ? "Model files" : "Release metadata" }} ·
           {{ profile.share_target ? "Shared with target" : "Restricted access" }}
@@ -63,8 +79,8 @@ import { Profile, newProfile } from "./import-profiles";
         }
       </article>
     } @empty {
-      @if (!editor) {
-        <p>No saved import profiles.</p>
+      @if (!editor && !loading() && !error()) {
+        <p>{{ query ? "No matching profiles." : "No saved profiles." }}</p>
       }
     }
   `,
@@ -74,6 +90,14 @@ export class ImportProfileListComponent implements OnInit {
   readonly profiles = signal<Profile[]>([]);
   readonly error = signal("");
   private readonly api = inject(ModelImportService);
+  readonly loading = signal(true);
+  query = "";
+  get filtered() {
+    const term = this.query.trim().toLowerCase();
+    return this.profiles().filter((p) =>
+      [p.name, p.target, p.endpoint, p.bucket, p.prefix].join(" ").toLowerCase().includes(term),
+    );
+  }
   admin = false;
   targets: string[] = [];
   editor?: Profile;
@@ -81,14 +105,21 @@ export class ImportProfileListComponent implements OnInit {
     void this.load();
   }
   async load() {
+    this.loading.set(true);
+    this.error.set("");
+    this.profiles.set([]);
+    this.targets = [];
+    this.admin = false;
     try {
       const catalog = await firstValueFrom(this.api.catalogApiModelsGet());
       const profiles: Profile[] = catalog.bindings;
       this.admin = catalog.role === "admin";
-      this.targets = [...new Set(profiles.map((p) => p.target))];
+      this.targets = catalog.role === "viewer" ? [] : [...new Set(profiles.map((p) => p.target))];
       this.profiles.set(profiles.filter((p) => p.provider === this.provider()));
     } catch (e) {
       this.error.set(mapApiErrorMessage(e, "Could not load import profiles."));
+    } finally {
+      this.loading.set(false);
     }
   }
   edit(p: Profile) {

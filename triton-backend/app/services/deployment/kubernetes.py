@@ -190,6 +190,7 @@ def read_workload_health(namespace: str, deployment_name: str) -> tuple[list[str
 
 def read_workload_usage(
     api: Any, namespace: str, deployment_name: str, limits: dict[str, dict[str, str]],
+    *, selector: str | None = None,
 ) -> dict[str, Any]:
     """Aggregate each resource only when every running Triton container has a sample."""
     from kubernetes import client
@@ -199,7 +200,7 @@ def read_workload_usage(
     try:
         samples = client.CustomObjectsApi(api).list_namespaced_custom_object(
             "metrics.k8s.io", "v1beta1", namespace, "pods",
-            label_selector=f"app=triton,deployment={deployment_name}", _request_timeout=5,
+            label_selector=selector or f"app=triton,deployment={deployment_name}", _request_timeout=5,
         )
         usage = {
             pod["metadata"]["name"]: container["usage"]

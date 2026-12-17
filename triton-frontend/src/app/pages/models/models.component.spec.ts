@@ -1,3 +1,4 @@
+import { provideRouter } from "@angular/router";
 import { TestBed } from "@angular/core/testing";
 import { of, throwError } from "rxjs";
 import { HttpErrorResponse } from "@angular/common/http";
@@ -48,6 +49,7 @@ describe("Production model imports", () => {
     TestBed.configureTestingModule({
       imports: [ModelsComponent],
       providers: [
+        provideRouter([]),
         { provide: UsersService, useValue: directory },
         { provide: ModelImportService, useValue: service },
       ],

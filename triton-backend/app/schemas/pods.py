@@ -71,6 +71,12 @@ class InstancePods(BaseModel):
     message: str | None = None
 
 
+class ServingPods(InstancePods):
+    cpu_millicores: float | None = None
+    memory_bytes: float | None = None
+    workload_error: str | None = None
+
+
 class PodLogStream(BaseModel):
     pod_uid: str
     pod_name: str

@@ -1,3 +1,4 @@
+import { provideRouter } from "@angular/router";
 import { TestBed } from "@angular/core/testing";
 import { of } from "rxjs";
 import { ModelImportService, UsersService } from "../../api/generated";
@@ -62,6 +63,7 @@ describe("Community serving", () => {
     TestBed.configureTestingModule({
       imports: [ModelsComponent],
       providers: [
+        provideRouter([]),
         { provide: ModelImportService, useValue: api },
         { provide: UsersService, useValue: directory },
       ],

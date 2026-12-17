@@ -98,6 +98,14 @@ export const APP_ROUTES: Routes = [
         component: WorkflowsPageComponent,
       },
       { path: "mlflow", data: { capability: "development_tools" }, component: MlflowPageComponent },
+      {
+        path: "instances/serving/:name",
+        data: { productionOnly: true, capability: "serving_read" },
+        loadComponent: () =>
+          import("./pages/instances/serving-detail.component").then(
+            (m) => m.ServingDetailComponent,
+          ),
+      },
       { path: "instances/:id", component: InstanceDetailPageComponent },
       {
         path: "instances/:id/models/:modelName/versions/:version/infer",

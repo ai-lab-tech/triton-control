@@ -1,8 +1,9 @@
 """Production catalog and independently approved rollout."""
 
+from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query, Response
 from sqlmodel import Session
 
 from app.api.errors import translate_app_errors
@@ -22,8 +23,9 @@ from app.schemas.model_import import (
     RolloutReview,
     SavedBinding,
 )
+from app.schemas.pods import PodLogs, ServingPods
 from app.services import import_bindings, model_import, production_rollout
-from app.services.serving import admission
+from app.services.serving import admission, monitor
 
 router = APIRouter(prefix="/api/models", tags=["model-import"])
 Claims = Annotated[dict[str, Any], Depends(get_claims)]
@@ -92,3 +94,32 @@ def serve_release(data: ServeRelease, session: Database, claims: Claims) -> Targ
 @translate_app_errors
 def list_targets(session: Database, claims: Claims) -> list[TargetStatus]:
     return admission.visible(session, claims)
+
+
+@router.get("/targets/{name}/{revision}/pods", operation_id="servingPods")
+@translate_app_errors
+def serving_pods(name: str, revision: int, response: Response, session: Database, claims: Claims) -> ServingPods:
+    response.headers["Cache-Control"] = "no-store"
+    return monitor.snapshot(session, claims, name, revision)
+
+
+@router.get("/targets/{name}/{revision}/pod-logs", operation_id="servingLogs")
+@translate_app_errors
+def serving_logs(
+    name: str,
+    revision: int,
+    response: Response,
+    session: Database,
+    claims: Claims,
+    pod_uid: str | None = Query(default=None, min_length=1, max_length=128),
+    container: str | None = Query(default=None, min_length=1, max_length=253, pattern=r"^[a-zA-Z0-9_.-]+$"),
+    previous: bool = False,
+    since: datetime | None = None,
+    lines: int = Query(default=200, ge=1, le=2000),
+    byte_limit: int = Query(default=262144, ge=1024, le=1048576),
+) -> PodLogs:
+    response.headers["Cache-Control"] = "no-store"
+    return monitor.logs(
+        session, claims, name, revision, pod_uid=pod_uid, container=container,
+        previous=previous, since=since, lines=lines, byte_limit=byte_limit,
+    )

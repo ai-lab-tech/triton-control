@@ -110,7 +110,9 @@
     <h2>Serving targets</h2>
     @for (t of deployments(); track t.name) {
       <section aria-live="polite">
-        <h3>{{ t.name }} · {{ t.phase }}</h3>
+        <h3>
+          <a [routerLink]="['/instances/serving', t.name]">{{ t.name }}</a> · {{ t.phase }}
+        </h3>
         <p>
           {{ t.ready }} / {{ t.replicas }} replicas serving
           @if (t.active) {

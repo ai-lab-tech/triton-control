@@ -136,8 +136,9 @@
             }
             @if (
               isLoggedIn() &&
-              ((isAdmin() && installation.allows("credential_admin")) ||
-                (canWriteInstances() && installation.snapshot()?.mode === "production"))
+              isAdmin() &&
+              installation.snapshot()?.mode !== "production" &&
+              installation.allows("credential_admin")
             ) {
               <button type="button" class="account-item app-menu-item" (click)="go('/s3-profiles')">
                 <span class="material-icons">key</span>
@@ -146,8 +147,9 @@
             }
             @if (
               isLoggedIn() &&
-              ((isAdmin() && installation.allows("development_jobs")) ||
-                (canWriteInstances() && installation.snapshot()?.mode === "production"))
+              isAdmin() &&
+              installation.snapshot()?.mode !== "production" &&
+              installation.allows("development_jobs")
             ) {
               <button
                 type="button"
