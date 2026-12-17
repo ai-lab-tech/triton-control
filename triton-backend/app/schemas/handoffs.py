@@ -45,6 +45,18 @@ class PreviousHandoff(Request):
     created_at: datetime
 
 
+class RepositoryHistory(Request):
+    model: str
+    versions: list[str]
+    previous: list[PreviousHandoff]
+
+
+class SourceCheck(Request):
+    versioned: bool
+    require_s3_versioning: bool
+    repository: RepositoryHistory | None = None
+
+
 class HandoffRequirements(Request):
     require_s3_versioning: StrictBool
     require_model_validation: StrictBool

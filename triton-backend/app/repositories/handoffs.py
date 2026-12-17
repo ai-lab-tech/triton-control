@@ -1,5 +1,6 @@
 """Handoff receipt and recipient-scoped notification persistence."""
 
+from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -61,6 +62,29 @@ def find_source(
          if tuple(sorted(row.payload["request"]["source"]["model"]["versions"])) == model_versions),
         None,
     )
+
+
+def folder_history(
+    session: Session, installation: str, endpoint: str, bucket: str, key: str,
+    actor: int, teams: list[UUID], *, admin: bool,
+) -> Iterable[HandoffEntity]:
+    """Newest first, restricted to visible submissions from the same repository."""
+    payload = HandoffEntity.payload
+    task = PreparationTaskEntity
+    query = select(HandoffEntity).join(task, col(task.id) == col(HandoffEntity.task_id)).where(
+        col(task.state) != "cancelled",
+        payload["request"]["origin"]["installation_id"].as_string() == installation,
+        payload["request"]["lineage"]["origin"]["record_id"].as_string().is_(None),
+        payload["request"]["source"]["model"]["name"].as_string().is_(None),
+        payload["request"]["source"]["kind"].as_string() == "s3_repository",
+        payload["source"]["endpoint"].as_string() == endpoint,
+        payload["source"]["bucket"].as_string() == bucket,
+        payload["source"]["key"].as_string() == key,
+    )
+    if not admin:
+        query = query.where((col(task.submitter_user_id) == actor) | col(task.assigned_team_id).in_(teams))
+    ordered = query.order_by(col(HandoffEntity.created_at).desc(), col(HandoffEntity.id).desc())
+    return session.exec(ordered.execution_options(yield_per=25))
 
 
 def instance_predecessors(

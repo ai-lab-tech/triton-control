@@ -25,6 +25,17 @@ ROOT_ARTIFACTS = frozenset({"requirements.txt", "Dockerfile", "serving.json", "R
 FILENAMES = {"python": "model.py", "onnxruntime": "model.onnx", "tensorrt": "model.plan", "pytorch": "model.pt"}
 
 
+def check_model_name(folder: str, configured: str) -> None:
+    if not configured or configured == folder:
+        return
+    # Keep untrusted config text out of code-server notifications.
+    current = f'name: "{configured}"' if valid_model_name(configured) else "the invalid model name"
+    raise BadRequestError(
+        f'Model name mismatch in {folder}/config.pbtxt. '
+        f'Change {current} to name: "{folder}" to match the folder.'
+    )
+
+
 def partition(inventory: InventoryV1) -> tuple[InventoryV1, InventoryV1]:
     files: list[FileEntry] = []
     metadata: list[FileEntry] = []
@@ -93,8 +104,7 @@ def validate_layout(
         if len(content) > limits.max_config_bytes:
             raise BadRequestError("config.pbtxt exceeds capture limits")
         config = parse_triton_config_pbtxt(content, triton_version)
-        if config.name and config.name != name:
-            raise BadRequestError(f"Model {name} disagrees with its configured name")
+        check_model_name(name, config.name)
         platform = config.platform
         backend = config.backend
         if platform and platform not in PLATFORMS:

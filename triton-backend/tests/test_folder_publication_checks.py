@@ -31,6 +31,15 @@ class FolderChecksTests(unittest.TestCase):
         client.get_object.return_value = {"Body": io.BytesIO(data), "VersionId": "v1"}
         return client, "bucket", "prefix", plan, (ModelInventory(name="m", backend=None, versions=("1",)),), "r26.06"
 
+    def test_mismatch_shows_config_path_and_exact_name_change(self):
+        args = self.config_fixture(b'name: "other" backend: "python"')
+
+        with self.assertRaises(BadRequestError) as error:
+            folder.checked_configs(*args, CaptureLimits())
+
+        self.assertEqual(error.exception.detail, 'Model name mismatch in m/config.pbtxt. '
+                         'Change name: "other" to name: "m" to match the folder.')
+
     def test_rejects_malformed_config_before_publication(self):
         # Arrange
         args = self.config_fixture(b'backend: "python" invalid_field: 1')

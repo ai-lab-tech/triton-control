@@ -213,7 +213,7 @@ export class PreparationApiService {
   }
   action(
     task: Task,
-    action: "claim" | "release-claim" | "request-information",
+    action: "claim" | "release-claim" | "request-information" | "cancel",
     extra: Record<string, unknown> = {},
   ) {
     return this.http.post<Task>(

@@ -18,7 +18,9 @@ from app.schemas.handoffs import (
     PreviousHandoff,
     S3Input,
     S3RepositoryInput,
+    SourceCheck,
 )
+from app.schemas.lineage import Identity
 from app.schemas.model_names import TritonModelName
 from app.schemas.operations import OperationResponse
 from app.services import handoff_capture, handoff_repositories, handoff_sources, handoffs
@@ -43,22 +45,25 @@ def instance_predecessors(
     return handoffs.instance_predecessors(session, claims, instance_id, model, int(version))
 
 
-@router.post("/handoff-source-check")
+@router.post("/handoff-source-check", response_model_exclude_none=True)
 @translate_app_errors
 def check_source(source: S3RepositoryInput | S3Input, session: Session = Depends(get_session),
-                 require_s3_versioning: bool | None = None,
-                 claims: dict[str, Any] = Depends(get_claims)) -> dict[str, bool]:
+                 require_s3_versioning: bool | None = None, installation_id: Identity | None = None,
+                 claims: dict[str, Any] = Depends(get_claims)) -> SourceCheck:
+    history = None
     policy = handoffs.submission_policy(session, claims, require_s3_versioning)
     try:
         if isinstance(source, S3Input):
             versioned = handoff_sources.check_source(session, source, require_versioning=policy.require_s3_versioning)
         else:
-            versioned = handoff_repositories.check_source(
+            versioned, detected = handoff_repositories.inspect_source(
                 session, source, require_versioning=policy.require_s3_versioning,
             )
+            if detected:
+                history = handoffs.folder_history(session, claims, source, *detected, installation_id or "")
     except handoff_repositories.MissingVersionError:
         versioned = False
-    return {"versioned": versioned, "require_s3_versioning": policy.require_s3_versioning}
+    return SourceCheck(versioned=versioned, require_s3_versioning=policy.require_s3_versioning, repository=history)
 
 
 @router.post("/handoff-captures", response_model=OperationResponse, status_code=202)

@@ -104,6 +104,64 @@ describe("Engineering preparation workflow", () => {
     });
   });
   afterEach(() => http.verify());
+  it("only lets admins delete from the queue after confirming the named task", async () => {
+    const fixture = TestBed.createComponent(EngineeringQueueComponent);
+    http.expectOne((req) => req.params.get("view") === "all").flush([entry]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelector(".delete-task")).toBeNull();
+    TestBed.inject(AuthStore).setAuthenticatedUser({
+      name: "Admin",
+      email: "admin@example.test",
+      role: "admin",
+    });
+    fixture.detectChanges();
+    const remove = host.querySelector<HTMLButtonElement>(".delete-task")!;
+    const dialog = host.querySelector<HTMLDialogElement>(".delete-dialog")!;
+    const endpoint = "/api/preparation-tasks/task-1/cancel";
+    remove.click();
+    fixture.detectChanges();
+    expect(dialog.open).toBeTrue();
+    expect(dialog.textContent).toContain(entry.task.title);
+    dialog.querySelector<HTMLButtonElement>("button")!.click();
+    expect(dialog.open).toBeFalse();
+    http.expectNone(endpoint);
+    remove.click();
+    fixture.detectChanges();
+    dialog.querySelector<HTMLButtonElement>(".confirm-delete")!.click();
+    const request = http.expectOne(endpoint);
+    expect(request.request.body.expected_revision).toBe(entry.task.revision);
+    expect(request.request.body.reason).toBeTruthy();
+    expect(fixture.componentInstance.entries().length).toBe(1);
+    request.flush({ ...entry.task, state: "cancelled" });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.entries()).toEqual([]);
+    expect(host.querySelector(".task-title-link")).toBeNull();
+  });
+  it("keeps a task visible if deletion fails after a concurrent change", async () => {
+    TestBed.inject(AuthStore).setAuthenticatedUser({
+      name: "Admin",
+      email: "admin@example.test",
+      role: "admin",
+    });
+    const fixture = TestBed.createComponent(EngineeringQueueComponent);
+    http.expectOne((req) => req.params.get("view") === "all").flush([entry]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    fixture.nativeElement.querySelector(".delete-task").click();
+    fixture.nativeElement.querySelector(".confirm-delete").click();
+    http
+      .expectOne("/api/preparation-tasks/task-1/cancel")
+      .flush({ detail: "Preparation task changed" }, { status: 409, statusText: "Conflict" });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector(".task-title-link").textContent).toContain(
+      entry.task.title,
+    );
+    expect(fixture.nativeElement.querySelector('[role="alert"]')).not.toBeNull();
+  });
   it("shows incomplete tasks and refreshes the winning assignment after a claim conflict", async () => {
     // Arrange
     const fixture = TestBed.createComponent(EngineeringQueueComponent);
@@ -341,6 +399,63 @@ describe("Engineering preparation workflow", () => {
     http.expectOne("/api/preparation-tasks/task-1/events?limit=50&offset=0").flush([]);
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
   }
+  it("opens Change publish destination in a modal and updates the task only after Use succeeds", async () => {
+    const fixture = TestBed.createComponent(PreparationDetailComponent);
+    await finishDetailLoad({
+      ...entry,
+      publish_destination: "Old",
+      actions: { ...entry.actions, select_destination: true },
+    });
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const dialog = host.querySelector<HTMLDialogElement>("dialog.destination-dialog")!;
+    expect(dialog.open).toBeFalse();
+    Array.from(host.querySelectorAll("button"))
+      .find((b) => b.textContent.trim() === "Change publish destination")!
+      .click();
+    fixture.detectChanges();
+    expect(dialog.open).toBeTrue();
+    const api = "/api/publish-destinations/tasks/task-1";
+    http
+      .expectOne((req) => req.url.endsWith(api + "/choices"))
+      .flush({
+        selected: "old",
+        can_manage: false,
+        destinations: [
+          { id: "old", name: "Old", models: { bucket: "previous" } },
+          { id: "new", name: "New", models: { bucket: "next" } },
+        ],
+      });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(dialog.querySelector(".current h3")?.textContent).toBe("Old");
+    dialog.querySelector<HTMLButtonElement>('[aria-label="Use New"]')!.click();
+    const selection = () => http.expectOne((req) => req.url.endsWith(api + "/selection"));
+    selection().flush({ detail: "Unavailable" }, { status: 409, statusText: "Conflict" });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(dialog.querySelector(".current h3")?.textContent).toBe("Old");
+    expect(dialog.querySelector('[role="alert"]')).not.toBeNull();
+    dialog.querySelector<HTMLButtonElement>('[aria-label="Use New"]')!.click();
+    const request = selection();
+    expect(request.request.body).toEqual({ destination_id: "new" });
+    expect(host.querySelector(".destination-pill")?.textContent).toContain("Old");
+    request.flush({
+      model_location: "s3://next/models",
+      metadata_location: "Git",
+      startup_args: [],
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(host.querySelector(".destination-pill")?.textContent).toContain("New");
+    expect(dialog.querySelector(".current h3")?.textContent).toBe("New");
+    dialog.close();
+    // Native dialogs can trigger the task's window-focus refresh in Chrome.
+    for (const refresh of http.match("/api/preparation-tasks/task-1/overview")) {
+      refresh.flush(fixture.componentInstance.entry());
+    }
+    fixture.destroy();
+  });
   const verifiedInputs = {
     model_files: [{ path: "classifier/2/model.py", size: 543 }],
     dataset: { path: "evaluation/input.json", size: 52 },

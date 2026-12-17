@@ -1,4 +1,4 @@
-<section class="handoff-page" [class.instance-draft]="servingInstance && !detail()">
+<section class="handoff-page" [class.draft]="!detail()">
   <div class="page-top-bar">
     <nav class="page-breadcrumbs" aria-label="Breadcrumb">
       @if (servingInstance; as instance) {
@@ -6,7 +6,7 @@
         <span class="breadcrumb-separator">/</span>
         <a [routerLink]="['/instances', instance.id]">{{ instance.name }}</a>
         <span class="breadcrumb-separator">/</span>
-        <span aria-current="page">Submit model for preparation</span>
+        <span aria-current="page">Submit model</span>
       } @else if (detail()) {
         <a routerLink="/preparation">Engineering queue</a>
         @if (receipt(); as item) {
@@ -25,7 +25,7 @@
               ? completingHandoff()
                 ? "Add missing information"
                 : "Submit new version"
-              : "Submit model for preparation"
+              : "Submit model"
         }}</span>
       }
     </nav>
@@ -58,7 +58,6 @@
 
   <header class="page-heading">
     <div>
-      <p class="eyebrow">MODEL PREPARATION</p>
       <h1>
         {{
           detail()
@@ -69,7 +68,7 @@
                 ? completingHandoff()
                   ? "Add missing information"
                   : "Submit new version"
-                : "Submit model for preparation"
+                : "Submit model"
         }}
       </h1>
       @if (editingEvaluation) {
@@ -78,14 +77,6 @@
             submission.request.title
           }}</a>
         }
-      } @else if (!servingInstance && !detail()) {
-        <p class="subtitle">
-          {{
-            originalId
-              ? "Review the copied details before submitting a new version."
-              : "Engineering will prepare your model. Deployment requires a separate step."
-          }}
-        </p>
       }
     </div>
   </header>
@@ -121,7 +112,7 @@
       <li>
         <strong>Or allow unversioned files.</strong>
         @if (versioningOptional) {
-          Clear “Require versioned S3 files” for this submission.
+          Open More options and clear “Require versioned S3 files”.
         } @else if (isAdmin()) {
           Set S3 input versioning to Optional or Disabled in
           <a
@@ -165,10 +156,7 @@
         <details>
           <summary>Technical details</summary>
           <p>{{ operation.message }}</p>
-          <p>
-            Capture ID <code>{{ operation.id }}</code> ·
-            {{ operation.result.bytes_verified || 0 | number }} bytes verified
-          </p>
+          <p>{{ operation.result.bytes_verified || 0 | number }} bytes verified</p>
         </details>
         <div class="source-actions">
           <a
@@ -212,7 +200,7 @@
   } @else if (!detail() && !capture() && !draftLoading() && !draftLoadFailed()) {
     <div class="submission-layout">
       <form #form="ngForm" (ngSubmit)="submit()" class="submission-form">
-        @if (!editingEvaluation && !busy() && !instanceId) {
+        @if (!editingEvaluation && !busy() && !instanceId && sourceKind !== "s3_repository") {
           <app-handoff-picker />
         }
         @if (editingEvaluation ? null : original(); as previous) {
@@ -221,12 +209,8 @@
             <a [routerLink]="['/preparation/handoffs', previous.id]">{{
               previous.request.title
             }}</a>
-            · {{ previous.created_at | date: "medium" }}. A new version will be created
-            automatically.
+            · {{ previous.created_at | date: "medium" }}
             <a routerLink="/preparation/handoffs/new">Start over</a>
-            @if (completingHandoff()) {
-              Add any evaluation details you want to include in the new version.
-            }
           </p>
         }
         @if (unavailableRevisionProfile()) {
@@ -237,25 +221,7 @@
         }
         @if (!editingEvaluation) {
           <fieldset [disabled]="busy()" class="form-card">
-            <legend><span class="step-number" aria-hidden="true">01</span> Model source</legend>
-            <p class="section-intro" [hidden]="!!servingInstance">
-              Choose the model you want engineering to work with.
-            </p>
-            @if (versioningOptional) {
-              <mat-checkbox
-                [checked]="requireS3Versioning()"
-                (change)="requireS3Versioning.set($event.checked); checkSource(0)"
-              >
-                Require versioned S3 files
-              </mat-checkbox>
-              <p class="section-intro">
-                {{
-                  requireS3Versioning()
-                    ? "Every input file must have an S3 version ID."
-                    : "Keep unversioned files unchanged. Replacing them can prevent engineering from retrieving this submission."
-                }}
-              </p>
-            }
+            <legend>Model source</legend>
             <div class="fields" [class.served-fields]="!!servingInstance">
               @if (servingInstance) {
                 <mat-form-field appearance="outline">
@@ -272,40 +238,16 @@
                   </mat-select>
                 </mat-form-field>
               }
-              <mat-form-field appearance="outline">
-                <mat-label>Submission title</mat-label>
-                @if (servingInstance) {
-                  <textarea
-                    matInput
-                    name="title"
-                    [(ngModel)]="title"
-                    required
-                    maxlength="200"
-                    rows="1"
-                    class="instance-title"
-                    (keydown.enter)="$event.preventDefault()"
-                  ></textarea>
-                } @else {
-                  <input
-                    matInput
-                    name="title"
-                    [(ngModel)]="title"
-                    required
-                    maxlength="200"
-                    placeholder="e.g. Iris classifier"
-                  />
-                }
-              </mat-form-field>
               @if (!servingInstance) {
                 <mat-form-field appearance="outline">
-                  <mat-label>Model source type</mat-label>
+                  <mat-label>Source type</mat-label>
                   <mat-select
                     name="sourceKind"
                     [(ngModel)]="sourceKind"
                     (ngModelChange)="checkSource()"
                   >
-                    <mat-option value="s3">Single file or archive</mat-option>
                     <mat-option value="s3_repository">Triton repository folder</mat-option>
+                    <mat-option value="s3">Single file or archive</mat-option>
                   </mat-select>
                 </mat-form-field>
                 <mat-form-field appearance="outline">
@@ -324,7 +266,9 @@
                   </mat-select>
                 </mat-form-field>
                 <mat-form-field appearance="outline">
-                  <mat-label>Model object path</mat-label>
+                  <mat-label>{{
+                    sourceKind === "s3_repository" ? "Folder path" : "File path"
+                  }}</mat-label>
                   <input
                     matInput
                     name="source"
@@ -352,6 +296,32 @@
                   <mat-hint>Relative to your S3 profile’s prefix.</mat-hint>
                 </mat-form-field>
               }
+              <mat-form-field appearance="outline">
+                <mat-label>{{
+                  servingInstance || originalId ? "Title" : "Title (optional)"
+                }}</mat-label>
+                @if (servingInstance) {
+                  <textarea
+                    matInput
+                    name="title"
+                    [(ngModel)]="title"
+                    required
+                    maxlength="200"
+                    rows="1"
+                    class="instance-title"
+                    (keydown.enter)="$event.preventDefault()"
+                  ></textarea>
+                } @else {
+                  <input
+                    matInput
+                    name="title"
+                    [(ngModel)]="title"
+                    [required]="!!originalId"
+                    maxlength="200"
+                    [placeholder]="suggestedTitle || 'Use model name'"
+                  />
+                }
+              </mat-form-field>
             </div>
             <div aria-live="polite">
               @switch (checkState()) {
@@ -364,13 +334,16 @@
                 @case ("verified") {
                   <div class="source-note">
                     <span class="material-icons" aria-hidden="true">check_circle</span>
-                    <p><strong>Model source verified.</strong></p>
+                    <strong>{{ detectedModel() || "Model source verified." }}</strong>
                   </div>
                 }
                 @case ("unversioned") {
                   <div class="source-note">
                     <span class="material-icons" aria-hidden="true">check_circle</span>
-                    <p><strong>Model source verified.</strong> Unversioned files are allowed.</p>
+                    <p>
+                      <strong>{{ detectedModel() || "Model source verified." }}</strong> Unversioned
+                      files are allowed.
+                    </p>
                   </div>
                 }
                 @case ("blocked") {
@@ -411,19 +384,6 @@
                     </button>
                   </section>
                 }
-                @default {
-                  <div class="source-note">
-                    <span class="material-icons" aria-hidden="true">info</span>
-                    @if (requireS3Versioning()) {
-                      <details>
-                        <summary class="app-disclosure">S3 versioning required</summary>
-                        <ng-container *ngTemplateOutlet="versionHelp" />
-                      </details>
-                    } @else {
-                      <p>Unversioned files are allowed.</p>
-                    }
-                  </div>
-                }
               }
             </div>
             @if (servingInstance; as instance) {
@@ -437,19 +397,16 @@
                 No source profiles available. Ask an administrator to configure an S3 profile.
               </p>
             }
-            @if (!servingInstance && !originalId) {
-              <details class="repository">
-                <summary>Technical details</summary>
-                <mat-form-field appearance="outline">
-                  <mat-label>Submission revision</mat-label>
-                  <input matInput name="revision" [(ngModel)]="revision" required maxlength="256" />
-                  <mat-hint>Keep for retries. Change for updated inputs.</mat-hint>
-                </mat-form-field>
-              </details>
-            }
-            @if (
+            @if (detectedModel() && previousHandoffId) {
+              <p class="folder-previous" role="status">
+                Previous version: {{ previousTitle }} <span aria-hidden="true">✓</span>
+              </p>
+            } @else if (
               (servingInstance && selectedVersion) ||
-              (!instanceId && !originalId && (sourcePath || previousHandoffId))
+              (!instanceId &&
+                !originalId &&
+                sourceKind !== "s3_repository" &&
+                (sourcePath || previousHandoffId))
             ) {
               <section class="version-link" aria-label="Previous version">
                 @if (lookup() === "loading") {
@@ -471,7 +428,7 @@
                 } @else if (previousHandoffId) {
                   <div class="linked-version" role="status">
                     <span class="material-icons" aria-hidden="true">link</span>
-                    <span>Previous version linked</span>
+                    <span>Linked to</span>
                     <a
                       class="inline-link"
                       [routerLink]="['/preparation/handoffs', previousHandoffId]"
@@ -495,44 +452,46 @@
                 }
               </section>
             }
-            @if (originalId || previousHandoffId) {
-              <mat-checkbox name="breakingApiChange" [(ngModel)]="breakingApiChange">
-                Breaking API change
-              </mat-checkbox>
+            @if (versioningOptional || validationOptional || originalId || previousHandoffId) {
+              <details class="options">
+                <summary>More options</summary>
+                @if (versioningOptional) {
+                  <mat-checkbox
+                    [checked]="requireS3Versioning()"
+                    (change)="requireS3Versioning.set($event.checked); checkSource(0)"
+                  >
+                    Require versioned S3 files
+                  </mat-checkbox>
+                  @if (!requireS3Versioning()) {
+                    <p>Keep unversioned files unchanged until preparation is complete.</p>
+                  }
+                }
+                @if (validationOptional) {
+                  <mat-checkbox
+                    [checked]="validationRequired()"
+                    (change)="validationRequired.set($event.checked)"
+                  >
+                    Require validation before publishing
+                  </mat-checkbox>
+                }
+                @if (originalId || previousHandoffId) {
+                  <mat-checkbox name="breakingApiChange" [(ngModel)]="breakingApiChange">
+                    Breaking API change
+                  </mat-checkbox>
+                }
+              </details>
               @if (breakingApiChange) {
                 <p class="approval-note">
-                  Production must approve this change before it replaces the current API on the same
-                  endpoint.
+                  Production approval required to replace the current API.
                 </p>
               }
             }
           </fieldset>
         }
-        <fieldset [disabled]="busy()" class="form-card">
-          <legend>
-            @if (!editingEvaluation) {
-              <span class="step-number" aria-hidden="true">02</span>
-            }
-            Test data
-            {{ validationRequired() ? "(required before publishing)" : "(optional)" }}
-          </legend>
-          @if (validationOptional) {
-            <mat-checkbox
-              [checked]="validationRequired()"
-              (change)="validationRequired.set($event.checked)"
-              >Require validation before publishing</mat-checkbox
-            >
-          }
-          @if (!editingEvaluation) {
-            <p class="section-intro">
-              {{
-                validationRequired()
-                  ? "You can submit now and add test data later. The model must pass a check before publication."
-                  : "You can skip this step. We mark releases without a check as “Not tested”."
-              }}
-            </p>
-          }
-          @if (servingInstance) {
+        <fieldset [disabled]="busy()" class="form-card tests" [class.collapsed]="!includeTestData">
+          @if (originalId) {
+            <legend>Test data</legend>
+          } @else {
             <button
               type="button"
               class="test-toggle"
@@ -541,8 +500,14 @@
               [attr.aria-expanded]="showTestData()"
               (click)="showTestData.set(!showTestData())"
             >
+              <span class="material-icons" aria-hidden="true">{{
+                showTestData() ? "remove" : "add"
+              }}</span>
               {{ showTestData() ? "Leave out test data" : "Add test data" }}
             </button>
+          }
+          @if (validationRequired() && !editingEvaluation) {
+            <span class="test-note">Required before publishing. You can add it later.</span>
           }
           <div id="test-inputs">
             @if (includeTestData) {
@@ -566,7 +531,7 @@
                   {{ help.text }}
                 </p>
               </ng-template>
-              <h3 id="check-question">How should we check the model’s answers?</h3>
+              <h3 id="check-question">How should we check the results?</h3>
               <div class="review-options" role="radiogroup" aria-labelledby="check-question">
                 <label>
                   <input
@@ -575,10 +540,7 @@
                     [value]="false"
                     [(ngModel)]="engineerReview"
                   />
-                  <span
-                    ><strong>Check automatically</strong> You know what to look for. For example,
-                    the answer must contain “Paris”.</span
-                  >
+                  <strong>Check automatically</strong>
                 </label>
                 <label>
                   <input
@@ -587,19 +549,14 @@
                     [value]="true"
                     [(ngModel)]="engineerReview"
                   />
-                  <span
-                    ><strong>Ask an engineer to check</strong> Several answers can be right. An
-                    engineer reads them and decides if they pass.</span
-                  >
+                  <strong>Ask an engineer to check</strong>
                 </label>
               </div>
               <p class="evaluation-file-note" role="status">
                 @if (engineerReview) {
-                  Provide only the test inputs. For a chatbot, these could be questions. You can
-                  describe what a good answer should include.
+                  Provide only the test inputs. Review notes are optional.
                 } @else {
-                  Provide test inputs and expected answers in the same order. Choose how many
-                  answers must be correct.
+                  Keep test inputs and expected answers in the same order.
                 }
               </p>
               <div class="fields" [class.review-inputs]="engineerReview">
@@ -759,9 +716,6 @@
           </div>
         </fieldset>
         <footer class="submission-footer">
-          @if (servingInstance) {
-            <span>Submitting starts preparation. Deployment is a separate step.</span>
-          }
           <button
             mat-flat-button
             type="submit"
@@ -784,7 +738,7 @@
                   ? "Save test data"
                   : originalId
                     ? "Submit new version"
-                    : "Submit to engineering"
+                    : "Submit"
             }}
             <span class="material-icons" aria-hidden="true">arrow_forward</span>
           </button>
@@ -899,18 +853,8 @@
         </p>
       }
       <details>
-        <summary class="app-disclosure">Technical details</summary>
+        <summary class="app-disclosure">Source files</summary>
         <dl>
-          <dt>Submission ID</dt>
-          <dd>
-            <code>{{ item.id }}</code>
-          </dd>
-          <dt>Engineering task</dt>
-          <dd>
-            <code>{{ item.task.id }}</code>
-          </dd>
-          <dt>Submission revision</dt>
-          <dd>{{ item.request.revision }}</dd>
           @if (item.requirements; as policy) {
             <dt>S3 input versioning</dt>
             <dd>{{ policy.require_s3_versioning ? "Required" : "Not required" }}</dd>

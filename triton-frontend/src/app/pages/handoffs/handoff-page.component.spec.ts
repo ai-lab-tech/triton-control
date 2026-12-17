@@ -206,6 +206,80 @@ describe("HandoffPageComponent", () => {
     expect(page.previousTitle).toBe("iris:2");
   });
 
+  it("detects folder versions, links one previous submission and clears it on a path change", async () => {
+    const fixture = await setup();
+    http
+      .expectOne("/api/s3-profiles")
+      .flush([{ id: 1, name: "Lab", bucket: "models", prefix: "" }]);
+    await fixture.whenStable();
+    const page = fixture.componentInstance;
+    page.profileId = 1;
+    page.sourceKind = "s3_repository";
+    page.sourcePath = "repo";
+    page.checkSource(0);
+    http
+      .expectOne(
+        (req) =>
+          req.url === "/api/preparation/handoff-source-check" &&
+          req.params.get("installation_id") === document.location.origin,
+      )
+      .flush({
+        versioned: true,
+        require_s3_versioning: true,
+        repository: { model: "iris", versions: ["1", "2"], previous: [previous] },
+      });
+    fixture.detectChanges();
+    expect(page.previousHandoffId).toBe(previous.id);
+    expect(page.suggestedTitle).toBe("iris");
+    expect(fixture.nativeElement.textContent).toContain("iris · Version 2");
+    expect(fixture.nativeElement.textContent).toContain("Previous version: 1");
+    expect(fixture.nativeElement.querySelector("app-handoff-picker")).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toContain(previous.id);
+    const pending = page.submit();
+    const post = http.expectOne("/api/preparation/handoff-captures");
+    expect(post.request.body.previous_handoff_id).toBeNull();
+    post.flush({ detail: "Please retry" }, { status: 503, statusText: "Unavailable" });
+    await pending;
+    expect(fixture.nativeElement.textContent).not.toContain("Technical details");
+    page.sourcePath = "";
+    page.checkSource(0);
+    expect(page.previousHandoffId).toBe("");
+    expect(page.detectedModel()).toBe("");
+  });
+
+  it("uses the detected model name and skips test data on a new folder submission", async () => {
+    const fixture = await setup();
+    http
+      .expectOne("/api/s3-profiles")
+      .flush([{ id: 1, name: "Lab", bucket: "models", prefix: "" }]);
+    await fixture.whenStable();
+    const page = fixture.componentInstance;
+    page.sourcePath = "exports";
+    page.checkSource(0);
+    http
+      .expectOne(
+        (req) =>
+          req.url === "/api/preparation/handoff-source-check" &&
+          req.params.get("installation_id") === document.location.origin,
+      )
+      .flush({
+        versioned: true,
+        require_s3_versioning: true,
+        repository: { model: "iris", versions: ["1", "2"], previous: [] },
+      });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[type="submit"]').disabled).toBeFalse();
+    const pending = page.submit();
+    const post = http.expectOne("/api/preparation/handoff-captures");
+    expect(post.request.body.title).toBe("iris");
+    expect(post.request.body.source.path).toBe("exports");
+    expect(post.request.body.dataset).toBeNull();
+    post.flush({ detail: "Please retry" }, { status: 503, statusText: "Unavailable" });
+    await pending;
+  });
+
   it("keeps the previous submission removable when the source path is cleared", async () => {
     // Arrange
     const fixture = await setup();
@@ -214,6 +288,7 @@ describe("HandoffPageComponent", () => {
       .flush([{ id: 1, name: "Models", bucket: "models", prefix: "" }]);
     await fixture.whenStable();
     const page = fixture.componentInstance;
+    page.sourceKind = "s3";
     page.sourcePath = "iris";
     page.linkPrevious(previous.id, previous.title);
     page.breakingApiChange = true;
@@ -363,6 +438,9 @@ describe("HandoffPageComponent", () => {
     await fixture.whenStable();
     fixture.detectChanges();
     const form = fixture.nativeElement as HTMLElement;
+    expect(form.querySelector('[name="dataset"]')).toBeNull();
+    form.querySelector<HTMLButtonElement>(".test-toggle")!.click();
+    fixture.detectChanges();
     const fields = [
       ["dataset", "Test inputs", "representative inputs"],
       ["baseline", "Expected answers", "expected outputs in the same order"],
@@ -403,8 +481,10 @@ describe("HandoffPageComponent", () => {
     await fixture.whenStable();
     const page = fixture.componentInstance;
     page.title = "Iris";
+    page.sourceKind = "s3";
     page.sourcePath = "iris.onnx";
     page.profileId = 1;
+    page.showTestData.set(true);
     page.datasetPath = "inputs.json";
     page.baselinePath = "answers.json";
     page.criteria = "accuracy >= 0.95";
@@ -680,6 +760,7 @@ describe("HandoffPageComponent", () => {
     const page = fixture.componentInstance;
     page.title = "My model";
     page.profileId = 1;
+    page.sourceKind = "s3";
     page.sourcePath = "iris.onnx";
     spyOn(TestBed.inject(Router), "navigate").and.resolveTo(true);
     fixture.detectChanges();
@@ -719,7 +800,7 @@ describe("HandoffPageComponent", () => {
     page.sourcePath = "repo";
     page.checkSource(0);
     await fixture.whenStable();
-    const check = http.expectOne("/api/preparation/handoff-source-check");
+    const check = http.expectOne((req) => req.url === "/api/preparation/handoff-source-check");
 
     check.flush({ versioned: false, require_s3_versioning: true });
     fixture.detectChanges();
@@ -730,7 +811,7 @@ describe("HandoffPageComponent", () => {
     page.checkSource(0);
     await fixture.whenStable();
     http
-      .expectOne("/api/preparation/handoff-source-check")
+      .expectOne((req) => req.url === "/api/preparation/handoff-source-check")
       .flush({ versioned: false, require_s3_versioning: false });
     fixture.detectChanges();
     // Assert
@@ -753,6 +834,7 @@ describe("HandoffPageComponent", () => {
     await fixture.whenStable();
     const page = fixture.componentInstance;
     page.profileId = 1;
+    page.sourceKind = "s3";
     page.sourcePath = "iris.onnx";
     // Act
     page.checkSource(0);
@@ -773,6 +855,7 @@ describe("HandoffPageComponent", () => {
     await fixture.whenStable();
     const page = fixture.componentInstance;
     page.profileId = 1;
+    page.sourceKind = "s3";
     page.sourcePath = "model_repository/";
     // Act
     page.checkSource(0);
@@ -781,7 +864,7 @@ describe("HandoffPageComponent", () => {
     expect(page.checkError()).toContain("Triton repository folder");
   });
 
-  it("shows the unversioned policy before source verification", async () => {
+  it("keeps the empty form free of verification messages", async () => {
     // Arrange
     const fixture = await setup(null, "member", false);
     http.expectOne("/api/s3-profiles").flush([]);
@@ -791,7 +874,7 @@ describe("HandoffPageComponent", () => {
     fixture.detectChanges();
 
     // Assert
-    expect(fixture.nativeElement.textContent).toContain("Unversioned files are allowed.");
+    expect(fixture.nativeElement.querySelector(".source-note")).toBeNull();
     expect(fixture.nativeElement.textContent).not.toContain("Model source verified.");
   });
 
@@ -802,8 +885,10 @@ describe("HandoffPageComponent", () => {
       .flush([{ id: 1, name: "Lab", bucket: "models", prefix: "test" }]);
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain("Submit model for preparation");
-    expect(fixture.nativeElement.textContent).toContain("Submit to engineering");
+    expect(fixture.nativeElement.textContent).toContain("Submit model");
+    expect(fixture.componentInstance.profileId).toBe(1);
+    expect(fixture.nativeElement.querySelector("#check-question")).toBeNull();
+    expect(fixture.nativeElement.querySelector('[type="submit"]').textContent).toContain("Submit");
     expect(fixture.nativeElement.querySelector('[name="team"]')).toBeNull();
   });
   it("submits one capture from the rendered handoff form", async () => {
@@ -825,6 +910,12 @@ describe("HandoffPageComponent", () => {
     );
 
     // Act
+    const sourceType = await loader.getHarness(
+      MatSelectHarness.with({ selector: '[name="sourceKind"]' }),
+    );
+    expect(await sourceType.getValueText()).toBe("Triton repository folder");
+    await sourceType.open();
+    await sourceType.clickOptions({ text: /Single file or archive/ });
     await profile.open();
     await profile.clickOptions({ text: /Lab/ });
     for (const [name, value] of [
@@ -873,6 +964,8 @@ describe("HandoffPageComponent", () => {
     await fixture.whenStable();
     fixture.detectChanges();
     const host = fixture.nativeElement as HTMLElement;
+    fixture.componentInstance.sourceKind = "s3";
+    fixture.detectChanges();
     const picker = host.querySelector("app-handoff-picker details") as HTMLDetailsElement;
     http.expectNone((req) => req.url.endsWith("/queue"));
 
@@ -907,6 +1000,7 @@ describe("HandoffPageComponent", () => {
     const page = fixture.componentInstance;
     page.title = "Iris";
     page.profileId = 1;
+    page.sourceKind = "s3";
     page.sourcePath = "iris.onnx";
     page.previousHandoffId = "previous-receipt";
     page.breakingApiChange = true;
@@ -950,7 +1044,7 @@ describe("HandoffPageComponent", () => {
     expect(identity.installation_id).toBe("mlflow-lab");
     expect(retry.request.body.origin).toEqual(identity);
     expect(retry.request.headers.get("Idempotency-Key")).toBe(key);
-    expect(retry.request.body.revision).toBe("1");
+    expect(retry.request.body.revision).toBe(first.request.body.revision);
     expect(retry.request.body.previous_handoff_id).toBe("previous-receipt");
     expect(navigate).toHaveBeenCalledWith(["/preparation/handoffs", "receipt-1"]);
   });
@@ -963,6 +1057,7 @@ describe("HandoffPageComponent", () => {
     await fixture.whenStable();
     const page = fixture.componentInstance;
     expect(page.original()?.id).toBe(receipt.id);
+    expect(page.sourceKind).toBe("s3");
 
     // Act
     page.newSubmission();
@@ -975,7 +1070,8 @@ describe("HandoffPageComponent", () => {
 
     // Assert
     expect(page.original()).toBeNull();
-    expect(page.revision).toBe("1");
+    expect(page.sourceKind).toBe("s3_repository");
+    expect(page.revision).toMatch(/^revision-[a-f0-9]{32}$/);
     expect(page.originalId).toBe("");
     expect(page.previousHandoffId).toBe("");
     expect(page.title).toBe("");
@@ -990,6 +1086,7 @@ describe("HandoffPageComponent", () => {
     const page = fixture.componentInstance;
     page.title = "Iris";
     page.profileId = 1;
+    page.sourceKind = "s3";
     page.sourcePath = "iris.onnx";
     spyOn(TestBed.inject(Router), "navigate").and.resolveTo(true);
     let pending = page.submit();
@@ -1014,7 +1111,8 @@ describe("HandoffPageComponent", () => {
     pending = page.submit();
     const fresh = http.expectOne("/api/preparation/handoff-captures");
     // Assert
-    expect(fresh.request.body).toEqual(body);
+    expect(fresh.request.body.revision).not.toBe(body.revision);
+    expect(fresh.request.body).toEqual({ ...body, revision: fresh.request.body.revision });
     expect(fresh.request.headers.get("Idempotency-Key")).not.toBe(key);
     fresh.flush({
       id: "new-job",
@@ -1089,7 +1187,8 @@ describe("HandoffPageComponent", () => {
     expect(text).toContain("Missing information");
     expect(text).toContain("Evaluation dataset");
     expect(text).toContain("v1");
-    expect(text).toContain("task-1");
+    expect(text).not.toContain("task-1");
+    expect(text).not.toContain("receipt-1");
     expect(breadcrumbs?.querySelector('a[href="/preparation"]')?.textContent?.trim()).toBe(
       "Engineering queue",
     );
@@ -1345,8 +1444,9 @@ describe("HandoffPageComponent", () => {
     page.sourcePath = " repositories/iris/ ";
     page.checkSource(0);
     http
-      .expectOne("/api/preparation/handoff-source-check")
+      .expectOne((req) => req.url === "/api/preparation/handoff-source-check")
       .flush({ versioned: true, require_s3_versioning: true });
+    page.showTestData.set(true);
     page.datasetPath = "evaluation/data.csv";
     page.baselinePath = "evaluation/baseline.json";
     const navigate = spyOn(TestBed.inject(Router), "navigate").and.resolveTo(true);
@@ -1423,6 +1523,7 @@ describe("HandoffPageComponent", () => {
     const page = fixture.componentInstance;
     page.title = "Large model";
     page.profileId = 1;
+    page.sourceKind = "s3";
     page.sourcePath = "model.onnx";
     const navigate = spyOn(TestBed.inject(Router), "navigate").and.resolveTo(true);
     // Act

@@ -128,13 +128,13 @@ describe("PublishDestinationsComponent", () => {
     );
     expect(root.textContent).toContain("Destination saved.");
   });
-  it("saves the chosen dropdown destination and reports its name after confirmation", async () => {
+  it("lets a task user choose a destination without exposing management controls", async () => {
     const response = new Subject();
     const select = jasmine.createSpy().and.returnValue(response);
     Object.assign(TestBed.inject(PublishDestinationsService), {
       workspaceChoicesApiPublishDestinationsTasksTaskIdChoicesGet: () =>
         of({
-          destinations: [{ id: "dest", name: "Production" }],
+          destinations: [{ id: "dest", name: "Production", models: { bucket: "models" } }],
           selected: null,
           can_manage: false,
         }),
@@ -147,15 +147,12 @@ describe("PublishDestinationsComponent", () => {
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
-    const dropdown = fixture.nativeElement.querySelector("select") as HTMLSelectElement;
-    dropdown.value = "dest";
-    dropdown.dispatchEvent(new Event("change"));
-    fixture.detectChanges();
-    expect(select).not.toHaveBeenCalled();
-    const save = Array.from(
-      fixture.nativeElement.querySelectorAll("button") as NodeListOf<HTMLButtonElement>,
-    ).find((button) => button.textContent.trim() === "Save")!;
-    save.click();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('[aria-label="Edit destination"]')).toBeNull();
+    expect(root.textContent).not.toContain("Add destination");
+    expect(root.querySelector("select")).toBeNull();
+    root.querySelector<HTMLButtonElement>('[aria-label="Use Production"]')!.click();
+    expect(root.querySelector(".current-label")).toBeNull();
     expect(select).toHaveBeenCalledOnceWith({ destination_id: "dest" }, "task");
     expect(chosen).not.toHaveBeenCalled();
     response.next({ model_location: "s3://models", metadata_location: "Git", startup_args: [] });
@@ -163,6 +160,68 @@ describe("PublishDestinationsComponent", () => {
     fixture.detectChanges();
     expect(chosen).toHaveBeenCalledOnceWith("Production");
     expect(fixture.nativeElement.textContent).toContain("Task destination saved: Production.");
+  });
+  it("opens the shared Settings editor for the task team without persisting an inferred target", async () => {
+    const saved = {
+      id: "dest",
+      name: "Production",
+      team_id: "team",
+      model_connection: 7,
+      metadata_connection: 7,
+      models: { bucket: "models" },
+      target_name: null,
+    };
+    const update = jasmine.createSpy().and.returnValue(of(saved));
+    Object.assign(TestBed.inject(PublishDestinationsService), {
+      workspaceChoicesApiPublishDestinationsTasksTaskIdChoicesGet: () =>
+        of({
+          destinations: [{ ...saved, target_name: "task-123" }],
+          selected: saved.id,
+          can_manage: true,
+        }),
+      listDestinationsApiPublishDestinationsGet: () =>
+        of({ destinations: [saved], can_manage: true }),
+      listConnectionsApiPublishDestinationsConnectionsGet: () => of({ connections: [] }),
+      updateDestinationApiPublishDestinationsKeyPut: update,
+    });
+    Object.assign(TestBed.inject(TeamsService), {
+      listTeamsApiTeamsGet: () => of([{ id: "team", name: "Team", is_active: true }]),
+    });
+    Object.assign(TestBed.inject(S3ProfilesService), {
+      listS3ProfilesApiS3ProfilesGet: () =>
+        of([{ id: 7, name: "Models", bucket: "models", publication_only: true }]),
+    });
+    const fixture = TestBed.createComponent(PublishDestinationsComponent);
+    fixture.componentRef.setInput("task", "task");
+    fixture.componentRef.setInput("team", "team");
+    const root = fixture.nativeElement as HTMLElement;
+    const click = async (label: string) => {
+      Array.from(root.querySelectorAll("button"))
+        .find((b) => b.textContent.trim() === label)!
+        .click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      await fixture.whenStable();
+    };
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(root.querySelector(".current-label")?.textContent).toContain("Current");
+    expect(root.querySelector(".destination-form")).toBeNull();
+    await click("Edit");
+    expect(root.querySelector<HTMLInputElement>("input[required]")?.value).toBe("Production");
+    expect(root.querySelectorAll(".destination-form").length).toBe(1);
+    await click("Save destination");
+    expect(update).toHaveBeenCalledOnceWith(
+      jasmine.objectContaining({ target_name: null, team_id: "team" }),
+      "dest",
+    );
+    await click("Add destination");
+    expect(root.querySelector<HTMLInputElement>("input[required]")?.value).toBe("");
+    expect(root.querySelector(".fixed-team dd")?.textContent?.trim()).toBe("Team");
+    await click("Cancel");
+    expect(root.querySelector(".destination-form")).toBeNull();
+    expect(root.querySelector(".current-label")).not.toBeNull();
   });
   it("uses the selected profile bucket and prefix for both locations", () => {
     picker.profiles.set([

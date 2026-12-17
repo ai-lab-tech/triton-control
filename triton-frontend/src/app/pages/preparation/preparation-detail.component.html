@@ -68,7 +68,7 @@
             <button
               type="button"
               mat-stroked-button
-              [disabled]="publishPicker?.busy()"
+              [disabled]="publishOpen && (publishPicker?.busy() ?? true)"
               (click)="publishDialog.close()"
             >
               Close
@@ -473,7 +473,7 @@
               <dd>{{ item.source.models.join(", ") }}</dd>
             }
           </dl>
-          @if (item.source.revision) {
+          @if (item.source.revision && item.source.kind !== "s3_repository") {
             <details>
               <summary class="app-disclosure">Submission revision</summary>
               <code>{{ item.source.revision }}</code>

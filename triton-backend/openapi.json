@@ -6259,6 +6259,24 @@
               ],
               "title": "Require S3 Versioning"
             }
+          },
+          {
+            "name": "installation_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Installation Id"
+            }
           }
         ],
         "requestBody": {
@@ -6285,11 +6303,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "title": "Response Check Source Api Preparation Handoff Source Check Post"
+                  "$ref": "#/components/schemas/SourceCheck"
                 }
               }
             }
@@ -19575,6 +19589,36 @@
         ],
         "title": "Repository"
       },
+      "RepositoryHistory": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "versions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Versions"
+          },
+          "previous": {
+            "items": {
+              "$ref": "#/components/schemas/PreviousHandoff"
+            },
+            "type": "array",
+            "title": "Previous"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "model",
+          "versions",
+          "previous"
+        ],
+        "title": "RepositoryHistory"
+      },
       "RepositoryInput": {
         "properties": {
           "profile_id": {
@@ -20970,6 +21014,35 @@
           "task"
         ],
         "title": "SnapshotReceipt"
+      },
+      "SourceCheck": {
+        "properties": {
+          "versioned": {
+            "type": "boolean",
+            "title": "Versioned"
+          },
+          "require_s3_versioning": {
+            "type": "boolean",
+            "title": "Require S3 Versioning"
+          },
+          "repository": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RepositoryHistory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "versioned",
+          "require_s3_versioning"
+        ],
+        "title": "SourceCheck"
       },
       "SourceGrant": {
         "properties": {

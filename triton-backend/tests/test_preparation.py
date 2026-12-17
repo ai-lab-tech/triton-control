@@ -443,6 +443,22 @@ class PreparationApiTests(PreparationFixture, unittest.TestCase):
         self.client = TestClient(app)
         self.addCleanup(self.client.close)
 
+    def test_admin_can_remove_another_engineers_claimed_task_from_the_queue(self):
+        task = self.claim(self.create())
+        self.active_claims = self.admin
+        base = "/api/preparation-tasks"
+        url = f"{base}/{task.id}"
+        self.assertEqual(self.client.get(base + "/queue?view=all").json()[0]["task"]["id"], str(task.id))
+        data = {"expected_revision": task.revision, "reason": "Deleted from the engineering queue by an administrator"}
+        result = self.client.post(url + "/cancel", json=data)
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual(result.json()["state"], "cancelled")
+        self.assertIsNone(result.json()["assignee_user_id"])
+        for viewer, view in [(self.admin, "all"), (self.engineer, "mine"), (self.submitter, "submitted")]:
+            self.active_claims = viewer
+            self.assertEqual(self.client.get(base + "/queue?view=" + view).json(), [])
+        self.assertEqual(self.client.get(url).json()["state"], "cancelled")
+
     def test_queue_detail_claim_conflict_and_history(self):
         task = self.create()
         url = f"/api/preparation-tasks/{task.id}"

@@ -5,100 +5,89 @@
   <p role="status">{{ message() }}</p>
 }
 @if (!editing) {
-  @if (task()) {
-    <label
-      >Publish destination
-      <select
-        aria-label="Publish destination"
-        [(ngModel)]="selected"
-        (ngModelChange)="preview.set(null); message.set(''); error.set('')"
-        [disabled]="busy()"
-      >
-        <option value="" disabled>Choose destination</option>
-        @for (item of entries(); track item.id) {
-          <option [value]="item.id">{{ item.name }}</option>
-        }
-      </select>
-    </label>
-    @if (!preview()) {
-      <button
-        mat-flat-button
-        type="button"
-        [disabled]="!selected || busy()"
-        (click)="choose(selected)"
-      >
-        Save
-      </button>
-    }
-    @if (preview(); as plan) {
-      <section aria-label="Publish preview">
-        <h3>Where your model will be published</h3>
+  @if (preview(); as plan) {
+    <section aria-label="Publish preview">
+      <h3>Where your model will be published</h3>
+      <p>
+        Model files <code>{{ plan.model_location }}</code>
+      </p>
+      <p>
+        Release metadata <code>{{ plan.metadata_location }}</code>
+      </p>
+      @if (plan.ref) {
         <p>
-          Model files <code>{{ plan.model_location }}</code>
+          Git branch <code>{{ plan.ref.replace("refs/heads/", "") }}</code>
         </p>
-        <p>
-          Release metadata <code>{{ plan.metadata_location }}</code>
-        </p>
-        @if (plan.ref) {
-          <p>
-            Git branch <code>{{ plan.ref.replace("refs/heads/", "") }}</code>
-          </p>
-        }
-        <p>
-          Close this dialog and open the task workspace. Choose <strong>Publish model</strong> when
-          the model is ready.
-        </p>
-        <details>
-          <summary>Triton startup options</summary>
-          <code>{{ plan.startup_args.join(" ") }}</code>
-        </details>
-      </section>
-    }
-  } @else {
+      }
+      <details>
+        <summary>Triton startup options</summary>
+        <code>{{ plan.startup_args.join(" ") }}</code>
+      </details>
+    </section>
+  }
+  @if (!task() || canManage()) {
     <header class="overview-header">
-      <h2>Publish destinations</h2>
+      @if (!task()) {
+        <h2>Publish destinations</h2>
+      }
       @if (canManage()) {
         <button mat-flat-button [disabled]="connectionEditor || busy()" (click)="edit()">
           <mat-icon fontIcon="add" />Add destination
         </button>
       }
     </header>
-    @if (entries().length) {
-      <ul class="destination-list">
-        @for (item of entries(); track item.id) {
-          <li>
-            <div class="row-heading">
-              <h3>{{ item.name }}</h3>
-              @if (teamName(item.team_id); as name) {
-                <span class="team"
-                  ><mat-icon fontIcon="group" /><span class="cdk-visually-hidden">Team </span
-                  >{{ name }}</span
-                >
-              }
+  }
+  @if (entries().length) {
+    <ul class="destination-list">
+      @for (item of entries(); track item.id) {
+        <li [class.current]="task() && item.id === selected">
+          <div class="row-heading">
+            <h3>{{ item.name }}</h3>
+            @if (task() && item.id === selected) {
+              <span class="current-label">Current</span>
+            }
+            @if (teamName(item.team_id); as name) {
+              <span class="team"
+                ><mat-icon fontIcon="group" /><span class="cdk-visually-hidden">Team </span
+                >{{ name }}</span
+              >
+            }
+          </div>
+          <dl class="locations">
+            <div>
+              <dt>Model files</dt>
+              <dd>
+                s3://{{ item.models.bucket
+                }}{{ item.models.prefix ? "/" + item.models.prefix : "" }}/models
+              </dd>
             </div>
-            <dl class="locations">
-              <div>
-                <dt>Model files</dt>
-                <dd>
-                  s3://{{ item.models.bucket
-                  }}{{ item.models.prefix ? "/" + item.models.prefix : "" }}/models
-                </dd>
-              </div>
-              <div>
-                <dt>Release metadata</dt>
-                <dd>{{ metadataLocation(item) }}</dd>
-              </div>
-            </dl>
+            <div>
+              <dt>Release metadata</dt>
+              <dd>{{ metadataLocation(item) }}</dd>
+            </div>
+          </dl>
+          <div class="row-actions">
+            @if (task()) {
+              <button
+                type="button"
+                mat-flat-button
+                [disabled]="busy()"
+                (click)="choose(item.id)"
+                [attr.aria-label]="'Use ' + item.name"
+              >
+                Use
+              </button>
+            }
             @if (canManage()) {
-              <div class="row-actions">
-                <button
-                  mat-stroked-button
-                  aria-label="Edit destination"
-                  [disabled]="connectionEditor || busy()"
-                  (click)="edit(item)"
-                >
-                  Edit
-                </button>
+              <button
+                mat-stroked-button
+                aria-label="Edit destination"
+                [disabled]="connectionEditor || busy()"
+                (click)="edit(item)"
+              >
+                Edit
+              </button>
+              @if (!task()) {
                 <button
                   mat-icon-button
                   [attr.aria-label]="'More actions for ' + item.name"
@@ -112,37 +101,17 @@
                     Delete destination
                   </button></mat-menu
                 >
-              </div>
+              }
             }
-          </li>
-        }
-      </ul>
-    } @else if (canManage() && !busy()) {
-      <p class="overview-empty">No publish destinations yet.</p>
-    }
+          </div>
+        </li>
+      }
+    </ul>
+  } @else if (canManage() && !busy()) {
+    <p class="overview-empty">No publish destinations yet.</p>
   }
   @if (canManage()) {
-    @if (task()) {
-      <details>
-        <summary>Manage destinations</summary>
-        <button
-          mat-stroked-button
-          type="button"
-          [disabled]="connectionEditor || busy()"
-          (click)="edit()"
-        >
-          Add destination
-        </button>
-        @for (item of entries(); track item.id) {
-          @if (item.id === selected) {
-            <button type="button" [disabled]="connectionEditor || busy()" (click)="edit(item)">
-              Edit destination
-            </button>
-          }
-        }
-      </details>
-    }
-    @if (legacyWriters().length) {
+    @if (!task() && legacyWriters().length) {
       <details>
         <summary>Legacy S3 credentials</summary>
         @for (c of legacyWriters(); track c.id) {
@@ -175,6 +144,9 @@
 } @else {
   <fieldset class="destination-form" [disabled]="busy()">
     <legend>{{ editingId ? "Edit destination" : "Add destination" }}</legend>
+    @if (task() && editingId) {
+      <p class="empty">Changes apply to all tasks using this destination.</p>
+    }
     <div class="destination-identity">
       <label>Destination name <input [(ngModel)]="form.name" required /></label>
       @if (team() || editingId || teams().length <= 1) {

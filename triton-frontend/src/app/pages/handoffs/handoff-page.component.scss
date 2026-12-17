@@ -53,13 +53,6 @@ h1 {
 h2 {
   font-size: 21px;
 }
-.eyebrow {
-  color: #0f766e;
-  font-weight: 700;
-  font-size: 12px;
-  letter-spacing: 1.2px;
-}
-.subtitle,
 fieldset > p,
 footer p {
   color: #64748b;
@@ -172,16 +165,9 @@ code {
     font-weight: 650;
     letter-spacing: -0.9px;
   }
-  .eyebrow {
-    margin: 0 0 12px;
-  }
-  .subtitle {
-    margin: 0;
-    max-width: 660px;
-  }
 }
-.instance-draft {
-  max-width: 940px;
+.draft {
+  max-width: 820px;
   margin-inline: auto;
   .page-heading,
   header {
@@ -197,13 +183,6 @@ code {
     clear: both;
     padding-top: 10px;
   }
-  .section-intro {
-    margin-bottom: 6px;
-  }
-  .submission-footer > span {
-    color: #475569;
-    font-size: 13px;
-  }
   @media (min-width: 701px) {
     .served-fields {
       grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
@@ -211,7 +190,7 @@ code {
   }
 }
 .submission-layout {
-  max-width: 940px;
+  max-width: 820px;
   width: 100%;
 }
 
@@ -242,12 +221,9 @@ code {
     padding: 0;
     margin-bottom: 12px;
   }
-  .section-intro {
-    clear: both;
-    font-size: 13px;
-    margin: 0 0 24px;
-  }
   .fields {
+    clear: both;
+    padding-top: 8px;
     gap: 8px 20px;
     margin: 0;
   }
@@ -258,17 +234,28 @@ code {
     line-height: 1.6;
   }
 }
-.step-number {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  background: #e6f4f1;
-  color: #0f766e;
+.options {
+  margin-top: 12px;
+  font-size: 14px;
+  summary {
+    cursor: pointer;
+    font-weight: 600;
+    color: #0f766e;
+  }
+  mat-checkbox {
+    display: block;
+  }
+}
+.submission-form .tests.collapsed {
+  padding: 8px 12px;
+}
+.test-note {
   font-size: 13px;
-  font-weight: 750;
+  color: #475569;
+  margin-left: 8px;
+}
+#test-inputs {
+  clear: both;
 }
 .source-note {
   display: flex;
@@ -348,6 +335,15 @@ code {
     overflow-wrap: anywhere;
   }
 }
+.folder-previous {
+  color: #24574d;
+  font-size: 14px;
+  margin: 0 0 8px;
+  span {
+    color: #0f766e;
+    font-weight: 700;
+  }
+}
 .version-link {
   border-top: 1px solid #e2e8f0;
   padding-top: 6px;
@@ -407,6 +403,7 @@ code {
   margin: 0 0 16px;
 }
 .submission-footer {
+  justify-content: flex-end;
   border: 0;
   padding: 4px 0 12px;
   gap: 16px;

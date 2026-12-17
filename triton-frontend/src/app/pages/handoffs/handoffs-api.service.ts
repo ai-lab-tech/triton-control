@@ -1,8 +1,15 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
+import { DOCUMENT } from "@angular/common";
 import { HttpClient } from "@angular/common/http";
 import { inject, Injectable } from "@angular/core";
 import { BASE_PATH, CodeServerDTO, ControlLineage } from "../../api/generated";
+
+export interface RepositoryHistory {
+  model: string;
+  versions: string[];
+  previous: PreviousHandoff[];
+}
 
 export interface PreviousHandoff {
   id: string;
@@ -122,13 +129,21 @@ export interface SourceProfile {
 @Injectable({ providedIn: "root" })
 export class HandoffsApiService {
   private readonly http = inject(HttpClient);
+  private readonly document = inject(DOCUMENT);
   private readonly base = `${inject(BASE_PATH, { optional: true }) ?? ""}`.replace(/\/$/, "");
   checkSource(source: RepositoryInput | SourceInput, versioning?: boolean) {
-    return this.http.post<{ versioned: boolean; require_s3_versioning: boolean }>(
-      this.base + "/api/preparation/handoff-source-check",
-      source,
-      { params: versioning === undefined ? {} : { require_s3_versioning: versioning } },
-    );
+    return this.http.post<{
+      versioned: boolean;
+      require_s3_versioning: boolean;
+      repository?: RepositoryHistory;
+    }>(this.base + "/api/preparation/handoff-source-check", source, {
+      params: {
+        ...(versioning === undefined ? {} : { require_s3_versioning: versioning }),
+        ...(source.kind === "s3_repository" && !source.model
+          ? { installation_id: this.document.location.origin }
+          : {}),
+      },
+    });
   }
   submit(request: HandoffRequest, submissionId: string) {
     return this.http.post<CaptureOperation>(

@@ -29,6 +29,32 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
         </div>
       </header>
 
+      <dialog
+        #deleteDialog
+        class="delete-dialog"
+        aria-labelledby="delete-title"
+        (close)="deleting.set(null)"
+      >
+        <h2 id="delete-title">Delete from queue?</h2>
+        <p>
+          This cancels <strong>{{ deleting()?.task?.title }}</strong
+          >. Task history, workspace files and published releases are kept.
+        </p>
+        <div class="delete-actions">
+          <button type="button" mat-stroked-button autofocus (click)="deleteDialog.close()">
+            Keep task
+          </button>
+          <button
+            type="button"
+            mat-flat-button
+            class="confirm-delete"
+            [disabled]="busy()"
+            (click)="deleteFromQueue(); deleteDialog.close()"
+          >
+            Delete from queue
+          </button>
+        </div>
+      </dialog>
       <div class="queue-surface card">
         <div class="toolbar">
           <div class="view-tabs" role="group" aria-label="Queue view">
@@ -197,6 +223,19 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
                           >
                         </a>
                       }
+                      @if (isAdmin()) {
+                        <button
+                          mat-icon-button
+                          type="button"
+                          class="delete-task"
+                          [attr.aria-label]="'Delete from queue: ' + entry.task.title"
+                          title="Delete from queue"
+                          [disabled]="busy()"
+                          (click)="deleting.set(entry); deleteDialog.showModal()"
+                        >
+                          <span class="material-icons" aria-hidden="true">delete_outline</span>
+                        </button>
+                      }
                     </td>
                   </tr>
                 }
@@ -225,6 +264,8 @@ export class EngineeringQueueComponent {
   private readonly api = inject(PreparationApiService);
   private readonly auth = inject(AuthStore);
   readonly canSubmit = this.auth.canWriteInstances;
+  readonly isAdmin = this.auth.isAdmin;
+  readonly deleting = signal<QueueEntry | null>(null);
   readonly views = [
     { value: "all", label: "All active" },
     { value: "submitted", label: "My submissions" },
@@ -307,6 +348,27 @@ export class EngineeringQueueComponent {
       this.hasMore.set(rows.length === 50);
     } catch (error) {
       this.error.set(mapApiErrorMessage(error, "Could not load engineering tasks."));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+  async deleteFromQueue() {
+    const entry = this.deleting();
+    if (!entry || !this.isAdmin() || this.busy()) return;
+    this.busy.set(true);
+    this.error.set("");
+    try {
+      await firstValueFrom(
+        this.api.action(entry.task, "cancel", {
+          reason: "Deleted from the engineering queue by an administrator",
+        }),
+      );
+      this.entries.update((rows) => rows.filter((row) => row.task.id !== entry.task.id));
+      if (this.claimed()?.task.id === entry.task.id) this.claimed.set(null);
+    } catch (error) {
+      this.error.set(
+        mapApiErrorMessage(error, "Could not delete the task. Refresh and try again."),
+      );
     } finally {
       this.busy.set(false);
     }

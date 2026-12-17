@@ -133,8 +133,22 @@ export class HandoffPageComponent {
   title = "";
   profileId: number | null = null;
   sourcePath = "";
-  sourceKind: "s3" | "s3_repository" = "s3";
-  revision = "1";
+  sourceKind: "s3" | "s3_repository" = "s3_repository";
+  get revision() {
+    return `revision-${this.submissionId}`;
+  }
+  readonly detectedModel = signal("");
+  private folderModel = "";
+
+  get suggestedTitle() {
+    if (this.servingInstance || this.originalId) return "";
+    return (
+      this.folderModel ||
+      this.sourcePath.trim().split("/").filter(Boolean).pop() ||
+      ""
+    ).slice(0, 200);
+  }
+  private checkedFolder = "";
   breakingApiChange = false;
   previousHandoffId = "";
   previousTitle = "";
@@ -188,7 +202,7 @@ export class HandoffPageComponent {
   minimumPercent = "";
 
   get includeTestData() {
-    return !this.servingInstance || this.showTestData();
+    return !!this.originalId || this.showTestData();
   }
 
   private get percentage() {
@@ -248,10 +262,9 @@ export class HandoffPageComponent {
           this.linkPrevious();
           this.candidates.set([]);
           this.profileId = this.datasetProfileId = this.baselineProfileId = null;
-          this.sourceKind = "s3";
+          this.sourceKind = "s3_repository";
           this.checkSource();
           this.breakingApiChange = false;
-          this.revision = "1";
           this.openHelp.set(null);
           this.submissionId = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
         }
@@ -293,6 +306,7 @@ export class HandoffPageComponent {
       this.validationRequired.set(requirements.require_model_validation);
       this.requireS3Versioning.set(requirements.require_s3_versioning);
       this.profiles.set(profiles);
+      if (!original && !serving && profiles.length === 1) this.profileId = profiles[0].id;
       if (serving) {
         if (serving.preparationTaskId) {
           await this.router.navigate(["/preparation/tasks", serving.preparationTaskId], {
@@ -316,7 +330,6 @@ export class HandoffPageComponent {
         this.expectedBehavior = request.expected_behavior ?? "";
         this.engineerReview = request.acceptance_criteria === "human-review == 1";
         this.criteria = this.engineerReview ? "" : (request.acceptance_criteria ?? "");
-        this.revision = `revision-${this.submissionId}`;
       }
       if (original) this.checkSource(0);
     } catch (error) {
@@ -377,7 +390,6 @@ export class HandoffPageComponent {
     void this.findPrevious();
     this.checkSource(0);
     this.title = value ? `Prepare ${value} from ${this.servingInstance?.name}`.slice(0, 200) : "";
-    this.revision = value ? `revision-${this.submissionId}` : "";
   }
 
   completingHandoff(): boolean {
@@ -549,10 +561,30 @@ export class HandoffPageComponent {
       (!this.servingInstance || this.selectedVersion)
         ? this.modelSource(profileId, path)
         : null;
+    const folder =
+      !this.originalId && !this.instanceId && source?.kind === "s3_repository"
+        ? profileId + ":" + path
+        : "";
+    if (folder !== this.checkedFolder) {
+      this.checkedFolder = folder;
+      this.linkPrevious();
+      this.candidates.set([]);
+    }
+    this.detectedModel.set("");
+    this.folderModel = "";
     this.verification.check(
       source,
       delay,
       this.versioningOptional ? this.requireS3Versioning() : undefined,
+      ({ model, versions, previous }) => {
+        if (!folder) return;
+        this.folderModel = model;
+        this.detectedModel.set(model + " · Version " + versions[versions.length - 1]);
+        const prior = previous[0];
+        if ((prior?.id ?? "") !== this.previousHandoffId) {
+          this.linkPrevious(prior?.id, prior?.version);
+        }
+      },
     );
   }
 
@@ -560,7 +592,6 @@ export class HandoffPageComponent {
     ++this.captureGeneration;
     clearTimeout(this.captureTimer);
     this.submissionId = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
-    if (this.servingInstance || this.originalId) this.revision = `revision-${this.submissionId}`;
     this.capture.set(null);
     this.error.set("");
     this.checkSource();
@@ -577,9 +608,8 @@ export class HandoffPageComponent {
       this.capture() !== null ||
       (this.instanceId && !this.originalId && !this.readyVersions.includes(this.selectedVersion)) ||
       this.profileId === null ||
-      !this.title.trim() ||
+      !(this.title.trim() || this.suggestedTitle) ||
       !this.sourcePath.trim() ||
-      !this.revision.trim() ||
       this.unavailableRevisionProfile()
     )
       return;
@@ -602,12 +632,17 @@ export class HandoffPageComponent {
                 ? `instance:${this.servingInstance.id}:${source.kind === "s3_repository" ? source.model?.name : ""}`
                 : `s3-profile:${profileId}:${bytesToHex(sha256(new TextEncoder().encode(path)))}`,
             },
-      previous_handoff_id: original?.id ?? (this.previousHandoffId.trim() || null),
+      // Resolve folder history against the captured files on the server.
+      previous_handoff_id:
+        original?.id ??
+        (this.checkedFolder && !this.breakingApiChange
+          ? null
+          : this.previousHandoffId.trim() || null),
       ...(this.breakingApiChange && (original || this.previousHandoffId.trim())
         ? { breaking_api_change: true }
         : {}),
-      revision: this.revision.trim(),
-      title: this.title.trim(),
+      revision: this.revision,
+      title: this.title.trim() || this.suggestedTitle,
       source,
       ...(sameSource && previous?.lineage ? { lineage: previous.lineage } : {}),
       dataset:
@@ -641,8 +676,6 @@ export class HandoffPageComponent {
       if (!original && draft.previous_handoff_id) {
         const linked = await firstValueFrom(this.api.get(draft.previous_handoff_id));
         draft.origin.installation_id = linked.request.origin.installation_id;
-        if (draft.revision === linked.request.revision)
-          draft.revision = `revision-${this.submissionId}`;
       }
       if (this.editingEvaluation && original) {
         if (original.task.revision === undefined)
@@ -663,12 +696,7 @@ export class HandoffPageComponent {
       });
       await this.acceptCapture(operation);
     } catch (error) {
-      this.error.set(
-        mapApiErrorMessage(
-          error,
-          "Could not submit the model. Retry with the same submission revision.",
-        ),
-      );
+      this.error.set(mapApiErrorMessage(error, "Could not submit the model. Please try again."));
     } finally {
       this.busy.set(false);
     }

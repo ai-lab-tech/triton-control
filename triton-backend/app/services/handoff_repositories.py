@@ -1,7 +1,7 @@
 """Capture bounded Triton repository prefixes as inventories of verified bytes."""
 
 import time
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from typing import Any, Callable, NamedTuple
 
@@ -148,8 +148,27 @@ def _inventory(session: Session, source: S3RepositoryInput,
 
 
 def check_source(session: Session, source: S3RepositoryInput, *, require_versioning: bool | None = None) -> bool:
+    return inspect_source(session, source, require_versioning=require_versioning)[0]
+
+
+def single_model(paths: Iterable[str]) -> tuple[str, list[str]] | None:
+    files = [path.split("/", 2) for path in paths]
+    models = [parts[0] for parts in files if parts[1:] == ["config.pbtxt"]]
+    if len(models) != 1:
+        return None
+    versions = {parts[1] for parts in files if len(parts) == 3 and parts[0] == models[0]
+                and parts[1].isascii() and parts[1].isdigit() and not parts[1].startswith("0")
+                and len(parts[1]) <= 19}
+    return (models[0], sorted(versions, key=int)) if versions else None
+
+
+def inspect_source(
+    session: Session, source: S3RepositoryInput, *, require_versioning: bool | None = None,
+) -> tuple[bool, tuple[str, list[str]] | None]:
     with _inventory(session, source, lambda _: None, require_versioning) as inventory:
-        return all(item.version is not None for item in inventory.scan().values())
+        files = inventory.scan()
+        versioned = all(item.version is not None for item in files.values())
+        return versioned, single_model(files) if not source.model else None
 
 
 def resolve(session: Session, source: S3RepositoryInput, *,
