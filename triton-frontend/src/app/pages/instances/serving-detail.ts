@@ -1,0 +1,100 @@
+import { Injectable, computed, inject, signal } from "@angular/core";
+import { rxResource, takeUntilDestroyed, toSignal } from "@angular/core/rxjs-interop";
+import { ActivatedRoute } from "@angular/router";
+import { interval, map } from "rxjs";
+import { CatalogEntry, ModelImportService } from "../../api/generated";
+import { ServingTargets } from "./serving-targets";
+
+@Injectable()
+export class ServingDetail {
+  private readonly api = inject(ModelImportService);
+  readonly serving = inject(ServingTargets);
+  private readonly params = toSignal(inject(ActivatedRoute).paramMap);
+  readonly target = computed(() =>
+    this.serving.items().find((t) => t.name === this.params()?.get("name")),
+  );
+  private readonly selected = signal<{ name: string; revision: number } | null>(null);
+  readonly revision = computed(() => {
+    const t = this.target();
+    const selected = this.selected();
+    return t && selected && selected.name === t.name && selected.revision === t.applied
+      ? t.applied
+      : t?.revision;
+  });
+  select(revision: number) {
+    this.selected.set({ name: this.target()?.name, revision });
+  }
+  readonly detail = computed(() => {
+    const t = this.target();
+    if (!t || this.revision() !== t.revision) return "";
+    // The pod panel reports whether logs are still available after cleanup.
+    return t.detail?.replace(/ Check its startup logs\.$/, "");
+  });
+  readonly monitor = computed(() => {
+    const t = this.target();
+    return (
+      !!t &&
+      (t.governed ||
+        (!!t.revision && !["Stopped", "Stopping", "Externally managed"].includes(t.phase)))
+    );
+  });
+  readonly isActive = computed(() => this.revision() === this.target()?.applied);
+  // Only the active deployment has a summary on the target. Resolve failed
+  // and pending revisions by their exact catalog and release digest.
+  private readonly requested = computed(
+    () => {
+      const t = this.target();
+      return t && !this.isActive() && t.requested
+        ? { catalog: t.catalog, digest: t.requested }
+        : undefined;
+    },
+    { equal: (a, b) => a?.catalog === b?.catalog && a?.digest === b?.digest },
+  );
+  private readonly release = rxResource({
+    params: this.requested,
+    stream: ({ params }) =>
+      this.api
+        .catalogApiModelsGet()
+        .pipe(
+          map(
+            (c) =>
+              (c.entries as CatalogEntry[]).find(
+                (e) => e.target === params.catalog && e.digest === params.digest,
+              )?.release.spec ?? null,
+          ),
+        ),
+  });
+  readonly models = computed<string[]>(() => {
+    if (this.isActive()) return this.target()?.models ?? [];
+    if (this.release.error()) return [];
+    return (
+      this.release
+        .value()
+        ?.models.map(
+          (m: { name: string; versions: string[] }) => m.name + " v" + m.versions.join(", "),
+        ) ?? []
+    );
+  });
+  readonly limits = computed(() => {
+    if (this.isActive()) return this.target()?.limits;
+    const r = !this.release.error() && this.release.value()?.resourcesPerReplica;
+    return r ? r.limits.cpu + " CPU · " + r.limits.memory + " RAM · " + r.gpuCount + " GPU" : null;
+  });
+  readonly message = computed(() =>
+    this.release.isLoading()
+      ? "Loading release…"
+      : this.release.error()
+        ? "Could not read release details."
+        : "No model information available.",
+  );
+  refresh() {
+    this.serving.refresh();
+    this.release.reload();
+  }
+  constructor() {
+    this.serving.refresh();
+    interval(10000)
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => this.serving.refresh());
+  }
+}

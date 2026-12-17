@@ -101,10 +101,7 @@ export const APP_ROUTES: Routes = [
       {
         path: "instances/serving/:name",
         data: { productionOnly: true, capability: "serving_read" },
-        loadComponent: () =>
-          import("./pages/instances/serving-detail.component").then(
-            (m) => m.ServingDetailComponent,
-          ),
+        component: InstanceDetailPageComponent,
       },
       { path: "instances/:id", component: InstanceDetailPageComponent },
       {
