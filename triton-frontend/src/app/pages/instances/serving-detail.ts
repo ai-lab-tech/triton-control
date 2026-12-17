@@ -28,7 +28,10 @@ export class ServingDetail {
     const t = this.target();
     if (!t || this.revision() !== t.revision) return "";
     // The pod panel reports whether logs are still available after cleanup.
-    return t.detail?.replace(/ Check its startup logs\.$/, "");
+    return t.detail?.replace(
+      / Check its startup logs\.$/,
+      " No startup diagnostic was saved for this revision.",
+    );
   });
   readonly monitor = computed(() => {
     const t = this.target();

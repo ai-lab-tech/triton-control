@@ -490,6 +490,59 @@ class CommunityTests(unittest.TestCase):
         self.assertEqual(storage["stringData"]["AWS_SECRET_ACCESS_KEY"], "secret-token")
         self.assertNotIn(".dockerconfigjson", storage["stringData"])
 
+    def test_crash_diagnostic_survives_candidate_cleanup_without_raw_logs(self):
+        self.submit().raise_for_status()
+        target = store.lock(self.db, "iris")
+        change = store.operation(self.db, "iris", 1)
+        change.phase, change.workload_uid = "Loading model", "uid"
+        store.save(self.db, target, change)
+        core = self.enterContext(patch.object(executor.client, "CoreV1Api")).return_value
+        apps = self.enterContext(patch.object(executor.client, "AppsV1Api")).return_value
+        core.read_namespaced_service.return_value = None
+        candidate = apps.read_namespaced_deployment.return_value
+        labels = {executor.OWNER: target.identity.hex, executor.REVISION: "1"}
+        candidate.metadata.labels = candidate.spec.selector.match_labels = labels
+        candidate.metadata.annotations = {executor.RELEASE: FIRST}
+        candidate.metadata.uid = "uid"
+        candidate.spec.replicas = 1
+        candidate.status.ready_replicas = 0
+        pod = MagicMock()
+        container = MagicMock()
+        container.name = "triton"
+        container.state.waiting.reason = "CrashLoopBackOff"
+        terminated = container.last_state.terminated
+        terminated.exit_code = 1
+        terminated.reason = "Error"
+        terminated.message = "AccessDenied private-token failed to load all models"
+        pod.status.init_container_statuses = []
+        pod.status.container_statuses = [container]
+        core.list_namespaced_pod.return_value.items = [pod]
+
+        worker.tick(self.db, MagicMock(), "iris")
+        worker.tick(self.db, MagicMock(), "iris")
+
+        apps.delete_namespaced_deployment.assert_called_once()
+        status = self.api.get("/api/models/targets").json()[0]
+        self.assertEqual(status["phase"], "Failed")
+        self.assertIn("code 1", status["detail"])
+        self.assertIn("S3", status["detail"])
+        self.assertNotIn("private-token", status["detail"])
+        core.read_namespaced_pod_log.assert_not_called()
+
+    def test_startup_failure_distinguishes_oom_from_unknown_exit(self):
+        container = MagicMock()
+        container.name = "triton"
+        terminated = container.last_state.terminated
+        terminated.exit_code = 137
+        terminated.reason = "OOMKilled"
+        terminated.message = "sensitive"
+        self.assertIn("OOMKilled", executor.startup_failure(container))
+        terminated.reason = "Error"
+        detail = executor.startup_failure(container)
+        self.assertIn("code 137", detail)
+        self.assertNotIn("OOMKilled", detail)
+        self.assertNotIn("sensitive", detail)
+
     def test_denied_worker_access_explains_the_missing_permission(self):
         # Arrange
         self.submit().raise_for_status()

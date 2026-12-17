@@ -1084,6 +1084,12 @@
       @if (production?.monitor() || instance()?.isSelfDeployed) {
         <mat-tab label="Logs">
           <div class="tab-panel logs-panel">
+            @if (target?.phase === "Failed" && production?.detail(); as failure) {
+              <div class="panel-card">
+                <h2 class="panel-title">Startup failure</h2>
+                <p class="panel-hint health-error" role="status">{{ failure }}</p>
+              </div>
+            }
             <app-workload-panel
               [instanceId]="target?.name ?? instance()?.id"
               [servingRevision]="production ? production.revision() : undefined"

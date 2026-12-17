@@ -149,6 +149,7 @@ describe("Serving target details", () => {
     expect(fixture.nativeElement.textContent).toContain(removed.message);
     expect(fixture.nativeElement.textContent).toContain("triton repeatedly failed.");
     expect(fixture.nativeElement.textContent).not.toContain("Check its startup logs");
+    expect(fixture.nativeElement.textContent).toContain("No startup diagnostic was saved");
     expect(fixture.nativeElement.textContent).not.toContain("Manage release in Models");
     expect(fixture.nativeElement.querySelector(".detail-hero").textContent).toContain("Failed");
     expect(fixture.nativeElement.textContent).toContain("iris v2");
@@ -174,7 +175,14 @@ describe("Serving target details", () => {
   });
 
   it("keeps Logs mounted across a failed refresh and returns to Overview when stopping", async () => {
-    const target = { ...governed, governed: false, revision: 1, applied: 1 };
+    const target = {
+      ...governed,
+      governed: false,
+      revision: 1,
+      applied: 0,
+      phase: "Failed",
+      detail: "triton exited with code 1 (CrashLoopBackOff).",
+    };
     list.and.returnValues(
       of([target]),
       throwError(() => ({ status: 503 })),
@@ -194,6 +202,7 @@ describe("Serving target details", () => {
     fixture.detectChanges();
     const panel = page.querySelector(".logs-panel app-workload-panel");
     expect(panel).toBeTruthy();
+    expect(page.querySelector(".logs-panel").textContent).toContain(target.detail);
     component.production!.serving.refresh();
     fixture.detectChanges();
     expect(page.textContent).toContain("Last known state");
