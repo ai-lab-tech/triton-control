@@ -170,7 +170,7 @@ def retain_scheduling(template: dict[str, Any], current: Any) -> None:
             raise ConflictError("The live node selector conflicts with the approved runtime.")
 
 
-def live_releases(targets: set[str]) -> dict[str, dict[str, str]]:
+def live_releases(targets: set[str], *, capacity: bool = False) -> dict[str, dict[str, str]]:
     """Unavailable cluster status must not prevent inspection of the catalog."""
     if not os.getenv("TRITON_ROLLOUT_TARGETS_FILE"):
         return {}
@@ -185,6 +185,9 @@ def live_releases(targets: set[str]) -> dict[str, dict[str, str]]:
                     annotations = deployment.metadata.annotations or {}
                     if annotations.get(TARGET) == target and annotations.get(CURRENT):
                         live[target] = {"digest": annotations[CURRENT], "status": status(deployment)}
+                        if capacity:
+                            live[target].update(ready=str(deployment.status.ready_replicas or 0),
+                                                replicas=str(deployment.spec.replicas or 0))
                 except ForbiddenError:
                     continue
                 except ApiException as error:

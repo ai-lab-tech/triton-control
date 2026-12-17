@@ -19,6 +19,8 @@ export interface StatCard {
 }
 
 export interface InstanceRow {
+  serving?: boolean;
+  phase?: string;
   id: string;
   name: string;
   models: number;

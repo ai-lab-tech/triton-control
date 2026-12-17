@@ -107,6 +107,7 @@ class ImportedObject(Strict):
 
 
 class CatalogEntry(Strict):
+    imported_by_self: bool = False
     target: str
     link: str
     commit: str | None

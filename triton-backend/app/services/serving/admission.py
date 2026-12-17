@@ -1,5 +1,6 @@
 """Community admission. Authority is positive, durable and independent of any extension."""
 
+import hashlib
 import json
 import os
 from datetime import datetime, timedelta, timezone
@@ -12,7 +13,8 @@ from sqlmodel import Session
 from app.db.entities import ServingOperationEntity, ServingTargetEntity
 from app.exceptions import ConflictError, ForbiddenError, NotFoundError
 from app.repositories import community_serving as store
-from app.schemas.community_serving import CreateTarget, ServeRelease, TargetStatus
+from app.repositories.release_sources import lock_registry
+from app.schemas.community_serving import CreateTarget, ManageTarget, ServeRelease, TargetStatus
 from app.services.import_bindings import Claims, actor, catalog, policy_for
 
 
@@ -51,6 +53,37 @@ def permitted(db: Session, target: ServingTargetEntity, uid: int, role: str) -> 
     return role == "admin" or (uid in target.users and (not grant or uid in grant.user_ids))
 
 
+def summary(db: Session, catalog: str, digest: str | None) -> dict[str, Any]:
+    row = store.release(db, catalog, digest) if digest else None
+    if not row:
+        return {}
+    release = row.snapshot["release"]
+    spec = release["spec"]
+    resources = spec.get("resourcesPerReplica") or {}
+    limits = resources.get("limits", {})
+    return {
+        "models": [m["name"] + " v" + ", ".join(m["versions"]) for m in spec["models"]],
+        "release_id": release["metadata"]["release"],
+        "limits": (f"{limits['cpu']} CPU · {limits['memory']} RAM · {resources.get('gpuCount', 0)} GPU"
+                   if limits else None),
+    }
+
+
+def management(db: Session, target: ServingTargetEntity) -> dict[str, Any]:
+    changes = []
+    for key, revision in target.profiles.items():
+        profile = store.binding(db, target.catalog, key)
+        if profile and revision != profile.revision:
+            scope = profile.scope
+            location = "/".join(filter(None, (scope["endpoint"], scope.get("bucket"), scope.get("prefix"))))
+            changes.append(f"{key} · {revision} → {profile.revision} · {location}")
+    state = [
+        target.identity.hex, target.applied, target.revision, target.users, target.replicas, target.profiles, changes,
+    ]
+    token = hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()
+    return {"token": token, "users": target.users, "rotations": changes}
+
+
 def status(db: Session, target: ServingTargetEntity, role: str) -> TargetStatus:
     current = store.operation(db, target.name, target.applied)
     latest = store.operation(db, target.name, target.revision)
@@ -58,13 +91,17 @@ def status(db: Session, target: ServingTargetEntity, role: str) -> TargetStatus:
     if phase == "Ready" and target.ready != target.replicas:
         phase = "Degraded"
     now = datetime.now(timezone.utc).replace(tzinfo=None)
-    if latest and (target.observed_at or latest.created_at) < now - timedelta(minutes=2):
+    observed = target.observed_at or (latest.created_at if latest else now)
+    if phase not in {"Stopped", "Failed", "Idle"} and observed < now - timedelta(minutes=2):
         phase = "Unknown"
         detail = "Status is stale. Check the serving worker and its namespace permissions."
     if not owned(target):
         phase = "Externally managed"
         detail = "This target is managed outside Community. Use its assigned approval workflow."
+    admin = management(db, target) if role == "admin" and owned(target) else {}
     return TargetStatus(
+        **admin,
+        **summary(db, target.catalog, current.digest if current else None),
         name=target.name,
         namespace=target.namespace,
         catalog=target.catalog,
@@ -131,19 +168,24 @@ def serving_catalog(db: Session, claims: Claims) -> dict[str, Any]:
         if role != "admin" and owned(target):
             for release in store.matching(db, target):
                 if matches(target, release.snapshot):
-                    entries[target.catalog, release.digest] = release.snapshot
+                    entries[target.catalog, release.digest] = {
+                        **release.snapshot, "imported_by_self": release.actor_id == uid,
+                    }
     reviewed = review_targets()
     catalogs = {key[0] for key in entries}
+    review = catalogs if reviewed is None else reviewed if role == "admin" else catalogs & reviewed
     return {**result, "entries": list(entries.values()), "namespace": namespace(), "targets": targets,
-            "review_targets": sorted(catalogs if reviewed is None else catalogs & reviewed)}
+            "review_targets": sorted(review)}
 
 
 def check_scope(db: Session, target: ServingTargetEntity, entry: dict[str, Any]) -> None:
-    if not matches(target, entry):
+    if not matches(target, entry) or set(target.profiles) != set(entry["revisions"]):
         raise ForbiddenError("Choose a target with the same release source, image repository and read profiles.")
+    # The administrator pins the revisions for this target. Older catalog releases
+    # retain their original evidence and are verified again with the approved pins.
     for name, revision in target.profiles.items():
         row = store.binding(db, target.catalog, name)
-        if not row or row.revision != revision or entry["revisions"].get(name) != revision:
+        if not row or row.revision != revision or entry["revisions"][name] > revision:
             raise ConflictError("Serving credentials changed. Ask an administrator to review the target.")
 
 
@@ -184,15 +226,65 @@ def submit(db: Session, claims: Claims, data: ServeRelease) -> TargetStatus:
     if not target or role == "viewer" or not owned(target) or not permitted(db, target, uid, role):
         raise ForbiddenError("Serving requires a Community target grant and a member or administrator account.")
     previous = store.operation(db, target.name, target.revision)
-    if previous and previous.digest == data.digest and data.revision + 1 == target.revision:
+    if (previous and previous.phase != "Stopped" and previous.digest == data.digest
+            and data.revision + 1 == target.revision):
         return status(db, target, role)
-    if target.revision != data.revision or (previous and previous.phase not in {"Ready", "Failed"}):
+    if target.revision != data.revision or (previous and previous.phase not in {"Ready", "Failed", "Stopped"}):
         raise ConflictError("The target has changed or is busy. Refresh and review the current release.")
     entry = pinned(db, target.catalog, data.digest)
     check_scope(db, target, entry)
+    handoff = (entry.get("lineage") or {}).get("handoff") or {}
+    if target.applied and handoff.get("breaking_api_change") and not data.accept_breaking_change:
+        raise ConflictError("Confirm the breaking API change before replacing the active release.")
     if previous and previous.phase == "Ready" and previous.digest == data.digest:
         return status(db, target, role)
     target.revision += 1
     change = ServingOperationEntity(target=target.name, revision=target.revision, digest=data.digest, actor=uid)
     store.save(db, target, change)
+    return status(db, target, role)
+
+
+def manage(db: Session, claims: Claims, data: ManageTarget) -> TargetStatus | None:
+    uid, role = actor(db, claims)
+    target = store.lock(db, data.name)
+    if role != "admin" or not target or not owned(target):
+        raise ForbiddenError("Only an administrator can manage a Community target.")
+    latest = store.operation(db, target.name, target.revision)
+    if data.action == "rebind":
+        lock_registry(db)
+    if data.revision != target.revision or data.token != management(db, target)["token"]:
+        raise ConflictError("Target settings changed. Refresh and review them again.")
+    if target.retiring or (latest and latest.phase not in {"Ready", "Failed", "Stopped"}):
+        raise ConflictError("Wait for the current operation to finish.")
+    if data.action == "access":
+        if data.users is None or store.active_users(db, data.users) != set(data.users):
+            raise ConflictError("Choose active users.")
+        target.users = sorted(set(data.users))
+    elif data.action == "rebind":
+        pins = {}
+        for key in target.profiles:
+            profile = store.binding(db, target.catalog, key)
+            if not profile or (key == target.source and profile.scope.get("storage_only")):
+                raise ConflictError("A required profile is missing or no longer allows metadata reads.")
+            pins[key] = profile.revision
+        target.profiles = pins
+    elif data.action == "scale":
+        if not data.replicas or (latest and latest.phase not in {"Ready", "Stopped"}):
+            raise ConflictError("Scale a ready or stopped target.")
+        target.replicas = data.replicas
+        if latest and target.applied:
+            latest.phase = "Scaling"
+    elif data.action == "stop":
+        if not latest or latest.phase == "Stopped":
+            raise ConflictError("No workload to stop.")
+        target.retiring = latest.revision if latest.revision != target.applied else 0
+        target.revision += 1
+        latest = ServingOperationEntity(target=target.name, revision=target.revision,
+                                        digest=latest.digest, actor=uid, phase="Stopping")
+    else:
+        if target.applied or target.service_uid or (latest and latest.phase != "Stopped"):
+            raise ConflictError("Stop the target before deleting it.")
+        store.delete_target(db, target)
+        return None
+    store.save(db, target, latest)
     return status(db, target, role)

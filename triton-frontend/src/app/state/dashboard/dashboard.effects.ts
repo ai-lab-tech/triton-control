@@ -1,4 +1,6 @@
-import { Injectable, inject } from "@angular/core";
+import { InstallationService } from "../../shared/installation/installation.service";
+import { ModelImportService, TargetStatus } from "../../api/generated";
+import { Injectable, Injector, inject } from "@angular/core";
 import { forkJoin, of } from "rxjs";
 import { catchError, map, switchMap } from "rxjs/operators";
 import { Actions, createEffect, ofType } from "@ngrx/effects";
@@ -14,6 +16,8 @@ import {
 
 @Injectable()
 export class DashboardEffects {
+  private readonly installation = inject(InstallationService);
+  private readonly injector = inject(Injector);
   private readonly actions$ = inject(Actions);
   private readonly instancesApi = inject(InstancesService);
   private readonly dashboardApi = inject(DashboardService);
@@ -25,8 +29,12 @@ export class DashboardEffects {
         forkJoin([
           this.instancesApi.listInstancesApiInstancesGet(),
           this.dashboardApi.listDashboardAlertsApiDashboardAlertsGet(),
+          this.installation.snapshot()?.mode === "production" &&
+          this.installation.allows("serving_read")
+            ? this.injector.get(ModelImportService).listServingTargets()
+            : of([]),
         ]).pipe(
-          map(([rows, alertsRaw]) => {
+          map(([rows, alertsRaw, serving]) => {
             const safeRows = (rows as TritonInstanceDTO[]) ?? [];
             const instances: InstanceRow[] = safeRows.map((row) => ({
               id: String(row.id ?? ""),
@@ -36,9 +44,25 @@ export class DashboardEffects {
               createdAt: row.created_at ? new Date(row.created_at).toLocaleString() : "",
             }));
 
+            const targets: TargetStatus[] = serving ?? [];
+            for (const t of targets) {
+              instances.push({
+                id: t.name,
+                serving: true,
+                name: t.name,
+                url: t.endpoint || t.detail || t.namespace,
+                models: t.models?.length ?? 0,
+                createdAt: "—",
+                phase: t.phase,
+              });
+            }
             const configuredCount = instances.length;
-            const healthyCount = safeRows.filter((r) => !!r.health_live && !!r.health_ready).length;
-            const downCount = safeRows.filter((r) => !r.health_live).length;
+            const healthyCount =
+              safeRows.filter((r) => !!r.health_live && !!r.health_ready).length +
+              targets.filter((t) => t.phase === "Ready").length;
+            const downCount =
+              safeRows.filter((r) => !r.health_live).length +
+              targets.filter((t) => ["Failed", "Degraded"].includes(t.phase)).length;
 
             const stats: StatCard[] = [
               {

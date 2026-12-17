@@ -4,10 +4,12 @@
     {{ d.revision ? "Edit" : "Add" }}
     {{ d.provider === "s3" ? "S3" : d.provider === "git" ? "Git" : "registry" }} profile
   </h3>
-  <p>
-    {{ d.provider === "s3" ? "s3://" + d.bucket + "/" + (d.prefix || "") : d.endpoint }} ·
-    {{ d.target }}
-  </p>
+  @if (d.revision || retry()) {
+    <p>
+      {{ d.provider === "s3" ? "s3://" + d.bucket + "/" + (d.prefix || "") : d.endpoint }} ·
+      {{ d.target }}
+    </p>
+  }
   <p>
     Use read-only credentials.
     {{
@@ -27,6 +29,14 @@
     }
     @if (d.provider === "s3") {
       @if (!retry()) {
+        @if (!d.revision) {
+          <label
+            >Purpose<select [(ngModel)]="d.storage_only">
+              <option [ngValue]="false">Release metadata</option>
+              <option [ngValue]="true">Model files</option>
+            </select></label
+          >
+        }
         <label>Bucket<input [(ngModel)]="d.bucket" /></label>
       }
       <label
@@ -34,6 +44,18 @@
           type="url"
           [(ngModel)]="d.endpoint"
           placeholder="https://s3.amazonaws.com"
+      /></label>
+      <label>Prefix (optional)<input [(ngModel)]="d.prefix" placeholder="models/iris" /></label>
+    }
+    @if (d.provider === "registry" && !retry()) {
+      <label
+        >Registry URL<input
+          type="url"
+          [(ngModel)]="d.endpoint"
+          placeholder="https://registry.example.com"
+      /></label>
+      <label
+        >Repository or organization<input [(ngModel)]="d.prefix" placeholder="team/iris"
       /></label>
     }
     <label
@@ -52,7 +74,7 @@
     <details>
       <summary>Advanced S3 settings</summary>
       <label>Region<input [(ngModel)]="d.region" /></label>
-      <label>Prefix<input [(ngModel)]="d.prefix" /></label>
+
       <label><input type="checkbox" [(ngModel)]="d.path_style" /> Path-style addressing</label>
       <label>Private CA certificate (PEM)<textarea [(ngModel)]="d.ca"></textarea></label>
     </details>
@@ -86,11 +108,7 @@
     <p role="alert" class="problem">{{ error() }}</p>
   }
   <div class="row">
-    <button
-      mat-flat-button
-      (click)="save()"
-      [disabled]="!d.endpoint.trim() || (!d.revision && (!username.trim() || !password))"
-    >
+    <button mat-flat-button (click)="save()" [disabled]="!valid()">
       {{ busy() ? "Saving…" : retry() ? "Save and check access" : "Save profile" }}
     </button>
     <button mat-button (click)="cancelled.emit()">Cancel</button>

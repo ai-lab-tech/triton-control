@@ -46,7 +46,14 @@
           <ng-container matColumnDef="name">
             <th mat-header-cell *matHeaderCellDef>Instance</th>
             <td mat-cell *matCellDef="let row">
-              <a class="instance-row-link" [routerLink]="['/instances', row.id]">{{ row.name }}</a>
+              <a
+                class="instance-row-link"
+                [routerLink]="row.serving ? ['/instances/serving', row.id] : ['/instances', row.id]"
+                >{{ row.name }}</a
+              >
+              @if (row.phase) {
+                · {{ row.phase }}
+              }
             </td>
           </ng-container>
 

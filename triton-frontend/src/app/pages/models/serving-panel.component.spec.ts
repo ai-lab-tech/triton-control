@@ -93,14 +93,31 @@ describe("Community serving", () => {
     return { api, host, click, select, render, fixture };
   }
 
+  it("requires explicit consent for a breaking update", async () => {
+    const { api, click, select, fixture, host, render } = await setup([
+      { ...idle, phase: "Ready", revision: 1, active: "v1" },
+    ]);
+    fixture.componentInstance.catalog.entries[0].lineage = {
+      handoff: { breaking_api_change: true },
+    };
+    await click("Update");
+    await select();
+    await click("Confirm update");
+    expect(api.serveRelease).not.toHaveBeenCalled();
+    (host.querySelector('app-serving-panel input[type="checkbox"]') as HTMLInputElement).click();
+    await render();
+    await click("Confirm update");
+    expect(api.serveRelease).toHaveBeenCalledWith(
+      jasmine.objectContaining({ accept_breaking_change: true }),
+    );
+  });
+
   it("creates an isolated target before requesting confirmation", async () => {
     // Arrange
     const { api, click, host } = await setup([], "admin");
     await click("Start serving");
     await click("New target");
-    const grant = host.querySelector("select") as HTMLSelectElement;
-    grant.options[0].selected = true;
-    grant.dispatchEvent(new Event("change"));
+    (host.querySelector('app-serving-panel input[type="checkbox"]') as HTMLInputElement).click();
 
     // Act
     await click("Create target");

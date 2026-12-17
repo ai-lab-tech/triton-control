@@ -60,9 +60,10 @@ class InstallationHelmTests(unittest.TestCase):
         self.assertEqual(worker_role["metadata"]["namespace"], namespace)
         self.assertCountEqual(worker_role["rules"], [
             {"apiGroups": ["apps"], "resources": ["deployments"], "verbs": ["create", "get", "delete"]},
+            {"apiGroups": ["apps"], "resources": ["deployments/scale"], "verbs": ["patch"]},
             {"apiGroups": [""], "resources": ["pods"], "verbs": ["list"]},
             {"apiGroups": [""], "resources": ["secrets"], "verbs": ["create", "get"]},
-            {"apiGroups": [""], "resources": ["services"], "verbs": ["get", "create", "patch"]},
+            {"apiGroups": [""], "resources": ["services"], "verbs": ["get", "create", "patch", "delete"]},
         ])
         binding, = [doc for doc in docs if doc["kind"] in {"RoleBinding", "ClusterRoleBinding"}
                     and doc["roleRef"]["name"] == WORKER]

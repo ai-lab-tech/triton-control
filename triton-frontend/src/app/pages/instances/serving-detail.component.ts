@@ -1,3 +1,4 @@
+import { CopyValueComponent } from "../../shared/copy-value.component";
 import { Component, computed, inject, signal } from "@angular/core";
 import { takeUntilDestroyed, toSignal } from "@angular/core/rxjs-interop";
 import { ActivatedRoute, RouterLink } from "@angular/router";
@@ -7,7 +8,7 @@ import { WorkloadPanelComponent } from "./detail/workload-panel.component";
 import { ServingTargets } from "./serving-targets";
 
 @Component({
-  imports: [RouterLink, MatButtonModule, WorkloadPanelComponent],
+  imports: [CopyValueComponent, RouterLink, MatButtonModule, WorkloadPanelComponent],
   providers: [ServingTargets],
   styleUrl: "./instances-page.component.scss",
   template: ` <div class="instances">
@@ -26,17 +27,27 @@ import { ServingTargets } from "./serving-targets";
             }
           </p>
           @if (t.endpoint) {
-            <code>{{ t.endpoint }}</code>
+            <app-copy-value [value]="t.endpoint" label="endpoint" />
           }
         </div>
-        @if (t.writable) {
-          <a mat-stroked-button routerLink="/models">Manage in Models</a>
-        }
+        <a mat-stroked-button routerLink="/models" [queryParams]="{ target: t.catalog }">{{
+          t.writable ? "Manage release in Models" : "View releases in Models"
+        }}</a>
       </div>
+      @if (t.release_id) {
+        <div>
+          <strong>{{ t.models?.join(", ") }}</strong> · {{ t.release_id }}
+          @if (t.limits) {
+            <p>Limits per replica · {{ t.limits }}</p>
+          }
+        </div>
+      }
       @if (t.detail) {
         <p role="status">{{ t.detail }}</p>
       }
-      @if (t.revision && t.phase !== "Externally managed") {
+      @if (t.governed) {
+        <p>Deployment changes require independent approval in Models.</p>
+      } @else if (t.revision && !["Stopped", "Stopping", "Externally managed"].includes(t.phase)) {
         @if (t.applied !== t.revision) {
           <p>Revision {{ t.revision }} · {{ t.preparing }} / {{ t.replicas }} new replicas ready</p>
         }

@@ -104,3 +104,55 @@ th {
 .changed td:last-child {
   font-weight: 600;
 }
+
+.panel {
+  display: block;
+  padding: clamp(16px, 2vw, 26px);
+  margin: 12px 0 22px;
+  border: 1px solid var(--mat-sys-outline-variant, #d9e3ed);
+  border-radius: 16px;
+  box-shadow: 0 4px 16px #132f4c09;
+}
+.panel > article,
+.panel > fieldset {
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+.panel a,
+.group,
+summary {
+  color: var(--mat-sys-primary, #00776e);
+  font-weight: 600;
+}
+.badge {
+  display: inline-block;
+  background: #def6ec;
+  color: #115e47;
+  padding: 4px 10px;
+  border-radius: 20px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.badge[data-state]:not([data-state="Ready"]):not([data-state="ready"]) {
+  background: #fff3ce;
+  color: #774907;
+}
+.badge.badge[data-state="Failed"],
+.badge.badge[data-state="failed"] {
+  background: #ffe5e1;
+  color: #982820;
+}
+.checks {
+  line-height: 2;
+  padding: 12px 36px;
+  background: var(--mat-sys-surface-container-low, #f6f9fc);
+  border-radius: 12px;
+}
+.history {
+  padding-left: 16px;
+  border-left: 2px solid var(--mat-sys-outline-variant, #d9e3ed);
+}
+.panel label {
+  margin-bottom: 12px;
+}

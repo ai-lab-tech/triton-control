@@ -75,7 +75,7 @@ def catalog(session: Session, claims: Claims) -> dict[str, Any]:
                 scope.pop("ca")
         bindings.append({**scope, "revision": row.revision, "editable": editable})
     targets = None if role == "admin" else _granted_targets(session, uid)
-    entries = [r.snapshot for r in repository.releases(session, targets)]
+    entries = [{**r.snapshot, "imported_by_self": r.actor_id == uid} for r in repository.releases(session, targets)]
     return {"role": role, "bindings": bindings if role != "viewer" else [], "entries": entries}
 
 

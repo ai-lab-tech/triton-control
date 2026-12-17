@@ -120,6 +120,102 @@ class CommunityTests(unittest.TestCase):
             self.assertEqual(data["memory_bytes"], 2048)
             self.assertIn("triton-control/revision=1", metrics.call_args.kwargs["selector"])
 
+    def manage(self, action, **kwargs):
+        target = self.api.get("/api/models/targets").json()[0]
+        body = {"name": "iris", "revision": target["revision"], "token": target["token"], "action": action}
+        return self.api.post("/api/models/targets/manage", json={**body, **kwargs})
+
+    def test_admin_can_review_rotation_and_revoke_access(self):
+        token = self.api.get("/api/models/targets").json()[0]["token"]
+        self.case.save({**self.case.binding, "users": [], "revision": 1, "password": "rotated"})
+        self.assertEqual(self.submit().status_code, 409)
+        self.assertEqual(self.manage("rebind", token=token).status_code, 409)
+        self.case.uid = 2
+        self.assertEqual(self.manage("rebind", token=token).status_code, 403)
+        self.case.uid = 1
+        self.manage("rebind").raise_for_status()
+        self.manage("access", users=[3]).raise_for_status()
+        self.case.uid = 2
+        self.assertEqual(self.submit().status_code, 403)
+        self.case.uid = 1
+        self.submit().raise_for_status()
+
+    def test_scale_stop_and_delete_require_worker_cleanup(self):
+        self.submit().raise_for_status()
+        target = store.lock(self.db, "iris")
+        target.applied = 1
+        change = store.operation(self.db, "iris", 1)
+        change.phase, change.workload_uid = "Ready", "uid"
+        store.save(self.db, target, change)
+        self.manage("scale", replicas=3).raise_for_status()
+        self.db.expire_all()
+        engine = executor.Executor(MagicMock(), target)
+        engine.apps = MagicMock()
+        obj = engine.apps.read_namespaced_deployment.return_value
+        obj.metadata.labels = obj.spec.selector.match_labels = engine.selector(1)
+        obj.metadata.annotations = {executor.RELEASE: FIRST}
+        obj.metadata.uid = "uid"
+        obj.spec.replicas = 1
+        engine.reconcile(self.db, change)
+        engine.apps.patch_namespaced_deployment_scale.assert_called_once()
+        obj.spec.replicas = obj.status.ready_replicas = 3
+        engine.reconcile(self.db, change)
+        store.save(self.db, target, change)
+        self.assertEqual(self.manage("delete").status_code, 409)
+        self.manage("stop").raise_for_status()
+        self.db.expire_all()
+        stop = store.operation(self.db, "iris", 2)
+        engine.core = MagicMock()
+        engine.core.read_namespaced_service.return_value = None
+        engine.reconcile(self.db, stop)
+        engine.apps.delete_namespaced_deployment.assert_called_once()
+        engine.apps.read_namespaced_deployment.return_value = None
+        engine.reconcile(self.db, stop)
+        store.save(self.db, target, stop)
+        self.assertEqual(stop.phase, "Stopped")
+        self.manage("delete").raise_for_status()
+        self.assertEqual(self.api.get("/api/models/targets").json(), [])
+
+    def test_breaking_update_requires_explicit_acknowledgement(self):
+        self.submit().raise_for_status()
+        target = store.lock(self.db, "iris")
+        target.applied = 1
+        first = store.operation(self.db, "iris", 1)
+        first.phase = "Ready"
+        store.save(self.db, target, first)
+        entry = store.release(self.db, "production", SECOND)
+        entry.snapshot = {**entry.snapshot, "lineage": {"handoff": {"breaking_api_change": True}}}
+        self.db.add(entry)
+        self.db.commit()
+        self.assertEqual(self.submit(revision=1, digest=SECOND).status_code, 409)
+        self.submit(revision=1, digest=SECOND, accept_breaking_change=True).raise_for_status()
+
+    def test_admin_sees_new_governed_target_before_first_import(self):
+        with patch.object(admission, "review_targets", return_value={"new"}):
+            result = self.api.get("/api/models").json()
+            self.assertEqual(result["review_targets"], ["new"])
+            self.assertTrue(result["entries"][0]["imported_by_self"])
+            self.case.uid = 3
+            result = self.api.get("/api/models").json()
+            self.assertEqual(result["review_targets"], [])
+            self.assertFalse(result["entries"][0]["imported_by_self"])
+
+    def test_governed_capacity_visible_to_admin_without_saved_import_binding(self):
+        with (
+            patch.object(admission, "review_targets", return_value={"external"}),
+            patch("app.services.production_rollout.endpoint") as endpoint,
+            patch("app.services.production_rollout.live_releases") as live,
+        ):
+            endpoint.return_value.namespace = "governed"
+            endpoint.return_value.deployment = "external-service"
+            live.return_value = {"external": {"digest": FIRST, "status": "ready", "ready": "2", "replicas": "2"}}
+            targets = self.api.get("/api/models/targets").json()
+            governed, = [t for t in targets if t["governed"]]
+            self.assertFalse(governed["writable"])
+            self.assertEqual(governed["ready"], 2)
+            self.case.uid = 3
+            self.assertFalse(any(t["governed"] for t in self.api.get("/api/models/targets").json()))
+
     def test_member_can_start_and_persist_the_pinned_release(self):
         # Arrange
         self.case.uid = 2

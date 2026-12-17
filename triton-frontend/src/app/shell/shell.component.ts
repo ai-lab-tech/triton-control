@@ -84,6 +84,12 @@ export class ShellComponent {
       { label: "Models", icon: "inventory_2", path: "/models", section: "Serving" },
       { label: "Instances", icon: "dns", path: "/instances", section: "Serving" },
       { label: "S3 Profiles", icon: "storage", path: "/s3-profiles", section: "Profiles" },
+      {
+        label: "Registry Profiles",
+        icon: "inventory",
+        path: "/registry-profiles",
+        section: "Profiles",
+      },
       { label: "Git Profiles", icon: "source", path: "/git-profiles", section: "Profiles" },
       {
         label: "Add deployment",

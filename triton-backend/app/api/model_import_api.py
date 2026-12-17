@@ -9,7 +9,8 @@ from sqlmodel import Session
 from app.api.errors import translate_app_errors
 from app.core.security import get_claims
 from app.db.database import get_session
-from app.schemas.community_serving import CreateTarget, ServeRelease, TargetStatus
+from app.exceptions import ForbiddenError
+from app.schemas.community_serving import CreateTarget, ManageTarget, ServeRelease, TargetStatus
 from app.schemas.model_import import (
     ImportBinding,
     ImportCheck,
@@ -36,7 +37,7 @@ Database = Annotated[Session, Depends(get_session)]
 @translate_app_errors
 def catalog(session: Database, claims: Claims) -> ModelCatalog:
     data = admission.serving_catalog(session, claims)
-    data["live"] = production_rollout.live_releases({entry["target"] for entry in data["entries"]})
+    data["live"] = production_rollout.live_releases(set(data["review_targets"]))
     return ModelCatalog.model_validate(data)
 
 
@@ -84,6 +85,12 @@ def create_target(data: CreateTarget, session: Database, claims: Claims) -> Targ
     return admission.create(session, claims, data)
 
 
+@router.post("/targets/manage", operation_id="manageServingTarget")
+@translate_app_errors
+def manage_target(data: ManageTarget, session: Database, claims: Claims) -> TargetStatus | None:
+    return admission.manage(session, claims, data)
+
+
 @router.post("/serve", operation_id="serveRelease", status_code=202)
 @translate_app_errors
 def serve_release(data: ServeRelease, session: Database, claims: Claims) -> TargetStatus:
@@ -93,7 +100,31 @@ def serve_release(data: ServeRelease, session: Database, claims: Claims) -> Targ
 @router.get("/targets", operation_id="listServingTargets")
 @translate_app_errors
 def list_targets(session: Database, claims: Claims) -> list[TargetStatus]:
-    return admission.visible(session, claims)
+    targets = admission.visible(session, claims)
+    enrolled = admission.review_targets()
+    if not enrolled:
+        return targets
+    _, role = import_bindings.actor(session, claims)
+    if role != "admin":
+        enrolled &= {entry["target"] for entry in import_bindings.catalog(session, claims)["entries"]}
+    live = production_rollout.live_releases(enrolled, capacity=True)
+    targets = [target for target in targets if target.name not in enrolled]
+    for name in sorted(enrolled):
+        state = live.get(name, {})
+        digest = state.get("digest")
+        try:
+            config = production_rollout.endpoint(name)
+        except ForbiddenError:
+            continue
+        targets.append(TargetStatus(
+            **admission.summary(session, name, digest),
+            name=name, namespace=config.namespace, catalog=name, governed=True,
+            phase=state.get("status", "unknown").title(), detail=f"Governed deployment · {config.deployment}",
+            replicas=int(state.get("replicas", 0)), ready=int(state.get("ready", 0)), revision=0, applied=0,
+            preparing=0, active=digest, requested=None, endpoint=None, history=[], writable=False,
+            source="", repository="", storage="", registry=None,
+        ))
+    return targets
 
 
 @router.get("/targets/{name}/{revision}/pods", operation_id="servingPods")

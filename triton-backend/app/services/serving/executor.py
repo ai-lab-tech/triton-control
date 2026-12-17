@@ -70,7 +70,7 @@ class Executor:
             if (
                 (obj.metadata.annotations or {}).get(RELEASE) != change.digest
                 or obj.spec.selector.match_labels != labels
-                or obj.spec.replicas != self.target.replicas
+                or (change.phase != "Scaling" and obj.spec.replicas != self.target.replicas)
             ):
                 raise ConflictError("Deployment no longer matches the admitted revision.")
         return obj
@@ -132,6 +132,44 @@ class Executor:
 
     def reconcile(self, db: Session, change: ServingOperationEntity) -> None:
         target = self.target
+        if change.phase == "Stopped":
+            return
+        if change.phase == "Stopping":
+            service = read(self.core.read_namespaced_service, self.name, self.ns)
+            if service:
+                if not target.service_uid:
+                    raise ConflictError("Cannot remove an unrecorded service.")
+                require_owned(service, self.owner, target.service_uid)
+                self.core.delete_namespaced_service(
+                    self.name, self.ns, body={"preconditions": {"uid": target.service_uid}}, _request_timeout=TIMEOUT,
+                )
+                return
+            for revision in (target.applied, target.retiring):
+                pending = store.operation(db, target.name, revision)
+                if pending and pending.workload_uid and self.deployment(pending):
+                    self.retire(pending)
+                    return
+            target.applied = target.retiring = target.ready = 0
+            target.service_uid = None
+            change.phase, change.detail = "Stopped", ""
+            return
+        if change.phase == "Scaling":
+            obj = self.deployment(change)
+            if not obj or not change.workload_uid or change.revision != target.applied:
+                raise ConflictError("The active deployment is unavailable.")
+            if obj.spec.replicas != target.replicas:
+                self.apps.patch_namespaced_deployment_scale(
+                    obj.metadata.name, self.ns,
+                    [
+                        {"op": "test", "path": "/metadata/uid", "value": change.workload_uid},
+                        {"op": "test", "path": "/metadata/resourceVersion", "value": obj.metadata.resource_version},
+                        {"op": "replace", "path": "/spec/replicas", "value": target.replicas},
+                    ], _request_timeout=TIMEOUT,
+                )
+                return
+            target.ready = obj.status.ready_replicas or 0
+            change.phase, change.detail = "Ready", ""
+            return
         if target.retiring:
             pending = store.operation(db, target.name, target.retiring)
             if pending:

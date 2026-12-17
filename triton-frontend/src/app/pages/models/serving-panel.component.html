@@ -36,16 +36,18 @@
       {{ entry().registry || "public image access" }} for
       {{ entry().release.spec.image.split("@")[0] }}.
     </p>
-    <label
-      >Grant access (optional)
-      <select multiple [(ngModel)]="users">
-        @for (person of people(); track person.id) {
-          <option [ngValue]="person.id">
-            {{ person.name }} · {{ person.email }} · {{ person.role }}
-          </option>
-        }
-      </select>
-    </label>
+    <fieldset>
+      <legend>Grant access (optional)</legend>
+      @for (person of people(); track person.id) {
+        <label
+          ><input
+            type="checkbox"
+            [checked]="users.includes(person.id)"
+            (change)="grant(person.id)"
+          />{{ person.name }} · {{ person.email }} · {{ person.role }}</label
+        >
+      }
+    </fieldset>
     <p>Members can change the release. Viewers can inspect it. Admins always have access.</p>
     <button
       mat-flat-button
@@ -59,7 +61,11 @@
     @if (available.length) {
       <label
         >Serving target
-        <select [compareWith]="sameTarget" [(ngModel)]="selected">
+        <select
+          [compareWith]="sameTarget"
+          [(ngModel)]="selected"
+          (ngModelChange)="acknowledged = false"
+        >
           <option [ngValue]="undefined">Choose a target</option>
           @for (t of available; track t.name) {
             <option [ngValue]="t">
@@ -83,7 +89,7 @@
     @if (selected; as t) {
       @if (stale) {
         <p role="alert">Target changed. Select it again to review the latest revision.</p>
-      } @else if (!["Ready", "Failed", "Idle", "Degraded"].includes(t.phase)) {
+      } @else if (!["Ready", "Failed", "Idle", "Degraded", "Stopped"].includes(t.phase)) {
         <p>Wait for the current operation to finish.</p>
       } @else if (t.active === entry().digest) {
         <p>Already serving this release.</p>
@@ -119,7 +125,15 @@
               for both versions during the switch.
             </p>
           }
-          <button mat-flat-button (click)="confirm()">Confirm {{ action.toLowerCase() }}</button>
+          @if (breaking) {
+            <label class="problem"
+              ><input type="checkbox" [(ngModel)]="acknowledged" /> I accept this breaking API
+              change. Existing clients may fail.</label
+            >
+          }
+          <button mat-flat-button [disabled]="breaking && !acknowledged" (click)="confirm()">
+            Confirm {{ action.toLowerCase() }}
+          </button>
         </section>
       }
     }

@@ -35,7 +35,7 @@
         <aside class="card profile-list" aria-label="Saved profiles">
           <div class="pane-heading">
             <h2>Profiles</h2>
-            @if (installation.allows("trust_admin")) {
+            @if (!production && installation.allows("trust_admin")) {
               <button
                 mat-stroked-button
                 (click)="newProfile()"

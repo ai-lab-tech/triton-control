@@ -60,7 +60,7 @@ def prepare(db: Session, target: ServingTargetEntity, digest: str, name: str) ->
 
     def profile(key: str) -> ResolvedCredential:
         row = store.binding(db, target.catalog, key)
-        if not row or row.revision != entry["revisions"][key]:
+        if not row or row.revision != target.profiles[key]:
             raise ConflictError("The publication profile changed. Review access before serving.")
         return resolve(row)
 

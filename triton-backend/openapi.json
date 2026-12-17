@@ -657,6 +657,60 @@
         ]
       }
     },
+    "/api/models/targets/manage": {
+      "post": {
+        "tags": [
+          "model-import"
+        ],
+        "summary": "Manage Target",
+        "operationId": "manageServingTarget",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManageTarget"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/TargetStatus"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Manageservingtarget"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/models/serve": {
       "post": {
         "tags": [
@@ -11894,6 +11948,11 @@
       },
       "CatalogEntry": {
         "properties": {
+          "imported_by_self": {
+            "type": "boolean",
+            "title": "Imported By Self",
+            "default": false
+          },
           "target": {
             "type": "string",
             "title": "Target"
@@ -17042,6 +17101,75 @@
         ],
         "title": "LoginResponse"
       },
+      "ManageTarget": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 63,
+            "minLength": 1,
+            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+            "title": "Name"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Revision"
+          },
+          "token": {
+            "type": "string",
+            "title": "Token"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "access",
+              "rebind",
+              "scale",
+              "stop",
+              "delete"
+            ],
+            "title": "Action"
+          },
+          "replicas": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 32.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replicas"
+          },
+          "users": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0.0
+                },
+                "type": "array",
+                "maxItems": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Users"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "revision",
+          "token",
+          "action"
+        ],
+        "title": "ManageTarget"
+      },
       "ManualSource": {
         "properties": {
           "model_card": {
@@ -20875,6 +21003,11 @@
       },
       "ServeRelease": {
         "properties": {
+          "accept_breaking_change": {
+            "type": "boolean",
+            "title": "Accept Breaking Change",
+            "default": false
+          },
           "name": {
             "type": "string",
             "maxLength": 63,
@@ -21852,6 +21985,79 @@
       },
       "TargetStatus": {
         "properties": {
+          "governed": {
+            "type": "boolean",
+            "title": "Governed",
+            "default": false
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "users": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Users"
+          },
+          "rotations": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rotations"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Models"
+          },
+          "release_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release Id"
+          },
+          "limits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limits"
+          },
           "name": {
             "type": "string",
             "title": "Name"

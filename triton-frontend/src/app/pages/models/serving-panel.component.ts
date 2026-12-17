@@ -46,6 +46,13 @@ export class ServingPanelComponent {
   name = "";
   replicas = 1;
   users: number[] = [];
+  acknowledged = false;
+  get breaking() {
+    return !!this.selected?.active && !!this.entry().lineage?.handoff?.breaking_api_change;
+  }
+  grant(id: number) {
+    this.users = this.users.includes(id) ? this.users.filter((x) => x !== id) : [...this.users, id];
+  }
   sameTarget(a?: TargetStatus, b?: TargetStatus) {
     return a?.name === b?.name && a?.revision === b?.revision;
   }
@@ -59,6 +66,7 @@ export class ServingPanelComponent {
     return this.selected && !this.available.some((t) => this.sameTarget(t, this.selected));
   }
   async newTarget() {
+    this.acknowledged = false;
     this.creating = true;
     this.selected = undefined;
     this.name = this.entry().release.metadata.name;
@@ -101,6 +109,7 @@ export class ServingPanelComponent {
   }
   async confirm() {
     const target = this.selected;
+    if (this.breaking && !this.acknowledged) return;
     if (!target || this.busy() || this.stale || target.active === this.entry().digest) return;
     this.busy.set(true);
     this.error.set("");
@@ -110,6 +119,7 @@ export class ServingPanelComponent {
           name: target.name,
           digest: this.entry().digest,
           revision: target.revision,
+          ...(this.breaking ? { accept_breaking_change: true } : {}),
         }),
       );
       this.changed.emit(result);

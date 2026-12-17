@@ -13,11 +13,9 @@ import { Profile, newProfile } from "./import-profiles";
   styleUrl: "./models.component.scss",
   template: `
     <header>
-      <h1 class="page-title">{{ provider() === "git" ? "Git Profiles" : "S3 Profiles" }}</h1>
+      <h1 class="page-title">{{ label + " Profiles" }}</h1>
       @if ((admin || targets.length) && !editor) {
-        <button mat-stroked-button (click)="add()">
-          Add {{ provider() === "git" ? "Git" : "S3" }} profile
-        </button>
+        <button mat-stroked-button (click)="add()">Add {{ label }} profile</button>
       }
     </header>
     @if (loading()) {
@@ -68,7 +66,15 @@ import { Profile, newProfile } from "./import-profiles";
           }}
         </h3>
         <p>
-          {{ profile.target }} · {{ profile.storage_only ? "Model files" : "Release metadata" }} ·
+          {{ profile.target }} ·
+          {{
+            profile.provider === "registry"
+              ? profile.prefix
+              : profile.storage_only
+                ? "Model files"
+                : "Release metadata"
+          }}
+          ·
           {{ profile.share_target ? "Shared with target" : "Restricted access" }}
         </p>
         @if (profile.bucket) {
@@ -86,7 +92,10 @@ import { Profile, newProfile } from "./import-profiles";
   `,
 })
 export class ImportProfileListComponent implements OnInit {
-  readonly provider = input<"git" | "s3">("git");
+  readonly provider = input<"git" | "s3" | "registry">("git");
+  get label() {
+    return this.provider() === "registry" ? "Registry" : this.provider() === "git" ? "Git" : "S3";
+  }
   readonly profiles = signal<Profile[]>([]);
   readonly error = signal("");
   private readonly api = inject(ModelImportService);
@@ -114,7 +123,15 @@ export class ImportProfileListComponent implements OnInit {
       const catalog = await firstValueFrom(this.api.catalogApiModelsGet());
       const profiles: Profile[] = catalog.bindings;
       this.admin = catalog.role === "admin";
-      this.targets = catalog.role === "viewer" ? [] : [...new Set(profiles.map((p) => p.target))];
+      this.targets =
+        catalog.role === "viewer"
+          ? []
+          : [
+              ...new Set<string>([
+                ...profiles.map((p) => p.target),
+                ...(this.admin ? (catalog.review_targets ?? []) : []),
+              ]),
+            ];
       this.profiles.set(profiles.filter((p) => p.provider === this.provider()));
     } catch (e) {
       this.error.set(mapApiErrorMessage(e, "Could not load import profiles."));
@@ -128,9 +145,15 @@ export class ImportProfileListComponent implements OnInit {
   add() {
     this.editor = newProfile(
       this.targets[0] || "production",
-      "metadata",
+      this.provider() === "registry" ? "registry" : "metadata",
       { provider: this.provider(), endpoint: "", bucket: "", prefix: "" },
       this.profiles(),
     );
   }
 }
+
+@Component({
+  imports: [ImportProfileListComponent],
+  template: '<app-import-profile-list provider="registry" />',
+})
+export class RegistryProfilesComponent {}

@@ -55,3 +55,11 @@ def matching(db: Session, target: ServingTargetEntity) -> list[CatalogReleaseEnt
 def active_users(db: Session, users: list[int]) -> set[int]:
     query = select(UserEntity).where(col(UserEntity.id).in_(users), col(UserEntity.is_active).is_(True))
     return {user.id for user in db.exec(query) if user.id is not None}
+
+
+def delete_target(db: Session, target: ServingTargetEntity) -> None:
+    for change in db.exec(select(ServingOperationEntity).where(ServingOperationEntity.target == target.name)):
+        db.delete(change)
+    db.flush()
+    db.delete(target)
+    db.commit()

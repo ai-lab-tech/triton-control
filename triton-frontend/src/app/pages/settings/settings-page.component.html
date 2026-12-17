@@ -672,91 +672,104 @@
                 Enable model Ingress in Helm to expose external endpoints.
               </p>
             }
-            <div class="endpoint-fields">
-              <section class="endpoint-setting" aria-labelledby="base-domain-heading">
-                <h3 id="base-domain-heading">Model base domain</h3>
-                <div class="endpoint-current">
-                  <strong>{{ policy.base_domain || "Not configured" }}</strong>
-                  <span class="endpoint-source">{{
-                    policy.base_domain_source === "admin" ? "Admin override" : "Helm / environment"
-                  }}</span>
-                </div>
-                <mat-form-field appearance="outline">
-                  <mat-label>Domain configuration</mat-label>
-                  <mat-select
-                    [(ngModel)]="baseDomainChoice"
-                    [disabled]="policyBusy() || !installation.allows('trust_admin')"
-                  >
-                    <mat-option value="default">Use Helm / environment default</mat-option>
-                    <mat-option value="custom">Set in Triton Control</mat-option>
-                  </mat-select>
-                </mat-form-field>
-                @if (baseDomainChoice === "custom") {
+            @if (installation.snapshot()?.mode === "production") {
+              <p>Model base domain · {{ policy.base_domain || "Not configured" }}</p>
+              <p>
+                {{ policy.allow_http ? "HTTP and HTTPS" : "HTTPS only" }} · Managed by installation
+                policy
+              </p>
+              <a href="/instances">View deployed endpoints</a>
+            } @else {
+              <div class="endpoint-fields">
+                <section class="endpoint-setting" aria-labelledby="base-domain-heading">
+                  <h3 id="base-domain-heading">Model base domain</h3>
+                  <div class="endpoint-current">
+                    <strong>{{ policy.base_domain || "Not configured" }}</strong>
+                    <span class="endpoint-source">{{
+                      policy.base_domain_source === "admin"
+                        ? "Admin override"
+                        : "Helm / environment"
+                    }}</span>
+                  </div>
                   <mat-form-field appearance="outline">
-                    <mat-label>Model base domain</mat-label>
-                    <input
-                      matInput
-                      [(ngModel)]="modelBaseDomain"
+                    <mat-label>Domain configuration</mat-label>
+                    <mat-select
+                      [(ngModel)]="baseDomainChoice"
                       [disabled]="policyBusy() || !installation.allows('trust_admin')"
-                      placeholder="models.example.com"
-                    />
-                    <mat-hint>Domain only; leave empty to use short hostnames.</mat-hint>
+                    >
+                      <mat-option value="default">Use Helm / environment default</mat-option>
+                      <mat-option value="custom">Set in Triton Control</mat-option>
+                    </mat-select>
                   </mat-form-field>
-                } @else {
+                  @if (baseDomainChoice === "custom") {
+                    <mat-form-field appearance="outline">
+                      <mat-label>Model base domain</mat-label>
+                      <input
+                        matInput
+                        [(ngModel)]="modelBaseDomain"
+                        [disabled]="policyBusy() || !installation.allows('trust_admin')"
+                        placeholder="models.example.com"
+                      />
+                      <mat-hint>Domain only; leave empty to use short hostnames.</mat-hint>
+                    </mat-form-field>
+                  } @else {
+                    <p class="endpoint-note">
+                      Default: {{ policy.default_base_domain || "Not configured" }}
+                    </p>
+                  }
+                </section>
+                <section class="endpoint-setting" aria-labelledby="http-policy-heading">
+                  <h3 id="http-policy-heading">HTTP access</h3>
+                  <div class="endpoint-current">
+                    <strong>{{ policy.allow_http ? "HTTP and HTTPS" : "HTTPS only" }}</strong>
+                    <span class="endpoint-source">{{
+                      policy.source === "admin" ? "Admin override" : "Helm / environment"
+                    }}</span>
+                  </div>
+                  <mat-form-field appearance="outline">
+                    <mat-label>Allow HTTP endpoints</mat-label>
+                    <mat-select
+                      [(ngModel)]="httpPolicyChoice"
+                      [disabled]="policyBusy() || !installation.allows('trust_admin')"
+                    >
+                      <mat-option value="default">Use Helm / environment default</mat-option>
+                      <mat-option value="deny">No — HTTPS only</mat-option>
+                      <mat-option value="allow">Yes — allow HTTP</mat-option>
+                    </mat-select>
+                  </mat-form-field>
                   <p class="endpoint-note">
-                    Default: {{ policy.default_base_domain || "Not configured" }}
+                    Default: {{ policy.default_allow_http ? "HTTP and HTTPS" : "HTTPS only" }}
                   </p>
-                }
-              </section>
-              <section class="endpoint-setting" aria-labelledby="http-policy-heading">
-                <h3 id="http-policy-heading">HTTP access</h3>
-                <div class="endpoint-current">
-                  <strong>{{ policy.allow_http ? "HTTP and HTTPS" : "HTTPS only" }}</strong>
-                  <span class="endpoint-source">{{
-                    policy.source === "admin" ? "Admin override" : "Helm / environment"
-                  }}</span>
-                </div>
-                <mat-form-field appearance="outline">
-                  <mat-label>Allow HTTP endpoints</mat-label>
-                  <mat-select
-                    [(ngModel)]="httpPolicyChoice"
-                    [disabled]="policyBusy() || !installation.allows('trust_admin')"
-                  >
-                    <mat-option value="default">Use Helm / environment default</mat-option>
-                    <mat-option value="deny">No — HTTPS only</mat-option>
-                    <mat-option value="allow">Yes — allow HTTP</mat-option>
-                  </mat-select>
-                </mat-form-field>
-                <p class="endpoint-note">
-                  Default: {{ policy.default_allow_http ? "HTTP and HTTPS" : "HTTPS only" }}
+                </section>
+              </div>
+              <details class="endpoint-details">
+                <summary class="app-disclosure">How endpoint settings apply</summary>
+                <p>
+                  Domain changes apply to new or renamed endpoints. Existing endpoints keep their
+                  hostname and protocol. Basic authentication requires HTTPS.
                 </p>
-              </section>
-            </div>
-            <details class="endpoint-details">
-              <summary class="app-disclosure">How endpoint settings apply</summary>
-              <p>
-                Domain changes apply to new or renamed endpoints. Existing endpoints keep their
-                hostname and protocol. Basic authentication requires HTTPS.
-              </p>
-              <p>
-                Helm defaults: <code>tritonDeployments.baseDomain</code> and
-                <code>tritonDeployments.allowHttp</code>. Environment:
-                <code>TRITON_DEPLOY_BASE_DOMAIN</code> and <code>TRITON_DEPLOY_ALLOW_HTTP</code>.
-              </p>
-            </details>
-            <div class="actions form-actions">
-              <button
-                mat-flat-button
-                class="endpoint-save"
-                type="button"
-                (click)="saveDeploymentPolicy()"
-                [disabled]="policyBusy() || !installation.allows('trust_admin')"
-                color="primary"
-              >
-                <mat-icon>save</mat-icon>
-                {{ policyBusy() ? "Saving…" : "Save endpoint settings" }}
-              </button>
-            </div>
+                <p>
+                  Helm defaults: <code>tritonDeployments.baseDomain</code> and
+                  <code>tritonDeployments.allowHttp</code>. Environment:
+                  <code>TRITON_DEPLOY_BASE_DOMAIN</code> and <code>TRITON_DEPLOY_ALLOW_HTTP</code>.
+                </p>
+              </details>
+              <div class="actions form-actions">
+                <button
+                  mat-flat-button
+                  class="endpoint-save"
+                  type="button"
+                  (click)="saveDeploymentPolicy()"
+                  [disabled]="policyBusy() || !installation.allows('trust_admin')"
+                  color="primary"
+                >
+                  <mat-icon>save</mat-icon>
+                  {{ policyBusy() ? "Saving…" : "Save endpoint settings" }}
+                </button>
+              </div>
+            }
+          } @else if (installation.snapshot()?.mode === "production") {
+            <p>Endpoint policy unavailable. <a href="/instances">View instances</a></p>
           } @else {
             <button
               mat-stroked-button
@@ -794,6 +807,16 @@
       <mat-tab label="Model sources">
         <ng-template matTabContent>
           <div class="tab-content">
+            <mat-card class="card"
+              ><h2>Release imports</h2>
+              <p>
+                Import a published release in <a href="/models">Models</a>. Manage read access in
+                <a href="/s3-profiles">S3 Profiles</a>, <a href="/git-profiles">Git Profiles</a> or
+                <a href="/registry-profiles">Registry Profiles</a>.
+              </p>
+              <h2>Metadata watchers</h2>
+              <p>These connections monitor configured sources separately from release links.</p>
+            </mat-card>
             <mat-card class="card"><app-release-source-settings /></mat-card>
           </div>
         </ng-template>

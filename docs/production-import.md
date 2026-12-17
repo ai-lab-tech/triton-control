@@ -1,13 +1,13 @@
 # Import a published model
 
 1. In Dev, choose **Copy release link**.
-2. In production, open **Models → Import model** and paste the full Git or S3 link. Choose a target if prompted. You don’t need to enter any IDs.
+2. In production, open **Models → Import model** and choose the target before pasting the Git or S3 link. Admins can enter a new target name or select an enrolled deployment. You don’t need to enter any IDs.
 3. Triton Control checks the metadata, model files and image using saved profiles. If prompted, enter read-only credentials and choose **Save and check access**.
 4. Review the model and choose **Import release**. This adds it to the catalog without starting a workload.
 
 Two S3 buckets on the same endpoint can use different credentials. Check the bucket shown before saving.
 
-Members can add profiles to targets they can access. Other members of that target can reuse them without seeing passwords. Manage saved profiles under **S3 Profiles** or **Git Profiles**. Admins can grant access by name under **Manage access**.
+Members can add profiles to targets they can access. Other members of that target can reuse them without seeing passwords. Manage saved profiles under **S3 Profiles**, **Git Profiles** or **Registry Profiles**. Choose **Model files** when an S3 profile should only read model storage. Admins can grant access by name under **Manage access**.
 
 ## Serve a model in Community
 
@@ -33,7 +33,22 @@ their revisions, and the exact image repository. Use a trusted publication
 location and read-only credentials scoped to the published files. The serving
 pod receives the storage credentials. Kubernetes uses private pull credentials
 for image pulls. Protect published objects against changes after verification.
-If a profile changes, review its permissions before enrolling a new target.
+After a rotation, open **Models → Manage target**. Check the endpoint, scope
+and new revision, then choose **Approve profile revisions**. Future deployments
+recheck release contents using the approved credentials. Existing pods keep
+their original credentials until replaced.
+
+Administrators can also change access or replica count here. **Stop serving**
+removes the endpoint and workloads. Wait for **Stopped** before deleting a
+target. Deletion removes its serving history and retains imported releases.
+Upgrade the worker and its namespace Role together. Scaling requires patch
+on `deployments/scale` and stopping requires delete on `services`. The hub
+continues to use read-only access in the Community serving namespace.
+
+Use **Instances** for capacity, pod metrics and logs. Governed targets show
+deployment status and use **Models** for independent review. An update marked
+as a breaking API change requires explicit confirmation.
+
 Community follows Dev's test decision. It does not independently certify Dev
 signatures or run model tests. Enterprise targets require their own workflow.
 

@@ -3,98 +3,135 @@
     <h1>Models</h1>
     <p>Verified releases in the production catalog</p>
   </div>
-  @if (!importing && !registryDraft && (catalog.role === "admin" || catalog.role === "member")) {
+  @if (!importing && (catalog.role === "admin" || catalog.role === "member")) {
     <button mat-flat-button (click)="importing = true; notice = ''">Import model</button>
   }
 </header>
 @if (importing) {
-  <fieldset [disabled]="busy()">
-    <h2>Import model</h2>
-    <p>
-      Paste a release link. We’ll check the metadata, model files and image using your saved
-      profiles.
-    </p>
-    <div class="row">
-      <label
-        >Release link<input
-          type="url"
-          autocomplete="off"
-          [ngModel]="link"
-          (ngModelChange)="changeLink($event)"
-          (paste)="paste($event)"
-          (keydown.enter)="test()"
-          placeholder="s3://…/release.json or https://…/blob/…"
-      /></label>
-      <button mat-stroked-button [disabled]="!link.trim() || !!editor" (click)="test()">
-        Check access
-      </button>
-    </div>
-    @if (targets.length > 1) {
-      <label
-        >Import into<select [(ngModel)]="target" (ngModelChange)="switchTarget()">
-          <option value="">Choose a target</option>
+  <mat-card class="panel"
+    ><fieldset [disabled]="busy()">
+      <h2>Import model</h2>
+      <p>
+        Paste a release link. We’ll check the metadata, model files and image using your saved
+        profiles.
+      </p>
+      @if (catalog.role === "admin") {
+        <label
+          >Import into<input
+            list="catalog-targets"
+            placeholder="Choose or enter a target name"
+            [(ngModel)]="target"
+            (ngModelChange)="switchTarget()"
+        /></label>
+        <datalist id="catalog-targets">
           @for (t of targets; track t) {
-            <option [value]="t">{{ t }}</option>
+            <option [value]="t"></option>
           }
-        </select></label
-      >
-    }
-    @if (sources.length && !editor && !check) {
-      <details>
-        <summary>Browse saved profiles</summary>
-        @for (source of sources; track source.name) {
-          <button mat-button (click)="browse(source.name)">
-            {{ source.bucket || source.endpoint }} {{ source.prefix || "" }}
-          </button>
-        }
-        @for (url of links; track url) {
-          <div>
-            <button mat-stroked-button (click)="changeLink(url); test()">
-              {{ url.split("?")[0].split("/").pop() }}
-            </button>
-          </div>
-        }
-      </details>
-    }
-    @if (check; as result) {
-      <section>
-        <h3>
-          {{ result.entry.release.metadata.name }}
-        </h3>
-        <p>Metadata · Verified</p>
-        <p [class.problem]="result.errors.storage">
-          Model files · {{ result.errors.storage || "Verified" }}
-        </p>
-        <p [class.problem]="result.errors.registry">
-          Image · {{ result.errors.registry || "Verified" }}
-        </p>
-        @if (!editor) {
-          <details>
-            <summary>Release details</summary>
-            <ng-container
-              [ngTemplateOutlet]="summary"
-              [ngTemplateOutletContext]="{ $implicit: result.entry }"
-            />
-          </details>
-        }
-      </section>
-    }
-    @if (editor; as draft) {
-      <app-import-profile-editor
-        [profile]="draft"
-        [admin]="catalog.role === 'admin'"
-        [retry]="true"
-        (saved)="profileSaved($event)"
-        (cancelled)="editor = undefined"
-      />
-    }
-    <div class="row">
-      @if (check && !check.errors.storage && !check.errors.registry && !editor) {
-        <button mat-flat-button (click)="submit()">Import release</button>
+        </datalist>
+      } @else {
+        <label
+          >Import into<select [(ngModel)]="target" (ngModelChange)="switchTarget()">
+            <option value="">Choose a target</option>
+            @for (t of targets; track t) {
+              <option [value]="t">{{ t }}</option>
+            }
+          </select></label
+        >
       }
-      <button mat-button (click)="cancelImport()">Cancel import</button>
-    </div>
-  </fieldset>
+      <div class="row">
+        <label
+          >Release link<input
+            type="url"
+            autocomplete="off"
+            [ngModel]="link"
+            (ngModelChange)="changeLink($event)"
+            (paste)="paste($event)"
+            (keydown.enter)="test()"
+            placeholder="s3://…/release.json or https://…/blob/…"
+        /></label>
+        <button
+          mat-stroked-button
+          [disabled]="!target.trim() || !link.trim() || !!editor"
+          (click)="test()"
+        >
+          Check access
+        </button>
+      </div>
+      <details>
+        <summary>Release link examples</summary>
+        <code>https://git.example.com/org/releases/blob/&lt;commit&gt;/release-iris.r-123.json</code
+        ><br />
+        <code>s3://bucket/prefix/release-iris.r-123.json</code>
+      </details>
+      @if (!sources.length && !editor && !check) {
+        <p>Save a Git or S3 metadata profile for this target to browse releases.</p>
+      }
+      @if (sources.length && !editor && !check) {
+        <details>
+          <summary>Browse saved profiles</summary>
+          @for (source of sources; track source.name) {
+            <button mat-button (click)="browse(source.name)">
+              {{ source.bucket || source.endpoint }} {{ source.prefix || "" }}
+            </button>
+          }
+          @for (url of links; track url) {
+            <div>
+              <button mat-stroked-button (click)="changeLink(url); test()">
+                {{ linkLabel(url) }}
+              </button>
+            </div>
+          }
+        </details>
+      }
+      @if (link) {
+        <ol class="checks">
+          <li>
+            Metadata source · {{ check ? "Verified" : editor ? "Access required" : "Pending" }}
+          </li>
+          <li [class.problem]="check?.errors?.storage">
+            Model files · {{ check ? check.errors.storage || "Verified" : "Pending" }}
+          </li>
+          <li [class.problem]="check?.errors?.registry">
+            Image digest · {{ check ? check.errors.registry || "Verified" : "Pending" }}
+            @if (catalog.review_targets?.includes(target)) {
+              <small> · Signature verification at deployment review</small>
+            }
+          </li>
+        </ol>
+      }
+      @if (check; as result) {
+        <section>
+          <h3>
+            {{ result.entry.release.metadata.name }}
+          </h3>
+          @if (!editor) {
+            <details [open]="!!result.entry.lineage?.handoff">
+              <summary>Release details</summary>
+              <ng-container
+                [ngTemplateOutlet]="summary"
+                [ngTemplateOutletContext]="{ $implicit: result.entry }"
+              />
+            </details>
+          }
+        </section>
+      }
+      @if (editor; as draft) {
+        <app-import-profile-editor
+          [profile]="draft"
+          [admin]="catalog.role === 'admin'"
+          [retry]="true"
+          (saved)="profileSaved($event)"
+          (cancelled)="editor = undefined"
+        />
+      }
+      <div class="row">
+        @if (check && !check.errors.storage && !check.errors.registry && !editor) {
+          <button mat-flat-button (click)="submit()">Import release</button>
+        }
+        <button mat-button (click)="cancelImport()">Cancel import</button>
+      </div>
+    </fieldset></mat-card
+  >
 }
 @if (busy()) {
   <p role="status">Checking production access…</p>
@@ -108,10 +145,14 @@
 @if (!importing) {
   @if (deployments().length) {
     <h2>Serving targets</h2>
+    @if (refreshError()) {
+      <p role="alert" class="problem">{{ refreshError() }}</p>
+    }
     @for (t of deployments(); track t.name) {
-      <section aria-live="polite">
+      <mat-card class="panel" aria-live="polite">
         <h3>
-          <a [routerLink]="['/instances/serving', t.name]">{{ t.name }}</a> · {{ t.phase }}
+          <a [routerLink]="['/instances/serving', t.name]">{{ t.name }}</a>
+          <span class="badge" [attr.data-state]="t.phase">{{ t.phase }}</span>
         </h3>
         <p>
           {{ t.ready }} / {{ t.replicas }} replicas serving
@@ -119,7 +160,7 @@
             · {{ activeModel(t) }} · revision {{ t.applied }}
           }
         </p>
-        @if (t.revision !== t.applied && t.phase !== "Failed") {
+        @if (t.revision !== t.applied && !["Failed", "Stopping", "Stopped"].includes(t.phase)) {
           <p>{{ t.preparing }} / {{ t.replicas }} new replicas ready</p>
         }
         @if (t.detail) {
@@ -127,55 +168,88 @@
         }
         @if (t.endpoint) {
           <p>
-            In-cluster inference endpoint · <code>{{ t.endpoint }}</code>
+            In-cluster inference endpoint · <app-copy-value [value]="t.endpoint" label="endpoint" />
           </p>
           @if (servingEntry(t); as live) {
             <p>Active release · {{ live.release.metadata.release }}</p>
             @for (model of live.release.spec.models; track model.name) {
               @for (version of model.versions; track version) {
                 <p>
-                  <code
-                    >POST {{ t.endpoint }}/v2/models/{{ model.name }}/versions/{{
-                      version
-                    }}/infer</code
-                  >
+                  POST
+                  <app-copy-value
+                    [value]="
+                      t.endpoint + '/v2/models/' + model.name + '/versions/' + version + '/infer'
+                    "
+                    label="inference URL"
+                  />
                 </p>
               }
             }
           }
         }
-      </section>
-    }
-    <h2>Imported releases</h2>
-  }
-  @if (editableRegistries.length) {
-    <details>
-      <summary>Registry profiles</summary>
-      @if (registryDraft; as draft) {
-        <app-import-profile-editor
-          [profile]="draft"
-          [admin]="catalog.role === 'admin'"
-          (saved)="registrySaved()"
-          (cancelled)="registryDraft = undefined"
-        />
-      } @else {
-        @for (profile of editableRegistries; track profile.target + ":" + profile.name) {
-          <button mat-button (click)="editRegistry(profile)">
-            Edit {{ profile.endpoint }}/{{ profile.prefix }} · {{ profile.target }}
-          </button>
+        @if (t.token && catalog.role === "admin") {
+          @if (managing === t.name) {
+            <app-target-admin
+              [target]="t"
+              (done)="managed(t.name, $event)"
+              (cancelled)="managing = ''"
+            />
+          } @else {
+            <button mat-stroked-button (click)="managing = t.name">Manage target</button>
+          }
         }
-      }
-    </details>
+      </mat-card>
+    }
   }
-  @for (entry of catalog.entries; track entry.target + entry.digest) {
-    <article>
+  <header>
+    <h2>Imported releases</h2>
+    <label
+      >Search releases<input
+        type="search"
+        placeholder="Target, model or release"
+        [(ngModel)]="query"
+    /></label>
+  </header>
+  @for (group of groups; track group.name) {
+    <h3 class="group">{{ group.name }}</h3>
+    @for (item of group.primary; track item.digest) {
+      <ng-container
+        [ngTemplateOutlet]="releaseCard"
+        [ngTemplateOutletContext]="{ $implicit: item }"
+      />
+    }
+    @if (group.history.length) {
+      <details class="history" [open]="!!query || review?.target === group.name">
+        <summary>Release history · {{ group.history.length }}</summary>
+        @for (item of group.history; track item.digest) {
+          <ng-container
+            [ngTemplateOutlet]="releaseCard"
+            [ngTemplateOutletContext]="{ $implicit: item }"
+          />
+        }
+      </details>
+    }
+  } @empty {
+    @if (!busy() && !error) {
+      <p>
+        {{ query ? "No matching releases." : "No imported releases are visible for your targets." }}
+      </p>
+    }
+  }
+}
+<ng-template #releaseCard let-entry>
+  <mat-card class="panel"
+    ><article>
       <h3>{{ entry.release.metadata.name }}</h3>
       @if (entry.release.spec.repositoryAccess === "direct-s3") {
         <p>Release · {{ entry.release.metadata.release }}</p>
       }
+      @if (isLive(entry) && !catalog.live[entry.target]) {
+        <span class="badge">Live</span>
+      }
       @if (catalog.live[entry.target]; as live) {
         @if (live.digest === entry.digest) {
-          <strong role="status">{{
+          <strong class="badge" [attr.data-state]="live.status" role="status">{{
             live.status === "ready" ? "Live" : "Deployment · " + live.status
           }}</strong>
         }
@@ -200,9 +274,13 @@
         }
       }
       @if (requiresReview(entry) && catalog.role === "admin") {
-        <button mat-stroked-button [disabled]="busy()" (click)="reviewRelease(entry)">
-          Review deployment
-        </button>
+        @if (entry.imported_by_self && !isLive(entry)) {
+          <p>Imported by you — awaiting independent admin approval</p>
+        } @else {
+          <button mat-stroked-button [disabled]="busy()" (click)="reviewRelease(entry)">
+            Review deployment
+          </button>
+        }
         @if (review; as change) {
           @if (change.target === entry.target && change.next === entry.digest) {
             <section>
@@ -243,9 +321,9 @@
               }
               <dl>
                 <dt>Current digest</dt>
-                <dd>{{ change.current }}</dd>
+                <dd><app-copy-value [value]="change.current" label="digest" /></dd>
                 <dt>Proposed digest</dt>
-                <dd>{{ change.next }}</dd>
+                <dd><app-copy-value [value]="change.next" label="digest" /></dd>
               </dl>
               @if (change.breaking) {
                 <label class="problem"
@@ -265,17 +343,37 @@
           }
         }
       }
-    </article>
-  } @empty {
-    @if (!busy() && !error) {
-      <p>No imported releases are visible for your targets.</p>
-    }
-  }
-}
+    </article></mat-card
+  >
+</ng-template>
 <ng-template #summary let-entry>
   <dl>
     <dt>Target</dt>
     <dd>{{ entry.target }}</dd>
+    @if (entry.lineage?.handoff; as h) {
+      <dt>Handoff revision</dt>
+      <dd>{{ h.revision }}</dd>
+      <dt>API compatibility</dt>
+      <dd>
+        @if (h.breaking_api_change) {
+          <span class="badge" data-state="Failed">Breaking API change</span>
+        } @else {
+          Compatible
+        }
+      </dd>
+      @if (h.mlflow_origin; as origin) {
+        <dt>MLflow model</dt>
+        <dd>{{ origin.record_id }}</dd>
+      }
+      @if (h.previous_handoff_id) {
+        <dt>Previous handoff</dt>
+        <dd>{{ h.previous_handoff_id }}</dd>
+      }
+    }
+    @if (entry.lineage?.replaces_release; as previous) {
+      <dt>Previous release</dt>
+      <dd>{{ previous.record_id }}</dd>
+    }
     <dt>Validation</dt>
     <dd>{{ entry.validation }}</dd>
     <dt>Image</dt>
@@ -307,15 +405,15 @@
       <dt>Release ID</dt>
       <dd>{{ entry.release.metadata.release }}</dd>
       <dt>Pinned image</dt>
-      <dd>{{ entry.release.spec.image }}</dd>
+      <dd><app-copy-value [value]="entry.release.spec.image" label="digest" /></dd>
       <dt>Model files</dt>
       <dd>{{ entry.release.spec.repository.uri }} {{ entry.storage_endpoint }}</dd>
       <dt>Source</dt>
       <dd>{{ entry.link }}</dd>
       <dt>Metadata hash</dt>
-      <dd>{{ entry.object.content_hash }}</dd>
+      <dd><app-copy-value [value]="entry.object.content_hash" label="digest" /></dd>
       <dt>Release digest</dt>
-      <dd>{{ entry.digest }}</dd>
+      <dd><app-copy-value [value]="entry.digest" label="digest" /></dd>
     </dl>
   </details>
 </ng-template>

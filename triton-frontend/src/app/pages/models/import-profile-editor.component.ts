@@ -42,8 +42,27 @@ export class ImportProfileEditorComponent {
     const users = profile.users ?? [];
     profile.users = users.includes(id) ? users.filter((v) => v !== id) : [...users, id];
   }
+  valid() {
+    const d = this.profile();
+    if (
+      !d.target.trim() ||
+      !d.endpoint.trim() ||
+      (!d.revision && !this.username.trim()) ||
+      Boolean(this.username.trim()) !== Boolean(this.password)
+    )
+      return false;
+    try {
+      const url = new URL(d.endpoint.trim());
+      if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash)
+        return false;
+      if (d.provider === "git") return !!url.pathname.replace(/\//g, "");
+      return url.pathname === "/" && (d.provider === "s3" ? !!d.bucket.trim() : !!d.prefix?.trim());
+    } catch {
+      return false;
+    }
+  }
   async save() {
-    if (this.busy()) return;
+    if (this.busy() || !this.valid()) return;
     const draft = this.profile();
     this.busy.set(true);
     this.error.set("");
