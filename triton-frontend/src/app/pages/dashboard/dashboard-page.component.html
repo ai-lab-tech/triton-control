@@ -18,7 +18,14 @@
   } @else {
     <header>
       <h1 class="page-title">Dashboard</h1>
-      <p class="page-subtitle">Realtime view of Triton instances and fleet alerts.</p>
+      @if (installation.snapshot()?.mode === "production") {
+        <p class="page-subtitle">Serving endpoints and fleet health</p>
+        @if (auth.canWriteInstances()) {
+          <a mat-flat-button routerLink="/models" [queryParams]="{ import: true }">Import model</a>
+        }
+      } @else {
+        <p class="page-subtitle">Realtime view of Triton instances and fleet alerts.</p>
+      }
     </header>
 
     <div class="stats">
@@ -64,11 +71,22 @@
 
           <ng-container matColumnDef="models">
             <th mat-header-cell *matHeaderCellDef>Models</th>
-            <td mat-cell *matCellDef="let row">{{ row.models }}</td>
+            <td mat-cell *matCellDef="let row">
+              {{ row.models }}
+              @if (row.release) {
+                <div>{{ row.release }}</div>
+              }
+            </td>
           </ng-container>
 
           <ng-container matColumnDef="createdAt">
-            <th mat-header-cell *matHeaderCellDef>Created</th>
+            <th mat-header-cell *matHeaderCellDef>
+              {{
+                installation.snapshot()?.mode === "production"
+                  ? "First deployment / created"
+                  : "Created"
+              }}
+            </th>
             <td mat-cell *matCellDef="let row">{{ row.createdAt }}</td>
           </ng-container>
 

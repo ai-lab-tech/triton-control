@@ -19,6 +19,7 @@ from app.schemas.model_import import (
     ImportSelection,
     ImportSource,
     ModelCatalog,
+    ProfileAction,
     RolloutApproval,
     RolloutResult,
     RolloutReview,
@@ -37,8 +38,23 @@ Database = Annotated[Session, Depends(get_session)]
 @translate_app_errors
 def catalog(session: Database, claims: Claims) -> ModelCatalog:
     data = admission.serving_catalog(session, claims)
-    data["live"] = production_rollout.live_releases(set(data["review_targets"]))
+    enrolled = set(data["review_targets"])
+    live = production_rollout.live_releases(enrolled, capacity=True)
+    data["live"] = {name: {"digest": state["digest"], "status": state["status"]} for name, state in live.items()}
+    data["targets"] = with_governed(session, data["targets"], enrolled, live)
     return ModelCatalog.model_validate(data)
+
+
+@router.post("/bindings/test", operation_id="testReadProfile")
+@translate_app_errors
+def test_profile(data: ProfileAction, session: Database, claims: Claims) -> dict[str, str]:
+    return {"message": model_import.test_connection(session, claims, data)}
+
+
+@router.post("/bindings/remove", operation_id="deleteUnusedProfile")
+@translate_app_errors
+def remove_profile(data: ProfileAction, session: Database, claims: Claims) -> None:
+    import_bindings.remove_unused(session, claims, data)
 
 
 @router.put("/bindings")
@@ -97,6 +113,12 @@ def serve_release(data: ServeRelease, session: Database, claims: Claims) -> Targ
     return admission.submit(session, claims, data)
 
 
+@router.get("/access", operation_id="productionAccess")
+@translate_app_errors
+def access_summary(session: Database, claims: Claims) -> dict[int, dict[str, list[str]]]:
+    return admission.access_summary(session, claims)
+
+
 @router.get("/targets", operation_id="listServingTargets")
 @translate_app_errors
 def list_targets(session: Database, claims: Claims) -> list[TargetStatus]:
@@ -104,11 +126,16 @@ def list_targets(session: Database, claims: Claims) -> list[TargetStatus]:
     enrolled = admission.review_targets()
     if not enrolled:
         return targets
-    _, role = import_bindings.actor(session, claims)
+    uid, role = import_bindings.actor(session, claims)
     if role != "admin":
-        enrolled &= {entry["target"] for entry in import_bindings.catalog(session, claims)["entries"]}
-    live = production_rollout.live_releases(enrolled, capacity=True)
-    targets = [target for target in targets if target.name not in enrolled]
+        enrolled &= import_bindings.granted_targets(session, uid)
+    return with_governed(session, targets, enrolled, production_rollout.live_releases(enrolled, capacity=True))
+
+
+def with_governed(
+    session: Session, targets: list[TargetStatus], enrolled: set[str], live: dict[str, dict[str, str]],
+) -> list[TargetStatus]:
+    targets = list(targets)
     for name in sorted(enrolled):
         state = live.get(name, {})
         digest = state.get("digest")
@@ -116,9 +143,11 @@ def list_targets(session: Database, claims: Claims) -> list[TargetStatus]:
             config = production_rollout.endpoint(name)
         except ForbiddenError:
             continue
+        targets = [target for target in targets if target.name != name]
         targets.append(TargetStatus(
             **admission.summary(session, name, digest),
             name=name, namespace=config.namespace, catalog=name, governed=True,
+            created_at=datetime.fromisoformat(state["created_at"]) if state.get("created_at") else None,
             phase=state.get("status", "unknown").title(), detail=f"Governed deployment · {config.deployment}",
             replicas=int(state.get("replicas", 0)), ready=int(state.get("ready", 0)), revision=0, applied=0,
             preparing=0, active=digest, requested=None, endpoint=None, history=[], writable=False,

@@ -15,6 +15,7 @@ export interface Profile {
   users?: number[];
   share_target?: boolean;
   editable?: boolean;
+  in_use?: boolean;
 }
 export interface Location {
   provider: Provider;

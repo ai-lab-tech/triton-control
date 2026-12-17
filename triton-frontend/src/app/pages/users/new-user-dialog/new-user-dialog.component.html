@@ -55,16 +55,18 @@
           </mat-form-field>
         </div>
       }
-      <div class="form-row">
-        <label class="field-label" for="dialog-user-instances">Assigned instances</label>
-        <mat-form-field appearance="outline" subscriptSizing="dynamic">
-          <mat-select id="dialog-user-instances" [(ngModel)]="newUser.instances" multiple>
-            @for (instance of instances(); track instance) {
-              <mat-option [value]="instance">{{ instance }}</mat-option>
-            }
-          </mat-select>
-        </mat-form-field>
-      </div>
+      @if (installation.snapshot()?.mode !== "production") {
+        <div class="form-row">
+          <label class="field-label" for="dialog-user-instances">Assigned instances</label>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-select id="dialog-user-instances" [(ngModel)]="newUser.instances" multiple>
+              @for (instance of instances(); track instance) {
+                <mat-option [value]="instance">{{ instance }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        </div>
+      }
     }
   </mat-dialog-content>
 

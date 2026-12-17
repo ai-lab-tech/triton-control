@@ -16,7 +16,7 @@ from app.exceptions import BadRequestError, ConflictError, ForbiddenError
 from app.repositories import model_import as repository
 from app.repositories.release_sources import lock_registry
 from app.schemas.local_bindings import BindingPolicy
-from app.schemas.model_import import ImportBinding
+from app.schemas.model_import import ImportBinding, ProfileAction
 from app.services.local_bindings import ResolvedCredential
 
 Claims = dict[str, Any]
@@ -38,7 +38,7 @@ def policy_for(session: Session) -> BindingPolicy:
     return BindingPolicy.model_validate(policy.payload) if policy else BindingPolicy()
 
 
-def _granted_targets(session: Session, uid: int, target: str | None = None) -> set[str]:
+def granted_targets(session: Session, uid: int, target: str | None = None) -> set[str]:
     """Only an administrator's shared grant can establish access to a target."""
     policy = policy_for(session)
     return {
@@ -59,13 +59,14 @@ def profiles(session: Session, claims: Claims, target: str | None = None) -> lis
     uid, role = actor(session, claims)
     if role == "viewer":
         return []
-    targets = _granted_targets(session, uid, target) if role != "admin" else set()
+    targets = granted_targets(session, uid, target) if role != "admin" else set()
     return [row for row in repository.bindings(session, target) if _permitted(row, uid, role, targets)]
 
 
 def catalog(session: Session, claims: Claims) -> dict[str, Any]:
     uid, role = actor(session, claims)
     bindings = []
+    used = repository.references(session) if role != "viewer" else set()
     for row in profiles(session, claims):
         scope = dict(row.scope)
         editable = scope.pop("owner", None) == uid or role == "admin"
@@ -73,9 +74,13 @@ def catalog(session: Session, claims: Claims) -> dict[str, Any]:
             scope.pop("users")
             if not editable:
                 scope.pop("ca")
-        bindings.append({**scope, "revision": row.revision, "editable": editable})
-    targets = None if role == "admin" else _granted_targets(session, uid)
-    entries = [{**r.snapshot, "imported_by_self": r.actor_id == uid} for r in repository.releases(session, targets)]
+        bindings.append({**scope, "revision": row.revision, "editable": editable,
+                         "in_use": (row.target, row.name) in used})
+    targets = None if role == "admin" else granted_targets(session, uid)
+    releases = repository.releases(session, targets)
+    names = repository.importer_names(session, {r.actor_id for r in releases}) if role == "admin" else {}
+    entries = [{**r.snapshot, "imported_by_self": r.actor_id == uid, "imported_by": names.get(r.actor_id)}
+               for r in releases]
     return {"role": role, "bindings": bindings if role != "viewer" else [], "entries": entries}
 
 
@@ -83,7 +88,7 @@ def save(session: Session, claims: Claims, data: ImportBinding) -> dict[str, int
     lock_registry(session)
     uid, role = actor(session, claims)
     if role != "admin" and (
-        role != "member" or data.users or data.target not in _granted_targets(session, uid, data.target)
+        role != "member" or data.users or data.target not in granted_targets(session, uid, data.target)
     ):
         raise ForbiddenError("Only administrators can grant access or create a new target")
     row = repository.binding(session, data.target, data.name)
@@ -124,7 +129,7 @@ def save(session: Session, claims: Claims, data: ImportBinding) -> dict[str, int
 def authorize(session: Session, claims: Claims, target: str, name: str) -> ImportBindingEntity:
     uid, role = actor(session, claims)
     row = repository.binding(session, target, name)
-    targets = _granted_targets(session, uid, target) if role == "member" else set()
+    targets = granted_targets(session, uid, target) if role == "member" else set()
     if role == "viewer" or not row or not _permitted(row, uid, role, targets):
         raise ForbiddenError("No import grant for this target and connection")
     return row
@@ -142,3 +147,14 @@ def resolve(row: ImportBindingEntity) -> ResolvedCredential:
         "prefix": scope["prefix"] or "", "bucket": scope["bucket"], "region": scope["region"],
         "force_path_style": scope["path_style"], "ca_certificate": scope["ca"],
     }, SecretStr(username), SecretStr(password))
+
+
+def remove_unused(session: Session, claims: Claims, data: ProfileAction) -> None:
+    lock_registry(session)
+    uid, role = actor(session, claims)
+    row = authorize(session, claims, data.target, data.metadata)
+    if role != "admin" and row.scope.get("owner") != uid:
+        raise ForbiddenError("Only the profile owner or an administrator can delete a profile.")
+    if row.revision != data.revision or (row.target, row.name) in repository.references(session, data.target):
+        raise ConflictError("Profile changed or is still used by a release or endpoint.")
+    repository.remove(session, row)

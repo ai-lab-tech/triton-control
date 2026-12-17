@@ -1,3 +1,5 @@
+import { MatFormFieldModule } from "@angular/material/form-field";
+import { MatInputModule } from "@angular/material/input";
 import { Component, inject, input, output, signal } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { MatButtonModule } from "@angular/material/button";
@@ -8,7 +10,7 @@ import { Profile } from "./import-profiles";
 
 @Component({
   selector: "app-import-profile-editor",
-  imports: [FormsModule, MatButtonModule],
+  imports: [MatFormFieldModule, MatInputModule, FormsModule, MatButtonModule],
   templateUrl: "./import-profile-editor.component.html",
   styleUrl: "./models.component.scss",
   styles: [":host{padding:0;margin:0}"],
@@ -17,6 +19,7 @@ export class ImportProfileEditorComponent {
   readonly profile = input.required<Profile>();
   readonly admin = input(false);
   readonly retry = input(false);
+  readonly testAfterSave = input(false);
   readonly saved = output<Profile>();
   readonly cancelled = output<void>();
   private readonly api = inject(ModelImportService);
@@ -75,6 +78,7 @@ export class ImportProfileEditorComponent {
         password: this.password || null,
       };
       delete data.editable;
+      delete data.in_use;
       await firstValueFrom(this.api.saveBindingApiModelsBindingsPut(data));
       this.password = this.username = "";
       this.saved.emit(draft);

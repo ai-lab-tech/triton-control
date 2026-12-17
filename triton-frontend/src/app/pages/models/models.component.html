@@ -1,7 +1,7 @@
 <header>
   <div>
-    <h1>Models</h1>
-    <p>Verified releases in the production catalog</p>
+    <h1 class="page-title">Models</h1>
+    <p class="page-subtitle">Verified releases and serving endpoints</p>
   </div>
   @if (!importing && !imageDraft && (catalog.role === "admin" || catalog.role === "member")) {
     <button mat-flat-button (click)="importing = true; notice = ''">Import model</button>
@@ -15,32 +15,34 @@
         Paste a release link. We’ll check the metadata, model files and image using your saved
         profiles.
       </p>
-      @if (catalog.role === "admin") {
-        <label
-          >Import into<input
-            list="catalog-targets"
-            placeholder="Choose or enter a target name"
+      <mat-form-field appearance="outline">
+        <mat-label>Import into catalog group</mat-label>
+        @if (catalog.role === "admin") {
+          <input
+            matInput
+            [matAutocomplete]="choices"
+            placeholder="Choose or enter a group"
             [(ngModel)]="target"
             (ngModelChange)="switchTarget()"
-        /></label>
-        <datalist id="catalog-targets">
-          @for (t of targets; track t) {
-            <option [value]="t"></option>
-          }
-        </datalist>
-      } @else {
-        <label
-          >Import into<select [(ngModel)]="target" (ngModelChange)="switchTarget()">
-            <option value="">Choose a target</option>
+          />
+          <mat-autocomplete #choices="matAutocomplete">
             @for (t of targets; track t) {
-              <option [value]="t">{{ t }}</option>
+              <mat-option [value]="t">{{ t }}</mat-option>
             }
-          </select></label
-        >
-      }
+          </mat-autocomplete>
+        } @else {
+          <mat-select [(ngModel)]="target" (ngModelChange)="switchTarget()">
+            @for (t of targets; track t) {
+              <mat-option [value]="t">{{ t }}</mat-option>
+            }
+          </mat-select>
+        }
+      </mat-form-field>
       <div class="row">
-        <label
-          >Release link<input
+        <mat-form-field appearance="outline"
+          ><mat-label>Release link</mat-label>
+          <input
+            matInput
             type="url"
             autocomplete="off"
             [ngModel]="link"
@@ -48,7 +50,8 @@
             (paste)="paste($event)"
             (keydown.enter)="test()"
             placeholder="s3://…/release.json or https://…/blob/…"
-        /></label>
+          />
+        </mat-form-field>
         <button
           mat-stroked-button
           [disabled]="!target.trim() || !link.trim() || !!editor"
@@ -64,7 +67,7 @@
         <code>s3://bucket/prefix/release-iris.r-123.json</code>
       </details>
       @if (!sources.length && !editor && !check) {
-        <p>Save a Git or S3 metadata profile for this target to browse releases.</p>
+        <p>Save a Git or S3 metadata profile for this group to browse releases.</p>
       }
       @if (sources.length && !editor && !check) {
         <details>
@@ -101,11 +104,22 @@
       }
       @if (check; as result) {
         <section>
-          <h3>
-            {{ result.entry.release.metadata.name }}
-          </h3>
+          <h3>{{ result.entry.release.metadata.name }}</h3>
+          @for (model of result.entry.release.spec.models; track model.name) {
+            <p>{{ model.name }} · v{{ model.versions.join(", ") }}</p>
+          }
+          <p>Catalog group · {{ result.entry.target }}</p>
+          <app-copy-value [value]="result.entry.release.metadata.release" label="release ID" />
+          <app-copy-value [value]="result.entry.digest" label="release digest" />
+          @if (result.entry.lineage?.handoff; as handoff) {
+            <span
+              class="chip"
+              [attr.data-state]="handoff.breaking_api_change ? 'Failed' : 'Ready'"
+              >{{ handoff.breaking_api_change ? "Breaking API change" : "Compatible" }}</span
+            >
+          }
           @if (!editor) {
-            <details [open]="!!result.entry.lineage?.handoff">
+            <details>
               <summary>Release details</summary>
               <ng-container
                 [ngTemplateOutlet]="summary"
@@ -143,28 +157,80 @@
   <p role="status">{{ notice }}</p>
 }
 @if (!importing) {
-  @if (deployments().length) {
-    <h2>Serving targets</h2>
-    @if (refreshError()) {
-      <p role="alert" class="problem">{{ refreshError() }}</p>
-    }
-    @for (t of deployments(); track t.name) {
-      <mat-card class="panel" aria-live="polite">
+  @if (refreshError()) {
+    <p role="alert" class="problem">{{ refreshError() }}</p>
+  }
+  @if (imageCredentials.length) {
+    <details>
+      <summary>Container image access</summary>
+      @if (imageDraft; as draft) {
+        <app-import-profile-editor
+          [profile]="draft"
+          [admin]="catalog.role === 'admin'"
+          (saved)="imageAccessSaved()"
+          (cancelled)="imageDraft = undefined"
+        />
+      } @else {
+        @for (p of imageCredentials; track p.target + ":" + p.name) {
+          <button mat-button (click)="editImageAccess(p)">
+            Edit {{ p.endpoint }}/{{ p.prefix }} · {{ p.target }}
+          </button>
+        }
+      }
+    </details>
+  }
+  <div class="filters">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"
+      ><mat-label>Search releases</mat-label>
+      <input matInput type="search" placeholder="Model, group or release" [(ngModel)]="query" />
+    </mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"
+      ><mat-label>Catalog group</mat-label>
+      <mat-select [(ngModel)]="groupFilter"
+        ><mat-option value="">All groups</mat-option>
+        @for (name of groupNames; track name) {
+          <mat-option [value]="name">{{ name }}</mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"
+      ><mat-label>Status</mat-label>
+      <mat-select [(ngModel)]="filter"
+        ><mat-option value="all">All releases</mat-option><mat-option value="live">Live</mat-option
+        ><mat-option value="approval">Needs approval</mat-option></mat-select
+      >
+    </mat-form-field>
+  </div>
+  @for (group of groups; track group.name) {
+    <h2 class="group">
+      {{ group.name }}
+      @if (group.governed) {
+        <span class="chip" data-state="review">Independent approval</span>
+      }
+    </h2>
+    @for (t of group.endpoints; track t.name) {
+      <mat-card class="panel endpoint" aria-live="polite">
         <h3>
-          <a [routerLink]="['/instances/serving', t.name]">{{ t.name }}</a>
-          <span class="badge" [attr.data-state]="t.phase">{{ t.phase }}</span>
+          Serving endpoint · <a [routerLink]="['/instances/serving', t.name]">{{ t.name }}</a>
+          <span class="chip" [attr.data-state]="t.phase">{{ t.phase }}</span>
         </h3>
         <p>
           {{ t.ready }} / {{ t.replicas }} replicas serving
-          @if (t.active) {
+          @if (t.active && !t.governed) {
             · {{ activeModel(t) }} · revision {{ t.applied }}
           }
         </p>
         @if (t.revision !== t.applied && !["Failed", "Stopping", "Stopped"].includes(t.phase)) {
           <p>{{ t.preparing }} / {{ t.replicas }} new replicas ready</p>
         }
+        @if (t.governed && t.models?.length) {
+          <p>{{ t.models.join(", ") }} · {{ t.release_id }}</p>
+        }
+        @if (t.limits) {
+          <p>Limits per replica · {{ t.limits }}</p>
+        }
         @if (t.detail) {
-          <p class="problem">{{ t.detail }}</p>
+          <p [class.problem]="t.phase === 'Failed' || t.phase === 'Degraded'">{{ t.detail }}</p>
         }
         @if (t.endpoint) {
           <p>
@@ -187,54 +253,29 @@
             }
           }
         }
-        @if (t.token && catalog.role === "admin") {
-          @if (managing === t.name) {
-            <app-target-admin
-              [target]="t"
-              (done)="managed(t.name, $event)"
-              (cancelled)="managing = ''"
-            />
-          } @else {
-            <button mat-stroked-button (click)="managing = t.name">Manage target</button>
+        <div class="row">
+          <a mat-stroked-button [routerLink]="['/instances/serving', t.name]">Pods &amp; logs</a>
+          @if (t.rotations?.length) {
+            <span class="chip" data-state="review">Profile rotation pending</span>
           }
-        }
-      </mat-card>
+          @if (t.token && catalog.role === "admin") {
+            @if (managing === t.name) {
+              <app-target-admin
+                [target]="t"
+                (done)="managed(t.name, $event)"
+                (cancelled)="managing = ''"
+              />
+            } @else {
+              <button mat-stroked-button (click)="managing = t.name">Manage endpoint</button>
+            }
+          }
+        </div></mat-card
+      >
     }
-  }
-  @if (imageCredentials.length) {
-    <details>
-      <summary>Container image access</summary>
-      @if (imageDraft; as draft) {
-        <app-import-profile-editor
-          [profile]="draft"
-          [admin]="catalog.role === 'admin'"
-          (saved)="imageAccessSaved()"
-          (cancelled)="imageDraft = undefined"
-        />
-      } @else {
-        @for (p of imageCredentials; track p.target + ":" + p.name) {
-          <button mat-button (click)="editImageAccess(p)">
-            Edit {{ p.endpoint }}/{{ p.prefix }} · {{ p.target }}
-          </button>
-        }
-      }
-    </details>
-  }
-  <header>
-    <h2>Imported releases</h2>
-    <label
-      >Search releases<input
-        type="search"
-        placeholder="Target, model or release"
-        [(ngModel)]="query"
-    /></label>
-  </header>
-  @for (group of groups; track group.name) {
-    <h3 class="group">{{ group.name }}</h3>
     @for (item of group.primary; track item.digest) {
       <ng-container
         [ngTemplateOutlet]="releaseCard"
-        [ngTemplateOutletContext]="{ $implicit: item }"
+        [ngTemplateOutletContext]="{ $implicit: item, pending: group.pending.includes(item) }"
       />
     }
     @if (group.history.length) {
@@ -251,24 +292,34 @@
   } @empty {
     @if (!busy() && !error) {
       <p>
-        {{ query ? "No matching releases." : "No imported releases are visible for your targets." }}
+        {{
+          query || filter !== "all" || groupFilter
+            ? "No matching releases."
+            : "No imported releases are visible for your catalog groups."
+        }}
       </p>
     }
   }
 }
-<ng-template #releaseCard let-entry>
+<ng-template #releaseCard let-entry let-pending="pending">
   <mat-card class="panel"
     ><article>
       <h3>{{ entry.release.metadata.name }}</h3>
+      @if (pending) {
+        <span class="chip" data-state="review">Needs peer approval</span>
+      }
+      @if (entry.imported_by) {
+        <p>Imported by {{ entry.imported_by }}</p>
+      }
       @if (entry.release.spec.repositoryAccess === "direct-s3") {
         <p>Release · {{ entry.release.metadata.release }}</p>
       }
       @if (isLive(entry) && !catalog.live[entry.target]) {
-        <span class="badge">Live</span>
+        <span class="chip">Live</span>
       }
       @if (catalog.live[entry.target]; as live) {
         @if (live.digest === entry.digest) {
-          <strong class="badge" [attr.data-state]="live.status" role="status">{{
+          <strong class="chip" [attr.data-state]="live.status" role="status">{{
             live.status === "ready" ? "Live" : "Deployment · " + live.status
           }}</strong>
         }
@@ -367,7 +418,7 @@
 </ng-template>
 <ng-template #summary let-entry>
   <dl>
-    <dt>Target</dt>
+    <dt>Catalog group</dt>
     <dd>{{ entry.target }}</dd>
     @if (entry.lineage?.handoff; as h) {
       <dt>Handoff revision</dt>
@@ -375,7 +426,7 @@
       <dt>API compatibility</dt>
       <dd>
         @if (h.breaking_api_change) {
-          <span class="badge" data-state="Failed">Breaking API change</span>
+          <span class="chip" data-state="Failed">Breaking API change</span>
         } @else {
           Compatible
         }

@@ -10,7 +10,7 @@
     <p role="status">Loading pod state…</p>
   }
   @if (state(); as snapshot) {
-    @if (servingRevision && snapshot.message) {
+    @if (servingRevision !== undefined && snapshot.message) {
       <p role="status">{{ snapshot.message }}</p>
     } @else if (!snapshot.managed) {
       <p>External endpoint — pod state and Kubernetes logs are unavailable.</p>
@@ -20,7 +20,7 @@
       </p>
       <p>Last checked: {{ snapshot.endpoint_checked_at | date: "medium" }}</p>
     } @else if (view === "pods") {
-      @if (servingRevision) {
+      @if (servingRevision !== undefined) {
         <p>
           <strong>CPU</strong>
           {{

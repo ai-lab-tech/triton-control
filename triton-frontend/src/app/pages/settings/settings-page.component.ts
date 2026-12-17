@@ -4,7 +4,7 @@ import { PreparationSettingsComponent } from "./preparation-settings.component";
 import { InstallationService } from "../../shared/installation/installation.service";
 import { RegistrySettingsComponent } from "./registry-settings.component";
 import { Component, computed, inject, signal } from "@angular/core";
-import { ActivatedRoute } from "@angular/router";
+import { ActivatedRoute, RouterLink } from "@angular/router";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 
 import { FormsModule } from "@angular/forms";
@@ -61,6 +61,7 @@ type EmailValidationField = (typeof EMAIL_VALIDATION_FIELDS)[number];
   selector: "app-settings-page",
   standalone: true,
   imports: [
+    RouterLink,
     PublishDestinationsComponent,
     BuildSettingsComponent,
     RegistrySettingsComponent,

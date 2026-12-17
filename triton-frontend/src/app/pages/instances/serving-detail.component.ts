@@ -47,7 +47,11 @@ import { ServingTargets } from "./serving-targets";
       }
       @if (t.governed) {
         <p>Deployment changes require independent approval in Models.</p>
-      } @else if (t.revision && !["Stopped", "Stopping", "Externally managed"].includes(t.phase)) {
+      }
+      @if (
+        t.governed ||
+        (t.revision && !["Stopped", "Stopping", "Externally managed"].includes(t.phase))
+      ) {
         @if (t.applied !== t.revision) {
           <p>Revision {{ t.revision }} · {{ t.preparing }} / {{ t.replicas }} new replicas ready</p>
         }

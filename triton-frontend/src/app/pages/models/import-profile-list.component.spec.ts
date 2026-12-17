@@ -10,6 +10,8 @@ describe("Production profiles", () => {
         target: "production",
         provider: kind,
         name: kind,
+        revision: 4,
+        in_use: true,
         endpoint: kind + ".example.org",
         editable: kind === "s3",
       }));
@@ -29,6 +31,9 @@ describe("Production profiles", () => {
       fixture.detectChanges();
       expect(fixture.nativeElement.querySelectorAll("article").length).toBe(1);
       expect(fixture.nativeElement.textContent).toContain(provider + ".example.org");
+      expect(fixture.nativeElement.textContent).toContain("Revision 4");
+      expect(fixture.nativeElement.textContent).toContain("Test connection");
+      expect(fixture.nativeElement.textContent).not.toContain("Delete unused profile");
       expect(fixture.nativeElement.textContent.includes("Edit profile")).toBe(provider === "s3");
       fixture.componentInstance.query = "another";
       fixture.detectChanges();

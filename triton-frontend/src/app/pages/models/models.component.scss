@@ -1,8 +1,7 @@
 :host {
   display: block;
-  max-width: 980px;
-  margin: auto;
-  padding: clamp(12px, 3vw, 36px);
+  max-width: 1280px;
+  margin: 0;
   overflow-wrap: anywhere;
 }
 header,
@@ -47,9 +46,9 @@ label {
   font-size: 14px;
   font-weight: 500;
 }
-input:not([type="checkbox"]),
-select,
-textarea {
+input:not([type="checkbox"]):not([matInput]),
+select:not([matNativeControl]),
+textarea:not([matInput]) {
   display: block;
   width: 100%;
   margin-top: 6px;
@@ -125,7 +124,7 @@ summary {
   color: var(--mat-sys-primary, #00776e);
   font-weight: 600;
 }
-.badge {
+.chip {
   display: inline-block;
   background: #def6ec;
   color: #115e47;
@@ -134,12 +133,12 @@ summary {
   font-size: 13px;
   font-weight: 600;
 }
-.badge[data-state]:not([data-state="Ready"]):not([data-state="ready"]) {
+.chip[data-state]:not([data-state="Ready"]):not([data-state="ready"]) {
   background: #fff3ce;
   color: #774907;
 }
-.badge.badge[data-state="Failed"],
-.badge.badge[data-state="failed"] {
+.chip.chip[data-state="Failed"],
+.chip.chip[data-state="failed"] {
   background: #ffe5e1;
   color: #982820;
 }
@@ -155,4 +154,58 @@ summary {
 }
 .panel label {
   margin-bottom: 12px;
+}
+
+.filters,
+.profile-layout {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.profile-layout {
+  grid-template-columns: minmax(240px, 1fr) minmax(0, 2fr);
+  align-items: start;
+}
+.profile-item {
+  display: grid;
+  gap: 5px;
+  width: 100%;
+  padding: 14px;
+  border: 0;
+  border-bottom: 1px solid #dae3ec;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  overflow-wrap: anywhere;
+}
+.profile-item span {
+  font-size: 13px;
+}
+.profile-item[aria-pressed="true"] {
+  background: var(--mat-sys-secondary-container, #def6ec);
+  color: var(--mat-sys-on-secondary-container, #115e47);
+  border-radius: 10px;
+}
+mat-form-field {
+  width: 100%;
+  min-width: 0;
+  flex: 1 1 270px;
+}
+.row {
+  align-items: center;
+}
+.group {
+  margin-top: 24px;
+}
+.panel.endpoint {
+  border-inline-start: 4px solid var(--mat-sys-primary, #00776e);
+}
+@media (max-width: 720px) {
+  .filters,
+  .profile-layout {
+    grid-template-columns: 1fr;
+  }
 }

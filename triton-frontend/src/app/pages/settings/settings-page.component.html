@@ -678,7 +678,7 @@
                 {{ policy.allow_http ? "HTTP and HTTPS" : "HTTPS only" }} · Managed by installation
                 policy
               </p>
-              <a href="/instances">View deployed endpoints</a>
+              <a routerLink="/instances">View deployed endpoints</a>
             } @else {
               <div class="endpoint-fields">
                 <section class="endpoint-setting" aria-labelledby="base-domain-heading">
@@ -769,7 +769,7 @@
               </div>
             }
           } @else if (installation.snapshot()?.mode === "production") {
-            <p>Endpoint policy unavailable. <a href="/instances">View instances</a></p>
+            <p>Endpoint policy unavailable. <a routerLink="/instances">View instances</a></p>
           } @else {
             <button
               mat-stroked-button

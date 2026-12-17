@@ -16,7 +16,7 @@ from app.db.entities import CatalogReleaseEntity, ImportBindingEntity
 from app.exceptions import AppError, BadGatewayError, BadRequestError, ConflictError, ForbiddenError
 from app.repositories import model_import as repository_store
 from app.repositories.release_sources import lock_registry
-from app.schemas.model_import import ImportPreview, ImportSource
+from app.schemas.model_import import ImportPreview, ImportSource, ProfileAction
 from app.services.import_bindings import Claims, actor, authorize, profiles, resolve
 from app.services.local_bindings import ResolvedCredential, require_registry_scope
 from app.services.oci import pull_manifest
@@ -199,3 +199,22 @@ def inspect_release(session: Session, claims: Claims, data: ImportPreview, *, pe
         target=data.target, digest=publication.digest, actor_id=actor(session, claims)[0], snapshot=snapshot,
     ))
     return {"entry": snapshot, "reused": False}
+
+
+def test_connection(session: Session, claims: Claims, data: ProfileAction) -> str:
+    row = authorize(session, claims, data.target, data.metadata)
+    if row.revision != data.revision:
+        raise ConflictError("Profile changed. Refresh and retry.")
+    binding = resolve(row)
+    if binding.provider == "git":
+        discover(session, claims, data)
+        return "Repository read succeeded."
+    if binding.provider != "s3":
+        raise BadRequestError("Test container image access during release import.")
+    prefix = binding.scope["prefix"]
+    try:
+        with closing(open_client(binding)) as client:
+            client.list_objects_v2(Bucket=binding.scope["bucket"], Prefix=prefix + "/" if prefix else "", MaxKeys=1)
+    except (ValueError, ClientError, BotoCoreError, OSError):
+        raise BadGatewayError("Cannot list this prefix. Check list permission, endpoint and certificate.") from None
+    return "S3 listing succeeded. File reads are verified during import."

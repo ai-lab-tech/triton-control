@@ -216,6 +216,51 @@ class CommunityTests(unittest.TestCase):
             self.case.uid = 3
             self.assertFalse(any(t["governed"] for t in self.api.get("/api/models/targets").json()))
 
+    def test_governed_monitor_enforces_grants_and_enrollment(self):
+        path = "/api/models/targets/production/0/pods"
+        with (
+            patch.object(admission, "review_targets", return_value={"production"}),
+            patch("app.services.production_rollout.endpoint") as endpoint,
+            patch("app.services.serving.monitor.api_client"),
+            patch("app.services.deployment.pod_provider.PodProvider") as factory,
+            patch("app.services.serving.monitor.kubernetes.read_workload_usage", return_value={}),
+        ):
+            from app.schemas.pods import DeploymentState
+
+            endpoint.return_value.namespace = "serve"
+            endpoint.return_value.deployment = "enrolled"
+            self.case.uid = 4
+            self.assertEqual(self.api.get(path).status_code, 404)
+            factory.assert_not_called()
+            self.case.uid = 1
+            provider = factory.return_value
+            obj = {"metadata": {"uid": "a", "annotations": {}}, "spec": {"selector": {"matchLabels": {"x": "y"}}}}
+            provider.deployment.return_value = obj
+            self.assertEqual(self.api.get(path).status_code, 409)
+            obj["metadata"]["annotations"] = {"triton-control/production-target": "production",
+                                              "triton-control/release-digest": FIRST}
+            state = DeploymentState(uid="b", name="enrolled", generation=1, stale=False,
+                                    desired=1, updated=1, ready=1, available=1)
+            provider.workload_snapshot.return_value = (state, [], {})
+            self.assertEqual(self.api.get(path).status_code, 409)
+            state.uid = "a"
+            self.api.get(path).raise_for_status()
+
+    def test_profile_usage_and_endpoint_grants(self):
+        body = {"target": "production", "metadata": "releases", "revision": 1}
+        self.assertEqual(self.api.post("/api/models/bindings/remove", json=body).status_code, 409)
+        self.assertEqual(self.api.get("/api/models/access").json()["2"]["endpoints"], ["iris"])
+        self.case.uid = 2
+        self.assertEqual(self.api.get("/api/models/access").status_code, 403)
+        self.case.uid = 1
+        self.case.save({**self.case.binding, "name": "temporary", "storage_only": True})
+        body["metadata"] = "temporary"
+        with patch("app.services.model_import.open_client") as client:
+            self.api.post("/api/models/bindings/test", json=body).raise_for_status()
+            client.return_value.list_objects_v2.assert_called_once()
+        self.api.post("/api/models/bindings/remove", json=body).raise_for_status()
+        self.assertIsNone(store.binding(self.db, "production", "temporary"))
+
     def test_member_can_start_and_persist_the_pinned_release(self):
         # Arrange
         self.case.uid = 2

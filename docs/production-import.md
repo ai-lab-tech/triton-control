@@ -1,56 +1,62 @@
 # Import a published model
 
 1. In Dev, choose **Copy release link**.
-2. In production, open **Models → Import model** and choose the target before pasting the Git or S3 link. Admins can enter a new target name or select an enrolled deployment. You don’t need to enter any IDs.
+2. In production, open **Models → Import model** and choose the catalog group before pasting the Git or S3 link. Admins can enter a new group name or select a group configured for independent approval. You don’t need to enter any IDs.
 3. Triton Control checks the metadata, model files and image using saved profiles. If prompted, enter read-only credentials and choose **Save and check access**.
 4. Review the model and choose **Import release**. This adds it to the catalog without starting a workload.
 
 Two S3 buckets on the same endpoint can use different credentials. Check the bucket shown before saving.
 
-Members can add profiles to targets they can access. Other members of that target can reuse them without seeing passwords. Manage saved profiles under **S3 Profiles** or **Git Profiles**. If the container image requires credentials, enter them during import. Update saved credentials in **Models → Container image access**. Choose **Model files** when an S3 profile should only read model storage. Admins can grant access by name under **Manage access**.
+Members can add profiles to catalog groups they can access. Other members of that group can reuse them without seeing passwords. Manage saved profiles under **S3 Profiles** or **Git Profiles**. If the container image requires credentials, enter them during import. Update saved credentials in **Models → Container image access**. Choose **Model files** when an S3 profile should only read model storage. Admins can grant access by name under **Manage access**.
+
+**Test connection** checks repository access for Git and prefix listing for S3.
+Import checks the actual release files. **Delete unused profile** is available
+only to editors when no release or serving endpoint references that profile.
 
 ## Serve a model in Community
 
 1. Open **Production → Models** and choose **Start serving** on a Direct S3 release.
-2. Select a serving target. For the first release, an administrator chooses
-   **New target**, names it, sets the replica count and selects users. Members
-   can start, update and restore releases. Viewers can inspect the target.
-   Choose **Create target** to save these settings without starting a pod.
+2. Select a serving endpoint. For the first release, an administrator chooses
+   **New endpoint**, names it, sets the replica count and selects users. Members
+   can start, update and restore releases. Viewers can inspect the endpoint.
+   Choose **Create endpoint** to save these settings without starting a pod.
 3. Review the release, model versions, CPU, memory, GPUs and replicas. If Dev
    allowed publication without testing, the confirmation says so. Choose
    **Confirm start serving**.
-4. Watch **Serving targets** for progress. Once ready, use the displayed
+4. Watch the endpoint under its catalog group for progress. Once ready, use the displayed
    in-cluster URL and version-specific inference path. A pod must report the
    exact published model versions before it can receive traffic.
 5. To change versions, import the desired release and select **Update** or
-   **Restore** on its card. With several matching targets choose **Start serving**
-   first, then select the target. Confirm the selected release. The Service
+   **Restore** on its card. With several matching endpoints choose **Start serving**
+   first, then select the endpoint. Confirm the selected release. The Service
    keeps its address. Both versions need capacity until the replacement is
    ready. A failed preparation leaves the previous release in service.
 
-The target pins the catalog, release source, storage and registry profiles,
+The endpoint pins the catalog, release source, storage and registry profiles,
 their revisions, and the exact image repository. Use a trusted publication
 location and read-only credentials scoped to the published files. The serving
 pod receives the storage credentials. Kubernetes uses private pull credentials
 for image pulls. Protect published objects against changes after verification.
-After a rotation, open **Models → Manage target**. Check the endpoint, scope
+After a rotation, open **Models → Manage endpoint**. Check the endpoint, scope
 and new revision, then choose **Approve profile revisions**. Future deployments
 recheck release contents using the approved credentials. Existing pods keep
 their original credentials until replaced.
 
 Administrators can also change access or replica count here. **Stop serving**
-removes the endpoint and workloads. Wait for **Stopped** before deleting a
-target. Deletion removes its serving history and retains imported releases.
+removes the endpoint and workloads. Wait for **Stopped** before deleting an
+endpoint. Deletion removes its serving history and retains imported releases.
 Upgrade the worker and its namespace Role together. Scaling requires patch
 on `deployments/scale` and stopping requires delete on `services`. The hub
 continues to use read-only access in the Community serving namespace.
 
-Use **Instances** for capacity, pod metrics and logs. Governed targets show
-deployment status and use **Models** for independent review. An update marked
+Use **Instances** for capacity, pod metrics and logs. Governed endpoints use
+**Models** for independent review. To display their workloads, the hub needs read
+access to the enrolled Deployment, ReplicaSets, pods, pod logs and pod metrics
+in its namespace. The endpoint must retain its enrollment annotations. An update marked
 as a breaking API change requires explicit confirmation.
 
 Community follows Dev's test decision. It does not independently certify Dev
-signatures or run model tests. Enterprise targets require their own workflow.
+signatures or run model tests. Enterprise endpoints require their own workflow.
 
 ## Update an existing endpoint with independent approval
 

@@ -20,6 +20,7 @@ export interface StatCard {
 
 export interface InstanceRow {
   serving?: boolean;
+  release?: string;
   phase?: string;
   id: string;
   name: string;

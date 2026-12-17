@@ -85,6 +85,7 @@ def management(db: Session, target: ServingTargetEntity) -> dict[str, Any]:
 
 
 def status(db: Session, target: ServingTargetEntity, role: str) -> TargetStatus:
+    first = store.operation(db, target.name, 1) if target.revision else None
     current = store.operation(db, target.name, target.applied)
     latest = store.operation(db, target.name, target.revision)
     phase, detail = (latest.phase, latest.detail) if latest else ("Idle", "")
@@ -102,6 +103,7 @@ def status(db: Session, target: ServingTargetEntity, role: str) -> TargetStatus:
     return TargetStatus(
         **admin,
         **summary(db, target.catalog, current.digest if current else None),
+        created_at=first.created_at if first else None,
         name=target.name,
         namespace=target.namespace,
         catalog=target.catalog,
@@ -288,3 +290,30 @@ def manage(db: Session, claims: Claims, data: ManageTarget) -> TargetStatus | No
         return None
     store.save(db, target, latest)
     return status(db, target, role)
+
+
+def access_summary(db: Session, claims: Claims) -> dict[int, dict[str, list[str]]]:
+    from app.repositories.model_import import bindings
+
+    if actor(db, claims)[1] != "admin":
+        raise ForbiddenError("Administrator access required.")
+    policy = policy_for(db)
+    grants: dict[int, dict[str, list[str]]] = {}
+
+    def add(uid: int, group: str, kind: str, value: str) -> None:
+        rule = policy.targets.get(group)
+        if not rule or uid in rule.user_ids:
+            values = grants.setdefault(uid, {"groups": [], "endpoints": []})[kind]
+            if value not in values:
+                values.append(value)
+
+    reviewed = review_targets() or set()
+    for profile in bindings(db):
+        for uid in profile.scope["users"]:
+            add(uid, profile.target, "groups", profile.target)
+            if profile.target in reviewed:
+                add(uid, profile.target, "endpoints", profile.target)
+    for target in store.targets(db):
+        for uid in target.users:
+            add(uid, target.catalog, "endpoints", target.name)
+    return grants

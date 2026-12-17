@@ -2,17 +2,13 @@
 import { HttpClient } from "@angular/common/http";
 import { TestBed } from "@angular/core/testing";
 import { MatDialog } from "@angular/material/dialog";
-import { By } from "@angular/platform-browser";
 import { of, Subject } from "rxjs";
 import { Action } from "@ngrx/store";
 import { MockStore, provideMockStore } from "@ngrx/store/testing";
 import { provideMockActions } from "@ngrx/effects/testing";
-import { InstancesService, UsersService } from "../../api/generated/index";
+import { ModelImportService, InstancesService, UsersService } from "../../api/generated/index";
 import { TeamsApiService } from "../teams/teams-api.service";
 import { UsersPageComponent } from "./users-page.component";
-import { AccessGroupsApiService } from "./access-groups/access-groups-api.service";
-import { AccessGroupsDialogComponent } from "./access-groups/access-groups-dialog.component";
-import { AccessGroupsPanelComponent } from "./access-groups/access-groups-panel.component";
 import { InstallationService } from "../../shared/installation/installation.service";
 import { selectUsers, selectUsersInstances } from "../../state/users/users.selectors";
 import {
@@ -64,10 +60,9 @@ describe("UsersPageComponent", () => {
       imports: [UsersPageComponent],
       providers: [
         {
-          provide: AccessGroupsApiService,
+          provide: ModelImportService,
           useValue: {
-            list: () =>
-              of([{ id: "vision", name: "Vision", revision: 2, user_ids: [1], instance_ids: [3] }]),
+            productionAccess: () => of({ 2: { groups: ["iris"], endpoints: ["blue"] } }),
           },
         },
         {
@@ -96,32 +91,29 @@ describe("UsersPageComponent", () => {
     mockStore.resetSelectors();
   });
 
-  it("lists groups in production and opens the selected group for editing", () => {
-    // Arrange
+  it("shows production endpoint grants without development assignments", async () => {
+    TestBed.inject(InstallationService).snapshot.set({
+      mode: "production",
+      capabilities: { identity_admin: true },
+      explanation: "Production",
+    });
+    mockStore.overrideSelector(selectUsers, [
+      {
+        id: 2,
+        name: "Sam",
+        email: "sam@example.org",
+        role: "viewer",
+        auth: "local",
+        instances: [],
+        isActive: true,
+      },
+    ]);
     const fixture = TestBed.createComponent(UsersPageComponent);
-    const installation = TestBed.inject(InstallationService);
-    const capabilities = { identity_admin: true };
-
-    // Act
-    installation.snapshot.set({ mode: "development", capabilities, explanation: "Development" });
+    await fixture.whenStable();
     fixture.detectChanges();
-    const developmentPanel = fixture.debugElement.query(By.directive(AccessGroupsPanelComponent));
-    installation.snapshot.set({ mode: "production", capabilities, explanation: "Production" });
-    fixture.detectChanges();
-    const panel = fixture.debugElement.query(By.directive(AccessGroupsPanelComponent));
-    const dialog = panel.injector.get(MatDialog);
-    const open = jasmine.isSpy(dialog.open)
-      ? dialog.open
-      : spyOn(dialog, "open").and.returnValue({ afterClosed: () => of(undefined) } as any);
-    panel.query(By.css('[aria-label="Edit Vision"]')).nativeElement.click();
-
-    // Assert
-    expect(developmentPanel).toBeNull();
-    expect(panel.nativeElement.textContent).toContain("Group Management");
-    expect(open).toHaveBeenCalledWith(
-      AccessGroupsDialogComponent,
-      jasmine.objectContaining({ data: jasmine.objectContaining({ groupId: "vision" }) }),
-    );
+    expect(fixture.nativeElement.textContent).toContain("Serving endpoints");
+    expect(fixture.nativeElement.textContent).not.toContain("ML engineer");
+    expect(fixture.componentInstance.grants()?.[2].groups).toEqual(["iris"]);
   });
 
   it("protects the sole active admin until a second admin becomes active", () => {
@@ -162,6 +154,11 @@ describe("UsersPageComponent", () => {
   });
 
   it("assigns installation engineering responsibility without changing the user's access role", async () => {
+    TestBed.inject(InstallationService).snapshot.set({
+      mode: "development",
+      capabilities: { development_jobs: true },
+      explanation: "Development",
+    });
     // Arrange
     const fixture = TestBed.createComponent(UsersPageComponent);
     await fixture.whenStable();

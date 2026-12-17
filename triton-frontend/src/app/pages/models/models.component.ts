@@ -1,3 +1,7 @@
+import { MatFormFieldModule } from "@angular/material/form-field";
+import { MatInputModule } from "@angular/material/input";
+import { MatSelectModule } from "@angular/material/select";
+import { MatAutocompleteModule } from "@angular/material/autocomplete";
 import { CopyValueComponent } from "../../shared/copy-value.component";
 import { MatCardModule } from "@angular/material/card";
 import { ActivatedRoute } from "@angular/router";
@@ -67,6 +71,10 @@ function values(entry: Entry) {
     CopyValueComponent,
     MatCardModule,
     TargetAdminComponent,
+    MatFormFieldModule,
+    MatInputModule,
+    MatSelectModule,
+    MatAutocompleteModule,
     RouterLink,
     ServingPanelComponent,
     NgTemplateOutlet,
@@ -97,7 +105,10 @@ export class ModelsComponent implements OnInit {
   private readonly zone = inject(NgZone);
   private polling = false;
   readonly refreshError = signal("");
-  query = inject(ActivatedRoute).snapshot.queryParamMap.get("target") ?? "";
+  private readonly params = inject(ActivatedRoute).snapshot.queryParamMap;
+  groupFilter = this.params.get("target") ?? "";
+  query = "";
+  filter = "all";
   managing = "";
   isLive(e: Entry) {
     return (
@@ -105,30 +116,66 @@ export class ModelsComponent implements OnInit {
       this.deployments().some((t) => t.catalog === e.target && t.active === e.digest)
     );
   }
+  get groupNames() {
+    return [
+      ...new Set<string>([
+        ...this.catalog.entries.map((e) => e.target),
+        ...this.deployments().map((t) => t.catalog),
+      ]),
+    ].sort();
+  }
   get groups() {
     const term = this.query.trim().toLowerCase();
-    const groups = new Map<string, Entry[]>();
-    for (const entry of this.catalog.entries) {
-      const searchable = [
-        entry.target,
-        entry.release.metadata.name,
-        entry.release.metadata.release,
-        entry.digest,
-        ...entry.release.spec.models.map((m: { name: string }) => m.name),
-      ];
-      if (!searchable.join(" ").toLowerCase().includes(term)) continue;
-      if (!groups.has(entry.target)) groups.set(entry.target, []);
-      groups.get(entry.target)!.push(entry);
-    }
-    return Array.from(groups, ([name, items]) => {
-      const live = items.filter((e) => this.isLive(e));
-      const other = items.filter((e) => !this.isLive(e));
-      return {
-        name,
-        primary: live.length ? live : other.slice(0, 1),
-        history: live.length ? other : other.slice(1),
-      };
-    });
+    return this.groupNames
+      .filter((name) => !this.groupFilter || this.groupFilter === name)
+      .map((name) => {
+        const endpoints = this.deployments().filter((t) => t.catalog === name);
+        const entries = this.catalog.entries.filter((e) => e.target === name);
+        const governed = this.catalog.review_targets?.includes(name) || !!this.catalog.live[name];
+        const active = entries.filter((e) => this.isLive(e));
+        const firstLive = entries.findIndex((e) => this.isLive(e));
+        const candidates = entries.slice(0, firstLive < 0 ? 1 : firstLive);
+        const liveEndpoints =
+          this.filter === "live" ? endpoints.filter((t) => t.active) : endpoints;
+        const matchesGroup = [name, ...endpoints.map((t) => t.name)]
+          .join(" ")
+          .toLowerCase()
+          .includes(term);
+        const matches = (e: Entry) =>
+          matchesGroup ||
+          [
+            e.release.metadata.name,
+            e.release.metadata.release,
+            e.digest,
+            ...e.release.spec.models.map((m: { name: string }) => m.name),
+          ]
+            .join(" ")
+            .toLowerCase()
+            .includes(term);
+        const pending = governed ? candidates : [];
+        const primary = [...active, ...candidates].filter(
+          (e) =>
+            matches(e) &&
+            (this.filter === "all" ||
+              (this.filter === "live" ? active.includes(e) : pending.includes(e))),
+        );
+        const history =
+          this.filter === "all"
+            ? entries.filter((e) => !active.includes(e) && !candidates.includes(e) && matches(e))
+            : [];
+        return {
+          name,
+          endpoints: liveEndpoints,
+          primary,
+          history,
+          governed,
+          pending,
+          showEndpoint:
+            matchesGroup &&
+            endpoints.some((t) => this.filter === "all" || (this.filter === "live" && t.active)),
+        };
+      })
+      .filter((g) => g.showEndpoint || g.primary.length || g.history.length);
   }
   linkLabel(url: string) {
     return (url.split("?")[0].split("/").pop() || url)
@@ -164,7 +211,10 @@ export class ModelsComponent implements OnInit {
     try {
       const next = await firstValueFrom(this.api.listServingTargets());
       if (!this.importing && before === this.deployments()) {
-        this.deployments.set(next.filter((t: TargetStatus) => !t.governed));
+        this.deployments.set(next);
+        for (const t of next as TargetStatus[])
+          if (t.governed && t.active)
+            this.catalog.live[t.catalog] = { digest: t.active, status: t.phase.toLowerCase() };
         this.refreshError.set("");
       }
     } catch {
@@ -244,7 +294,11 @@ export class ModelsComponent implements OnInit {
       setInterval(() => void this.refreshServing(), 5000),
     );
     this.destroy.onDestroy(() => clearInterval(timer));
-    void this.run(() => this.load());
+    void this.run(async () => {
+      await this.load();
+      if (this.params.get("import") === "true" && ["admin", "member"].includes(this.catalog.role))
+        this.importing = true;
+    });
   }
   private async load() {
     const catalog = await firstValueFrom(this.api.catalogApiModelsGet());
@@ -257,11 +311,7 @@ export class ModelsComponent implements OnInit {
     return [
       ...new Set<string>(
         this.catalog.role === "admin"
-          ? [
-              ...existing,
-              ...(this.catalog.review_targets ?? []),
-              ...this.deployments().flatMap((t) => [t.name, t.catalog]),
-            ]
+          ? [...existing, ...(this.catalog.review_targets ?? []), ...this.groupNames]
           : existing,
       ),
     ].sort();
@@ -367,8 +417,8 @@ export class ModelsComponent implements OnInit {
       if (targets.length === 1) this.target = targets[0];
       else {
         this.error = this.targets.length
-          ? "Choose where to import this release."
-          : "Ask an administrator for access to a production target.";
+          ? "Choose a catalog group."
+          : "Ask an administrator for access to a catalog group.";
         return;
       }
     }

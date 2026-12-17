@@ -2,6 +2,7 @@
 
 import logging
 import os
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -186,6 +187,9 @@ def live_releases(targets: set[str], *, capacity: bool = False) -> dict[str, dic
                     if annotations.get(TARGET) == target and annotations.get(CURRENT):
                         live[target] = {"digest": annotations[CURRENT], "status": status(deployment)}
                         if capacity:
+                            created = deployment.metadata.creation_timestamp
+                            if isinstance(created, datetime):
+                                live[target]["created_at"] = created.isoformat()
                             live[target].update(ready=str(deployment.status.ready_replicas or 0),
                                                 replicas=str(deployment.spec.replicas or 0))
                 except ForbiddenError:

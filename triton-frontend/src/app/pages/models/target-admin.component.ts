@@ -1,3 +1,7 @@
+import { MatFormFieldModule } from "@angular/material/form-field";
+import { MatInputModule } from "@angular/material/input";
+import { MatDialog } from "@angular/material/dialog";
+import { ProductionConfirmComponent } from "./production-confirm.component";
 import { Component, inject, input, output, signal, OnInit } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { MatButtonModule } from "@angular/material/button";
@@ -7,12 +11,12 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
 
 @Component({
   selector: "app-target-admin",
-  imports: [FormsModule, MatButtonModule],
+  imports: [MatFormFieldModule, MatInputModule, FormsModule, MatButtonModule],
   styleUrl: "./models.component.scss",
   styles: [":host{padding:0}"],
   template: ` @let t = target();
     <fieldset [disabled]="busy()">
-      <legend>Manage {{ t.name }}</legend>
+      <legend>Manage endpoint {{ t.name }}</legend>
       @if (error()) {
         <p role="alert" class="problem">{{ error() }}</p>
       }
@@ -34,7 +38,10 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
         }
         @if (t.phase !== "Failed") {
           <div class="row">
-            <label>Replicas<input type="number" min="1" max="32" [(ngModel)]="replicas" /></label>
+            <mat-form-field appearance="outline"
+              ><mat-label>Replicas</mat-label
+              ><input matInput type="number" min="1" max="32" [(ngModel)]="replicas"
+            /></mat-form-field>
             <button
               mat-stroked-button
               [disabled]="
@@ -62,7 +69,7 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
           </button>
         </details>
         @if (t.phase === "Stopped" || t.phase === "Idle") {
-          <button mat-stroked-button color="warn" (click)="save('delete')">Delete target</button>
+          <button mat-stroked-button color="warn" (click)="save('delete')">Delete endpoint</button>
         } @else {
           <button mat-stroked-button color="warn" (click)="save('stop')">Stop serving</button>
         }
@@ -78,6 +85,7 @@ export class TargetAdminComponent implements OnInit {
   readonly error = signal("");
   readonly busy = signal(false);
   readonly loaded = signal(false);
+  private readonly dialog = inject(MatDialog);
   private readonly api = inject(ModelImportService);
   private readonly directory = inject(UsersService);
   users: number[] = [];
@@ -105,20 +113,25 @@ export class TargetAdminComponent implements OnInit {
   async save(action: "scale" | "access" | "rebind" | "stop" | "delete") {
     const t = this.target();
     if (this.busy() || t.token !== this.token) return;
-    if (
-      action === "stop" &&
-      !window.confirm("Stop " + t.name + " and remove its inference endpoint?")
-    )
-      return;
-    if (
-      action === "delete" &&
-      !window.confirm(
-        "Delete " + t.name + " and its serving history? Imported releases will remain.",
-      )
-    )
-      return;
     this.busy.set(true);
     try {
+      if (action === "stop" || action === "delete") {
+        const stop = action === "stop";
+        const confirmed = await firstValueFrom(
+          this.dialog
+            .open(ProductionConfirmComponent, {
+              data: {
+                action: stop ? "Stop serving" : "Delete endpoint",
+                name: t.name,
+                message: stop
+                  ? "This removes the inference endpoint and stops its workloads."
+                  : "This deletes the serving history. Imported releases remain available.",
+              },
+            })
+            .afterClosed(),
+        );
+        if (!confirmed || this.target().token !== this.token) return;
+      }
       const result = await firstValueFrom(
         this.api.manageServingTarget({
           name: t.name,
@@ -131,7 +144,7 @@ export class TargetAdminComponent implements OnInit {
       );
       this.done.emit(result);
     } catch (e) {
-      this.error.set(mapApiErrorMessage(e, "Could not update this target."));
+      this.error.set(mapApiErrorMessage(e, "Could not update this endpoint."));
     } finally {
       this.busy.set(false);
     }

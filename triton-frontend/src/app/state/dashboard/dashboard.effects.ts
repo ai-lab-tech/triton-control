@@ -52,7 +52,8 @@ export class DashboardEffects {
                 name: t.name,
                 url: t.endpoint || t.detail || t.namespace,
                 models: t.models?.length ?? 0,
-                createdAt: "—",
+                release: t.release_id,
+                createdAt: t.created_at ? new Date(t.created_at).toLocaleString() : "Not deployed",
                 phase: t.phase,
               });
             }
@@ -88,6 +89,15 @@ export class DashboardEffects {
               },
             ];
 
+            const rotated = targets.filter((t) => t.rotations?.length).length;
+            if (rotated)
+              stats.push({
+                icon: "key",
+                label: "Access review",
+                value: rotated,
+                trend: "Endpoints with changed credentials",
+                tone: "amber",
+              });
             const alerts: AlertItem[] = Array.isArray(alertsRaw) ? alertsRaw : [];
 
             return dashboardDataLoaded({ instances, alerts, stats });

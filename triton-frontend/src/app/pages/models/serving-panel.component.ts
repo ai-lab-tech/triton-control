@@ -1,3 +1,5 @@
+import { MatFormFieldModule } from "@angular/material/form-field";
+import { MatInputModule } from "@angular/material/input";
 import { Component, inject, input, output, signal } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { MatButtonModule } from "@angular/material/button";
@@ -24,7 +26,7 @@ export function accepts(target: TargetStatus, entry: Entry) {
 
 @Component({
   selector: "app-serving-panel",
-  imports: [MatButtonModule, FormsModule],
+  imports: [MatFormFieldModule, MatInputModule, MatButtonModule, FormsModule],
   templateUrl: "./serving-panel.component.html",
   styleUrl: "./models.component.scss",
   styles: [":host {padding: 0}"],

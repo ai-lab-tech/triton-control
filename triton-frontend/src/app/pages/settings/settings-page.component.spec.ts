@@ -12,7 +12,7 @@ import { SettingsEffects } from "../../state/settings/settings.effects";
 import { SETTINGS_FEATURE_KEY, settingsReducer } from "../../state/settings/settings.reducer";
 import { UsersService, DeploymentsService } from "../../api/generated";
 import { of, Subject, throwError } from "rxjs";
-import { ActivatedRoute, convertToParamMap } from "@angular/router";
+import { provideRouter, ActivatedRoute, convertToParamMap } from "@angular/router";
 
 describe("SettingsPageComponent", () => {
   let settingsQuery: Subject<ReturnType<typeof convertToParamMap>>;
@@ -159,6 +159,7 @@ describe("SettingsPageComponent", () => {
     await TestBed.configureTestingModule({
       imports: [SettingsPageComponent, NoopAnimationsModule],
       providers: [
+        provideRouter([]),
         { provide: ActivatedRoute, useValue: { queryParamMap: settingsQuery } },
         {
           provide: DeploymentsService,

@@ -63,12 +63,22 @@
             <div class="instance-name">
               <span>{{ t.name }}</span
               ><span class="self-deployed-inline">{{
-                t.governed ? "Governed deployment" : "Serving target"
+                t.governed ? "Governed deployment" : "Serving endpoint"
               }}</span>
             </div>
             <div class="instance-meta">
               {{ t.namespace }} · {{ t.ready }} / {{ t.replicas }} replicas serving
             </div>
+            <div class="instance-meta">Catalog group · {{ t.catalog }}</div>
+            @if (t.models?.length) {
+              <strong>{{ t.models.join(", ") }}</strong>
+            }
+            @if (t.release_id) {
+              <div class="instance-meta">Release · {{ t.release_id }}</div>
+            }
+            @if (t.limits) {
+              <div class="instance-meta">Per replica · {{ t.limits }}</div>
+            }
             @if (t.endpoint) {
               <div class="instance-meta">{{ t.endpoint }}</div>
             }

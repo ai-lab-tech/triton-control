@@ -1,5 +1,6 @@
 """Public requests contain catalog references only."""
 
+from datetime import datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -39,6 +40,7 @@ class ServeRelease(Strict):
 
 class TargetStatus(Strict):
     governed: bool = False
+    created_at: datetime | None = None
     token: str | None = None
     users: list[int] | None = None
     rotations: list[str] | None = None

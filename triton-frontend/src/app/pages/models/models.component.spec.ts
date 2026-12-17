@@ -155,6 +155,14 @@ describe("Production model imports", () => {
     expect(articles[1].textContent).toContain("iris · 2");
   });
 
+  it("filters approval candidates separately from the active release", async () => {
+    const { page } = await arrangeReview();
+    page.filter = "approval";
+    expect(page.groups[0].primary.map((e) => e.digest)).toEqual(["r3"]);
+    page.filter = "live";
+    expect(page.groups[0].primary.map((e) => e.digest)).toEqual(["r2"]);
+  });
+
   it("blocks unacknowledged API changes", async () => {
     // Arrange
     const { fixture, service, page } = await arrangeReview();

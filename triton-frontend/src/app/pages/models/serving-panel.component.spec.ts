@@ -112,15 +112,26 @@ describe("Community serving", () => {
     );
   });
 
+  it("keeps serving endpoint names out of catalog group choices", async () => {
+    const { fixture, host } = await setup([idle], "admin");
+    const page = fixture.componentInstance;
+    expect(page.targets).toEqual(["lab"]);
+    expect(page.groups[0].endpoints[0].name).toBe("blue");
+    expect(host.querySelector(".group")?.textContent).toContain("lab");
+    expect(host.querySelector(".endpoint")?.textContent).toContain("blue");
+    page.filter = "live";
+    expect(page.groups.length).toBe(0);
+  });
+
   it("creates an isolated target before requesting confirmation", async () => {
     // Arrange
     const { api, click, host } = await setup([], "admin");
     await click("Start serving");
-    await click("New target");
+    await click("New endpoint");
     (host.querySelector('app-serving-panel input[type="checkbox"]') as HTMLInputElement).click();
 
     // Act
-    await click("Create target");
+    await click("Create endpoint");
 
     // Assert
     expect(api.createServingTarget).toHaveBeenCalledWith({
@@ -193,7 +204,7 @@ describe("Community serving", () => {
     await render();
 
     // Assert
-    expect(host.textContent).toContain("Target changed");
+    expect(host.textContent).toContain("Endpoint changed");
     expect(host.textContent).not.toContain("Confirm start serving");
   });
 

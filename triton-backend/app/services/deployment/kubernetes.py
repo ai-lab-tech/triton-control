@@ -200,7 +200,8 @@ def read_workload_usage(
     try:
         samples = client.CustomObjectsApi(api).list_namespaced_custom_object(
             "metrics.k8s.io", "v1beta1", namespace, "pods",
-            label_selector=selector or f"app=triton,deployment={deployment_name}", _request_timeout=5,
+            label_selector=selector if selector is not None else f"app=triton,deployment={deployment_name}",
+            _request_timeout=5,
         )
         usage = {
             pod["metadata"]["name"]: container["usage"]
