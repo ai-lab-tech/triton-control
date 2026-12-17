@@ -21,31 +21,11 @@
   gap: 20px;
   padding: 8px 0;
 }
-.models-header:has(.import-model) {
-  position: sticky;
-  top: 44px;
-  z-index: 3;
-  background: var(--mat-sys-surface, #fafafa);
-}
 fieldset h2[tabindex] {
   scroll-margin-top: 84px;
 }
 .models-header .page-title {
   margin: 0;
-}
-.models-header .import-model {
-  min-height: 44px;
-  padding-inline: 20px;
-  font-weight: 600;
-  color: white;
-  background-color: #00695f;
-}
-.models-header .import-model:hover {
-  background-color: #005249;
-}
-.models-header .import-model:focus-visible {
-  outline: 3px solid #00695f;
-  outline-offset: 3px;
 }
 h1,
 h2,
@@ -232,9 +212,6 @@ mat-form-field {
   margin-top: 24px;
 }
 @media (max-width: 720px) {
-  .models-header {
-    gap: 8px;
-  }
   .filters,
   .profile-layout {
     grid-template-columns: 1fr;

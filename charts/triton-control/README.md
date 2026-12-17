@@ -688,8 +688,6 @@ No workload YAML or per-model Helm configuration is required.
 - Set `communityServing.enterpriseTargets` to reserved catalog or target names
   before enabling a governed workflow. Persisted non-Community ownership also
   blocks admission and execution.
-- Use `communityServing.memoryFloors.<target>` (Mi or Gi) to set the minimum
-  memory request and limit for each new Triton replica.
 - Set `communityServing.gpuRuntimeClass` only if GPU pods need a specific runtime.
 - The worker reads the same PostgreSQL database and S3 encryption key as the hub.
   For external PostgreSQL provide `DATABASE_URL` in the app Secret or `app.env`.

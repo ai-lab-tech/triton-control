@@ -122,10 +122,6 @@ spec:
             {{- if and (not $development) .Values.communityServing.enabled }}
             - name: TRITON_SERVING_NAMESPACE
               value: {{ include "triton-control.servingNamespace" . | quote }}
-            {{- with .Values.communityServing.memoryFloors }}
-            - name: TRITON_SERVING_MEMORY_FLOORS
-              value: {{ . | toJson | quote }}
-            {{- end }}
             - name: TRITON_ENTERPRISE_TARGETS
               value: {{ join "," .Values.communityServing.enterpriseTargets | quote }}
             {{- end }}

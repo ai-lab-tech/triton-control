@@ -14,11 +14,6 @@
       "properties": {
         "enabled": {"type": "boolean"},
         "namespace": {"type": "string", "maxLength": 63, "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"},
-        "memoryFloors": {
-          "type": "object",
-          "propertyNames": {"maxLength": 63, "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"},
-          "additionalProperties": {"type": "string", "maxLength": 24, "pattern": "^[1-9][0-9]*(Mi|Gi)$"}
-        },
         "enterpriseTargets": {
           "type": "array", "uniqueItems": true,
           "items": {"type": "string", "maxLength": 63, "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"}

@@ -161,7 +161,6 @@ describe("Serving target details", () => {
         {
           name: "iris",
           phase: "Failed",
-          memory_floor: "4Gi",
           detail: "triton repeatedly failed. Check its startup logs.",
           catalog: "production",
           requested: "new",
@@ -189,7 +188,6 @@ describe("Serving target details", () => {
     expect(fixture.nativeElement.textContent).not.toContain("Manage release in Models");
     expect(fixture.nativeElement.querySelector(".detail-hero").textContent).toContain("Failed");
     expect(fixture.nativeElement.textContent).toContain("iris v2");
-    expect(fixture.nativeElement.textContent).toContain("4Gi");
     expect(fixture.nativeElement.textContent).not.toContain("S3 Connection");
     fixture.nativeElement.querySelector(".capacity-controls button").click();
     fixture.detectChanges();

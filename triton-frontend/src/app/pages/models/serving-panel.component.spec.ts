@@ -188,6 +188,7 @@ describe("Community serving", () => {
       expect(review).toContain("iris · versions 2");
       expect(review).toContain("2 replica");
       expect(review).toContain("1 GPU");
+      expect(review).toContain("1Gi–2Gi");
       expect(api.serveRelease).toHaveBeenCalledOnceWith({ name: "blue", digest: "v2", revision });
       expect(host.textContent).toContain("Deployment requested for blue");
     });
@@ -205,22 +206,6 @@ describe("Community serving", () => {
     expect(host.textContent).toContain("Published without model tests in Dev");
     expect(host.textContent).toContain("Confirm start serving");
     expect(api.serveRelease).not.toHaveBeenCalled();
-  });
-
-  it("shows a target RAM minimum separately and requires review if it changes", async () => {
-    const target = { ...idle, memory_floor: "4Gi", limits: "2 CPU · 2Gi RAM · 1 GPU" };
-    const { api, click, select, fixture, render, host } = await setup([target]);
-    expect(host.textContent).not.toContain("Minimum RAM per replica");
-    await click("Start serving");
-    await select();
-    const review = host.querySelector("app-serving-panel section")?.textContent;
-    expect(review).toContain("Minimum RAM per replica · 4Gi");
-    expect(review).toContain("Published resources per replica");
-    api.listServingTargets.and.returnValue(of([{ ...target, memory_floor: "6Gi" }]));
-    await fixture.componentInstance.refreshServing();
-    await render();
-    expect(host.textContent).toContain("Endpoint changed");
-    expect(host.textContent).not.toContain("Confirm start serving");
   });
 
   it("invalidates the confirmation when another user updates the target", async () => {

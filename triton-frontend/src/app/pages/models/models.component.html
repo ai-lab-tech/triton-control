@@ -1,16 +1,5 @@
 <header class="models-header">
   <h1 class="page-title">Models</h1>
-  @if (!importing && !imageDraft && (catalog.role === "admin" || catalog.role === "member")) {
-    <button
-      mat-flat-button
-      type="button"
-      class="import-model"
-      (click)="importing = true; notice = ''"
-    >
-      <span class="material-icons" aria-hidden="true">add</span>
-      Import model
-    </button>
-  }
 </header>
 @if (importing) {
   <mat-card class="panel"

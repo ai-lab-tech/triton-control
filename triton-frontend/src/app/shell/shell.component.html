@@ -40,7 +40,7 @@
       </div>
 
       <nav class="nav" aria-label="Main navigation">
-        @for (item of navItems(); track item.path; let index = $index) {
+        @for (item of navItems(); track item.label; let index = $index) {
           @if (item.section && item.section !== navItems()[index - 1]?.section) {
             <hr class="nav-divider" />
             <div class="nav-section">{{ item.section }}</div>
@@ -66,6 +66,8 @@
             <a
               mat-list-item
               [routerLink]="item.path"
+              [queryParams]="item.queryParams"
+              [routerLinkActiveOptions]="{ exact: item.path === '/models' }"
               routerLinkActive="active"
               ariaCurrentWhenActive="page"
               (click)="closeNavOnMobile()"

@@ -23,15 +23,6 @@ class InstallationHelmTests(unittest.TestCase):
             capture_output=True, text=True, check=False,
         )
 
-    def test_memory_floor_only_reaches_production_hub_and_worker(self):
-        args = ["--set-string", "communityServing.memoryFloors.opt-125m-v2=4Gi"]
-        prod = self.render("-f", str(CHART / "values-production.yaml"), *args)
-        self.assertEqual(prod.returncode, 0, prod.stderr)
-        self.assertEqual(prod.stdout.count("name: TRITON_SERVING_MEMORY_FLOORS"), 2)
-        dev = self.render(*args)
-        self.assertEqual(dev.returncode, 0, dev.stderr)
-        self.assertNotIn("TRITON_SERVING_MEMORY_FLOORS", dev.stdout)
-
     def test_production_omits_development_configuration(self):
         # Arrange
         args = ["-f", str(CHART / "values-production.yaml"), "--show-only", "templates/deployment.yaml"]

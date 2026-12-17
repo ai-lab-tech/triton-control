@@ -195,10 +195,14 @@ describe("ShellComponent", () => {
     expect(shell.navItems().map((item) => item.path)).toEqual(
       jasmine.arrayContaining(["/models", "/instances", "/git-profiles", "/s3-profiles"]),
     );
+    expect(shell.navItems().find((item) => item.label === "Import model")).toEqual(
+      jasmine.objectContaining({ path: "/models", icon: "add", queryParams: { import: true } }),
+    );
     expect(shell.navItems().map((item) => item.path)).not.toContain("/registry-profiles");
     expect(shell.navItems().map((item) => item.path)).not.toContain("/deployments/new");
     authState.setAuthenticatedUser({ name: "Viewer", role: "viewer", accessAllowed: true });
     expect(shell.navItems().some((item) => item.section === "Profiles")).toBeFalse();
+    expect(shell.navItems().some((item) => item.label === "Import model")).toBeFalse();
   });
 
   it("NavItems_KubernetesDisabled_ShowsDisabledKubernetesActions", () => {

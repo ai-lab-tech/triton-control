@@ -4,8 +4,8 @@ import { MatSelectModule } from "@angular/material/select";
 import { MatAutocompleteModule } from "@angular/material/autocomplete";
 import { CopyValueComponent } from "../../shared/copy-value.component";
 import { MatCardModule } from "@angular/material/card";
-import { ActivatedRoute } from "@angular/router";
-import { RouterLink } from "@angular/router";
+import { ActivatedRoute, Router, RouterLink } from "@angular/router";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { HttpErrorResponse } from "@angular/common/http";
 import { NgTemplateOutlet } from "@angular/common";
 import {
@@ -118,8 +118,9 @@ export class ModelsComponent implements OnInit {
   private readonly zone = inject(NgZone);
   private polling = false;
   readonly refreshError = signal("");
-  private readonly params = inject(ActivatedRoute).snapshot.queryParamMap;
-  groupFilter = this.params.get("target") ?? "";
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  groupFilter = this.route.snapshot.queryParamMap.get("target") ?? "";
   query = "";
   filter = "all";
   isLive(e: Entry) {
@@ -284,8 +285,16 @@ export class ModelsComponent implements OnInit {
     this.destroy.onDestroy(() => clearInterval(timer));
     void this.run(async () => {
       await this.load();
-      if (this.params.get("import") === "true" && ["admin", "member"].includes(this.catalog.role))
-        this.importing = true;
+      this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroy)).subscribe((params) => {
+        this.groupFilter = params.get("target") ?? "";
+        if (params.get("import") === "true" && ["admin", "member"].includes(this.catalog.role)) {
+          this.notice = "";
+          this.imageDraft = undefined;
+          this.importing = true;
+        } else if (this.importing) {
+          this.resetImport();
+        }
+      });
     });
   }
   private async load() {
@@ -339,6 +348,17 @@ export class ModelsComponent implements OnInit {
     if (this.target.trim()) void this.test();
   }
   cancelImport() {
+    this.resetImport();
+    if (this.route.snapshot.queryParamMap.has("import")) {
+      void this.router.navigate([], {
+        relativeTo: this.route,
+        queryParams: { import: null },
+        queryParamsHandling: "merge",
+        replaceUrl: true,
+      });
+    }
+  }
+  private resetImport() {
     this.importing = false;
     this.links = [];
     this.changeLink("");

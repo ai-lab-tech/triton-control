@@ -1,4 +1,4 @@
-import { provideRouter } from "@angular/router";
+import { Router, provideRouter } from "@angular/router";
 import { TestBed } from "@angular/core/testing";
 import { of, throwError } from "rxjs";
 import { HttpErrorResponse } from "@angular/common/http";
@@ -60,16 +60,25 @@ describe("Production model imports", () => {
     fixture.detectChanges();
     return { fixture, service, directory, page: fixture.componentInstance };
   }
-  for (const role of ["member", "admin"]) {
-    it("opens the import form from the Models heading for " + role, async () => {
-      const { fixture } = await setup(role);
-      const host: HTMLElement = fixture.nativeElement;
-      const button = host.querySelector<HTMLButtonElement>(".models-header button");
-      expect(button?.textContent).toContain("Import model");
-      button!.click();
+  for (const role of ["member", "admin", "viewer"]) {
+    it("handles sidebar import navigation on the open catalog for " + role, async () => {
+      const { fixture, page } = await setup(role);
+      const router = TestBed.inject(Router);
+      expect(fixture.nativeElement.querySelector(".models-header button")).toBeNull();
+      await router.navigateByUrl("/?import=true");
       fixture.detectChanges();
-      expect(host.querySelector(".models-header button")).toBeNull();
-      expect(host.querySelector("fieldset h2")?.textContent).toContain("Import model");
+      expect(page.importing).toBe(role !== "viewer");
+      if (role === "viewer") return;
+      expect(fixture.nativeElement.querySelector("fieldset h2").textContent).toContain(
+        "Import model",
+      );
+      page.cancelImport();
+      await fixture.whenStable();
+      expect(router.url).toBe("/");
+      await router.navigateByUrl("/?import=true");
+      expect(page.importing).toBeTrue();
+      await router.navigateByUrl("/");
+      expect(page.importing).toBeFalse();
     });
   }
   it("normalizes pasted Git links and waits for target selection", async () => {
@@ -263,7 +272,7 @@ describe("Production model imports", () => {
   it("blocks import when the registry check fails", async () => {
     // Arrange
     const { fixture, service, page } = await setup("member");
-    fixture.nativeElement.querySelector("button").click();
+    await TestBed.inject(Router).navigateByUrl("/?import=true");
     page.link = "s3://model-bucket/release-iris.r1.json";
     service.testImportApiModelsTestPost.and.returnValue(
       of({ entry, errors: { registry: "Pull denied" } }),

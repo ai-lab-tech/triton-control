@@ -543,32 +543,6 @@ class CommunityTests(unittest.TestCase):
         self.assertNotIn("OOMKilled", detail)
         self.assertNotIn("sensitive", detail)
 
-    def test_invalid_memory_floor_returns_a_safe_configuration_error(self):
-        for raw in ("private-invalid-json", '{"iris":"4GB"}', '{"iris":"4Ti"}', '{"iris":"0Gi"}', '[]'):
-            with self.subTest(raw=raw), patch.dict(os.environ, TRITON_SERVING_MEMORY_FLOORS=raw):
-                for path in ("/api/models", "/api/models/targets"):
-                    response = self.api.get(path)
-                    self.assertEqual(response.status_code, 409)
-                    self.assertIn("TRITON_SERVING_MEMORY_FLOORS", response.json()["detail"])
-                    self.assertNotIn(raw, response.text)
-
-    def test_memory_floor_is_target_specific_and_never_reduces_the_release(self):
-        target = store.lock(self.db, "iris")
-        resources = {"requests": {"memory": "1Gi", "cpu": "1"}, "limits": {"memory": "1Gi", "cpu": "1"}}
-        pod = {"spec": {"containers": [{"name": "triton", "resources": resources}]}}
-        with patch.dict(os.environ, TRITON_SERVING_MEMORY_FLOORS='{"other":"4Gi"}'):
-            render.apply_memory_floor(pod, target)
-            self.assertEqual(resources["requests"]["memory"], "1Gi")
-            self.assertEqual(resources["limits"]["memory"], "1Gi")
-        with patch.dict(os.environ, TRITON_SERVING_MEMORY_FLOORS='{"iris":"4Gi"}'):
-            render.apply_memory_floor(pod, target)
-            self.assertEqual(resources["requests"], {"memory": "4Gi", "cpu": "1"})
-            self.assertEqual(resources["limits"], {"memory": "4Gi", "cpu": "1"})
-            self.assertEqual(self.api.get("/api/models/targets").json()[0]["memory_floor"], "4Gi")
-            resources["limits"]["memory"] = "8192Mi"
-            render.apply_memory_floor(pod, target)
-            self.assertEqual(resources["limits"]["memory"], "8192Mi")
-
     def test_denied_worker_access_explains_the_missing_permission(self):
         # Arrange
         self.submit().raise_for_status()

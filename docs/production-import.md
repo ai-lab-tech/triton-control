@@ -1,7 +1,7 @@
 # Import a published model
 
 1. In Dev, choose **Copy release link**.
-2. In production, open **Models → Import model**. Select a catalog group and paste the Git or S3 link.
+2. In production, choose **+ Import model** in the left sidebar. Select a catalog group and paste the Git or S3 link.
 3. If prompted, check the repository or bucket, enter read-only credentials and choose **Save and check access**.
 4. Review the release and choose **Import release**. Serving starts separately.
 

@@ -76,13 +76,8 @@
             @if (t.release_id) {
               <div class="instance-meta">Release · {{ t.release_id }}</div>
             }
-            @if (t.memory_floor) {
-              <div class="instance-meta">Minimum RAM per replica · {{ t.memory_floor }}</div>
-            }
             @if (t.limits) {
-              <div class="instance-meta">
-                {{ t.memory_floor ? "Published limits" : "Per replica" }} · {{ t.limits }}
-              </div>
+              <div class="instance-meta">Per replica · {{ t.limits }}</div>
             }
             @if (t.endpoint) {
               <div class="instance-meta">{{ t.endpoint }}</div>
