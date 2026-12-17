@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 from botocore.exceptions import ClientError
@@ -151,7 +152,7 @@ class RepositoryTests(HandoffFixture, unittest.TestCase):
         app.dependency_overrides[get_claims] = lambda: self.submitter
         client = self.enterContext(TestClient(app))
         base = "/api/preparation"
-        receipts = []
+        receipts: list[dict[str, Any]] = []
         for version in (1, 2, 3):
             self.contents[f"repo/iris/{version}/model.onnx"] = f"weights-{version}".encode()
             request = self.request(source={"kind": "s3_repository", "profile_id": 1, "path": "repo"},
