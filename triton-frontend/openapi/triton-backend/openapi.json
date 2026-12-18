@@ -16839,6 +16839,46 @@
         ],
         "title": "ImportedObject"
       },
+      "InferenceSample": {
+        "properties": {
+          "timestamp": {
+            "type": "integer",
+            "title": "Timestamp"
+          },
+          "requests_per_second": {
+            "type": "number",
+            "title": "Requests Per Second"
+          },
+          "error_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Percent"
+          },
+          "p95_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P95 Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "timestamp",
+          "requests_per_second"
+        ],
+        "title": "InferenceSample"
+      },
       "InformationRequest": {
         "properties": {
           "expected_revision": {
@@ -23616,6 +23656,13 @@
                 "type": "null"
               }
             ]
+          },
+          "performance": {
+            "items": {
+              "$ref": "#/components/schemas/InferenceSample"
+            },
+            "type": "array",
+            "title": "Performance"
           },
           "metrics_cpu": {
             "type": "number",

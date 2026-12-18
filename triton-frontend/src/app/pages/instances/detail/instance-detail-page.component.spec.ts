@@ -128,6 +128,9 @@ describe("InstanceDetailPageComponent", () => {
       "getModelPerfStatus",
     ]);
 
+    instancesApiMock.getInstanceModelConfigApiInstancesInstanceIdModelsModelNameVersionsVersionConfigGet.and.returnValue(
+      of({ backend: "onnxruntime" }) as any,
+    );
     instancesApiMock.getInstanceModelsApiInstancesInstanceIdModelsGet.and.returnValue(
       of([] as any),
     );
@@ -237,6 +240,11 @@ describe("InstanceDetailPageComponent", () => {
     const fixture = TestBed.createComponent(InstanceDetailPageComponent);
     fixture.detectChanges();
     flushMicrotasks();
+    fixture.componentInstance.selectedDetailTabIndex.set(
+      fixture.componentInstance.tabs.infrastructure,
+    );
+    fixture.detectChanges();
+    tick(600);
     fixture.componentInstance.desiredReplicas = pending;
     fixture.detectChanges();
     return fixture;
@@ -355,7 +363,35 @@ describe("InstanceDetailPageComponent", () => {
     fixture.destroy();
   }));
 
-  it("shows resource metrics and readiness only after opening Metrics", fakeAsync(() => {
+  it("renders real samples including zero errors, and routes endpoint changes to Settings", fakeAsync(() => {
+    const timestamp = Math.floor(Date.now() / 1000);
+    mockStore.overrideSelector(selectDetailInstance, {
+      ...MOCK_INSTANCE,
+      usage: { desired_replicas: 2, cpu_millicores: 16, cpu_limit_millicores: 2000 },
+      podStatuses: ["pod-a: Running (Ready)", "pod-b: Running (Not Ready)"],
+      performance: [{ timestamp, requests_per_second: 12.4, p95_ms: 8, error_percent: 0 }],
+      repositoryModels: [{ name: "iris", version: "1", state: "READY", reason: "" }],
+    });
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    fixture.detectChanges();
+    flushMicrotasks();
+    fixture.detectChanges();
+    const overview = fixture.nativeElement.querySelector("app-instance-overview");
+    expect(overview.textContent).toContain("1 / 2 ready");
+    expect(overview.textContent).toContain("onnxruntime");
+    expect(overview.querySelectorAll("svg").length).toBe(3);
+    expect(overview.textContent).toContain("12.4");
+    expect(overview.textContent).toContain("8 ms");
+    expect(overview.textContent).toContain("0%");
+    overview.querySelector(".compact-card-btn").click();
+    fixture.detectChanges();
+    tick(600);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector(".networking-card")).toBeTruthy();
+    expect(fixture.nativeElement.textContent).toContain("S3 Connection");
+    fixture.destroy();
+  }));
+  it("summarizes resources and models on Overview and keeps full statistics in Metrics", fakeAsync(() => {
     // Arrange
     mockStore.overrideSelector(selectDetailInstance, {
       ...MOCK_INSTANCE,
@@ -368,7 +404,11 @@ describe("InstanceDetailPageComponent", () => {
     const fixture = TestBed.createComponent(InstanceDetailPageComponent);
     // Act
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).not.toContain("23 mCPU");
+    const overview = fixture.nativeElement.querySelector("app-instance-overview");
+    expect(overview.textContent).toContain("23 mCPU");
+    expect(overview.textContent).toContain("P95 unavailable");
+    expect(overview.querySelectorAll("tbody tr").length).toBe(2);
+    expect(fixture.nativeElement.querySelector(".detail-stats")).toBeNull();
     const tabs = Array.from(
       fixture.nativeElement.querySelectorAll('[role="tab"]'),
     ) as HTMLElement[];
@@ -380,7 +420,7 @@ describe("InstanceDetailPageComponent", () => {
     expect(summary).toContain("23 mCPU");
     expect(summary).toContain("1 / 1");
     expect(summary).not.toContain("All ready");
-    expect(fixture.nativeElement.textContent).toContain("Model versions (2)");
+    expect(fixture.nativeElement.textContent).toContain("Models (2)");
     fixture.destroy();
   }));
   it("loads the current route's access and discards the previous endpoint request", fakeAsync(() => {
@@ -457,6 +497,12 @@ describe("InstanceDetailPageComponent", () => {
     const fixture = TestBed.createComponent(InstanceDetailPageComponent);
     fixture.detectChanges();
     // Act
+    fixture.componentInstance.selectedDetailTabIndex.set(
+      fixture.componentInstance.tabs.infrastructure,
+    );
+    fixture.detectChanges();
+    tick(600);
+    fixture.detectChanges();
     fixture.nativeElement.querySelector('[aria-label="Copy deployment image"]').click();
     flushMicrotasks();
     fixture.detectChanges();
@@ -464,9 +510,7 @@ describe("InstanceDetailPageComponent", () => {
     expect(
       fixture.nativeElement.querySelector(".deployment-card [role=status]").textContent,
     ).toContain("Copied");
-    expect(fixture.nativeElement.querySelector(".endpoint-summary").textContent).not.toContain(
-      "Copied",
-    );
+    expect(fixture.componentInstance.overviewCopy()?.field).toBe("image");
     fixture.destroy();
   }));
 
@@ -586,7 +630,7 @@ describe("InstanceDetailPageComponent", () => {
     const fixture = TestBed.createComponent(InstanceDetailPageComponent);
     fixture.componentInstance.openPodLogs("pod-uid-123");
     expect(fixture.componentInstance.selectedPodUid()).toBe("pod-uid-123");
-    expect(fixture.componentInstance.selectedDetailTabIndex()).toBe(5);
+    expect(fixture.componentInstance.selectedDetailTabIndex()).toBe(4);
     expect(
       deploymentsApiMock.getDeploymentLogsApiDeploymentsInstanceIdLogsGet,
     ).not.toHaveBeenCalled();
@@ -613,7 +657,7 @@ describe("InstanceDetailPageComponent", () => {
     tick();
 
     // Assert
-    expect(component.selectedDetailTabIndex()).toBe(5);
+    expect(component.selectedDetailTabIndex()).toBe(4);
     expect(window.history.state.openLogsOnce).toBeUndefined();
     expect(
       deploymentsApiMock.getDeploymentLogsApiDeploymentsInstanceIdLogsGet,

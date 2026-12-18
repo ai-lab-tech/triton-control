@@ -1,0 +1,122 @@
+<ng-content />
+<section>
+  <h2>Models</h2>
+  <div class="table-scroll">
+    <table>
+      <thead>
+        <tr>
+          <th>Model</th>
+          <th>Version</th>
+          <th>Backend</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (model of models(); track model.name + "|" + model.version) {
+          <tr>
+            <th scope="row">{{ model.name }}</th>
+            <td>{{ model.version ? "v" + model.version : "—" }}</td>
+            <td>{{ backends.value()?.[model.name + "|" + model.version] || "—" }}</td>
+            <td [title]="model.reason">
+              <span class="dot" [class.ready]="model.state.toUpperCase() === 'READY'"></span
+              >{{ model.state === "READY" ? "Ready" : model.state || "Unknown" }}
+            </td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="4">No models detected.</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+  @if (instance().repositoryModels.length > models().length) {
+    <small>Showing the first {{ models().length }} versions. Open Models for the full list.</small>
+  }
+</section>
+<section>
+  <h2>Resources</h2>
+  <div class="columns">
+    @for (item of resources(); track item.label) {
+      <div class="column">
+        <h3>{{ item.label }}</h3>
+        <strong>{{ item.value }}</strong>
+        <div class="track" aria-hidden="true">
+          <div [style.width.%]="item.percent ?? 0" [class.nonzero]="item.percent"></div>
+        </div>
+      </div>
+    }
+  </div>
+</section>
+<section>
+  <div class="heading">
+    <h2>Performance</h2>
+    <small>Last hour · Local time</small>
+  </div>
+  <div class="columns">
+    @for (item of charts(); track item.key) {
+      <div class="column">
+        <h3>{{ item.label }}</h3>
+        <strong class="number">{{
+          item.value === null ? "—" : (item.value | number: "1.0-3") + item.unit
+        }}</strong>
+        @if (item.segments.length) {
+          <div class="plot">
+            <div class="scale">
+              @for (fraction of [1, 0.75, 0.5, 0.25, 0]; track fraction) {
+                <span>{{ item.scale * fraction | number: "1.0-4" }}{{ item.unit }}</span>
+              }
+            </div>
+            <svg
+              viewBox="0 0 300 100"
+              preserveAspectRatio="none"
+              role="img"
+              [attr.aria-label]="item.label + ' over the last hour'"
+            >
+              <defs>
+                <linearGradient [attr.id]="item.key" x1="0" x2="0" y1="0" y2="1">
+                  <stop stop-color="#0ab99a" stop-opacity=".32" />
+                  <stop offset="100%" stop-color="#0ab99a" stop-opacity=".04" />
+                </linearGradient>
+              </defs>
+              @for (part of item.segments; track $index) {
+                <polygon
+                  [attr.points]="part.first + ',100 ' + part.line + ' ' + part.last.x + ',100'"
+                  [attr.fill]="'url(#' + item.key + ')'"
+                />
+                <polyline
+                  [attr.points]="part.line"
+                  fill="none"
+                  stroke="#009780"
+                  stroke-width="2.3"
+                  vector-effect="non-scaling-stroke"
+                  stroke-linejoin="round"
+                />
+                <circle [attr.cx]="part.last.x" [attr.cy]="part.last.y" r="2" fill="#009780" />
+              }
+            </svg>
+            <div class="times">
+              @for (t of item.ticks; track t) {
+                <span>{{ t | date: "HH:mm" }}</span>
+              }
+            </div>
+          </div>
+        } @else {
+          <div class="empty">
+            @if ((instance().usage?.running_triton_containers ?? 0) > 1) {
+              Per-replica samples required.
+            } @else if (item.key === "p95_ms") {
+              P95 unavailable. Requires a single model series with a 0.95 latency quantile.
+            } @else if (item.key === "error_percent" && charts()[0].value === 0) {
+              No requests in this interval.
+            } @else if (!instance().metricsUrl) {
+              No metrics endpoint configured.
+            } @else {
+              Waiting for request samples…
+            }
+          </div>
+        }
+      </div>
+    }
+  </div>
+</section>

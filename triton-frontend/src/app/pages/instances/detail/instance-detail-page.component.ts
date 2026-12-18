@@ -1,3 +1,4 @@
+import { InstanceOverviewComponent } from "./instance-overview.component";
 import { TargetAdminComponent } from "../../models/target-admin.component";
 import { CopyValueComponent } from "../../../shared/copy-value.component";
 import { ServingDetail } from "../serving-detail";
@@ -68,6 +69,7 @@ import { isSelfDeployedStarting } from "../../../state/instances.utils";
   standalone: true,
   providers: [ServingTargets, ServingDetail],
   imports: [
+    InstanceOverviewComponent,
     TargetAdminComponent,
     CopyValueComponent,
     ExperimentPreparationComponent,
@@ -146,9 +148,9 @@ export class InstanceDetailPageComponent implements OnInit {
   readonly tabs = {
     overview: 0,
     models: 1,
-    endpoints: 2,
-    metrics: this.production ? 2 : 4,
-    logs: this.production ? 3 : 5,
+    infrastructure: 2,
+    metrics: this.production ? 2 : 3,
+    logs: this.production ? 3 : 4,
   } as const;
   readonly selectedDetailTabIndex = signal<number>(this.tabs.overview);
   readonly selectedPodUid = signal("");
@@ -189,6 +191,7 @@ export class InstanceDetailPageComponent implements OnInit {
   readonly instance = this.production
     ? signal<Instance | null>(null)
     : toSignal(this.store.select(selectDetailInstance), { initialValue: null });
+  readonly settingsIndex = computed(() => (this.instance()?.isSelfDeployed ? 5 : 4));
   readonly endpointResource = rxResource({
     params: () => {
       const instance = this.instance();

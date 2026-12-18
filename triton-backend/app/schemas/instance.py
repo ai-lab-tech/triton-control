@@ -106,6 +106,13 @@ class TritonRepositoryModelDTO(SQLModel):
     reason: Optional[str] = None
 
 
+class InferenceSample(SQLModel):
+    timestamp: int
+    requests_per_second: float
+    error_percent: float | None = None
+    p95_ms: float | None = None
+
+
 class TritonInstanceDTO(SQLModel):
     """DTO for outgoing Triton instance data (API responses)."""
 
@@ -123,6 +130,7 @@ class TritonInstanceDTO(SQLModel):
     triton_ca_certificate: str = ""
     metrics_url: Optional[str] = None
     resource_usage: InstanceResourceUsage | None = None
+    performance: list[InferenceSample] = Field(default_factory=list)
     metrics_cpu: float = 0
     metrics_ram: float = 0
     metrics_gpu: float = 0

@@ -1,3 +1,10 @@
+import type { InstanceResourceUsage } from "../../api/generated";
+export interface PerformancePoint {
+  timestamp: number;
+  requests_per_second: number;
+  error_percent?: number | null;
+  p95_ms?: number | null;
+}
 export type InstanceAssignedUser = {
   name: string;
   role: string;
@@ -41,6 +48,8 @@ export type Instance = {
   podStatuses: string[];
   serverMetadata: Record<string, unknown> | null;
   qps: number;
+  usage?: InstanceResourceUsage;
+  performance?: PerformancePoint[];
   resourceMetrics?: { label: string; value: string; description: string; coverage?: string }[];
   assignedUsers: InstanceAssignedUser[];
   s3: {

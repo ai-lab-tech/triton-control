@@ -1497,3 +1497,58 @@
     gap: 4px;
   }
 }
+.detail-hero.compact-hero {
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  .page-title {
+    font-size: clamp(1.7rem, 3vw, 2.1rem);
+    font-weight: 700;
+  }
+  .hero-status-dot {
+    display: none;
+  }
+  .hero-status-chip {
+    font-size: 0.875rem;
+    padding: 0.24rem 0.7rem;
+  }
+  .hero-meta {
+    color: #52637a;
+    font-size: 0.95rem;
+  }
+}
+app-instance-overview .endpoint-summary {
+  background: white;
+  border: 1px solid #d5e0ed;
+  border-radius: 11px;
+  padding: 16px 20px;
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  h2 {
+    margin: 0;
+    font-size: 1.26rem;
+    font-weight: 700;
+    color: #0f172a;
+    letter-spacing: -0.02em;
+  }
+  .card-head-row {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+  .compact-card-btn {
+    margin-left: auto;
+  }
+  .endpoint-url-box {
+    padding: 0.1rem 0.5rem 0.1rem 1rem;
+    border-radius: 6px;
+  }
+  .network-url {
+    font-size: 0.875rem;
+    text-align: left;
+  }
+}
