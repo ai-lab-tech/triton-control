@@ -108,6 +108,14 @@ describe("Serving target details", () => {
     await Promise.resolve();
     fixture.detectChanges();
     const page = fixture.nativeElement;
+    expect(fixture.nativeElement.querySelector(".detail-stats")).toBeNull();
+    fixture.componentInstance.selectedDetailTabIndex.set(fixture.componentInstance.tabs.metrics);
+    fixture.detectChanges();
+    await Promise.resolve();
+    fixture.detectChanges();
+    http.expectOne(base + "0/pods").flush({ managed: true, pods: [] });
+    await Promise.resolve();
+    fixture.detectChanges();
     expect(page.textContent).toContain("2 / 2");
     expect(page.textContent).toContain("Kubernetes Service");
     expect(page.textContent).not.toMatch(
@@ -196,9 +204,19 @@ describe("Serving target details", () => {
     await Promise.resolve();
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).not.toContain("triton repeatedly failed.");
+    expect(fixture.nativeElement.textContent).toContain("iris v1");
+    expect(fixture.nativeElement.textContent).not.toContain("123 m");
+    expect(fixture.nativeElement.querySelector(".detail-stats")).toBeNull();
+    fixture.componentInstance.selectedDetailTabIndex.set(fixture.componentInstance.tabs.metrics);
+    fixture.detectChanges();
+    await Promise.resolve();
+    fixture.detectChanges();
+    http.expectOne(base + "1/pods").flush(live);
+    await Promise.resolve();
+    fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain("123 m");
     expect(fixture.nativeElement.textContent).toContain("1 MiB");
-    expect(fixture.nativeElement.textContent).toContain("iris v1");
+
     fixture.componentInstance.openPodLogs("");
     fixture.detectChanges();
     http.expectOne(base + "1/pods").flush(live);

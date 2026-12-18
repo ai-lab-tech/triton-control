@@ -143,7 +143,13 @@ export class InstanceDetailPageComponent implements OnInit {
   readonly modelActionLoading = signal<Record<string, boolean>>({});
   readonly modelActionMessage = signal<Record<string, string>>({});
   readonly modelActionError = signal<Record<string, string>>({});
-  readonly tabs = { overview: 0, models: 1, endpoints: 2, logs: this.production ? 2 : 4 } as const;
+  readonly tabs = {
+    overview: 0,
+    models: 1,
+    endpoints: 2,
+    metrics: this.production ? 2 : 4,
+    logs: this.production ? 3 : 5,
+  } as const;
   readonly selectedDetailTabIndex = signal<number>(this.tabs.overview);
   readonly selectedPodUid = signal("");
   readonly selectedLogContainer = signal("");

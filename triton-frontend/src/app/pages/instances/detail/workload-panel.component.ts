@@ -56,7 +56,7 @@ export class WorkloadPanelComponent implements OnChanges {
       ? `${this.base}/api/instances/${id}`
       : `${this.base}/api/models/targets/${id}/${this.servingRevision}`;
   }
-  @Input() view: "pods" | "logs" = "pods";
+  @Input() view: "pods" | "metrics" | "logs" = "pods";
   @Input() active = true;
   readonly embedded = input(false);
   @Input() initialPodUid = "";

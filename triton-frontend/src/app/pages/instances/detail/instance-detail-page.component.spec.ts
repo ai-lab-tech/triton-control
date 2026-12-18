@@ -212,7 +212,8 @@ describe("InstanceDetailPageComponent", () => {
     // Assert
     const page = fixture.nativeElement as HTMLElement;
     expect(page.querySelector(".page-title")?.textContent).toContain("node-7");
-    expect(page.querySelector(".detail-stats")?.textContent).toContain("1 / 2");
+    expect(page.querySelector(".detail-stats")).toBeNull();
+    expect(page.querySelector('[role="tablist"]')?.textContent).toContain("Metrics");
     const inference = page.querySelector<HTMLAnchorElement>(".hero-actions a.hero-secondary-btn");
     expect(inference?.textContent).toContain("Test inference · iris (v2)");
     expect(inference?.getAttribute("href")).toBe("/instances/7/models/iris/versions/2/infer");
@@ -319,10 +320,14 @@ describe("InstanceDetailPageComponent", () => {
       flushMicrotasks();
       fixture.detectChanges();
       // Assert
-      expect(fixture.nativeElement.querySelector(".detail-stats").textContent).toContain(summary);
       expect(fixture.nativeElement.querySelector(".endpoint-summary").textContent).toContain(
         endpoint,
       );
+      fixture.componentInstance.selectedDetailTabIndex.set(fixture.componentInstance.tabs.metrics);
+      fixture.detectChanges();
+      tick(600);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector(".detail-stats").textContent).toContain(summary);
       fixture.destroy();
     }));
   }
@@ -350,10 +355,11 @@ describe("InstanceDetailPageComponent", () => {
     fixture.destroy();
   }));
 
-  it("keeps a failed version visible in the readiness summary", () => {
+  it("shows resource metrics and readiness only after opening Metrics", fakeAsync(() => {
     // Arrange
     mockStore.overrideSelector(selectDetailInstance, {
       ...MOCK_INSTANCE,
+      resourceMetrics: [{ label: "CPU", value: "23 mCPU", description: "CPU usage" }],
       repositoryModels: [
         { name: "iris", version: "1", state: "READY", reason: "" },
         { name: "iris", version: "2", state: "UNAVAILABLE", reason: "" },
@@ -362,12 +368,21 @@ describe("InstanceDetailPageComponent", () => {
     const fixture = TestBed.createComponent(InstanceDetailPageComponent);
     // Act
     fixture.detectChanges();
-    // Assert
+    expect(fixture.nativeElement.textContent).not.toContain("23 mCPU");
+    const tabs = Array.from(
+      fixture.nativeElement.querySelectorAll('[role="tab"]'),
+    ) as HTMLElement[];
+    tabs.find((tab) => tab.textContent.trim() === "Metrics")!.click();
+    fixture.detectChanges();
+    tick(600);
+    fixture.detectChanges();
     const summary = fixture.nativeElement.querySelector(".detail-stats").textContent;
+    expect(summary).toContain("23 mCPU");
     expect(summary).toContain("1 / 1");
     expect(summary).not.toContain("All ready");
     expect(fixture.nativeElement.textContent).toContain("Model versions (2)");
-  });
+    fixture.destroy();
+  }));
   it("loads the current route's access and discards the previous endpoint request", fakeAsync(() => {
     // Arrange
     const selector = mockStore.overrideSelector(selectDetailInstance, {
@@ -571,7 +586,7 @@ describe("InstanceDetailPageComponent", () => {
     const fixture = TestBed.createComponent(InstanceDetailPageComponent);
     fixture.componentInstance.openPodLogs("pod-uid-123");
     expect(fixture.componentInstance.selectedPodUid()).toBe("pod-uid-123");
-    expect(fixture.componentInstance.selectedDetailTabIndex()).toBe(4);
+    expect(fixture.componentInstance.selectedDetailTabIndex()).toBe(5);
     expect(
       deploymentsApiMock.getDeploymentLogsApiDeploymentsInstanceIdLogsGet,
     ).not.toHaveBeenCalled();
@@ -598,7 +613,7 @@ describe("InstanceDetailPageComponent", () => {
     tick();
 
     // Assert
-    expect(component.selectedDetailTabIndex()).toBe(4);
+    expect(component.selectedDetailTabIndex()).toBe(5);
     expect(window.history.state.openLogsOnce).toBeUndefined();
     expect(
       deploymentsApiMock.getDeploymentLogsApiDeploymentsInstanceIdLogsGet,

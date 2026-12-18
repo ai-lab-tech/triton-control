@@ -165,128 +165,9 @@
         </div>
       </div>
     }
-    <div class="detail-stats" aria-label="Serving summary metrics">
-      @if (target && production) {
-        <div class="stat-block">
-          <span class="label">Serving replicas</span
-          ><span class="value">{{ target.ready }} / {{ target.replicas }}</span
-          ><span class="stat-sub">{{
-            target.governed
-              ? "Enrolled deployment"
-              : target.applied
-                ? "Active revision " + target.applied
-                : "No active revision"
-          }}</span>
-        </div>
-        <div class="stat-block">
-          @if (target.governed) {
-            <span class="label">Release</span>
-            <span class="value">{{ target.release_id || "Governed deployment" }}</span>
-            <span class="stat-sub">{{ target.phase }}</span>
-          } @else {
-            <span class="label">Latest revision</span
-            ><span class="value">{{ target.revision || "—" }}</span
-            ><span class="stat-sub">{{
-              target.revision && target.revision !== target.applied
-                ? target.preparing + " / " + target.replicas + " new replicas ready"
-                : target.phase
-            }}</span>
-          }
-        </div>
-        <div class="stat-block">
-          <span class="label">Release models</span
-          ><span class="value">{{ production.models().length || "—" }}</span
-          ><span class="stat-sub">{{ production.models()[0] || production.message() }}</span>
-        </div>
-        <div class="stat-block">
-          <span class="label">Endpoint</span
-          ><span class="value">{{
-            target.endpoint ? "Configured" : target.governed ? "Kubernetes Service" : "Unavailable"
-          }}</span
-          ><span class="stat-sub">{{
-            target.endpoint
-              ? "Cluster service"
-              : target.governed
-                ? "Managed by Kubernetes"
-                : "No serving address"
-          }}</span>
-        </div>
-      } @else if (instance(); as instance) {
-        <div class="stat-block">
-          <span class="label">Ready models</span>
-          <div class="stat-value-row">
-            <span class="value">{{ modelCounts().ready }} / {{ modelCounts().total }}</span>
-            @if (modelCounts().allReady) {
-              <span class="stat-pill stat-pill-ok">All ready</span>
-            }
-          </div>
-          <span class="stat-sub">
-            {{
-              modelCounts().total === 0
-                ? "No repository models detected"
-                : modelCounts().ready === 1
-                  ? "1 model loaded for serving"
-                  : modelCounts().ready + " models loaded for serving"
-            }}
-          </span>
-        </div>
-        <div class="stat-block">
-          <span class="label">Capacity &amp; control</span>
-          @if (managedModelState() && deploymentModelState(); as state) {
-            <div class="stat-value-row">
-              <span class="value">
-                {{ state.replicas }} {{ state.replicas === 1 ? "replica" : "replicas" }}
-              </span>
-              <span class="stat-pill" [class.stat-pill-ok]="state.rollout_complete">
-                {{ state.mode === "declared" ? "Declared" : "Interactive" }}
-              </span>
-            </div>
-            <span class="stat-sub">
-              {{ state.rollout_complete ? "Rollout stable" : "Rollout converging…" }}
-            </span>
-          } @else {
-            <div class="stat-value-row">
-              <span class="value">{{ instance.healthReady ? "Ready" : "Not ready" }}</span>
-            </div>
-            <span class="stat-sub">
-              {{ instance.isSelfDeployed ? "Kubernetes workload" : "External Triton endpoint" }}
-            </span>
-          }
-        </div>
-        <div class="stat-block">
-          <span class="label">Network &amp; auth</span>
-          @if (endpointAccess(); as endpoint) {
-            <div class="stat-value-row">
-              <span class="value">
-                {{ endpoint.access_mode === "ingress" ? "External" : "Cluster only" }}
-              </span>
-              @if (endpoint.basic_auth_enabled) {
-                <span class="stat-pill">Basic auth</span>
-              }
-            </div>
-            <span class="stat-sub">{{ endpoint.url }}</span>
-          } @else if (instance.isSelfDeployed) {
-            <span class="value">{{ endpointAccess() === null ? "Unavailable" : "Loading…" }}</span>
-          } @else {
-            <div class="stat-value-row">
-              <span class="value">Direct URL</span>
-            </div>
-            <span class="stat-sub">{{ instance.url }}</span>
-          }
-        </div>
-        @for (metric of instance.resourceMetrics; track metric.label) {
-          <div class="stat-block" [title]="metric.description">
-            <span class="label">{{ metric.label }}</span>
-            <span class="value">{{ metric.value }}</span>
-            @if (metric.coverage) {
-              <small class="metric-coverage">{{ metric.coverage }}</small>
-            }
-          </div>
-        }
-      }
-    </div>
     <mat-tab-group
       class="detail-tabs"
+      [mat-stretch-tabs]="false"
       [selectedIndex]="selectedDetailTabIndex()"
       (selectedTabChange)="onDetailTabChanged($event)"
     >
@@ -1117,6 +998,153 @@
           </div>
         </mat-tab>
       }
+      <mat-tab label="Metrics">
+        <ng-template matTabContent>
+          @if (selectedDetailTabIndex() === tabs.metrics) {
+            <div class="detail-stats" aria-label="Serving summary metrics">
+              @if (target && production) {
+                <div class="stat-block">
+                  <span class="label">Serving replicas</span
+                  ><span class="value">{{ target.ready }} / {{ target.replicas }}</span
+                  ><span class="stat-sub">{{
+                    target.governed
+                      ? "Enrolled deployment"
+                      : target.applied
+                        ? "Active revision " + target.applied
+                        : "No active revision"
+                  }}</span>
+                </div>
+                <div class="stat-block">
+                  @if (target.governed) {
+                    <span class="label">Release</span>
+                    <span class="value">{{ target.release_id || "Governed deployment" }}</span>
+                    <span class="stat-sub">{{ target.phase }}</span>
+                  } @else {
+                    <span class="label">Latest revision</span
+                    ><span class="value">{{ target.revision || "—" }}</span
+                    ><span class="stat-sub">{{
+                      target.revision && target.revision !== target.applied
+                        ? target.preparing + " / " + target.replicas + " new replicas ready"
+                        : target.phase
+                    }}</span>
+                  }
+                </div>
+                <div class="stat-block">
+                  <span class="label">Release models</span
+                  ><span class="value">{{ production.models().length || "—" }}</span
+                  ><span class="stat-sub">{{
+                    production.models()[0] || production.message()
+                  }}</span>
+                </div>
+                <div class="stat-block">
+                  <span class="label">Endpoint</span
+                  ><span class="value">{{
+                    target.endpoint
+                      ? "Configured"
+                      : target.governed
+                        ? "Kubernetes Service"
+                        : "Unavailable"
+                  }}</span
+                  ><span class="stat-sub">{{
+                    target.endpoint
+                      ? "Cluster service"
+                      : target.governed
+                        ? "Managed by Kubernetes"
+                        : "No serving address"
+                  }}</span>
+                </div>
+              } @else if (instance(); as instance) {
+                <div class="stat-block">
+                  <span class="label">Ready models</span>
+                  <div class="stat-value-row">
+                    <span class="value">{{ modelCounts().ready }} / {{ modelCounts().total }}</span>
+                    @if (modelCounts().allReady) {
+                      <span class="stat-pill stat-pill-ok">All ready</span>
+                    }
+                  </div>
+                  <span class="stat-sub">
+                    {{
+                      modelCounts().total === 0
+                        ? "No repository models detected"
+                        : modelCounts().ready === 1
+                          ? "1 model loaded for serving"
+                          : modelCounts().ready + " models loaded for serving"
+                    }}
+                  </span>
+                </div>
+                <div class="stat-block">
+                  <span class="label">Capacity &amp; control</span>
+                  @if (managedModelState() && deploymentModelState(); as state) {
+                    <div class="stat-value-row">
+                      <span class="value">
+                        {{ state.replicas }} {{ state.replicas === 1 ? "replica" : "replicas" }}
+                      </span>
+                      <span class="stat-pill" [class.stat-pill-ok]="state.rollout_complete">
+                        {{ state.mode === "declared" ? "Declared" : "Interactive" }}
+                      </span>
+                    </div>
+                    <span class="stat-sub">
+                      {{ state.rollout_complete ? "Rollout stable" : "Rollout converging…" }}
+                    </span>
+                  } @else {
+                    <div class="stat-value-row">
+                      <span class="value">{{ instance.healthReady ? "Ready" : "Not ready" }}</span>
+                    </div>
+                    <span class="stat-sub">
+                      {{
+                        instance.isSelfDeployed ? "Kubernetes workload" : "External Triton endpoint"
+                      }}
+                    </span>
+                  }
+                </div>
+                <div class="stat-block">
+                  <span class="label">Network &amp; auth</span>
+                  @if (endpointAccess(); as endpoint) {
+                    <div class="stat-value-row">
+                      <span class="value">
+                        {{ endpoint.access_mode === "ingress" ? "External" : "Cluster only" }}
+                      </span>
+                      @if (endpoint.basic_auth_enabled) {
+                        <span class="stat-pill">Basic auth</span>
+                      }
+                    </div>
+                    <span class="stat-sub">{{ endpoint.url }}</span>
+                  } @else if (instance.isSelfDeployed) {
+                    <span class="value">{{
+                      endpointAccess() === null ? "Unavailable" : "Loading…"
+                    }}</span>
+                  } @else {
+                    <div class="stat-value-row">
+                      <span class="value">Direct URL</span>
+                    </div>
+                    <span class="stat-sub">{{ instance.url }}</span>
+                  }
+                </div>
+                @for (metric of instance.resourceMetrics; track metric.label) {
+                  <div class="stat-block" [title]="metric.description">
+                    <span class="label">{{ metric.label }}</span>
+                    <span class="value">{{ metric.value }}</span>
+                    @if (metric.coverage) {
+                      <small class="metric-coverage">{{ metric.coverage }}</small>
+                    }
+                  </div>
+                }
+              }
+            </div>
+
+            @if (target && production?.monitor()) {
+              <app-workload-panel
+                [instanceId]="target.name"
+                [servingRevision]="production?.revision()"
+                view="metrics"
+              />
+            }
+            @if (instance()?.metricsError; as error) {
+              <p class="panel-hint health-error" role="status">{{ error }}</p>
+            }
+          }
+        </ng-template>
+      </mat-tab>
       @if (production?.monitor() || instance()?.isSelfDeployed) {
         <mat-tab label="Logs">
           <div class="tab-panel logs-panel">
