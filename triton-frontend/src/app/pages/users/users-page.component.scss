@@ -297,3 +297,8 @@ td:nth-child(2) {
   color: #c47b0b;
   vertical-align: middle;
 }
+
+.delete-error button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
