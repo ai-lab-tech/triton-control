@@ -1,3 +1,4 @@
+import { InstallationService } from "../../shared/installation/installation.service";
 import { Injectable, inject } from "@angular/core";
 import { forkJoin, from, of } from "rxjs";
 import { catchError, map, switchMap } from "rxjs/operators";
@@ -36,6 +37,7 @@ import {
 
 @Injectable()
 export class UsersEffects {
+  private readonly installation = inject(InstallationService);
   private readonly actions$ = inject(Actions);
   private readonly usersApi = inject(UsersService);
   private readonly instancesApi = inject(InstancesService);
@@ -47,11 +49,14 @@ export class UsersEffects {
         forkJoin({
           users: from(this.usersApi.listUsersApiAuthUsersGet()),
           authOptions: from(this.usersApi.authOptionsEndpointApiAuthOptionsGet()),
-          instances: from(
-            this.instancesApi
-              .listInstancesApiInstancesGet()
-              .pipe(catchError(() => of([] as TritonInstanceDTO[]))),
-          ),
+          instances:
+            this.installation.snapshot()?.mode === "production"
+              ? of([] as TritonInstanceDTO[])
+              : from(
+                  this.instancesApi
+                    .listInstancesApiInstancesGet()
+                    .pipe(catchError(() => of([] as TritonInstanceDTO[]))),
+                ),
         }).pipe(
           map(({ users, authOptions, instances }) => {
             const userRows = (users as UserDTO[]).map(toUserRow);

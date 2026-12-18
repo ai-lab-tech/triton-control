@@ -1,6 +1,7 @@
 """Public requests contain catalog references only."""
 
-from typing import Annotated
+from datetime import datetime
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -21,13 +22,31 @@ class CreateTarget(Strict):
     replicas: int = Field(default=1, ge=1, le=32, strict=True)
 
 
+class ManageTarget(Strict):
+    name: Name
+    revision: int = Field(ge=0, strict=True)
+    token: str
+    action: Literal["access", "rebind", "scale", "stop", "delete"]
+    replicas: int | None = Field(default=None, ge=1, le=32, strict=True)
+    users: list[Annotated[int, Field(gt=0, strict=True)]] | None = Field(default=None, max_length=1000)
+
+
 class ServeRelease(Strict):
+    accept_breaking_change: bool = Field(default=False, strict=True)
     name: Name
     digest: Digest
     revision: int = Field(ge=0, strict=True)
 
 
 class TargetStatus(Strict):
+    governed: bool = False
+    created_at: datetime | None = None
+    token: str | None = None
+    users: list[int] | None = None
+    rotations: list[str] | None = None
+    models: list[str] = Field(default_factory=list)
+    release_id: str | None = None
+    limits: str | None = None
     name: str
     namespace: str
     catalog: str

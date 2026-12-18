@@ -60,9 +60,10 @@ class InstallationHelmTests(unittest.TestCase):
         self.assertEqual(worker_role["metadata"]["namespace"], namespace)
         self.assertCountEqual(worker_role["rules"], [
             {"apiGroups": ["apps"], "resources": ["deployments"], "verbs": ["create", "get", "delete"]},
+            {"apiGroups": ["apps"], "resources": ["deployments/scale"], "verbs": ["patch"]},
             {"apiGroups": [""], "resources": ["pods"], "verbs": ["list"]},
             {"apiGroups": [""], "resources": ["secrets"], "verbs": ["create", "get"]},
-            {"apiGroups": [""], "resources": ["services"], "verbs": ["get", "create", "patch"]},
+            {"apiGroups": [""], "resources": ["services"], "verbs": ["get", "create", "patch", "delete"]},
         ])
         binding, = [doc for doc in docs if doc["kind"] in {"RoleBinding", "ClusterRoleBinding"}
                     and doc["roleRef"]["name"] == WORKER]
@@ -71,6 +72,10 @@ class InstallationHelmTests(unittest.TestCase):
         self.assertEqual(binding["metadata"]["namespace"], namespace)
         self.assertEqual(binding["subjects"], [{"kind": "ServiceAccount", "name": WORKER, "namespace": "hub"}])
 
+        reader, = [role for role in roles if role["metadata"]["name"] == WORKER + "-read"]
+        self.assertEqual(reader["metadata"]["namespace"], namespace)
+        resources = {resource for rule in reader["rules"] for resource in rule["resources"]}
+        self.assertEqual(resources, {"pods", "pods/log", "replicasets", "deployments"})
         roles.remove(worker_role)
         self.assertIn(HUB, [role["metadata"]["name"] for role in roles])
         for role in roles:

@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.schemas.instance import InstanceResourceUsage
+
 
 class PodCondition(BaseModel):
     type: str
@@ -69,6 +71,13 @@ class InstancePods(BaseModel):
     deployment: DeploymentState | None = None
     pods: list[PodState] = Field(default_factory=list)
     message: str | None = None
+
+
+class ServingPods(InstancePods):
+    resource_usage: InstanceResourceUsage | None = None
+    cpu_millicores: float | None = None
+    memory_bytes: float | None = None
+    workload_error: str | None = None
 
 
 class PodLogStream(BaseModel):

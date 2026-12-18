@@ -1,3 +1,7 @@
+import { TargetAdminComponent } from "../../models/target-admin.component";
+import { CopyValueComponent } from "../../../shared/copy-value.component";
+import { ServingDetail } from "../serving-detail";
+import { ServingTargets } from "../serving-targets";
 import { ExperimentPreparationComponent } from "../../preparation/experiment-preparation.component";
 import { InstallationService } from "../../../shared/installation/installation.service";
 import { DeploymentOperationComponent } from "../../../shared/deployment-operation.component";
@@ -62,7 +66,10 @@ import { isSelfDeployedStarting } from "../../../state/instances.utils";
 @Component({
   selector: "app-instance-detail-page",
   standalone: true,
+  providers: [ServingTargets, ServingDetail],
   imports: [
+    TargetAdminComponent,
+    CopyValueComponent,
     ExperimentPreparationComponent,
     DeploymentOperationComponent,
     S3ProfileLabelComponent,
@@ -114,6 +121,7 @@ export class InstanceDetailPageComponent implements OnInit {
   private readonly store = inject(Store);
   private readonly auth = inject(AuthStore);
   private readonly route = inject(ActivatedRoute);
+  readonly production = this.route.snapshot.data?.["productionOnly"] ? inject(ServingDetail) : null;
   private readonly router = inject(Router);
   private readonly actions$ = inject(Actions);
   private readonly pollingIntervalMs = environment.instancePollingIntervalMs ?? 10000;
@@ -135,7 +143,7 @@ export class InstanceDetailPageComponent implements OnInit {
   readonly modelActionLoading = signal<Record<string, boolean>>({});
   readonly modelActionMessage = signal<Record<string, string>>({});
   readonly modelActionError = signal<Record<string, string>>({});
-  readonly tabs = { overview: 0, models: 1, endpoints: 2, logs: 4 } as const;
+  readonly tabs = { overview: 0, models: 1, endpoints: 2, logs: this.production ? 2 : 4 } as const;
   readonly selectedDetailTabIndex = signal<number>(this.tabs.overview);
   readonly selectedPodUid = signal("");
   readonly selectedLogContainer = signal("");
@@ -172,7 +180,9 @@ export class InstanceDetailPageComponent implements OnInit {
     );
   }
 
-  readonly instance = toSignal(this.store.select(selectDetailInstance), { initialValue: null });
+  readonly instance = this.production
+    ? signal<Instance | null>(null)
+    : toSignal(this.store.select(selectDetailInstance), { initialValue: null });
   readonly endpointResource = rxResource({
     params: () => {
       const instance = this.instance();
@@ -225,19 +235,24 @@ export class InstanceDetailPageComponent implements OnInit {
   });
 
   readonly loading = toSignal(this.store.select(selectDetailLoading), { initialValue: false });
-  readonly loadError = toSignal(this.store.select(selectDetailError), { initialValue: null });
+  readonly loadError = this.production
+    ? this.production.serving.error
+    : toSignal(this.store.select(selectDetailError), { initialValue: null });
   readonly loadErrorStatus = toSignal(this.store.select(selectDetailErrorStatus));
   readonly loadRequested = signal(false);
   readonly hasValidInstanceId = computed(() => {
     const id = (this.instanceId() ?? "").trim();
     return !!id && /^[0-9]+$/.test(id);
   });
-  readonly showInitialLoading = computed(
-    () =>
-      this.hasValidInstanceId() && !this.instance() && (!this.loadRequested() || this.loading()),
+  readonly showInitialLoading = computed(() =>
+    this.production
+      ? !this.production.serving.loaded() && !this.loadError()
+      : this.hasValidInstanceId() && !this.instance() && (!this.loadRequested() || this.loading()),
   );
-  readonly showNotFound = computed(
-    () => !this.hasValidInstanceId() || this.loadErrorStatus() === 404,
+  readonly showNotFound = computed(() =>
+    this.production
+      ? this.production.serving.loaded() && !this.production.target() && !this.loadError()
+      : !this.hasValidInstanceId() || this.loadErrorStatus() === 404,
   );
   readonly s3Saving = toSignal(this.store.select(selectDetailS3Saving), { initialValue: false });
   readonly tritonSaving = toSignal(this.store.select(selectDetailTritonSaving), {
@@ -449,8 +464,38 @@ export class InstanceDetailPageComponent implements OnInit {
     return !!instance && isSelfDeployedStarting(instance);
   });
 
+  readonly canManageEndpoint = computed(() => {
+    const target = this.production?.target();
+    return !!target?.token && !target.governed && this.auth.isAdmin() && !this.loadError();
+  });
+  readonly header = computed(() => {
+    const t = this.production?.target();
+    if (t)
+      return {
+        name: t.name,
+        status: t.phase,
+        tone: t.phase === "Ready" ? "ok" : t.phase === "Failed" ? "down" : "warn",
+      };
+    const i = this.instance();
+    return (
+      i && {
+        name: i.name,
+        status: i.status,
+        tone: i.status === "healthy" ? "ok" : i.status === "warning" ? "warn" : "down",
+      }
+    );
+  });
   constructor() {
     this.destroyRef.onDestroy(() => clearTimeout(this.copyTimer));
+    if (this.production) {
+      const production = this.production;
+      effect(() => {
+        if (!production.monitor() && this.selectedDetailTabIndex() === this.tabs.logs) {
+          this.selectedDetailTabIndex.set(this.tabs.overview);
+        }
+      });
+      return;
+    }
     effect(() => {
       if (this.managedModelState()) void this.refreshModelState();
     });
@@ -478,6 +523,7 @@ export class InstanceDetailPageComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    if (this.production) return;
     this.route.paramMap
       .pipe(
         map((params) => params.get("id")),

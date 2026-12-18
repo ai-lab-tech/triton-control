@@ -1,6 +1,23 @@
+import { MatFormFieldModule } from "@angular/material/form-field";
+import { MatInputModule } from "@angular/material/input";
+import { MatSelectModule } from "@angular/material/select";
+import { MatAutocompleteModule } from "@angular/material/autocomplete";
+import { CopyValueComponent } from "../../shared/copy-value.component";
+import { MatCardModule } from "@angular/material/card";
+import { ActivatedRoute, Router, RouterLink } from "@angular/router";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { HttpErrorResponse } from "@angular/common/http";
 import { NgTemplateOutlet } from "@angular/common";
-import { Component, inject, signal, OnInit, DestroyRef, NgZone } from "@angular/core";
+import {
+  Component,
+  inject,
+  signal,
+  OnInit,
+  DestroyRef,
+  NgZone,
+  ViewChild,
+  ElementRef,
+} from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { MatButtonModule } from "@angular/material/button";
 import { firstValueFrom } from "rxjs";
@@ -26,6 +43,7 @@ import {
   matchingMetadata,
   modelLocation,
   newProfile,
+  normalizeLink,
   releaseLocation,
 } from "./import-profiles";
 
@@ -58,6 +76,13 @@ function values(entry: Entry) {
 @Component({
   selector: "app-models",
   imports: [
+    CopyValueComponent,
+    MatCardModule,
+    MatFormFieldModule,
+    MatInputModule,
+    MatSelectModule,
+    MatAutocompleteModule,
+    RouterLink,
     ServingPanelComponent,
     NgTemplateOutlet,
     FormsModule,
@@ -74,6 +99,12 @@ export class ModelsComponent implements OnInit {
   error = "";
   notice = "";
   importing = false;
+  @ViewChild("importHeading")
+  set importHeading(heading: ElementRef<HTMLElement> | undefined) {
+    if (!heading) return;
+    heading.nativeElement.focus({ preventScroll: true });
+    heading.nativeElement.scrollIntoView({ block: "start" });
+  }
   target = "";
   metadata = "";
   link = "";
@@ -86,6 +117,77 @@ export class ModelsComponent implements OnInit {
   private readonly destroy = inject(DestroyRef);
   private readonly zone = inject(NgZone);
   private polling = false;
+  readonly refreshError = signal("");
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  groupFilter = this.route.snapshot.queryParamMap.get("target") ?? "";
+  query = "";
+  filter = "all";
+  isLive(e: Entry) {
+    return (
+      this.catalog.live[e.target]?.digest === e.digest ||
+      this.deployments().some((t) => t.catalog === e.target && t.active === e.digest)
+    );
+  }
+  get groupNames() {
+    return [...new Set<string>(this.catalog.entries.map((e) => e.target))].sort();
+  }
+  instancesFor(entry: Entry) {
+    return this.deployments().filter(
+      (t) =>
+        t.catalog === entry.target && (t.active === entry.digest || t.requested === entry.digest),
+    );
+  }
+  get groups() {
+    const term = this.query.trim().toLowerCase();
+    return this.groupNames
+      .filter((name) => !this.groupFilter || this.groupFilter === name)
+      .map((name) => {
+        const entries = this.catalog.entries.filter((e) => e.target === name);
+        const governed = this.catalog.review_targets?.includes(name) || !!this.catalog.live[name];
+        const active = entries.filter((e) => this.isLive(e));
+        const firstLive = entries.findIndex((e) => this.isLive(e));
+        const candidates = entries.slice(0, firstLive < 0 ? 1 : firstLive);
+        const matchesGroup = name.toLowerCase().includes(term);
+        const matches = (e: Entry) =>
+          matchesGroup ||
+          [
+            e.release.metadata.name,
+            e.release.metadata.release,
+            e.digest,
+            ...this.instancesFor(e).map((t) => t.name),
+            ...e.release.spec.models.map((m: { name: string }) => m.name),
+          ]
+            .join(" ")
+            .toLowerCase()
+            .includes(term);
+        const pending = governed ? candidates : [];
+        const primary = [...active, ...candidates].filter(
+          (e) =>
+            matches(e) &&
+            (this.filter === "all" ||
+              (this.filter === "live" ? active.includes(e) : pending.includes(e))),
+        );
+        const history =
+          this.filter === "all"
+            ? entries.filter((e) => !active.includes(e) && !candidates.includes(e) && matches(e))
+            : [];
+        return {
+          name,
+          primary,
+          history,
+          governed,
+          pending,
+        };
+      })
+      .filter((g) => g.primary.length || g.history.length);
+  }
+  linkLabel(url: string) {
+    return (url.split("?")[0].split("/").pop() || url)
+      .replace(/^release-/, "")
+      .replace(/\.json$/, "")
+      .replace(/\.(r-?[^.]+)$/, " · $1");
+  }
   requiresReview(entry: Entry) {
     return (
       !!this.catalog.live[entry.target] || !!this.catalog.review_targets?.includes(entry.target)
@@ -96,33 +198,32 @@ export class ModelsComponent implements OnInit {
     return options.length === 1 ? actionFor(options[0], entry.digest) : "Start serving";
   }
   updateTarget(target: TargetStatus) {
-    this.deployments.update((items) => [target, ...items.filter((t) => t.name !== target.name)]);
+    this.notice =
+      (target.phase === "Idle" ? "Endpoint created · " : "Deployment requested for ") + target.name;
+    this.deployments.update((items) =>
+      items.some((t) => t.name === target.name)
+        ? items.map((t) => (t.name === target.name ? target : t))
+        : [...items, target].sort((a, b) => a.name.localeCompare(b.name)),
+    );
   }
   async refreshServing() {
-    if (this.polling || !this.deployments().length) return;
+    if (this.polling || this.importing || !this.deployments().length) return;
     this.polling = true;
     const before = this.deployments();
     try {
       const next = await firstValueFrom(this.api.listServingTargets());
-      if (before === this.deployments()) this.deployments.set(next);
+      if (!this.importing && before === this.deployments()) {
+        this.deployments.set(next);
+        for (const t of next as TargetStatus[])
+          if (t.governed && t.active)
+            this.catalog.live[t.catalog] = { digest: t.active, status: t.phase.toLowerCase() };
+        this.refreshError.set("");
+      }
     } catch {
-      this.error = "Serving status could not be refreshed. Check your access.";
+      this.refreshError.set("Serving status could not be refreshed. Check your access.");
     } finally {
       this.polling = false;
     }
-  }
-  servingEntry(target: TargetStatus) {
-    return this.catalog.entries.find(
-      (e) => e.target === target.catalog && e.digest === target.active,
-    );
-  }
-  activeModel(target: TargetStatus) {
-    const entry = this.servingEntry(target);
-    return (
-      entry?.release.spec.models
-        .map((m: { name: string; versions: string[] }) => m.name + " v" + m.versions.join(", "))
-        .join(", ") || target.active
-    );
   }
   review?: Review;
   acknowledge = false;
@@ -182,32 +283,45 @@ export class ModelsComponent implements OnInit {
       setInterval(() => void this.refreshServing(), 5000),
     );
     this.destroy.onDestroy(() => clearInterval(timer));
-    void this.run(() => this.load());
+    void this.run(async () => {
+      await this.load();
+      this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroy)).subscribe((params) => {
+        this.groupFilter = params.get("target") ?? "";
+        if (params.get("import") === "true" && ["admin", "member"].includes(this.catalog.role)) {
+          this.notice = "";
+          this.imageDraft = undefined;
+          this.importing = true;
+        } else if (this.importing) {
+          this.resetImport();
+        }
+      });
+    });
   }
   private async load() {
     const catalog = await firstValueFrom(this.api.catalogApiModelsGet());
     this.catalog = { ...catalog, live: catalog.live ?? {} };
     this.deployments.set(this.catalog.targets ?? []);
-    if (!this.target)
-      this.target =
-        this.targets.length === 1
-          ? this.targets[0]
-          : this.targets.length === 0 && this.catalog.role === "admin"
-            ? "production"
-            : "";
+    if (!this.target) this.target = this.targets.length === 1 ? this.targets[0] : "";
   }
   get targets() {
-    return [...new Set(this.catalog.bindings.map((b) => b.target))];
+    const existing = this.catalog.bindings.map((b) => b.target);
+    return [
+      ...new Set<string>(
+        this.catalog.role === "admin"
+          ? [...existing, ...(this.catalog.review_targets ?? []), ...this.groupNames]
+          : existing,
+      ),
+    ].sort();
   }
-  registryDraft?: Profile;
-  get editableRegistries() {
+  imageDraft?: Profile;
+  get imageCredentials() {
     return this.catalog.bindings.filter((p) => p.provider === "registry" && p.editable);
   }
-  editRegistry(profile: Profile) {
-    this.registryDraft = { ...profile };
+  editImageAccess(profile: Profile) {
+    this.imageDraft = { ...profile, users: [...(profile.users ?? [])] };
   }
-  registrySaved() {
-    this.registryDraft = undefined;
+  imageAccessSaved() {
+    this.imageDraft = undefined;
     return this.run(() => this.load());
   }
   get sources() {
@@ -221,7 +335,7 @@ export class ModelsComponent implements OnInit {
     this.changeLink(this.link);
   }
   changeLink(value: string) {
-    this.link = value;
+    this.link = normalizeLink(value);
     this.editor = undefined;
     this.check = undefined;
     this.error = this.notice = "";
@@ -231,9 +345,20 @@ export class ModelsComponent implements OnInit {
     if (!link || !releaseLocation(link)) return;
     event.preventDefault();
     this.changeLink(link);
-    void this.test();
+    if (this.target.trim()) void this.test();
   }
   cancelImport() {
+    this.resetImport();
+    if (this.route.snapshot.queryParamMap.has("import")) {
+      void this.router.navigate([], {
+        relativeTo: this.route,
+        queryParams: { import: null },
+        queryParamsHandling: "merge",
+        replaceUrl: true,
+      });
+    }
+  }
+  private resetImport() {
     this.importing = false;
     this.links = [];
     this.changeLink("");
@@ -286,7 +411,8 @@ export class ModelsComponent implements OnInit {
   private async preview(saved?: Profile) {
     this.check = undefined;
     this.editor = undefined;
-    const link = this.link.trim();
+    const link = normalizeLink(this.link);
+    this.target = this.target.trim();
     const location = releaseLocation(link);
     if (!location) {
       this.error =
@@ -299,8 +425,8 @@ export class ModelsComponent implements OnInit {
       if (targets.length === 1) this.target = targets[0];
       else {
         this.error = this.targets.length
-          ? "Choose where to import this release."
-          : "Ask an administrator for access to a production target.";
+          ? "Choose a catalog group."
+          : "Ask an administrator for access to a catalog group.";
         return;
       }
     }

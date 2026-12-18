@@ -1,3 +1,4 @@
+import { InstallationService } from "../../../shared/installation/installation.service";
 import { Component, inject } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
 
@@ -37,6 +38,7 @@ import { EMAIL_POLICY_MESSAGE, isValidEmail } from "../../../shared/password-pol
   styleUrl: "./new-user-dialog.component.scss",
 })
 export class NewUserDialogComponent {
+  readonly installation = inject(InstallationService);
   private readonly store = inject(Store);
   private readonly dialogRef = inject(MatDialogRef<NewUserDialogComponent>);
   private readonly usersApi = inject(UsersService);

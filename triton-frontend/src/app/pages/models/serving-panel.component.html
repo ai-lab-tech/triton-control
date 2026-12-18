@@ -6,26 +6,30 @@
   @if (!namespace()) {
     <p>Ask an administrator to enable Community serving in the production installation.</p>
   } @else if (creating) {
-    <h3>Create a serving target</h3>
+    <h3>Create a serving endpoint</h3>
     <p>Namespace · {{ namespace() }}</p>
     <div class="row">
-      <label
-        >Target name<input
+      <mat-form-field appearance="outline"
+        ><mat-label>Endpoint name</mat-label
+        ><input
+          matInput
           [(ngModel)]="name"
           #targetName="ngModel"
           required
           maxlength="63"
           pattern="[a-z0-9]([a-z0-9-]*[a-z0-9])?"
-      /></label>
-      <label
-        >Replicas<input
+      /></mat-form-field>
+      <mat-form-field appearance="outline"
+        ><mat-label>Replicas</mat-label
+        ><input
+          matInput
           [(ngModel)]="replicas"
           #count="ngModel"
           type="number"
           min="1"
           max="32"
           required
-      /></label>
+      /></mat-form-field>
     </div>
     @if (targetName.invalid) {
       <p>Use lowercase letters, digits and internal hyphens.</p>
@@ -33,57 +37,64 @@
     <p>
       Allow published releases from <strong>{{ entry().metadata }}</strong
       >. Use read-only storage profile <strong>{{ entry().storage }}</strong> and
-      {{ entry().registry || "public image access" }} for
+      {{ entry().registry ? "saved container image credentials" : "public image access" }} for
       {{ entry().release.spec.image.split("@")[0] }}.
     </p>
-    <label
-      >Grant access (optional)
-      <select multiple [(ngModel)]="users">
-        @for (person of people(); track person.id) {
-          <option [ngValue]="person.id">
-            {{ person.name }} · {{ person.email }} · {{ person.role }}
-          </option>
-        }
-      </select>
-    </label>
+    <fieldset>
+      <legend>Grant access (optional)</legend>
+      @for (person of people(); track person.id) {
+        <label
+          ><input
+            type="checkbox"
+            [checked]="users.includes(person.id)"
+            (change)="grant(person.id)"
+          />{{ person.name }} · {{ person.email }} · {{ person.role }}</label
+        >
+      }
+    </fieldset>
     <p>Members can change the release. Viewers can inspect it. Admins always have access.</p>
     <button
       mat-flat-button
       [disabled]="targetName.invalid || count.invalid || replicas % 1 !== 0"
       (click)="create()"
     >
-      Create target
+      Create endpoint
     </button>
     <button mat-button (click)="creating = false">Back</button>
   } @else {
     @if (available.length) {
-      <label
-        >Serving target
-        <select [compareWith]="sameTarget" [(ngModel)]="selected">
-          <option [ngValue]="undefined">Choose a target</option>
+      <mat-form-field appearance="outline"
+        ><mat-label>Serving endpoint</mat-label>
+        <select
+          matNativeControl
+          [compareWith]="sameTarget"
+          [(ngModel)]="selected"
+          (ngModelChange)="acknowledged = false"
+        >
+          <option [ngValue]="undefined">Choose an endpoint</option>
           @for (t of available; track t.name) {
             <option [ngValue]="t">
               {{ t.name }} · {{ t.phase }} · {{ t.replicas }} replica(s)
             </option>
           }
         </select>
-      </label>
+      </mat-form-field>
     } @else {
       <p>
         {{
           admin()
-            ? "Create a target to serve this model."
-            : "Ask an administrator for access to a target with matching storage and image settings."
+            ? "Create an endpoint to serve this model."
+            : "Ask an administrator for access to an endpoint with matching storage and image settings."
         }}
       </p>
     }
     @if (admin()) {
-      <button mat-stroked-button (click)="newTarget()">New target</button>
+      <button mat-stroked-button (click)="newTarget()">New endpoint</button>
     }
     @if (selected; as t) {
       @if (stale) {
-        <p role="alert">Target changed. Select it again to review the latest revision.</p>
-      } @else if (!["Ready", "Failed", "Idle", "Degraded"].includes(t.phase)) {
+        <p role="alert">Endpoint changed. Select it again to review the latest revision.</p>
+      } @else if (!["Ready", "Failed", "Idle", "Degraded", "Stopped"].includes(t.phase)) {
         <p>Wait for the current operation to finish.</p>
       } @else if (t.active === entry().digest) {
         <p>Already serving this release.</p>
@@ -119,7 +130,15 @@
               for both versions during the switch.
             </p>
           }
-          <button mat-flat-button (click)="confirm()">Confirm {{ action.toLowerCase() }}</button>
+          @if (breaking) {
+            <label class="problem"
+              ><input type="checkbox" [(ngModel)]="acknowledged" /> I accept this breaking API
+              change. Existing clients may fail.</label
+            >
+          }
+          <button mat-flat-button [disabled]="breaking && !acknowledged" (click)="confirm()">
+            Confirm {{ action.toLowerCase() }}
+          </button>
         </section>
       }
     }

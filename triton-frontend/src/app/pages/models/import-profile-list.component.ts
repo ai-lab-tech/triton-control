@@ -1,3 +1,10 @@
+import { MatCardModule } from "@angular/material/card";
+import { MatFormFieldModule } from "@angular/material/form-field";
+import { MatInputModule } from "@angular/material/input";
+import { MatDialog } from "@angular/material/dialog";
+import { MatSelectModule } from "@angular/material/select";
+import { MatAutocompleteModule } from "@angular/material/autocomplete";
+import { ProductionConfirmComponent } from "./production-confirm.component";
 import { Component, inject, input, OnInit, signal } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { MatButtonModule } from "@angular/material/button";
@@ -9,71 +16,221 @@ import { Profile, newProfile } from "./import-profiles";
 
 @Component({
   selector: "app-import-profile-list",
-  imports: [FormsModule, MatButtonModule, ImportProfileEditorComponent],
+  imports: [
+    FormsModule,
+    MatCardModule,
+    MatFormFieldModule,
+    MatInputModule,
+    MatSelectModule,
+    MatAutocompleteModule,
+    MatButtonModule,
+    ImportProfileEditorComponent,
+  ],
   styleUrl: "./models.component.scss",
   template: `
     <header>
-      <h2>{{ provider() === "git" ? "Git Profiles" : "S3 import profiles" }}</h2>
+      <div>
+        <h1 class="page-title">{{ label }} Profiles</h1>
+        <p class="page-subtitle">
+          {{
+            provider() === "git"
+              ? "Read published releases from Git."
+              : "Read release metadata and model files from S3."
+          }}
+        </p>
+      </div>
       @if ((admin || targets.length) && !editor) {
-        <button mat-stroked-button (click)="add()">
-          Add {{ provider() === "git" ? "Git" : "S3" }} profile
-        </button>
+        <button mat-flat-button [disabled]="busy()" (click)="add()">Add {{ label }} profile</button>
       }
     </header>
-    <p>These profiles give read access to published models.</p>
     @if (error()) {
       <p role="alert" class="problem">{{ error() }}</p>
     }
-    @if (editor; as draft) {
-      @if (!draft.revision && admin) {
-        <label>Target name<input list="import-targets" [(ngModel)]="draft.target" /></label>
-        <datalist id="import-targets">
-          @for (target of targets; track target) {
-            <option [value]="target"></option>
+    @if (loading()) {
+      <p role="status">Loading profiles…</p>
+    } @else {
+      <div class="profile-layout">
+        <mat-card class="panel">
+          <mat-form-field appearance="outline"
+            ><mat-label>Search profiles</mat-label>
+            <input
+              matInput
+              type="search"
+              [(ngModel)]="query"
+              placeholder="Name, group or location"
+            />
+          </mat-form-field>
+          @for (p of filtered; track p.target + ":" + p.name) {
+            <button
+              type="button"
+              class="profile-item"
+              [attr.aria-pressed]="current === p"
+              [disabled]="!!editor || busy()"
+              (click)="select(p)"
+            >
+              <strong>{{ p.name }}</strong
+              ><span>{{ p.target }} · Revision {{ p.revision }}</span>
+            </button>
+          } @empty {
+            <p>{{ query ? "No matching profiles." : "No saved profiles." }}</p>
           }
-        </datalist>
-      } @else if (!draft.revision && targets.length > 1) {
-        <label
-          >Target<select [(ngModel)]="draft.target">
-            @for (target of targets; track target) {
-              <option>{{ target }}</option>
+        </mat-card>
+        @if (editor; as draft) {
+          <mat-card class="panel">
+            @if (!draft.revision && admin) {
+              <mat-form-field appearance="outline"
+                ><mat-label>Catalog group</mat-label>
+                <input matInput [(ngModel)]="draft.target" [matAutocomplete]="groups" />
+                <mat-autocomplete #groups="matAutocomplete">
+                  @for (t of targets; track t) {
+                    <mat-option [value]="t">{{ t }}</mat-option>
+                  }
+                </mat-autocomplete>
+              </mat-form-field>
+            } @else if (!draft.revision && targets.length > 1) {
+              <mat-form-field appearance="outline"
+                ><mat-label>Catalog group</mat-label
+                ><mat-select [(ngModel)]="draft.target">
+                  @for (t of targets; track t) {
+                    <mat-option [value]="t">{{ t }}</mat-option>
+                  }
+                </mat-select></mat-form-field
+              >
             }
-          </select></label
-        >
-      }
-      <app-import-profile-editor
-        [profile]="draft"
-        [admin]="admin"
-        (saved)="editor = undefined; load()"
-        (cancelled)="editor = undefined"
-      />
-    }
-    @for (profile of profiles(); track profile.target + ":" + profile.name) {
-      <article>
-        <h3>{{ profile.bucket || profile.endpoint }} {{ profile.prefix || "" }}</h3>
-        <p>
-          {{ profile.target }} · {{ profile.storage_only ? "Model files" : "Release metadata" }} ·
-          {{ profile.share_target ? "Shared with target" : "Restricted access" }}
-        </p>
-        @if (profile.bucket) {
-          <p>{{ profile.endpoint }}</p>
+            <app-import-profile-editor
+              [profile]="draft"
+              [testAfterSave]="true"
+              [admin]="admin"
+              (saved)="saved($event)"
+              (cancelled)="editor = undefined"
+            />
+          </mat-card>
+        } @else if (current; as profile) {
+          <mat-card class="panel"
+            ><article>
+              <h2>
+                {{ profile.name }} <span class="chip">Revision {{ profile.revision }}</span>
+              </h2>
+              <p>
+                {{ profile.storage_only ? "Model files" : "Release metadata" }} ·
+                {{ profile.in_use ? "In use" : "Unused" }}
+              </p>
+              <dl>
+                <dt>Catalog group</dt>
+                <dd>{{ profile.target }}</dd>
+                <dt>{{ profile.bucket ? "S3 endpoint" : "Repository" }}</dt>
+                <dd>{{ profile.endpoint }}</dd>
+                @if (profile.bucket) {
+                  <dt>Location</dt>
+                  <dd>s3://{{ profile.bucket }}/{{ profile.prefix || "" }}</dd>
+                }
+                <dt>Access</dt>
+                <dd>{{ profile.share_target ? "Shared with group" : "Restricted" }}</dd>
+              </dl>
+              <div class="row">
+                <button mat-stroked-button [disabled]="busy()" (click)="action(profile, false)">
+                  Test connection
+                </button>
+                @if (profile.editable) {
+                  <button mat-button [disabled]="busy()" (click)="edit(profile)">
+                    Edit profile
+                  </button>
+                  @if (!profile.in_use) {
+                    <button
+                      mat-button
+                      color="warn"
+                      [disabled]="busy()"
+                      (click)="action(profile, true)"
+                    >
+                      Delete unused profile
+                    </button>
+                  }
+                }
+              </div>
+              @if (notice()) {
+                <p role="status">{{ notice() }}</p>
+              }
+            </article></mat-card
+          >
         }
-        @if (profile.editable) {
-          <button mat-button [disabled]="!!editor" (click)="edit(profile)">Edit profile</button>
-        }
-      </article>
-    } @empty {
-      @if (!editor) {
-        <p>No saved import profiles.</p>
-      }
+      </div>
     }
   `,
 })
 export class ImportProfileListComponent implements OnInit {
   readonly provider = input<"git" | "s3">("git");
+  get label() {
+    return this.provider() === "git" ? "Git" : "S3";
+  }
   readonly profiles = signal<Profile[]>([]);
   readonly error = signal("");
   private readonly api = inject(ModelImportService);
+  readonly loading = signal(true);
+  query = "";
+  get filtered() {
+    const term = this.query.trim().toLowerCase();
+    return this.profiles().filter((p) =>
+      [p.name, p.target, p.endpoint, p.bucket, p.prefix].join(" ").toLowerCase().includes(term),
+    );
+  }
+  private readonly dialog = inject(MatDialog);
+  readonly busy = signal(false);
+  readonly notice = signal("");
+  selected?: Profile;
+  get current() {
+    return (
+      this.filtered.find(
+        (p) => p.name === this.selected?.name && p.target === this.selected?.target,
+      ) ?? this.filtered[0]
+    );
+  }
+  select(p: Profile) {
+    this.selected = p;
+    this.notice.set("");
+    this.error.set("");
+  }
+  async saved(p: Profile) {
+    this.editor = undefined;
+    this.query = "";
+    this.select(p);
+    await this.load();
+    const saved = this.profiles().find((item) => item.name === p.name && item.target === p.target);
+    if (saved) await this.action(saved, false);
+  }
+  async action(p: Profile, remove: boolean) {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.select(p);
+    const data = { target: p.target, metadata: p.name, revision: p.revision };
+    try {
+      if (remove) {
+        const confirmed = await firstValueFrom(
+          this.dialog
+            .open(ProductionConfirmComponent, {
+              data: {
+                action: "Delete profile",
+                name: p.name,
+                message:
+                  "Remove saved credentials from " + p.target + "? Files will stay in storage.",
+              },
+            })
+            .afterClosed(),
+        );
+        if (!confirmed) return;
+        await firstValueFrom(this.api.deleteUnusedProfile(data));
+        await this.load();
+      } else {
+        const result = await firstValueFrom(this.api.testReadProfile(data));
+        this.notice.set(result.message);
+      }
+    } catch (e) {
+      this.error.set(
+        mapApiErrorMessage(e, remove ? "Could not delete this profile." : "Connection failed."),
+      );
+    } finally {
+      this.busy.set(false);
+    }
+  }
   admin = false;
   targets: string[] = [];
   editor?: Profile;
@@ -81,22 +238,38 @@ export class ImportProfileListComponent implements OnInit {
     void this.load();
   }
   async load() {
+    this.loading.set(true);
+    this.error.set("");
+    this.profiles.set([]);
+    this.targets = [];
+    this.admin = false;
     try {
       const catalog = await firstValueFrom(this.api.catalogApiModelsGet());
       const profiles: Profile[] = catalog.bindings;
       this.admin = catalog.role === "admin";
-      this.targets = [...new Set(profiles.map((p) => p.target))];
+      this.targets =
+        catalog.role === "viewer"
+          ? []
+          : [
+              ...new Set<string>([
+                ...profiles.map((p) => p.target),
+                ...(this.admin ? (catalog.review_targets ?? []) : []),
+              ]),
+            ];
       this.profiles.set(profiles.filter((p) => p.provider === this.provider()));
     } catch (e) {
       this.error.set(mapApiErrorMessage(e, "Could not load import profiles."));
+    } finally {
+      this.loading.set(false);
     }
   }
   edit(p: Profile) {
-    this.editor = { ...p };
+    this.select(p);
+    this.editor = { ...p, users: [...(p.users ?? [])] };
   }
   add() {
     this.editor = newProfile(
-      this.targets[0] || "production",
+      this.targets.length === 1 ? this.targets[0] : "",
       "metadata",
       { provider: this.provider(), endpoint: "", bucket: "", prefix: "" },
       this.profiles(),

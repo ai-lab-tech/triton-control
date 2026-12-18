@@ -1,0 +1,63 @@
+<mat-card class="instance-card">
+  <div class="instance-head">
+    <div>
+      <div class="instance-name">
+        {{ name() }}
+        @if (badge()) {
+          <span class="self-deployed-inline">{{ badge() }}</span>
+        }
+      </div>
+      @if (url() || (region() && region() !== "Unknown")) {
+        <div class="instance-meta">
+          @if (url()) {
+            <span class="instance-url-label">URL:</span><span>{{ url() }}</span>
+          }
+          @if (region() && region() !== "Unknown") {
+            <span class="instance-region-label">Region:</span>{{ region() }}
+          }
+        </div>
+      }
+      @if (subtitle()) {
+        <div class="instance-meta">{{ subtitle() }}</div>
+      }
+    </div>
+    <span
+      class="chip"
+      [attr.data-tone]="
+        starting() || health() === 'warning' ? 'warn' : health() === 'healthy' ? 'ok' : 'down'
+      "
+      >{{ starting() ? "starting" : status() }}</span
+    >
+  </div>
+  @if (message()) {
+    <p role="status">{{ message() }}</p>
+  }
+  @if (starting()) {
+    <div class="instance-starting-message" role="status" aria-live="polite">
+      <span class="deployment-spinner" aria-hidden="true"></span>
+      Triton is starting. Health, models, and metrics can take a few minutes to appear.
+    </div>
+  }
+  <div class="instance-metrics">
+    <div>
+      <div class="metric-value">{{ models() }}</div>
+      <div class="metric-label">Models</div>
+    </div>
+    @for (metric of metrics(); track metric.label) {
+      <div [title]="metric.description">
+        <div class="metric-value">{{ metric.value }}</div>
+        <div class="metric-label">{{ metric.label }}</div>
+        @if (metric.coverage) {
+          <small class="metric-coverage">{{ metric.coverage }}</small>
+        }
+      </div>
+    }
+  </div>
+  <div class="card-actions">
+    <a class="details-link" [routerLink]="link()">
+      <span class="material-icons">visibility</span>
+      Details
+    </a>
+    <ng-content />
+  </div>
+</mat-card>

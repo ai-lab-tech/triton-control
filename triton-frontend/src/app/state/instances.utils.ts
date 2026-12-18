@@ -35,7 +35,7 @@ export function resolveVersion(dto: { server_metadata?: unknown }): string {
   return typeof version === "string" ? version : "";
 }
 
-function formatResourceMetrics(dto: TritonInstanceDTO) {
+export function formatResourceMetrics(dto: Partial<TritonInstanceDTO>) {
   const usage = dto.resource_usage;
   const bytes = (value: number) =>
     Math.round((value / 1024 ** 2) * 10) / 10 >= 1024

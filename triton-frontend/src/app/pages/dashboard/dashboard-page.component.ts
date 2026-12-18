@@ -1,3 +1,4 @@
+import { InstallationService } from "../../shared/installation/installation.service";
 import { Component, effect, inject } from "@angular/core";
 
 import { MatCardModule } from "@angular/material/card";
@@ -41,6 +42,7 @@ import {
   templateUrl: "./dashboard-page.component.html",
 })
 export class DashboardPageComponent {
+  readonly installation = inject(InstallationService);
   readonly auth = inject(AuthStore);
   private readonly store = inject(Store);
   private readonly oidc = inject(AuthService);

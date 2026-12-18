@@ -15,6 +15,7 @@ export interface Profile {
   users?: number[];
   share_target?: boolean;
   editable?: boolean;
+  in_use?: boolean;
 }
 export interface Location {
   provider: Provider;
@@ -22,7 +23,15 @@ export interface Location {
   bucket: string;
   prefix: string;
 }
+export function normalizeLink(raw: string) {
+  const link = raw.trim();
+  if (!link.startsWith("https://")) return link;
+  return link
+    .replace(/(?:\?plain=1)?#L\d+(?:-L?\d+)?$|\?plain=1$/, "")
+    .replace(/\/blob\/([a-f0-9]{40}|[a-f0-9]{64})\//i, (part) => part.toLowerCase());
+}
 export function releaseLocation(link: string): Location | undefined {
+  link = normalizeLink(link);
   const match =
     /^(https:\/\/[\w.:-]+\/[\w./-]+?)\/(?:-\/)?blob\/(?:[a-f0-9]{40}|[a-f0-9]{64})\/[\w./-]+\.json$/.exec(
       link,

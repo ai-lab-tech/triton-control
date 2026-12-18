@@ -3,7 +3,11 @@
     <div>
       <h1 class="page-title">User Management</h1>
       <p class="page-subtitle">
-        Provision access to Triton instances with local credentials or OIDC identities.
+        {{
+          production()
+            ? "Manage accounts and review production access."
+            : "Provision access to Triton instances with local credentials or OIDC identities."
+        }}
       </p>
     </div>
     <div class="header-actions">
@@ -51,7 +55,7 @@
           <th>User</th>
           <th class="optional">Role</th>
           <th>Status</th>
-          <th class="optional">Instances</th>
+          <th class="optional">{{ production() ? "Serving endpoints" : "Instances" }}</th>
           <th aria-label="Actions"></th>
         </tr>
       </thead>
@@ -63,7 +67,7 @@
                 <button class="name-link" type="button" (click)="openDetails(details, row)">
                   {{ row.name }}
                 </button>
-                @if (isEngineer(row.id)) {
+                @if (engineering() && isEngineer(row.id)) {
                   <span class="chip engineer-badge">ML engineer</span>
                 }
               </div>
@@ -89,7 +93,17 @@
                 }
               </span>
             </td>
-            <td class="optional">{{ row.instances.length }}</td>
+            <td class="optional">
+              {{
+                production()
+                  ? row.role.toLowerCase() === "admin"
+                    ? "All"
+                    : grants()
+                      ? (grants()?.[row.id]?.endpoints?.length ?? 0)
+                      : "—"
+                  : row.instances.length
+              }}
+            </td>
             <td>
               <div class="row-actions">
                 @if (!row.isActive && row.accountStatus === "approval_pending") {
@@ -218,20 +232,22 @@
                           </p>
                         }
                       </div>
-                      <mat-checkbox
-                        [checked]="isEngineer(row.id)"
-                        [disabled]="
-                          engineeringBusy() ||
-                          !!engineeringError() ||
-                          (!row.isActive && !isEngineer(row.id))
-                        "
-                        (change)="
-                          setEngineer(row, $event.checked);
-                          $event.source.checked = isEngineer(row.id)
-                        "
-                        [aria-label]="'ML engineering responsibility for ' + row.name"
-                        >ML engineer</mat-checkbox
-                      >
+                      @if (engineering()) {
+                        <mat-checkbox
+                          [checked]="isEngineer(row.id)"
+                          [disabled]="
+                            engineeringBusy() ||
+                            !!engineeringError() ||
+                            (!row.isActive && !isEngineer(row.id))
+                          "
+                          (change)="
+                            setEngineer(row, $event.checked);
+                            $event.source.checked = isEngineer(row.id)
+                          "
+                          [aria-label]="'ML engineering responsibility for ' + row.name"
+                          >ML engineer</mat-checkbox
+                        >
+                      }
                     </div>
                     @if (roleDraft() && roleDraft() !== row.role) {
                       <div class="role-review">
@@ -269,53 +285,71 @@
                         </div>
                       </div>
                     }
-                    <h3>Direct instance assignments</h3>
-                    @if (showAccessGroups() && row.role.trim().toLowerCase() === "viewer") {
-                      <button mat-button type="button" (click)="openAccessSources(row)">
-                        View access sources
-                      </button>
-                    }
-                    <div class="instance-chips">
-                      @for (instance of row.instances; track instance) {
-                        <span class="instance-chip">
-                          <span class="instance-chip-name">{{ instance }}</span>
-                          <button
-                            type="button"
-                            class="chip-action"
-                            aria-label="Unassign {{ instance }}"
-                            (click)="removeInstanceFromUser(row, instance)"
+                    @if (production()) {
+                      @if (grantsError()) {
+                        <p role="alert">Production access could not be loaded.</p>
+                      } @else if (!grants()) {
+                        <p>Loading access…</p>
+                      } @else if (row.role.toLowerCase() === "admin") {
+                        <p>All catalog groups and serving endpoints</p>
+                      } @else {
+                        <h3>Catalog groups</h3>
+                        @for (group of grants()?.[row.id]?.groups ?? []; track group) {
+                          <span class="chip">{{ group }}</span>
+                        } @empty {
+                          <p>None granted</p>
+                        }
+                        <h3>Serving endpoints</h3>
+                        @for (name of grants()?.[row.id]?.endpoints ?? []; track name) {
+                          <span class="chip">{{ name }}</span>
+                        } @empty {
+                          <p>None granted</p>
+                        }
+                      }
+                    } @else {
+                      <h3>Direct instance assignments</h3>
+                      <div class="instance-chips">
+                        @for (instance of row.instances; track instance) {
+                          <span class="instance-chip">
+                            <span class="instance-chip-name">{{ instance }}</span>
+                            <button
+                              type="button"
+                              class="chip-action"
+                              aria-label="Unassign {{ instance }}"
+                              (click)="removeInstanceFromUser(row, instance)"
+                            >
+                              <span class="material-icons" aria-hidden="true">close</span>
+                            </button>
+                          </span>
+                        }
+                        @if (!row.instances.length) {
+                          <span class="empty-chip">No instances assigned</span>
+                        }
+                      </div>
+                      <div class="instance-add">
+                        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                          <mat-select
+                            [(ngModel)]="pendingInstanceByEmail[row.email]"
+                            placeholder="Add instance"
+                            [aria-label]="'Assign an instance to ' + row.name"
                           >
-                            <span class="material-icons" aria-hidden="true">close</span>
-                          </button>
-                        </span>
-                      }
-                      @if (!row.instances.length) {
-                        <span class="empty-chip">No instances assigned</span>
-                      }
-                    </div>
-                    <div class="instance-add">
-                      <mat-form-field appearance="outline" subscriptSizing="dynamic">
-                        <mat-select
-                          [(ngModel)]="pendingInstanceByEmail[row.email]"
-                          placeholder="Add instance"
-                          [aria-label]="'Assign an instance to ' + row.name"
+                            @for (instance of availableInstances(row); track instance) {
+                              <mat-option [value]="instance">{{ instance }}</mat-option>
+                            }
+                          </mat-select>
+                        </mat-form-field>
+                        <button
+                          mat-stroked-button
+                          type="button"
+                          (click)="addInstanceToUser(row)"
+                          [disabled]="
+                            !pendingInstanceByEmail[row.email] || !availableInstances(row).length
+                          "
                         >
-                          @for (instance of availableInstances(row); track instance) {
-                            <mat-option [value]="instance">{{ instance }}</mat-option>
-                          }
-                        </mat-select>
-                      </mat-form-field>
-                      <button
-                        mat-stroked-button
-                        type="button"
-                        (click)="addInstanceToUser(row)"
-                        [disabled]="
-                          !pendingInstanceByEmail[row.email] || !availableInstances(row).length
-                        "
-                      >
-                        Add
-                      </button>
-                    </div>
+                          Add
+                        </button>
+                      </div>
+                    }
                   </div>
                 </section></ng-template
               >
@@ -331,7 +365,4 @@
       </tbody>
     </table></mat-card
   >
-  @if (showAccessGroups()) {
-    <app-access-groups-panel [users]="users()" [usersLoading]="loading() || !!error()" />
-  }
 </div>

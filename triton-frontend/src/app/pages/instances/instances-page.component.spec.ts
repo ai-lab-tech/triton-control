@@ -3,10 +3,10 @@ import { InstallationService } from "../../shared/installation/installation.serv
 import { MatDialog } from "@angular/material/dialog";
 import { TestBed } from "@angular/core/testing";
 import { ActivatedRoute, NavigationEnd, Router } from "@angular/router";
-import { of, Subject } from "rxjs";
+import { of, Subject, throwError } from "rxjs";
 import { MockStore, provideMockStore } from "@ngrx/store/testing";
 import { InstancesPageComponent } from "./instances-page.component";
-import { InstancesService } from "../../api/generated/index";
+import { InstancesService, ModelImportService } from "../../api/generated/index";
 import { AuthStore } from "../../shared/auth/auth.store";
 import { selectInstances } from "../../state/instances-list/instances-list.selectors";
 import {
@@ -27,8 +27,90 @@ describe("InstancesPageComponent", () => {
     "listInstancesApiInstancesGet",
     "createInstanceApiInstancesPost",
   ]);
+  const targets = jasmine.createSpy("listServingTargets");
   let mockStore: MockStore;
   let authState: InstanceType<typeof AuthStore>;
+
+  const pods = jasmine.createSpy("servingPods");
+
+  it("refreshes governed container samples and clears stale metrics on failure", () => {
+    const installation = TestBed.inject(InstallationService);
+    const current = installation.snapshot()!;
+    installation.snapshot.set({
+      ...current,
+      mode: "production",
+      capabilities: { ...current.capabilities, direct_deployment: false },
+    });
+    const target = {
+      name: "iris",
+      namespace: "prod",
+      governed: true,
+      phase: "Ready",
+      models: ["iris v1"],
+      ready: 1,
+      replicas: 1,
+    };
+    targets.and.callFake(() => of([target]));
+    pods.and.returnValues(
+      of({
+        resource_usage: {
+          cpu_millicores: 12,
+          cpu_limit_millicores: 1000,
+          memory_bytes: 1048576,
+          gpu_allocated: false,
+        },
+      }),
+      throwError(() => new Error("unavailable")),
+    );
+    mockStore.overrideSelector(selectInstances, []);
+    const fixture = TestBed.createComponent(InstancesPageComponent);
+    fixture.detectChanges();
+    fixture.detectChanges();
+    const card = fixture.nativeElement.querySelector("app-instance-card");
+    expect(pods).toHaveBeenCalledWith("iris", 0);
+    expect(card.textContent).toContain("12 mCPU / 1000 mCPU");
+    expect(card.textContent).toContain("1 MiB");
+    expect(card.textContent).toContain("No GPU allocated");
+    expect(card.textContent).not.toContain("Delete");
+    fixture.componentInstance.refresh();
+    fixture.detectChanges();
+    fixture.detectChanges();
+    expect(card.textContent).not.toContain("12 mCPU");
+    expect(card.textContent).toContain("Unavailable");
+  });
+
+  it("shows failed serving targets even without a registered instance", () => {
+    const installation = TestBed.inject(InstallationService);
+    const current = installation.snapshot()!;
+    installation.snapshot.set({
+      ...current,
+      mode: "production",
+      capabilities: { ...current.capabilities, direct_deployment: false },
+    });
+    targets.and.returnValue(
+      of([
+        {
+          name: "opt-125m-v1",
+          namespace: "serve",
+          ready: 0,
+          replicas: 1,
+          phase: "Failed",
+          detail: "Triton failed to start.",
+        },
+      ]),
+    );
+    mockStore.overrideSelector(selectInstances, []);
+    const fixture = TestBed.createComponent(InstancesPageComponent);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain("opt-125m-v1");
+    expect(fixture.nativeElement.textContent).toContain("Triton failed to start.");
+    expect(fixture.nativeElement.textContent).not.toContain("Connect existing instance");
+    const page = fixture.componentInstance;
+    page.status = "down";
+    expect(page.filteredTargets().length).toBe(1);
+    page.query = "other";
+    expect(page.filteredTargets()).toEqual([]);
+  });
 
   beforeEach(async () => {
     instancesApiMock.listInstancesApiInstancesGet.and.returnValue(of([]) as any);
@@ -37,6 +119,10 @@ describe("InstancesPageComponent", () => {
       imports: [InstancesPageComponent],
       providers: [
         provideMockStore(),
+        {
+          provide: ModelImportService,
+          useValue: { listServingTargets: targets, servingPods: pods },
+        },
         { provide: InstancesService, useValue: instancesApiMock },
         { provide: Router, useValue: routerMock },
         { provide: ActivatedRoute, useValue: {} },

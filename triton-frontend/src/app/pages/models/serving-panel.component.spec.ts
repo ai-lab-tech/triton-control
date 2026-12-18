@@ -1,3 +1,4 @@
+import { provideRouter } from "@angular/router";
 import { TestBed } from "@angular/core/testing";
 import { of } from "rxjs";
 import { ModelImportService, UsersService } from "../../api/generated";
@@ -62,6 +63,7 @@ describe("Community serving", () => {
     TestBed.configureTestingModule({
       imports: [ModelsComponent],
       providers: [
+        provideRouter([]),
         { provide: ModelImportService, useValue: api },
         { provide: UsersService, useValue: directory },
       ],
@@ -91,17 +93,60 @@ describe("Community serving", () => {
     return { api, host, click, select, render, fixture };
   }
 
+  it("requires explicit consent for a breaking update", async () => {
+    const { api, click, select, fixture, host, render } = await setup([
+      { ...idle, phase: "Ready", revision: 1, active: "v1" },
+    ]);
+    fixture.componentInstance.catalog.entries[0].lineage = {
+      handoff: { breaking_api_change: true },
+    };
+    await click("Update");
+    await select();
+    await click("Confirm update");
+    expect(api.serveRelease).not.toHaveBeenCalled();
+    (host.querySelector('app-serving-panel input[type="checkbox"]') as HTMLInputElement).click();
+    await render();
+    await click("Confirm update");
+    expect(api.serveRelease).toHaveBeenCalledWith(
+      jasmine.objectContaining({ accept_breaking_change: true }),
+    );
+  });
+
+  it("keeps serving endpoint names out of catalog group choices", async () => {
+    const { fixture, host } = await setup([idle], "admin");
+    const page = fixture.componentInstance;
+    expect(page.targets).toEqual(["lab"]);
+    expect(page.groups[0].primary[0].digest).toBe("v2");
+    expect(host.querySelector(".group")?.textContent).toContain("lab");
+    expect(host.querySelector(".endpoint")).toBeNull();
+    page.filter = "live";
+    expect(page.groups.length).toBe(0);
+  });
+
+  it("links failed attempts only to the release requested for that catalog", async () => {
+    const { host } = await setup(
+      [
+        { ...idle, name: "failed", requested: "v2", phase: "Failed" },
+        { ...idle, name: "old", requested: "v1", phase: "Failed" },
+        { ...idle, name: "other", catalog: "different", requested: "v2" },
+      ],
+      "admin",
+    );
+    const links = host.querySelectorAll('a[href^="/instances/serving/"]');
+    expect(links.length).toBe(1);
+    expect(links[0].getAttribute("href")).toBe("/instances/serving/failed");
+    expect(host.textContent).not.toContain("Manage endpoint");
+  });
+
   it("creates an isolated target before requesting confirmation", async () => {
     // Arrange
     const { api, click, host } = await setup([], "admin");
     await click("Start serving");
-    await click("New target");
-    const grant = host.querySelector("select") as HTMLSelectElement;
-    grant.options[0].selected = true;
-    grant.dispatchEvent(new Event("change"));
+    await click("New endpoint");
+    (host.querySelector('app-serving-panel input[type="checkbox"]') as HTMLInputElement).click();
 
     // Act
-    await click("Create target");
+    await click("Create endpoint");
 
     // Assert
     expect(api.createServingTarget).toHaveBeenCalledWith({
@@ -143,8 +188,9 @@ describe("Community serving", () => {
       expect(review).toContain("iris · versions 2");
       expect(review).toContain("2 replica");
       expect(review).toContain("1 GPU");
+      expect(review).toContain("1Gi–2Gi");
       expect(api.serveRelease).toHaveBeenCalledOnceWith({ name: "blue", digest: "v2", revision });
-      expect(host.textContent).toContain("Queued");
+      expect(host.textContent).toContain("Deployment requested for blue");
     });
   }
 
@@ -174,11 +220,11 @@ describe("Community serving", () => {
     await render();
 
     // Assert
-    expect(host.textContent).toContain("Target changed");
+    expect(host.textContent).toContain("Endpoint changed");
     expect(host.textContent).not.toContain("Confirm start serving");
   });
 
-  it("shows ready capacity and version to a viewer without change controls", async () => {
+  it("links a viewer to the instance without duplicating monitoring or controls", async () => {
     // Arrange
     const { host } = await setup(
       [
@@ -199,9 +245,11 @@ describe("Community serving", () => {
     const text = host.textContent;
 
     // Assert
-    expect(text).toContain("2 / 2 replicas serving");
-    expect(text).toContain("iris v2");
-    expect(text).toContain("http://blue.serve.svc:8000");
+    const link = host.querySelector('a[href="/instances/serving/blue"]');
+    expect(link?.textContent).toContain("View details · blue");
+    expect(text).not.toContain("replicas serving");
+    expect(text).not.toContain("http://blue.serve.svc:8000");
+    expect(text).not.toContain("Manage endpoint");
     expect(text).not.toContain("Start serving");
   });
 });

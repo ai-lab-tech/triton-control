@@ -57,6 +57,10 @@ class ImportSource(Strict):
     metadata: Name
 
 
+class ProfileAction(ImportSource):
+    revision: int = Field(ge=1)
+
+
 class ImportPreview(ImportSource):
     link: str = Field(min_length=1, max_length=4096)
     storage: Name | None = None
@@ -98,6 +102,7 @@ class CatalogProfile(Strict):
     users: list[int] | None = None
     revision: int
     editable: bool
+    in_use: bool = False
 
 
 class ImportedObject(Strict):
@@ -107,6 +112,8 @@ class ImportedObject(Strict):
 
 
 class CatalogEntry(Strict):
+    imported_by_self: bool = False
+    imported_by: str | None = None
     target: str
     link: str
     commit: str | None

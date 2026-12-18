@@ -2,6 +2,7 @@
 
 import logging
 import os
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -54,6 +55,18 @@ def endpoint(target: str) -> Endpoint:
         return _ENDPOINTS.validate_json(path.read_bytes())[target]
     except (OSError, KeyError, ValueError):
         raise ForbiddenError("Configure this production target in TRITON_ROLLOUT_TARGETS_FILE.") from None
+
+
+def serving_url(target: str, namespace: str) -> str | None:
+    """Optional display-only service mapping. No service discovery permissions required."""
+    try:
+        services: dict[str, str] = TypeAdapter(dict[Name, Name]).validate_json(
+            os.getenv("TRITON_ROLLOUT_SERVICES", "{}")
+        )
+    except ValueError:
+        return None
+    service = services.get(target)
+    return f"http://{service}.{namespace}.svc:8000" if service else None
 
 
 def image_allowed(image: str, prefix: str) -> bool:
@@ -170,7 +183,7 @@ def retain_scheduling(template: dict[str, Any], current: Any) -> None:
             raise ConflictError("The live node selector conflicts with the approved runtime.")
 
 
-def live_releases(targets: set[str]) -> dict[str, dict[str, str]]:
+def live_releases(targets: set[str], *, capacity: bool = False) -> dict[str, dict[str, str]]:
     """Unavailable cluster status must not prevent inspection of the catalog."""
     if not os.getenv("TRITON_ROLLOUT_TARGETS_FILE"):
         return {}
@@ -185,6 +198,12 @@ def live_releases(targets: set[str]) -> dict[str, dict[str, str]]:
                     annotations = deployment.metadata.annotations or {}
                     if annotations.get(TARGET) == target and annotations.get(CURRENT):
                         live[target] = {"digest": annotations[CURRENT], "status": status(deployment)}
+                        if capacity:
+                            created = deployment.metadata.creation_timestamp
+                            if isinstance(created, datetime):
+                                live[target]["created_at"] = created.isoformat()
+                            live[target].update(ready=str(deployment.status.ready_replicas or 0),
+                                                replicas=str(deployment.spec.replicas or 0))
                 except ForbiddenError:
                     continue
                 except ApiException as error:

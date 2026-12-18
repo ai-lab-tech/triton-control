@@ -1,49 +1,88 @@
 @let d = profile();
 <fieldset [disabled]="busy()">
-  <h3>
-    {{ d.revision ? "Edit" : "Add" }}
-    {{ d.provider === "s3" ? "S3" : d.provider === "git" ? "Git" : "registry" }} profile
-  </h3>
-  <p>
-    {{ d.provider === "s3" ? "s3://" + d.bucket + "/" + (d.prefix || "") : d.endpoint }} ·
-    {{ d.target }}
-  </p>
-  <p>
-    Use read-only credentials.
-    {{
-      d.share_target
-        ? "People with access to this target can reuse this profile."
-        : "Only authorized users can reuse this profile."
-    }}
-  </p>
+  @if (d.provider === "registry") {
+    <h3>Container image access</h3>
+    <p>
+      Use a read-only account to download <strong>{{ d.endpoint }}/{{ d.prefix }}</strong> for
+      {{ d.target }}.
+    </p>
+    @if (d.share_target) {
+      <p>People with access to this group can reuse these credentials.</p>
+    }
+  } @else {
+    <h3>{{ d.revision ? "Edit" : "Add" }} {{ d.provider === "s3" ? "S3" : "Git" }} profile</h3>
+    @if (d.revision || retry()) {
+      <p>
+        {{ d.provider === "s3" ? "s3://" + d.bucket + "/" + (d.prefix || "") : d.endpoint }} ·
+        {{ d.target }}
+      </p>
+    }
+    <p>
+      Use read-only credentials.
+      {{
+        d.share_target
+          ? "People with access to this group can reuse this profile."
+          : "Only authorized users can reuse this profile."
+      }}
+    </p>
+  }
   <div class="grid">
     @if (d.provider === "git" && !retry()) {
-      <label
-        >HTTPS repository URL<input
+      <mat-form-field appearance="outline"
+        ><mat-label>HTTPS repository URL</mat-label
+        ><input
+          matInput
           type="url"
           [(ngModel)]="d.endpoint"
           placeholder="https://github.com/team/models.git"
-      /></label>
+      /></mat-form-field>
     }
     @if (d.provider === "s3") {
       @if (!retry()) {
-        <label>Bucket<input [(ngModel)]="d.bucket" /></label>
+        @if (!d.revision) {
+          <mat-form-field appearance="outline"
+            ><mat-label>Purpose</mat-label
+            ><select matNativeControl [(ngModel)]="d.storage_only">
+              <option [ngValue]="false">Release metadata</option>
+              <option [ngValue]="true">Model files</option>
+            </select></mat-form-field
+          >
+        }
+        <mat-form-field appearance="outline"
+          ><mat-label>Bucket</mat-label><input matInput [(ngModel)]="d.bucket"
+        /></mat-form-field>
       }
-      <label
-        >S3 endpoint<input
+      <mat-form-field appearance="outline"
+        ><mat-label>S3 endpoint</mat-label
+        ><input matInput type="url" [(ngModel)]="d.endpoint" placeholder="https://s3.amazonaws.com"
+      /></mat-form-field>
+      <mat-form-field appearance="outline"
+        ><mat-label>Prefix (optional)</mat-label
+        ><input matInput [(ngModel)]="d.prefix" placeholder="models/iris"
+      /></mat-form-field>
+    }
+    @if (d.provider === "registry" && !retry()) {
+      <mat-form-field appearance="outline"
+        ><mat-label>Image host URL</mat-label
+        ><input
+          matInput
           type="url"
           [(ngModel)]="d.endpoint"
-          placeholder="https://s3.amazonaws.com"
-      /></label>
+          placeholder="https://registry.example.com"
+      /></mat-form-field>
+      <mat-form-field appearance="outline"
+        ><mat-label>Repository or organization</mat-label
+        ><input matInput [(ngModel)]="d.prefix" placeholder="team/iris"
+      /></mat-form-field>
     }
-    <label
-      >{{ d.provider === "s3" ? "Access key" : "Username"
-      }}<input autocomplete="off" [(ngModel)]="username"
-    /></label>
-    <label
-      >{{ d.provider === "s3" ? "Secret key" : "Access token or password"
-      }}<input type="password" autocomplete="new-password" [(ngModel)]="password"
-    /></label>
+    <mat-form-field appearance="outline"
+      ><mat-label>{{ d.provider === "s3" ? "Access key" : "Username" }}</mat-label
+      ><input matInput autocomplete="off" [(ngModel)]="username"
+    /></mat-form-field>
+    <mat-form-field appearance="outline"
+      ><mat-label>{{ d.provider === "s3" ? "Secret key" : "Access token or password" }}</mat-label
+      ><input matInput type="password" autocomplete="new-password" [(ngModel)]="password"
+    /></mat-form-field>
   </div>
   @if (d.revision) {
     <p>Leave both credential fields empty to keep the current credentials.</p>
@@ -51,25 +90,34 @@
   @if (d.provider === "s3") {
     <details>
       <summary>Advanced S3 settings</summary>
-      <label>Region<input [(ngModel)]="d.region" /></label>
-      <label>Prefix<input [(ngModel)]="d.prefix" /></label>
+      <mat-form-field appearance="outline"
+        ><mat-label>Region</mat-label><input matInput [(ngModel)]="d.region"
+      /></mat-form-field>
+
       <label><input type="checkbox" [(ngModel)]="d.path_style" /> Path-style addressing</label>
-      <label>Private CA certificate (PEM)<textarea [(ngModel)]="d.ca"></textarea></label>
+      <mat-form-field appearance="outline"
+        ><mat-label>Private CA certificate (PEM)</mat-label
+        ><textarea matInput [(ngModel)]="d.ca"></textarea>
+      </mat-form-field>
     </details>
   }
   @if (d.provider === "registry") {
-    <label>Private registry CA certificate (PEM)<textarea [(ngModel)]="d.ca"></textarea></label>
+    <details [open]="!!d.ca">
+      <summary>Custom certificate (optional)</summary>
+      <mat-form-field appearance="outline"
+        ><mat-label>Image host CA certificate (PEM)</mat-label
+        ><textarea matInput [(ngModel)]="d.ca"></textarea>
+      </mat-form-field>
+    </details>
   }
   @if (admin()) {
     <details (toggle)="$any($event.target).open && loadPeople()">
       <summary>Manage access</summary>
       <label
         ><input type="checkbox" [(ngModel)]="d.share_target" /> Share with everyone who has access
-        to this target</label
+        to this group</label
       >
-      <p>
-        Give additional people access to this target and profile. Viewers can only see the catalog.
-      </p>
+      <p>Give additional people access to this group. Viewers can only see the catalog.</p>
       @for (person of people(); track person.id) {
         <label
           ><input
@@ -86,12 +134,18 @@
     <p role="alert" class="problem">{{ error() }}</p>
   }
   <div class="row">
-    <button
-      mat-flat-button
-      (click)="save()"
-      [disabled]="!d.endpoint.trim() || (!d.revision && (!username.trim() || !password))"
-    >
-      {{ busy() ? "Saving…" : retry() ? "Save and check access" : "Save profile" }}
+    <button mat-flat-button (click)="save()" [disabled]="!valid()">
+      {{
+        busy()
+          ? "Saving…"
+          : retry()
+            ? "Save and check access"
+            : d.provider === "registry"
+              ? "Save access"
+              : testAfterSave()
+                ? "Save and test connection"
+                : "Save profile"
+      }}
     </button>
     <button mat-button (click)="cancelled.emit()">Cancel</button>
   </div>

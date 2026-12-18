@@ -1,3 +1,5 @@
+import { MatFormFieldModule } from "@angular/material/form-field";
+import { MatInputModule } from "@angular/material/input";
 import { Component, inject, input, output, signal } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { MatButtonModule } from "@angular/material/button";
@@ -8,7 +10,7 @@ import { Profile } from "./import-profiles";
 
 @Component({
   selector: "app-import-profile-editor",
-  imports: [FormsModule, MatButtonModule],
+  imports: [MatFormFieldModule, MatInputModule, FormsModule, MatButtonModule],
   templateUrl: "./import-profile-editor.component.html",
   styleUrl: "./models.component.scss",
   styles: [":host{padding:0;margin:0}"],
@@ -17,6 +19,7 @@ export class ImportProfileEditorComponent {
   readonly profile = input.required<Profile>();
   readonly admin = input(false);
   readonly retry = input(false);
+  readonly testAfterSave = input(false);
   readonly saved = output<Profile>();
   readonly cancelled = output<void>();
   private readonly api = inject(ModelImportService);
@@ -42,8 +45,27 @@ export class ImportProfileEditorComponent {
     const users = profile.users ?? [];
     profile.users = users.includes(id) ? users.filter((v) => v !== id) : [...users, id];
   }
+  valid() {
+    const d = this.profile();
+    if (
+      !d.target.trim() ||
+      !d.endpoint.trim() ||
+      (!d.revision && !this.username.trim()) ||
+      Boolean(this.username.trim()) !== Boolean(this.password)
+    )
+      return false;
+    try {
+      const url = new URL(d.endpoint.trim());
+      if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash)
+        return false;
+      if (d.provider === "git") return !!url.pathname.replace(/\//g, "");
+      return url.pathname === "/" && (d.provider === "s3" ? !!d.bucket.trim() : !!d.prefix?.trim());
+    } catch {
+      return false;
+    }
+  }
   async save() {
-    if (this.busy()) return;
+    if (this.busy() || !this.valid()) return;
     const draft = this.profile();
     this.busy.set(true);
     this.error.set("");
@@ -56,6 +78,7 @@ export class ImportProfileEditorComponent {
         password: this.password || null,
       };
       delete data.editable;
+      delete data.in_use;
       await firstValueFrom(this.api.saveBindingApiModelsBindingsPut(data));
       this.password = this.username = "";
       this.saved.emit(draft);

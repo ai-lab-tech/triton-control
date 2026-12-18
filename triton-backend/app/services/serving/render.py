@@ -60,7 +60,7 @@ def prepare(db: Session, target: ServingTargetEntity, digest: str, name: str) ->
 
     def profile(key: str) -> ResolvedCredential:
         row = store.binding(db, target.catalog, key)
-        if not row or row.revision != entry["revisions"][key]:
+        if not row or row.revision != target.profiles[key]:
             raise ConflictError("The publication profile changed. Review access before serving.")
         return resolve(row)
 
@@ -94,6 +94,10 @@ def prepare(db: Session, target: ServingTargetEntity, digest: str, name: str) ->
     )
     # Community follows the published Dev validation decision. Never infer approval for governed releases.
     pod = direct_s3_pod(release, publication.plan, binding, name, target.namespace, CaptureLimits(), None)
+    # The worker can list pods but cannot read pods/log. Capture the last
+    # failed run in Kubernetes status before the candidate is retired.
+    for container in pod["spec"]["containers"] + pod["spec"].get("initContainers", []):
+        container["terminationMessagePolicy"] = "FallbackToLogsOnError"
     if pull:
         pod["spec"]["imagePullSecrets"] = [{"name": name + "-pull"}]
     resources = release.spec.resources_per_replica

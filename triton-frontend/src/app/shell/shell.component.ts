@@ -29,8 +29,9 @@ type NavItem = {
   label: string;
   icon: string;
   path: string;
+  queryParams?: { import: boolean };
   disabledReason?: string;
-  section?: "Serving" | "Development";
+  section?: "Serving" | "Development" | "Profiles";
 };
 
 @Component({
@@ -82,7 +83,16 @@ export class ShellComponent {
     const items: NavItem[] = [
       { label: "Dashboard", icon: "grid_view", path: "/dashboard" },
       { label: "Models", icon: "inventory_2", path: "/models", section: "Serving" },
+      {
+        label: "Import model",
+        icon: "add",
+        path: "/models",
+        queryParams: { import: true },
+        section: "Serving",
+      },
       { label: "Instances", icon: "dns", path: "/instances", section: "Serving" },
+      { label: "S3 Profiles", icon: "storage", path: "/s3-profiles", section: "Profiles" },
+      { label: "Git Profiles", icon: "source", path: "/git-profiles", section: "Profiles" },
       {
         label: "Add deployment",
         icon: "add",
@@ -123,7 +133,17 @@ export class ShellComponent {
       },
     ];
     return items.filter((item) => {
-      if (item.path === "/models") return this.installation.snapshot()?.mode === "production";
+      if (item.section === "Profiles")
+        return (
+          this.installation.snapshot()?.mode === "production" &&
+          this.installation.allows("artifact_read") &&
+          this.auth.canWriteInstances()
+        );
+      if (item.path === "/models")
+        return (
+          this.installation.snapshot()?.mode === "production" &&
+          (!item.queryParams?.import || this.auth.canWriteInstances())
+        );
       if (["/workspaces", "/workflows", "/mlflow"].includes(item.path))
         return this.installation.allows("development_tools");
       if (item.path === "/deployments/new") return this.installation.allows("direct_deployment");

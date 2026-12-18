@@ -33,6 +33,39 @@ def require_owned(resource: Any, labels: dict[str, str], uid: str | None) -> Non
         raise ConflictError("The Kubernetes resource belongs to another writer or was replaced.")
 
 
+def startup_failure(container: Any) -> str:
+    """Persist only known diagnostics. Raw logs can contain credentials and URLs."""
+    terminated = container.last_state and container.last_state.terminated
+    if not terminated:
+        return f"{container.name} repeatedly failed. Kubernetes reported no exit details."
+    summary = f"{container.name} exited with code {terminated.exit_code} (CrashLoopBackOff)."
+    if terminated.reason == "OOMKilled":
+        return f"{summary} Kubernetes killed the container for exceeding available memory (OOMKilled)."
+    message = (terminated.message or "").lower()
+    for markers, diagnosis in (
+        (("certificate verify failed", "ssl certificate problem", "x509:", "curlcode: 60"),
+         "TLS certificate verification failed. Check the S3 endpoint and trusted CA."),
+        (("accessdenied", "access denied", "invalidaccesskeyid", "signaturedoesnotmatch"),
+         "Storage rejected access. Check the S3 profile and bucket permissions."),
+        (("nosuchbucket", "nosuchkey"), "The S3 bucket or model object was not found."),
+        (("could not resolve host", "name or service not known"), "The container could not resolve a hostname."),
+        (("read-only file system",), "Startup tried to write to a read-only filesystem."),
+        (("permission denied",), "The container reported a permission error."),
+        (("modulenotfounderror", "no module named"), "The runtime image is missing a Python dependency."),
+        (("out of memory", "failed to allocate memory"), "Memory allocation failed during startup."),
+        (("no cuda-capable device", "no gpus are available"), "The model requires an available GPU."),
+        (("unexpected inference input", "unexpected inference output", "model configuration is invalid"),
+         "Triton rejected the model configuration. Check config.pbtxt against the model."),
+        (("failed to load model", "failed to load all models", "failed to load '"),
+         "Triton failed to load the model. Check the model files, configuration and runtime image."),
+        (("failed to poll model repository", "failed to stat file", "failed to open directory"),
+         "Triton could not read the model repository."),
+    ):
+        if any(marker in message for marker in markers):
+            return f"{summary} {diagnosis}"
+    return f"{summary} No specific cause was identified. Capture live logs during the next startup."
+
+
 def progress(pods: list[Any]) -> tuple[str, str]:
     loading = False
     for pod in pods:
@@ -44,7 +77,7 @@ def progress(pods: list[Any]) -> tuple[str, str]:
             if waiting and waiting.reason in {"ErrImagePull", "ImagePullBackOff", "InvalidImageName"}:
                 return "Pulling image", "Check registry access, the pinned image and node certificate trust."
             if waiting and waiting.reason == "CrashLoopBackOff":
-                return "Failed", f"{container.name} repeatedly failed. Check its startup logs."
+                return "Failed", startup_failure(container)
             if container.name == "triton" and container.state.running:
                 loading = True
     return ("Loading model" if loading else "Pulling image"), ""
@@ -70,7 +103,7 @@ class Executor:
             if (
                 (obj.metadata.annotations or {}).get(RELEASE) != change.digest
                 or obj.spec.selector.match_labels != labels
-                or obj.spec.replicas != self.target.replicas
+                or (change.phase != "Scaling" and obj.spec.replicas != self.target.replicas)
             ):
                 raise ConflictError("Deployment no longer matches the admitted revision.")
         return obj
@@ -132,6 +165,44 @@ class Executor:
 
     def reconcile(self, db: Session, change: ServingOperationEntity) -> None:
         target = self.target
+        if change.phase == "Stopped":
+            return
+        if change.phase == "Stopping":
+            service = read(self.core.read_namespaced_service, self.name, self.ns)
+            if service:
+                if not target.service_uid:
+                    raise ConflictError("Cannot remove an unrecorded service.")
+                require_owned(service, self.owner, target.service_uid)
+                self.core.delete_namespaced_service(
+                    self.name, self.ns, body={"preconditions": {"uid": target.service_uid}}, _request_timeout=TIMEOUT,
+                )
+                return
+            for revision in (target.applied, target.retiring):
+                pending = store.operation(db, target.name, revision)
+                if pending and pending.workload_uid and self.deployment(pending):
+                    self.retire(pending)
+                    return
+            target.applied = target.retiring = target.ready = 0
+            target.service_uid = None
+            change.phase, change.detail = "Stopped", ""
+            return
+        if change.phase == "Scaling":
+            obj = self.deployment(change)
+            if not obj or not change.workload_uid or change.revision != target.applied:
+                raise ConflictError("The active deployment is unavailable.")
+            if obj.spec.replicas != target.replicas:
+                self.apps.patch_namespaced_deployment_scale(
+                    obj.metadata.name, self.ns,
+                    [
+                        {"op": "test", "path": "/metadata/uid", "value": change.workload_uid},
+                        {"op": "test", "path": "/metadata/resourceVersion", "value": obj.metadata.resource_version},
+                        {"op": "replace", "path": "/spec/replicas", "value": target.replicas},
+                    ], _request_timeout=TIMEOUT,
+                )
+                return
+            target.ready = obj.status.ready_replicas or 0
+            change.phase, change.detail = "Ready", ""
+            return
         if target.retiring:
             pending = store.operation(db, target.name, target.retiring)
             if pending:

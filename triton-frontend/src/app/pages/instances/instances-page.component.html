@@ -3,9 +3,16 @@
     <div>
       <h1 class="page-title">Triton Instances</h1>
       <p class="page-subtitle">
-        Manage runtime health, model catalogs, and S3 connectivity per instance.
+        {{
+          serving.enabled()
+            ? "Monitor serving targets and connected instances."
+            : "Manage runtime health, model catalogs, and S3 connectivity per instance."
+        }}
       </p>
     </div>
+    @if (serving.enabled()) {
+      <a mat-stroked-button routerLink="/models">Models</a>
+    }
     @if (canWriteInstances()) {
       <div class="header-actions">
         <button mat-stroked-button type="button" (click)="openNewInstanceDialog()">
@@ -31,6 +38,7 @@
         <mat-select id="instance-status" [(ngModel)]="status">
           <mat-option value="all">All</mat-option>
           <mat-option value="healthy">Healthy</mat-option>
+          <mat-option value="warning">Warning</mat-option>
           <mat-option value="down">Down</mat-option>
         </mat-select>
       </mat-form-field>
@@ -44,90 +52,75 @@
   </div>
 
   <div class="list">
+    @if (serving.error()) {
+      <p role="alert">{{ serving.error() }}</p>
+    }
+    @for (t of filteredTargets(); track t.name) {
+      <app-instance-card
+        [name]="t.name"
+        [badge]="t.governed ? 'Governed deployment' : 'Serving endpoint'"
+        [url]="t.endpoint"
+        [status]="t.phase"
+        [health]="health(t.phase, t.ready)"
+        [subtitle]="targetSummary(t)"
+        [message]="t.phase === 'Failed' ? t.detail : ''"
+        [models]="t.models?.length || '—'"
+        [metrics]="targetMetrics(t)"
+        [link]="['/instances/serving', t.name]"
+      />
+    }
+    @if (
+      serving.enabled() &&
+      !filteredInstances().length &&
+      !filteredTargets().length &&
+      !loading() &&
+      !serving.error()
+    ) {
+      <p role="status">
+        {{
+          serving.loading()
+            ? "Loading instances…"
+            : query || status !== "all"
+              ? "No matching instances."
+              : "No instances are visible to your account."
+        }}
+      </p>
+    }
     @for (instance of filteredInstances(); track instance.id) {
-      <mat-card class="instance-card">
-        <div class="instance-head">
-          <div>
-            <div class="instance-name">
-              <span>{{ instance.name }}</span>
-              @if (instance.isSelfDeployed) {
-                <span class="self-deployed-inline">Self deployed</span>
-              }
-            </div>
-            <div class="instance-meta">
-              <span class="instance-url-label">URL:</span>
-              <span>{{ instance.url }}</span>
-              @if (instance.region && instance.region !== "Unknown") {
-                <span class="instance-meta-separator">·</span>
-                <span class="instance-region-label">Region:</span>
-                <span>{{ instance.region }}</span>
-              }
-            </div>
-          </div>
-          <span
-            class="chip"
-            [attr.data-tone]="
-              deploymentStarting(instance)
-                ? 'warn'
-                : instance.status === 'healthy'
-                  ? 'ok'
-                  : instance.status === 'warning'
-                    ? 'warn'
-                    : 'down'
-            "
-          >
-            {{ deploymentStarting(instance) ? "starting" : instance.status }}
-          </span>
-        </div>
-        @if (deploymentStarting(instance)) {
-          <div class="instance-starting-message" role="status" aria-live="polite">
-            <span class="deployment-spinner" aria-hidden="true"></span>
-            Triton is starting. Health, models, and metrics can take a few minutes to appear.
-          </div>
-        }
-        <div class="instance-metrics">
-          <div>
-            <div class="metric-value">{{ instance.models }}</div>
-            <div class="metric-label">Models</div>
-          </div>
-          @for (metric of instance.resourceMetrics; track metric.label) {
-            <div [title]="metric.description">
-              <div class="metric-value">{{ metric.value }}</div>
-              <div class="metric-label">{{ metric.label }}</div>
-              @if (metric.coverage) {
-                <small class="metric-coverage">{{ metric.coverage }}</small>
-              }
-            </div>
-          }
-        </div>
-        <div class="card-actions">
-          <a class="details-link" [routerLink]="['/instances', instance.id]">
-            <span class="material-icons">visibility</span>
-            Details
+      <app-instance-card
+        [name]="instance.name"
+        [badge]="instance.isSelfDeployed ? 'Self deployed' : ''"
+        [url]="instance.url"
+        [region]="instance.region"
+        [status]="instance.status"
+        [health]="instance.status"
+        [starting]="deploymentStarting(instance)"
+        [models]="instance.models"
+        [metrics]="instance.resourceMetrics"
+        [link]="['/instances', instance.id]"
+      >
+        @if (instance.s3.enabled && !installation.allows("development_jobs")) {
+          <a class="s3-link" [routerLink]="['/instances', instance.id, 's3']">
+            S3 Browser
+            <span class="material-icons">folder</span>
           </a>
-          @if (instance.s3.enabled && !installation.allows("development_jobs")) {
-            <a class="s3-link" [routerLink]="['/instances', instance.id, 's3']">
-              S3 Browser
-              <span class="material-icons">folder</span>
-            </a>
-          }
-          @if (!instance.s3.enabled) {
-            <span class="s3-disabled">S3 not connected</span>
-          }
-          @if (canDeleteInstances()) {
-            <button
-              mat-stroked-button
-              type="button"
-              class="delete-instance-btn"
-              (click)="deleteInstance(instance.id, instance.name, instance.isSelfDeployed)"
-              color="warn"
-            >
-              Delete
-              <span class="material-icons">delete</span>
-            </button>
-          }
-        </div>
-      </mat-card>
+        }
+        @if (!instance.s3.enabled) {
+          <span class="s3-disabled">S3 not connected</span>
+        }
+        @if (canDeleteInstances()) {
+          <button
+            mat-stroked-button
+            type="button"
+            class="delete-instance-btn"
+            (click)="deleteInstance(instance.id, instance.name, instance.isSelfDeployed)"
+            color="warn"
+          >
+            Delete
+            <span class="material-icons">delete</span>
+          </button>
+        }
+      </app-instance-card>
     }
   </div>
 </div>

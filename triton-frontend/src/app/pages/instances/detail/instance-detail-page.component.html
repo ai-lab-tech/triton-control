@@ -1,7 +1,8 @@
+@let target = production?.target();
 @if (loadError() && !showNotFound()) {
   <div class="empty" role="alert">
     <div>{{ loadError() }}</div>
-    @if (instance()) {
+    @if (instance() || target) {
       <div>Last known state. Updates and actions are temporarily unavailable.</div>
     }
     <a mat-stroked-button routerLink="/instances"
@@ -10,7 +11,7 @@
     >
   </div>
 }
-@if (instance(); as instance) {
+@if (header(); as heading) {
   <div class="instance-detail">
     @if (instanceId(); as id) {
       <app-deployment-operation [instanceId]="id" [connectionUnavailable]="!!loadError()" />
@@ -19,110 +20,137 @@
       <nav class="page-breadcrumbs" aria-label="Breadcrumb">
         <a routerLink="/instances">Triton Instances</a>
         <span class="breadcrumb-separator">/</span>
-        <span aria-current="page">{{ instance.name }}</span>
+        <span aria-current="page">{{ heading.name }}</span>
       </nav>
     </div>
     <header class="detail-hero">
       <div class="hero-main">
         <div class="hero-title-row">
-          <span
-            class="hero-status-dot"
-            [attr.data-tone]="
-              instance.status === 'healthy' ? 'ok' : instance.status === 'warning' ? 'warn' : 'down'
-            "
-            aria-hidden="true"
-          ></span>
-          <h1 class="page-title">{{ instance.name }}</h1>
-          <span
-            class="chip hero-status-chip"
-            [attr.data-tone]="
-              instance.status === 'healthy' ? 'ok' : instance.status === 'warning' ? 'warn' : 'down'
-            "
-          >
-            {{ instance.status }}
+          <span class="hero-status-dot" [attr.data-tone]="heading.tone" aria-hidden="true"></span>
+          <h1 class="page-title">{{ heading.name }}</h1>
+          <span class="chip hero-status-chip" [attr.data-tone]="heading.tone">
+            {{ heading.status }}
           </span>
-          @if (instance.isSelfDeployed) {
+          @if (instance()?.isSelfDeployed) {
             <span class="chip self-deployed-chip" data-tone="neutral">Self-deployed</span>
           }
         </div>
         <div class="hero-meta">
-          <span class="hero-meta-item">
-            <mat-icon aria-hidden="true">memory</mat-icon>
-            Triton {{ instance.version || "Unavailable" }}
-          </span>
-          <span class="hero-meta-sep" aria-hidden="true">·</span>
-          <span class="hero-meta-item">
-            <mat-icon aria-hidden="true">dns</mat-icon>
-            {{ runtimeEnvironmentLabel() }}
-          </span>
-          @if (instance.isSelfDeployed && currentPodStates().length) {
+          @if (target) {
+            <span class="hero-meta-item"><mat-icon>dns</mat-icon>{{ target.namespace }}</span>
+            <span class="hero-meta-item"><mat-icon>layers</mat-icon>{{ target.catalog }}</span>
+          } @else if (instance(); as instance) {
+            <span class="hero-meta-item">
+              <mat-icon aria-hidden="true">memory</mat-icon>
+              Triton {{ instance.version || "Unavailable" }}
+            </span>
             <span class="hero-meta-sep" aria-hidden="true">·</span>
-            <div class="pod-state-list">
-              @for (state of currentPodStates(); track state.label) {
-                <span
-                  class="pod-state-chip"
-                  [attr.data-ready]="
-                    state.label.includes('Ready') && !state.label.includes('Not Ready')
-                  "
-                >
-                  {{ state.count }} {{ state.count === 1 ? "pod" : "pods" }} · {{ state.label }}
-                </span>
-              }
-            </div>
+            <span class="hero-meta-item">
+              <mat-icon aria-hidden="true">dns</mat-icon>
+              {{ runtimeEnvironmentLabel() }}
+            </span>
+            @if (instance.isSelfDeployed && currentPodStates().length) {
+              <span class="hero-meta-sep" aria-hidden="true">·</span>
+              <div class="pod-state-list">
+                @for (state of currentPodStates(); track state.label) {
+                  <span
+                    class="pod-state-chip"
+                    [attr.data-ready]="
+                      state.label.includes('Ready') && !state.label.includes('Not Ready')
+                    "
+                  >
+                    {{ state.count }} {{ state.count === 1 ? "pod" : "pods" }} · {{ state.label }}
+                  </span>
+                }
+              </div>
+            }
           }
         </div>
       </div>
       <div class="hero-actions">
-        @if (firstInferableModel(); as readyModel) {
-          <a
-            mat-stroked-button
-            class="hero-secondary-btn"
-            [routerLink]="[
-              '/instances',
-              instance.id,
-              'models',
-              readyModel.name,
-              'versions',
-              readyModel.version,
-              'infer',
-            ]"
-            [state]="{ instanceName: instance.name, instanceUrl: instance.url }"
-          >
-            <mat-icon>bolt</mat-icon>
-            Test inference · {{ readyModel.name }} (v{{ readyModel.version }})
-          </a>
-        } @else if (instance.repositoryModels.length > 0) {
+        @if (target && production) {
           <button
             mat-stroked-button
-            type="button"
-            class="hero-secondary-btn"
-            (click)="selectedDetailTabIndex.set(tabs.models)"
+            [disabled]="production.serving.loading()"
+            (click)="production.refresh()"
           >
-            <mat-icon>view_in_ar</mat-icon>
-            View models
+            <mat-icon>refresh</mat-icon>Refresh health
           </button>
-        }
-        @if (instance.preparationTaskId && canPrepare()) {
+          @if (target.rotations?.length) {
+            <span class="chip" data-tone="warn">Profile rotation pending</span>
+          }
+          @if (canManageEndpoint() && production.managing() !== target.name) {
+            <button mat-stroked-button (click)="production.managing.set(target.name)">
+              Manage endpoint
+            </button>
+          }
           <a
             mat-flat-button
             color="primary"
-            [routerLink]="['/preparation/tasks', instance.preparationTaskId]"
-            ><mat-icon>assignment</mat-icon>Open task</a
+            routerLink="/models"
+            [queryParams]="{ target: target.catalog }"
+            ><mat-icon>view_in_ar</mat-icon
+            >{{ target.writable ? "Manage release in Models" : "View releases in Models" }}</a
           >
-        } @else if (canPrepare() && canPrepareInstance(instance)) {
-          <a
-            mat-flat-button
-            color="primary"
-            routerLink="/preparation/handoffs/new"
-            [queryParams]="{ instance: instance.id }"
-          >
-            <mat-icon>rocket_launch</mat-icon>
-            Prepare for production
-          </a>
+        } @else if (instance(); as instance) {
+          @if (firstInferableModel(); as readyModel) {
+            <a
+              mat-stroked-button
+              class="hero-secondary-btn"
+              [routerLink]="[
+                '/instances',
+                instance.id,
+                'models',
+                readyModel.name,
+                'versions',
+                readyModel.version,
+                'infer',
+              ]"
+              [state]="{ instanceName: instance.name, instanceUrl: instance.url }"
+            >
+              <mat-icon>bolt</mat-icon>
+              Test inference · {{ readyModel.name }} (v{{ readyModel.version }})
+            </a>
+          } @else if (instance.repositoryModels.length > 0) {
+            <button
+              mat-stroked-button
+              type="button"
+              class="hero-secondary-btn"
+              (click)="selectedDetailTabIndex.set(tabs.models)"
+            >
+              <mat-icon>view_in_ar</mat-icon>
+              View models
+            </button>
+          }
+          @if (instance.preparationTaskId && canPrepare()) {
+            <a
+              mat-flat-button
+              color="primary"
+              [routerLink]="['/preparation/tasks', instance.preparationTaskId]"
+              ><mat-icon>assignment</mat-icon>Open task</a
+            >
+          } @else if (canPrepare() && canPrepareInstance(instance)) {
+            <a
+              mat-flat-button
+              color="primary"
+              routerLink="/preparation/handoffs/new"
+              [queryParams]="{ instance: instance.id }"
+            >
+              <mat-icon>rocket_launch</mat-icon>
+              Prepare for production
+            </a>
+          }
         }
       </div>
     </header>
-    @if (legacyCapture) {
+    @if (target && production && canManageEndpoint() && production.managing() === target.name) {
+      <app-target-admin
+        [target]="target"
+        (done)="production.managed(target.name, $event)"
+        (cancelled)="production.managing.set('')"
+      />
+    }
+    @if (legacyCapture && instance(); as instance) {
       <app-experiment-preparation [instance]="instance" [unavailable]="!!loadError()" />
     }
     @if (deploymentInProgress()) {
@@ -138,76 +166,123 @@
       </div>
     }
     <div class="detail-stats" aria-label="Serving summary metrics">
-      <div class="stat-block">
-        <span class="label">Ready models</span>
-        <div class="stat-value-row">
-          <span class="value">{{ modelCounts().ready }} / {{ modelCounts().total }}</span>
-          @if (modelCounts().allReady) {
-            <span class="stat-pill stat-pill-ok">All ready</span>
+      @if (target && production) {
+        <div class="stat-block">
+          <span class="label">Serving replicas</span
+          ><span class="value">{{ target.ready }} / {{ target.replicas }}</span
+          ><span class="stat-sub">{{
+            target.governed
+              ? "Enrolled deployment"
+              : target.applied
+                ? "Active revision " + target.applied
+                : "No active revision"
+          }}</span>
+        </div>
+        <div class="stat-block">
+          @if (target.governed) {
+            <span class="label">Release</span>
+            <span class="value">{{ target.release_id || "Governed deployment" }}</span>
+            <span class="stat-sub">{{ target.phase }}</span>
+          } @else {
+            <span class="label">Latest revision</span
+            ><span class="value">{{ target.revision || "—" }}</span
+            ><span class="stat-sub">{{
+              target.revision && target.revision !== target.applied
+                ? target.preparing + " / " + target.replicas + " new replicas ready"
+                : target.phase
+            }}</span>
           }
         </div>
-        <span class="stat-sub">
-          {{
-            modelCounts().total === 0
-              ? "No repository models detected"
-              : modelCounts().ready === 1
-                ? "1 model loaded for serving"
-                : modelCounts().ready + " models loaded for serving"
-          }}
-        </span>
-      </div>
-      <div class="stat-block">
-        <span class="label">Capacity &amp; control</span>
-        @if (managedModelState() && deploymentModelState(); as state) {
+        <div class="stat-block">
+          <span class="label">Release models</span
+          ><span class="value">{{ production.models().length || "—" }}</span
+          ><span class="stat-sub">{{ production.models()[0] || production.message() }}</span>
+        </div>
+        <div class="stat-block">
+          <span class="label">Endpoint</span
+          ><span class="value">{{
+            target.endpoint ? "Configured" : target.governed ? "Kubernetes Service" : "Unavailable"
+          }}</span
+          ><span class="stat-sub">{{
+            target.endpoint
+              ? "Cluster service"
+              : target.governed
+                ? "Managed by Kubernetes"
+                : "No serving address"
+          }}</span>
+        </div>
+      } @else if (instance(); as instance) {
+        <div class="stat-block">
+          <span class="label">Ready models</span>
           <div class="stat-value-row">
-            <span class="value">
-              {{ state.replicas }} {{ state.replicas === 1 ? "replica" : "replicas" }}
-            </span>
-            <span class="stat-pill" [class.stat-pill-ok]="state.rollout_complete">
-              {{ state.mode === "declared" ? "Declared" : "Interactive" }}
-            </span>
-          </div>
-          <span class="stat-sub">
-            {{ state.rollout_complete ? "Rollout stable" : "Rollout converging…" }}
-          </span>
-        } @else {
-          <div class="stat-value-row">
-            <span class="value">{{ instance.healthReady ? "Ready" : "Not ready" }}</span>
-          </div>
-          <span class="stat-sub">
-            {{ instance.isSelfDeployed ? "Kubernetes workload" : "External Triton endpoint" }}
-          </span>
-        }
-      </div>
-      <div class="stat-block">
-        <span class="label">Network &amp; auth</span>
-        @if (endpointAccess(); as endpoint) {
-          <div class="stat-value-row">
-            <span class="value">
-              {{ endpoint.access_mode === "ingress" ? "External" : "Cluster only" }}
-            </span>
-            @if (endpoint.basic_auth_enabled) {
-              <span class="stat-pill">Basic auth</span>
+            <span class="value">{{ modelCounts().ready }} / {{ modelCounts().total }}</span>
+            @if (modelCounts().allReady) {
+              <span class="stat-pill stat-pill-ok">All ready</span>
             }
           </div>
-          <span class="stat-sub">{{ endpoint.url }}</span>
-        } @else if (instance.isSelfDeployed) {
-          <span class="value">{{ endpointAccess() === null ? "Unavailable" : "Loading…" }}</span>
-        } @else {
-          <div class="stat-value-row">
-            <span class="value">Direct URL</span>
-          </div>
-          <span class="stat-sub">{{ instance.url }}</span>
-        }
-      </div>
-      @for (metric of instance.resourceMetrics; track metric.label) {
-        <div class="stat-block" [title]="metric.description">
-          <span class="label">{{ metric.label }}</span>
-          <span class="value">{{ metric.value }}</span>
-          @if (metric.coverage) {
-            <small class="metric-coverage">{{ metric.coverage }}</small>
+          <span class="stat-sub">
+            {{
+              modelCounts().total === 0
+                ? "No repository models detected"
+                : modelCounts().ready === 1
+                  ? "1 model loaded for serving"
+                  : modelCounts().ready + " models loaded for serving"
+            }}
+          </span>
+        </div>
+        <div class="stat-block">
+          <span class="label">Capacity &amp; control</span>
+          @if (managedModelState() && deploymentModelState(); as state) {
+            <div class="stat-value-row">
+              <span class="value">
+                {{ state.replicas }} {{ state.replicas === 1 ? "replica" : "replicas" }}
+              </span>
+              <span class="stat-pill" [class.stat-pill-ok]="state.rollout_complete">
+                {{ state.mode === "declared" ? "Declared" : "Interactive" }}
+              </span>
+            </div>
+            <span class="stat-sub">
+              {{ state.rollout_complete ? "Rollout stable" : "Rollout converging…" }}
+            </span>
+          } @else {
+            <div class="stat-value-row">
+              <span class="value">{{ instance.healthReady ? "Ready" : "Not ready" }}</span>
+            </div>
+            <span class="stat-sub">
+              {{ instance.isSelfDeployed ? "Kubernetes workload" : "External Triton endpoint" }}
+            </span>
           }
         </div>
+        <div class="stat-block">
+          <span class="label">Network &amp; auth</span>
+          @if (endpointAccess(); as endpoint) {
+            <div class="stat-value-row">
+              <span class="value">
+                {{ endpoint.access_mode === "ingress" ? "External" : "Cluster only" }}
+              </span>
+              @if (endpoint.basic_auth_enabled) {
+                <span class="stat-pill">Basic auth</span>
+              }
+            </div>
+            <span class="stat-sub">{{ endpoint.url }}</span>
+          } @else if (instance.isSelfDeployed) {
+            <span class="value">{{ endpointAccess() === null ? "Unavailable" : "Loading…" }}</span>
+          } @else {
+            <div class="stat-value-row">
+              <span class="value">Direct URL</span>
+            </div>
+            <span class="stat-sub">{{ instance.url }}</span>
+          }
+        </div>
+        @for (metric of instance.resourceMetrics; track metric.label) {
+          <div class="stat-block" [title]="metric.description">
+            <span class="label">{{ metric.label }}</span>
+            <span class="value">{{ metric.value }}</span>
+            @if (metric.coverage) {
+              <small class="metric-coverage">{{ metric.coverage }}</small>
+            }
+          </div>
+        }
       }
     </div>
     <mat-tab-group
@@ -219,7 +294,50 @@
         <div class="tab-panel overview-panel">
           <div class="overview-primary">
             <section class="panel-card workload-capacity-card">
-              @if (managedModelState()) {
+              @if (target && production) {
+                <div class="capacity-toolbar">
+                  <div class="capacity-summary">
+                    <h2 class="panel-title">Workload &amp; capacity</h2>
+                    @if (production.detail(); as detail) {
+                      <p
+                        class="panel-hint"
+                        [class.health-error]="target.phase === 'Failed'"
+                        role="status"
+                      >
+                        {{ detail }}
+                      </p>
+                    }
+                    @if (target.governed) {
+                      <p class="panel-hint">
+                        Deployment changes require independent approval in Models.
+                      </p>
+                    }
+                    @if (!production.monitor()) {
+                      <p class="panel-hint">
+                        {{ target.revision ? "Pod monitoring unavailable." : "No deployment yet." }}
+                      </p>
+                    }
+                  </div>
+                  @if (target.applied && target.applied !== target.revision) {
+                    <div class="capacity-controls">
+                      <button
+                        mat-stroked-button
+                        [disabled]="production.isActive()"
+                        (click)="production.select(target.applied)"
+                      >
+                        Active · {{ target.applied }}
+                      </button>
+                      <button
+                        mat-stroked-button
+                        [disabled]="!production.isActive()"
+                        (click)="production.select(target.revision)"
+                      >
+                        Latest · {{ target.revision }}
+                      </button>
+                    </div>
+                  }
+                </div>
+              } @else if (managedModelState()) {
                 <div class="capacity-toolbar">
                   <div class="capacity-summary">
                     <div class="capacity-heading-row">
@@ -328,299 +446,378 @@
                 </div>
                 <div class="capacity-divider" role="separator"></div>
               }
-              <app-workload-panel
-                [instanceId]="instance.id"
-                [embedded]="true"
-                [active]="selectedDetailTabIndex() === tabs.overview"
-                (viewLogs)="openPodLogs($event)"
-                (viewContainerLogs)="openPodLogs($event.uid, $event.container, $event.previous)"
-              />
+              @if (!production || production.monitor()) {
+                <app-workload-panel
+                  [instanceId]="target?.name ?? instance()?.id"
+                  [servingRevision]="production ? production.revision() : undefined"
+                  [embedded]="true"
+                  [active]="selectedDetailTabIndex() === tabs.overview"
+                  (viewLogs)="openPodLogs($event)"
+                  (viewContainerLogs)="openPodLogs($event.uid, $event.container, $event.previous)"
+                />
+              }
             </section>
           </div>
           <div class="overview-secondary">
-            <div class="panel-card endpoint-summary">
-              <div class="card-head-row">
+            @if (target && production) {
+              <div class="panel-card endpoint-summary">
                 <div class="panel-title">Serving endpoint</div>
-                <button
-                  mat-stroked-button
-                  type="button"
-                  class="compact-card-btn"
-                  (click)="selectedDetailTabIndex.set(tabs.endpoints)"
-                >
-                  {{ canWriteInstances() ? "Manage endpoint" : "View endpoint" }}
-                </button>
-              </div>
-              @let endpoint = endpointAccess();
-              @let url = instance.isSelfDeployed ? endpoint?.url : instance.url;
-              @if (url) {
-                <div class="endpoint-url-box">
-                  <code class="network-url" [title]="url">{{ url }}</code>
-                  <button
-                    mat-icon-button
-                    type="button"
-                    class="inline-copy-btn"
-                    [attr.aria-label]="'Copy endpoint URL ' + url"
-                    matTooltip="Copy URL"
-                    (click)="copyOverviewText(url, 'endpoint')"
-                  >
-                    <mat-icon>content_copy</mat-icon>
-                  </button>
-                </div>
-                @if (overviewCopy(); as feedback) {
-                  @if (feedback.field === "endpoint") {
-                    <span role="status">{{ feedback.message }}</span>
-                  }
-                }
-              } @else if (instance.isSelfDeployed) {
-                <p class="panel-hint" role="status">
-                  {{
-                    endpoint === null
-                      ? "Endpoint settings unavailable."
-                      : "Loading endpoint settings…"
-                  }}
-                </p>
-              }
-              @if (endpoint) {
-                <div class="chip-row">
-                  <span class="chip endpoint-badge">
-                    <mat-icon aria-hidden="true">{{
-                      endpoint.access_mode === "ingress" ? "public" : "lan"
-                    }}</mat-icon>
-                    {{ endpoint.access_mode === "ingress" ? "External access" : "Cluster only" }}
-                  </span>
-                  @if (endpoint.basic_auth_enabled) {
-                    <span class="chip endpoint-badge">
-                      <mat-icon aria-hidden="true">lock</mat-icon>
-                      Basic authentication
-                    </span>
-                  }
-                </div>
-              }
-            </div>
-            @if (instance.isSelfDeployed) {
-              <div class="panel-card deployment-card">
-                <div class="panel-title">Deployment details</div>
-                <div class="spec-list">
-                  <div class="kv">
-                    <span class="kv-label">{{
-                      instance.deploymentBackend.includes(",") ? "Backends" : "Backend"
-                    }}</span>
-                    <span class="kv-value">{{ instance.deploymentBackend }}</span>
-                  </div>
-                  <div class="kv">
-                    <span class="kv-label">Image</span>
-                    <span class="kv-value">
-                      @if (instance.deploymentImage) {
-                        <span class="copyable-code-row">
-                          <code
-                            class="network-url compact-code"
-                            [title]="instance.deploymentImage"
-                            >{{ instance.deploymentImage }}</code
-                          >
-                          <button
-                            mat-icon-button
-                            type="button"
-                            class="inline-copy-btn"
-                            aria-label="Copy deployment image"
-                            matTooltip="Copy image"
-                            (click)="copyOverviewText(instance.deploymentImage, 'image')"
-                          >
-                            <mat-icon>content_copy</mat-icon>
-                          </button>
-                          @if (overviewCopy(); as feedback) {
-                            @if (feedback.field === "image") {
-                              <span role="status">{{ feedback.message }}</span>
-                            }
-                          }
-                        </span>
-                      } @else {
-                        <span>Unavailable</span>
-                      }
-                    </span>
-                  </div>
-                  <div class="kv">
-                    <span class="kv-label">Repository</span>
-                    <span class="kv-value">
-                      @if (instance.deploymentRepository) {
-                        <code
-                          class="network-url compact-code"
-                          [title]="instance.deploymentRepository"
-                          >{{ instance.deploymentRepository }}</code
-                        >
-                      } @else {
-                        <span>Unavailable</span>
-                      }
-                    </span>
-                  </div>
-                  <div class="kv">
-                    <span class="kv-label">Workload</span>
-                    <span class="kv-value">
-                      {{ instance.deploymentName || "Unavailable" }}
-                      @if (instance.deploymentServiceName) {
-                        <span class="muted-inline">· svc/{{ instance.deploymentServiceName }}</span>
-                      }
-                    </span>
-                  </div>
-                </div>
-              </div>
-            }
-            <div class="panel-card secondary-disclosures-card">
-              <details class="clean-disclosure">
-                <summary class="overview-disclosure">
-                  <span>Users &amp; permissions ({{ instance.assignedUsers.length }})</span>
-                  <mat-icon class="disclosure-chevron" aria-hidden="true">expand_more</mat-icon>
-                </summary>
-                <div class="chip-row disclosure-body">
-                  @for (user of instance.assignedUsers; track user) {
-                    <span class="user-chip" data-tone="ok">
-                      <span class="material-icons user-chip-icon" aria-hidden="true">person</span>
-                      <span class="user-name">{{ user.name }}</span>
-                      <span class="permission-chip">{{ user.role }}</span>
-                    </span>
-                  }
-                  @if (!instance.assignedUsers.length) {
-                    <span class="empty-chip"
-                      >No explicit user assignments (admins have access)</span
-                    >
-                  }
-                </div>
-              </details>
-              <div class="disclosure-divider" role="separator"></div>
-              <details class="clean-disclosure">
-                <summary class="overview-disclosure">
-                  <span>Triton server metadata</span>
-                  <mat-icon class="disclosure-chevron" aria-hidden="true">expand_more</mat-icon>
-                </summary>
-                <div class="disclosure-body metadata-disclosure-body">
-                  <div class="endpoint-row">
-                    <span class="endpoint-method">GET</span>
-                    <code>{{ instance.url }}/v2</code>
+                @if (target.endpoint) {
+                  <div class="endpoint-url-box">
+                    <code class="network-url">{{ target.endpoint }}</code>
                     <button
-                      mat-stroked-button
-                      type="button"
-                      class="metadata-toggle"
-                      (click)="toggleMetadataView()"
+                      mat-icon-button
+                      class="inline-copy-btn"
+                      aria-label="Copy endpoint URL"
+                      (click)="copyOverviewText(target.endpoint, 'endpoint')"
                     >
-                      <span class="material-icons">{{
-                        showRawMetadata() ? "notes" : "data_object"
-                      }}</span>
-                      {{ showRawMetadata() ? "Show summary" : "Show raw JSON" }}
+                      <mat-icon>content_copy</mat-icon>
                     </button>
                   </div>
-                  @if (!showRawMetadata()) {
-                    <div class="metadata-summary">
-                      <div class="metadata-item">
-                        <div class="metadata-label">Server name</div>
-                        <div class="metadata-value">{{ metadataSummary().serverName }}</div>
-                      </div>
-                      <div class="metadata-item">
-                        <div class="metadata-label">Version</div>
-                        <div class="metadata-value">{{ metadataSummary().version }}</div>
-                      </div>
-                      <div class="metadata-item metadata-item-wide">
-                        <div class="metadata-label">Extensions</div>
-                        @if (metadataSummary().extensions.length) {
-                          <div class="metadata-extension-list">
-                            @for (extension of metadataSummary().extensions; track extension) {
-                              <span class="metadata-extension-chip">{{ extension }}</span>
-                            }
-                          </div>
-                        } @else {
-                          <div class="metadata-value">Unavailable</div>
-                        }
-                      </div>
-                    </div>
-                  } @else {
-                    <pre class="json-block">{{ metadataJson() }}</pre>
+                  @if (target.release_id) {
+                    <p class="panel-hint">Active release · {{ target.release_id }}</p>
                   }
+                  @for (model of production.inferenceModels(); track model.name) {
+                    @for (version of model.versions; track version) {
+                      <div>
+                        POST
+                        <app-copy-value
+                          [value]="
+                            target.endpoint +
+                            '/v2/models/' +
+                            model.name +
+                            '/versions/' +
+                            version +
+                            '/infer'
+                          "
+                          label="inference URL"
+                        />
+                      </div>
+                    }
+                  }
+                  @if (overviewCopy(); as feedback) {
+                    <p role="status">{{ feedback.message }}</p>
+                  }
+                } @else if (target.governed) {
+                  <p class="panel-hint">The Kubernetes Service manages the serving address.</p>
+                } @else {
+                  <p class="panel-hint">No active serving endpoint.</p>
+                }
+              </div>
+              <div class="panel-card deployment-card">
+                <div class="panel-title">Deployment details</div>
+                @if (production.revision()) {
+                  <div class="kv">
+                    <span class="kv-label">Revision</span
+                    ><span class="kv-value">{{ production.revision() }}</span>
+                  </div>
+                }
+                <div class="kv">
+                  <span class="kv-label">Models</span
+                  ><span class="kv-value">{{
+                    production.models().join(", ") || production.message()
+                  }}</span>
                 </div>
-              </details>
-            </div>
+                @if (production.limits(); as limits) {
+                  <div class="kv">
+                    <span class="kv-label">Limits per replica</span
+                    ><span class="kv-value">{{ limits }}</span>
+                  </div>
+                }
+              </div>
+            } @else if (instance(); as instance) {
+              <div class="panel-card endpoint-summary">
+                <div class="card-head-row">
+                  <div class="panel-title">Serving endpoint</div>
+                  <button
+                    mat-stroked-button
+                    type="button"
+                    class="compact-card-btn"
+                    (click)="selectedDetailTabIndex.set(tabs.endpoints)"
+                  >
+                    {{ canWriteInstances() ? "Manage endpoint" : "View endpoint" }}
+                  </button>
+                </div>
+                @let endpoint = endpointAccess();
+                @let url = instance.isSelfDeployed ? endpoint?.url : instance.url;
+                @if (url) {
+                  <div class="endpoint-url-box">
+                    <code class="network-url" [title]="url">{{ url }}</code>
+                    <button
+                      mat-icon-button
+                      type="button"
+                      class="inline-copy-btn"
+                      [attr.aria-label]="'Copy endpoint URL ' + url"
+                      matTooltip="Copy URL"
+                      (click)="copyOverviewText(url, 'endpoint')"
+                    >
+                      <mat-icon>content_copy</mat-icon>
+                    </button>
+                  </div>
+                  @if (overviewCopy(); as feedback) {
+                    @if (feedback.field === "endpoint") {
+                      <span role="status">{{ feedback.message }}</span>
+                    }
+                  }
+                } @else if (instance.isSelfDeployed) {
+                  <p class="panel-hint" role="status">
+                    {{
+                      endpoint === null
+                        ? "Endpoint settings unavailable."
+                        : "Loading endpoint settings…"
+                    }}
+                  </p>
+                }
+                @if (endpoint) {
+                  <div class="chip-row">
+                    <span class="chip endpoint-badge">
+                      <mat-icon aria-hidden="true">{{
+                        endpoint.access_mode === "ingress" ? "public" : "lan"
+                      }}</mat-icon>
+                      {{ endpoint.access_mode === "ingress" ? "External access" : "Cluster only" }}
+                    </span>
+                    @if (endpoint.basic_auth_enabled) {
+                      <span class="chip endpoint-badge">
+                        <mat-icon aria-hidden="true">lock</mat-icon>
+                        Basic authentication
+                      </span>
+                    }
+                  </div>
+                }
+              </div>
+              @if (instance.isSelfDeployed) {
+                <div class="panel-card deployment-card">
+                  <div class="panel-title">Deployment details</div>
+                  <div class="spec-list">
+                    <div class="kv">
+                      <span class="kv-label">{{
+                        instance.deploymentBackend.includes(",") ? "Backends" : "Backend"
+                      }}</span>
+                      <span class="kv-value">{{ instance.deploymentBackend }}</span>
+                    </div>
+                    <div class="kv">
+                      <span class="kv-label">Image</span>
+                      <span class="kv-value">
+                        @if (instance.deploymentImage) {
+                          <span class="copyable-code-row">
+                            <code
+                              class="network-url compact-code"
+                              [title]="instance.deploymentImage"
+                              >{{ instance.deploymentImage }}</code
+                            >
+                            <button
+                              mat-icon-button
+                              type="button"
+                              class="inline-copy-btn"
+                              aria-label="Copy deployment image"
+                              matTooltip="Copy image"
+                              (click)="copyOverviewText(instance.deploymentImage, 'image')"
+                            >
+                              <mat-icon>content_copy</mat-icon>
+                            </button>
+                            @if (overviewCopy(); as feedback) {
+                              @if (feedback.field === "image") {
+                                <span role="status">{{ feedback.message }}</span>
+                              }
+                            }
+                          </span>
+                        } @else {
+                          <span>Unavailable</span>
+                        }
+                      </span>
+                    </div>
+                    <div class="kv">
+                      <span class="kv-label">Repository</span>
+                      <span class="kv-value">
+                        @if (instance.deploymentRepository) {
+                          <code
+                            class="network-url compact-code"
+                            [title]="instance.deploymentRepository"
+                            >{{ instance.deploymentRepository }}</code
+                          >
+                        } @else {
+                          <span>Unavailable</span>
+                        }
+                      </span>
+                    </div>
+                    <div class="kv">
+                      <span class="kv-label">Workload</span>
+                      <span class="kv-value">
+                        {{ instance.deploymentName || "Unavailable" }}
+                        @if (instance.deploymentServiceName) {
+                          <span class="muted-inline"
+                            >· svc/{{ instance.deploymentServiceName }}</span
+                          >
+                        }
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              }
+              <div class="panel-card secondary-disclosures-card">
+                <details class="clean-disclosure">
+                  <summary class="overview-disclosure">
+                    <span>Users &amp; permissions ({{ instance.assignedUsers.length }})</span>
+                    <mat-icon class="disclosure-chevron" aria-hidden="true">expand_more</mat-icon>
+                  </summary>
+                  <div class="chip-row disclosure-body">
+                    @for (user of instance.assignedUsers; track user) {
+                      <span class="user-chip" data-tone="ok">
+                        <span class="material-icons user-chip-icon" aria-hidden="true">person</span>
+                        <span class="user-name">{{ user.name }}</span>
+                        <span class="permission-chip">{{ user.role }}</span>
+                      </span>
+                    }
+                    @if (!instance.assignedUsers.length) {
+                      <span class="empty-chip"
+                        >No explicit user assignments (admins have access)</span
+                      >
+                    }
+                  </div>
+                </details>
+                <div class="disclosure-divider" role="separator"></div>
+                <details class="clean-disclosure">
+                  <summary class="overview-disclosure">
+                    <span>Triton server metadata</span>
+                    <mat-icon class="disclosure-chevron" aria-hidden="true">expand_more</mat-icon>
+                  </summary>
+                  <div class="disclosure-body metadata-disclosure-body">
+                    <div class="endpoint-row">
+                      <span class="endpoint-method">GET</span>
+                      <code>{{ instance.url }}/v2</code>
+                      <button
+                        mat-stroked-button
+                        type="button"
+                        class="metadata-toggle"
+                        (click)="toggleMetadataView()"
+                      >
+                        <span class="material-icons">{{
+                          showRawMetadata() ? "notes" : "data_object"
+                        }}</span>
+                        {{ showRawMetadata() ? "Show summary" : "Show raw JSON" }}
+                      </button>
+                    </div>
+                    @if (!showRawMetadata()) {
+                      <div class="metadata-summary">
+                        <div class="metadata-item">
+                          <div class="metadata-label">Server name</div>
+                          <div class="metadata-value">{{ metadataSummary().serverName }}</div>
+                        </div>
+                        <div class="metadata-item">
+                          <div class="metadata-label">Version</div>
+                          <div class="metadata-value">{{ metadataSummary().version }}</div>
+                        </div>
+                        <div class="metadata-item metadata-item-wide">
+                          <div class="metadata-label">Extensions</div>
+                          @if (metadataSummary().extensions.length) {
+                            <div class="metadata-extension-list">
+                              @for (extension of metadataSummary().extensions; track extension) {
+                                <span class="metadata-extension-chip">{{ extension }}</span>
+                              }
+                            </div>
+                          } @else {
+                            <div class="metadata-value">Unavailable</div>
+                          }
+                        </div>
+                      </div>
+                    } @else {
+                      <pre class="json-block">{{ metadataJson() }}</pre>
+                    }
+                  </div>
+                </details>
+              </div>
+            }
           </div>
         </div>
       </mat-tab>
-      <mat-tab [label]="'Model versions (' + instance.repositoryModels.length + ')'">
-        <div class="tab-panel">
-          <div class="panel-card">
-            <div class="panel-title">Deployed models</div>
-            <div class="models-list">
-              @if (instance.repositoryModels.length) {
-                @for (model of instance.repositoryModels; track model.name + "|" + model.version) {
-                  <div class="repository-model-card">
-                    <div class="repository-model-row">
-                      <div class="repository-model-main">
-                        <div class="repository-model-name">{{ model.name }}</div>
-                        <div class="repository-model-meta">
-                          <span>Version {{ model.version || "-" }}</span>
-                          @if (model.reason) {
-                            <span class="repository-model-reason">{{ model.reason }}</span>
+      @if (production) {
+        <mat-tab [label]="'Model versions (' + production.models().length + ')'"
+          ><div class="tab-panel">
+            <div class="panel-card">
+              <div class="panel-title">
+                Release models ·
+                {{
+                  target && target.governed
+                    ? target.release_id || "Enrolled deployment"
+                    : "Revision " + production.revision()
+                }}
+              </div>
+              @for (model of production.models(); track model) {
+                <div class="kv">
+                  <span class="kv-value">{{ model }}</span>
+                </div>
+              } @empty {
+                <p class="panel-hint">{{ production.message() }}</p>
+              }
+            </div>
+          </div></mat-tab
+        >
+      } @else if (instance(); as instance) {
+        <mat-tab [label]="'Model versions (' + instance.repositoryModels.length + ')'">
+          <div class="tab-panel">
+            <div class="panel-card">
+              <div class="panel-title">Deployed models</div>
+              <div class="models-list">
+                @if (instance.repositoryModels.length) {
+                  @for (
+                    model of instance.repositoryModels;
+                    track model.name + "|" + model.version
+                  ) {
+                    <div class="repository-model-card">
+                      <div class="repository-model-row">
+                        <div class="repository-model-main">
+                          <div class="repository-model-name">{{ model.name }}</div>
+                          <div class="repository-model-meta">
+                            <span>Version {{ model.version || "-" }}</span>
+                            @if (model.reason) {
+                              <span class="repository-model-reason">{{ model.reason }}</span>
+                            }
+                          </div>
+                          @if (getModelActionMessage(model.name, model.version)) {
+                            <div class="panel-hint model-row-message model-action-message">
+                              {{ getModelActionMessage(model.name, model.version) }}
+                            </div>
+                          }
+                          @if (getModelActionError(model.name, model.version)) {
+                            <div class="panel-hint model-row-message health-error">
+                              {{ getModelActionError(model.name, model.version) }}
+                            </div>
                           }
                         </div>
-                        @if (getModelActionMessage(model.name, model.version)) {
-                          <div class="panel-hint model-row-message model-action-message">
-                            {{ getModelActionMessage(model.name, model.version) }}
-                          </div>
-                        }
-                        @if (getModelActionError(model.name, model.version)) {
-                          <div class="panel-hint model-row-message health-error">
-                            {{ getModelActionError(model.name, model.version) }}
-                          </div>
-                        }
-                      </div>
-                      <div class="repository-model-state">
-                        <span
-                          class="model-state-badge"
-                          [attr.data-tone]="modelStateTone(model.state)"
-                        >
-                          {{ modelStateLabel(model.state) }}
-                        </span>
-                      </div>
-                      <div class="repository-model-actions">
-                        @if (canControlModels()) {
-                          <button
-                            mat-stroked-button
-                            type="button"
-                            class="model-action-btn"
-                            (click)="loadModel(model.name, model.version)"
-                            [disabled]="isModelActionLoading(model.name, model.version, 'load')"
+                        <div class="repository-model-state">
+                          <span
+                            class="model-state-badge"
+                            [attr.data-tone]="modelStateTone(model.state)"
                           >
-                            <span class="material-icons">play_arrow</span>
-                            {{ loadModelLabel(model.name, model.version, model.state) }}
-                          </button>
-                          <button
-                            mat-stroked-button
-                            type="button"
-                            class="model-action-btn"
-                            (click)="unloadModel(model.name, model.version)"
-                            [disabled]="
-                              isModelActionLoading(model.name, model.version, 'unload') ||
-                              !canUnloadModel(model.state)
-                            "
-                          >
-                            <span class="material-icons">stop</span>
-                            {{ unloadModelLabel(model.name, model.version) }}
-                          </button>
-                        }
-                        <button
-                          mat-stroked-button
-                          type="button"
-                          class="model-action-btn"
-                          [routerLink]="[
-                            '/instances',
-                            instance.id,
-                            'models',
-                            model.name,
-                            'versions',
-                            model.version,
-                            'infer',
-                          ]"
-                          [state]="{ instanceName: instance.name, instanceUrl: instance.url }"
-                          [disabled]="!canInferModel(model.state, model.version)"
-                        >
-                          <span class="material-icons">rocket_launch</span>
-                          Infer
-                        </button>
-                        @if (canWriteInstances()) {
+                            {{ modelStateLabel(model.state) }}
+                          </span>
+                        </div>
+                        <div class="repository-model-actions">
+                          @if (canControlModels()) {
+                            <button
+                              mat-stroked-button
+                              type="button"
+                              class="model-action-btn"
+                              (click)="loadModel(model.name, model.version)"
+                              [disabled]="isModelActionLoading(model.name, model.version, 'load')"
+                            >
+                              <span class="material-icons">play_arrow</span>
+                              {{ loadModelLabel(model.name, model.version, model.state) }}
+                            </button>
+                            <button
+                              mat-stroked-button
+                              type="button"
+                              class="model-action-btn"
+                              (click)="unloadModel(model.name, model.version)"
+                              [disabled]="
+                                isModelActionLoading(model.name, model.version, 'unload') ||
+                                !canUnloadModel(model.state)
+                              "
+                            >
+                              <span class="material-icons">stop</span>
+                              {{ unloadModelLabel(model.name, model.version) }}
+                            </button>
+                          }
                           <button
                             mat-stroked-button
                             type="button"
@@ -632,272 +829,306 @@
                               model.name,
                               'versions',
                               model.version,
-                              'profile',
+                              'infer',
                             ]"
                             [state]="{ instanceName: instance.name, instanceUrl: instance.url }"
-                            [disabled]="!canOpenProfile(model.name, model.state, model.version)"
+                            [disabled]="!canInferModel(model.state, model.version)"
                           >
-                            <span class="material-icons">speed</span>
-                            Perf
+                            <span class="material-icons">rocket_launch</span>
+                            Infer
                           </button>
-                        }
+                          @if (canWriteInstances()) {
+                            <button
+                              mat-stroked-button
+                              type="button"
+                              class="model-action-btn"
+                              [routerLink]="[
+                                '/instances',
+                                instance.id,
+                                'models',
+                                model.name,
+                                'versions',
+                                model.version,
+                                'profile',
+                              ]"
+                              [state]="{ instanceName: instance.name, instanceUrl: instance.url }"
+                              [disabled]="!canOpenProfile(model.name, model.state, model.version)"
+                            >
+                              <span class="material-icons">speed</span>
+                              Perf
+                            </button>
+                          }
+                        </div>
                       </div>
                     </div>
-                  </div>
+                  }
+                } @else {
+                  <div class="panel-hint">No models returned from the Triton repository index.</div>
                 }
-              } @else {
-                <div class="panel-hint">No models returned from the Triton repository index.</div>
-              }
+              </div>
             </div>
           </div>
-        </div>
-      </mat-tab>
-      <mat-tab label="Endpoints">
-        <div class="endpoints-panel">
-          <ng-template #backendConnection>
-            <div class="panel-card networking-card">
-              <div class="networking-card-header">
-                <div class="panel-title">
-                  {{ instance.isSelfDeployed ? "Internal connection" : "Backend connection" }}
-                </div>
-                @if (canWriteInstances()) {
-                  <button
-                    mat-stroked-button
-                    type="button"
-                    class="network-copy-btn connection-edit-btn"
-                    (click)="openTritonDialog()"
-                  >
-                    <span class="material-icons" aria-hidden="true">tune</span>
-                    Edit connection
-                  </button>
-                }
-              </div>
-              @if (instance.isSelfDeployed) {
-                <p class="panel-hint">
-                  Used by Triton Control to communicate with this instance inside the cluster.
-                </p>
-              }
-              <div class="kv">
-                <span class="kv-label">{{
-                  instance.isSelfDeployed ? "Cluster URL" : "Backend URL"
-                }}</span>
-                <span class="kv-value network-url-row">
-                  <code class="network-url">{{ instance.url }}</code>
-                  <button
-                    mat-stroked-button
-                    type="button"
-                    class="network-copy-btn"
-                    (click)="copyBaseUrl(instance.url)"
-                  >
-                    <span class="material-icons" aria-hidden="true">content_copy</span>
-                    Copy
-                  </button>
-                </span>
-              </div>
-              <div class="kv">
-                <span class="kv-label">Metrics URL</span>
-                <span class="kv-value">
-                  @if (instance.metricsUrl) {
-                    <code class="network-url">{{ instance.metricsUrl }}</code>
-                  } @else {
-                    <span>Not configured</span>
+        </mat-tab>
+        <mat-tab label="Endpoints">
+          <div class="endpoints-panel">
+            <ng-template #backendConnection>
+              <div class="panel-card networking-card">
+                <div class="networking-card-header">
+                  <div class="panel-title">
+                    {{ instance.isSelfDeployed ? "Internal connection" : "Backend connection" }}
+                  </div>
+                  @if (canWriteInstances()) {
+                    <button
+                      mat-stroked-button
+                      type="button"
+                      class="network-copy-btn connection-edit-btn"
+                      (click)="openTritonDialog()"
+                    >
+                      <span class="material-icons" aria-hidden="true">tune</span>
+                      Edit connection
+                    </button>
                   }
-                </span>
-              </div>
-              <div class="kv">
-                <span class="kv-label">Backend certificate verification</span>
-                <span class="kv-value">
-                  {{
-                    instance.tritonVerifySsl
-                      ? "Certificate verification enabled"
-                      : "Certificate verification disabled"
-                  }}
-                </span>
-              </div>
-              <div class="kv">
-                <span class="kv-label">Live</span>
-                <span class="kv-value">
-                  <span
-                    class="chip network-status-chip"
-                    [attr.data-tone]="instance.healthLive ? 'ok' : 'down'"
-                  >
-                    {{ instance.healthLive ? "200 OK" : "Unavailable" }}
-                  </span>
-                </span>
-              </div>
-              <div class="kv">
-                <span class="kv-label">Ready</span>
-                <span class="kv-value">
-                  <span
-                    class="chip network-status-chip"
-                    [attr.data-tone]="instance.healthReady ? 'ok' : 'warn'"
-                  >
-                    {{ instance.healthReady ? "200 OK" : "Not Ready" }}
-                  </span>
-                </span>
-              </div>
-              @if (instance.healthLastCheckedAt) {
+                </div>
+                @if (instance.isSelfDeployed) {
+                  <p class="panel-hint">
+                    Used by Triton Control to communicate with this instance inside the cluster.
+                  </p>
+                }
                 <div class="kv">
-                  <span class="kv-label">Last check</span>
-                  <span class="kv-value">{{ instance.healthLastCheckedAt | date: "medium" }}</span>
-                </div>
-              }
-              @if (copyBaseUrlMessage) {
-                <div class="panel-hint" role="status">{{ copyBaseUrlMessage }}</div>
-              }
-              @if (instance.healthError) {
-                <div class="panel-hint health-error">{{ instance.healthError }}</div>
-              }
-              @if (instance.metricsError) {
-                <div class="panel-hint health-error">{{ instance.metricsError }}</div>
-              }
-            </div>
-          </ng-template>
-          @if (instance.isSelfDeployed) {
-            <section class="panel-card external-endpoint-card">
-              <app-deployment-access
-                [instanceId]="instance.id"
-                [canWrite]="canWriteInstances()"
-                [access]="endpointAccess()"
-                (reload)="endpointResource.reload()"
-                (saved)="endpointResource.set($event); refreshAfterAccessChange()"
-              />
-            </section>
-          }
-          <ng-container [ngTemplateOutlet]="backendConnection" />
-        </div>
-      </mat-tab>
-      <mat-tab label="S3 Connection">
-        <div class="tab-panel">
-          <div class="panel-card">
-            <div class="panel-title">S3 access</div>
-            @if (hasS3Connection(instance)) {
-              <div class="s3-summary">
-                <div class="s3-summary-row">
-                  <span class="s3-summary-label">Status</span>
-                  <span class="s3-summary-value">
-                    <span class="chip" [attr.data-tone]="instance.s3.enabled ? 'ok' : 'neutral'">
-                      {{ instance.s3.enabled ? "Enabled" : "Saved but disabled" }}
-                    </span>
+                  <span class="kv-label">{{
+                    instance.isSelfDeployed ? "Cluster URL" : "Backend URL"
+                  }}</span>
+                  <span class="kv-value network-url-row">
+                    <code class="network-url">{{ instance.url }}</code>
+                    <button
+                      mat-stroked-button
+                      type="button"
+                      class="network-copy-btn"
+                      (click)="copyBaseUrl(instance.url)"
+                    >
+                      <span class="material-icons" aria-hidden="true">content_copy</span>
+                      Copy
+                    </button>
                   </span>
                 </div>
-                <div class="s3-summary-row">
-                  <span class="s3-summary-label">Endpoint</span>
-                  <span class="s3-summary-value">{{
-                    instance.s3.endpoint || "Not configured"
-                  }}</span>
+                <div class="kv">
+                  <span class="kv-label">Metrics URL</span>
+                  <span class="kv-value">
+                    @if (instance.metricsUrl) {
+                      <code class="network-url">{{ instance.metricsUrl }}</code>
+                    } @else {
+                      <span>Not configured</span>
+                    }
+                  </span>
                 </div>
-                <div class="s3-summary-row">
-                  <span class="s3-summary-label">Bucket</span>
-                  <span class="s3-summary-value">{{ instance.s3.bucket || "Not configured" }}</span>
-                </div>
-                <div class="s3-summary-row">
-                  <span class="s3-summary-label">Region</span>
-                  <span class="s3-summary-value">{{ instance.s3.region || "Not configured" }}</span>
-                </div>
-                <div class="s3-summary-row">
-                  <span class="s3-summary-label">Repository path</span>
-                  <span class="s3-summary-value">{{ instance.s3.prefix || "/" }}</span>
-                </div>
-                <div class="s3-summary-row">
-                  <span class="s3-summary-label">SSL</span>
-                  <span class="s3-summary-value">
+                <div class="kv">
+                  <span class="kv-label">Backend certificate verification</span>
+                  <span class="kv-value">
                     {{
-                      instance.s3.verifySsl
+                      instance.tritonVerifySsl
                         ? "Certificate verification enabled"
                         : "Certificate verification disabled"
                     }}
                   </span>
                 </div>
-              </div>
-              @if (canWriteInstances()) {
-                <div class="s3-actions">
-                  <button mat-stroked-button type="button" (click)="openS3Dialog()">
-                    <span class="material-icons">tune</span>
-                    Edit S3 connection
-                  </button>
-                  <button
-                    mat-stroked-button
-                    type="button"
-                    class="s3-disable-btn"
-                    (click)="disableS3Config()"
-                    [disabled]="s3Saving()"
-                    color="warn"
-                  >
-                    <span class="material-icons">link_off</span>
-                    Delete S3 Connection
-                  </button>
-                </div>
-              } @else if (canEditInstanceS3()) {
-                <div class="s3-actions">
-                  <button mat-stroked-button type="button" (click)="openS3Dialog()">
-                    <span class="material-icons">vpn_key</span>
-                    Rotate S3 credentials
-                  </button>
-                </div>
-              }
-            } @else {
-              <div class="s3-empty-state">
-                <div class="s3-empty-copy">
-                  <div class="s3-empty-title">No S3 connection configured</div>
-                  <div class="panel-hint">
-                    Add an S3 connection to manage model data for this instance.
-                  </div>
-                </div>
-                @if (canWriteInstances()) {
-                  <button
-                    mat-stroked-button
-                    type="button"
-                    class="s3-add-btn"
-                    (click)="openS3Dialog()"
-                  >
-                    <span class="material-icons">add_link</span>
-                    Add S3 connection
-                  </button>
-                }
-              </div>
-            }
-          </div>
-          <div class="panel-card">
-            <div class="panel-title">Model data in S3</div>
-            @if (hasS3Connection(instance) && instance.s3.enabled && !hasProfileTarget()) {
-              <div class="s3-browser-action">
-                <a
-                  mat-stroked-button
-                  class="summary-action-btn"
-                  [routerLink]="['/instances', instance.id, 's3']"
-                >
-                  <span class="material-icons">folder</span>
-                  Open S3 Browser
-                </a>
-              </div>
-            }
-            @if (hasS3Connection(instance) && instance.s3.enabled) {
-              <div class="s3-tree">
-                @for (node of instance.modelFiles; track node) {
-                  <div class="tree-row">
-                    <span class="material-icons" [class.folder]="node.type === 'folder'">
-                      {{ node.type === "folder" ? "folder" : "insert_drive_file" }}
+                <div class="kv">
+                  <span class="kv-label">Live</span>
+                  <span class="kv-value">
+                    <span
+                      class="chip network-status-chip"
+                      [attr.data-tone]="instance.healthLive ? 'ok' : 'down'"
+                    >
+                      {{ instance.healthLive ? "200 OK" : "Unavailable" }}
                     </span>
-                    <span class="tree-name" [style.paddingLeft.px]="node.level * 14">{{
-                      node.name
+                  </span>
+                </div>
+                <div class="kv">
+                  <span class="kv-label">Ready</span>
+                  <span class="kv-value">
+                    <span
+                      class="chip network-status-chip"
+                      [attr.data-tone]="instance.healthReady ? 'ok' : 'warn'"
+                    >
+                      {{ instance.healthReady ? "200 OK" : "Not Ready" }}
+                    </span>
+                  </span>
+                </div>
+                @if (instance.healthLastCheckedAt) {
+                  <div class="kv">
+                    <span class="kv-label">Last check</span>
+                    <span class="kv-value">{{
+                      instance.healthLastCheckedAt | date: "medium"
                     }}</span>
                   </div>
                 }
+                @if (copyBaseUrlMessage) {
+                  <div class="panel-hint" role="status">{{ copyBaseUrlMessage }}</div>
+                }
+                @if (instance.healthError) {
+                  <div class="panel-hint health-error">{{ instance.healthError }}</div>
+                }
+                @if (instance.metricsError) {
+                  <div class="panel-hint health-error">{{ instance.metricsError }}</div>
+                }
               </div>
-            } @else {
-              <div class="panel-hint">
-                S3 model data becomes available here after an active S3 connection is configured.
-              </div>
+            </ng-template>
+            @if (instance.isSelfDeployed) {
+              <section class="panel-card external-endpoint-card">
+                <app-deployment-access
+                  [instanceId]="instance.id"
+                  [canWrite]="canWriteInstances()"
+                  [access]="endpointAccess()"
+                  (reload)="endpointResource.reload()"
+                  (saved)="endpointResource.set($event); refreshAfterAccessChange()"
+                />
+              </section>
             }
+            <ng-container [ngTemplateOutlet]="backendConnection" />
           </div>
-        </div>
-      </mat-tab>
-      @if (instance.isSelfDeployed) {
+        </mat-tab>
+        <mat-tab label="S3 Connection">
+          <div class="tab-panel">
+            <div class="panel-card">
+              <div class="panel-title">S3 access</div>
+              @if (hasS3Connection(instance)) {
+                <div class="s3-summary">
+                  <div class="s3-summary-row">
+                    <span class="s3-summary-label">Status</span>
+                    <span class="s3-summary-value">
+                      <span class="chip" [attr.data-tone]="instance.s3.enabled ? 'ok' : 'neutral'">
+                        {{ instance.s3.enabled ? "Enabled" : "Saved but disabled" }}
+                      </span>
+                    </span>
+                  </div>
+                  <div class="s3-summary-row">
+                    <span class="s3-summary-label">Endpoint</span>
+                    <span class="s3-summary-value">{{
+                      instance.s3.endpoint || "Not configured"
+                    }}</span>
+                  </div>
+                  <div class="s3-summary-row">
+                    <span class="s3-summary-label">Bucket</span>
+                    <span class="s3-summary-value">{{
+                      instance.s3.bucket || "Not configured"
+                    }}</span>
+                  </div>
+                  <div class="s3-summary-row">
+                    <span class="s3-summary-label">Region</span>
+                    <span class="s3-summary-value">{{
+                      instance.s3.region || "Not configured"
+                    }}</span>
+                  </div>
+                  <div class="s3-summary-row">
+                    <span class="s3-summary-label">Repository path</span>
+                    <span class="s3-summary-value">{{ instance.s3.prefix || "/" }}</span>
+                  </div>
+                  <div class="s3-summary-row">
+                    <span class="s3-summary-label">SSL</span>
+                    <span class="s3-summary-value">
+                      {{
+                        instance.s3.verifySsl
+                          ? "Certificate verification enabled"
+                          : "Certificate verification disabled"
+                      }}
+                    </span>
+                  </div>
+                </div>
+                @if (canWriteInstances()) {
+                  <div class="s3-actions">
+                    <button mat-stroked-button type="button" (click)="openS3Dialog()">
+                      <span class="material-icons">tune</span>
+                      Edit S3 connection
+                    </button>
+                    <button
+                      mat-stroked-button
+                      type="button"
+                      class="s3-disable-btn"
+                      (click)="disableS3Config()"
+                      [disabled]="s3Saving()"
+                      color="warn"
+                    >
+                      <span class="material-icons">link_off</span>
+                      Delete S3 Connection
+                    </button>
+                  </div>
+                } @else if (canEditInstanceS3()) {
+                  <div class="s3-actions">
+                    <button mat-stroked-button type="button" (click)="openS3Dialog()">
+                      <span class="material-icons">vpn_key</span>
+                      Rotate S3 credentials
+                    </button>
+                  </div>
+                }
+              } @else {
+                <div class="s3-empty-state">
+                  <div class="s3-empty-copy">
+                    <div class="s3-empty-title">No S3 connection configured</div>
+                    <div class="panel-hint">
+                      Add an S3 connection to manage model data for this instance.
+                    </div>
+                  </div>
+                  @if (canWriteInstances()) {
+                    <button
+                      mat-stroked-button
+                      type="button"
+                      class="s3-add-btn"
+                      (click)="openS3Dialog()"
+                    >
+                      <span class="material-icons">add_link</span>
+                      Add S3 connection
+                    </button>
+                  }
+                </div>
+              }
+            </div>
+            <div class="panel-card">
+              <div class="panel-title">Model data in S3</div>
+              @if (hasS3Connection(instance) && instance.s3.enabled && !hasProfileTarget()) {
+                <div class="s3-browser-action">
+                  <a
+                    mat-stroked-button
+                    class="summary-action-btn"
+                    [routerLink]="['/instances', instance.id, 's3']"
+                  >
+                    <span class="material-icons">folder</span>
+                    Open S3 Browser
+                  </a>
+                </div>
+              }
+              @if (hasS3Connection(instance) && instance.s3.enabled) {
+                <div class="s3-tree">
+                  @for (node of instance.modelFiles; track node) {
+                    <div class="tree-row">
+                      <span class="material-icons" [class.folder]="node.type === 'folder'">
+                        {{ node.type === "folder" ? "folder" : "insert_drive_file" }}
+                      </span>
+                      <span class="tree-name" [style.paddingLeft.px]="node.level * 14">{{
+                        node.name
+                      }}</span>
+                    </div>
+                  }
+                </div>
+              } @else {
+                <div class="panel-hint">
+                  S3 model data becomes available here after an active S3 connection is configured.
+                </div>
+              }
+            </div>
+          </div>
+        </mat-tab>
+      }
+      @if (production?.monitor() || instance()?.isSelfDeployed) {
         <mat-tab label="Logs">
           <div class="tab-panel logs-panel">
+            @if (target?.phase === "Failed" && production?.detail(); as failure) {
+              <div class="panel-card">
+                <h2 class="panel-title">Startup failure</h2>
+                <p class="panel-hint health-error" role="status">{{ failure }}</p>
+              </div>
+            }
             <app-workload-panel
-              [instanceId]="instance.id"
+              [instanceId]="target?.name ?? instance()?.id"
+              [servingRevision]="production ? production.revision() : undefined"
               view="logs"
               [active]="selectedDetailTabIndex() === tabs.logs"
               [initialPodUid]="selectedPodUid()"
@@ -905,26 +1136,28 @@
               [initialPrevious]="selectedPreviousRun()"
               [selectionRevision]="podLogSelectionRevision()"
             />
-            <details class="apply-messages">
-              <summary>
-                <mat-icon>history</mat-icon
-                ><span>Deployment messages<small>Resource creation and initial setup</small></span
-                ><mat-icon class="expand-icon">expand_more</mat-icon>
-              </summary>
-              <p class="panel-hint">
-                Recorded resource-creation messages, separate from runtime container logs.
-              </p>
-              <pre class="json-block deployment-log-block">{{
-                instance.deploymentLog || "No apply messages recorded."
-              }}</pre>
-            </details>
+            @if (instance(); as instance) {
+              <details class="apply-messages">
+                <summary>
+                  <mat-icon>history</mat-icon
+                  ><span>Deployment messages<small>Resource creation and initial setup</small></span
+                  ><mat-icon class="expand-icon">expand_more</mat-icon>
+                </summary>
+                <p class="panel-hint">
+                  Recorded resource-creation messages, separate from runtime container logs.
+                </p>
+                <pre class="json-block deployment-log-block">{{
+                  instance.deploymentLog || "No apply messages recorded."
+                }}</pre>
+              </details>
+            }
           </div>
         </mat-tab>
       }
     </mat-tab-group>
   </div>
 
-  @if (showS3Dialog()) {
+  @if (showS3Dialog() && instance(); as instance) {
     <div
       class="s3-dialog-backdrop"
       (pointerdown)="onDialogBackdropPointerDown($event)"
@@ -994,7 +1227,7 @@
     </div>
   }
 
-  @if (showTritonDialog()) {
+  @if (showTritonDialog() && instance(); as instance) {
     <div
       class="s3-dialog-backdrop"
       (pointerdown)="onDialogBackdropPointerDown($event)"

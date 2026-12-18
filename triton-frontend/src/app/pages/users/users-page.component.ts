@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal, TemplateRef } from "@angular/core";
+import { Injector, Component, computed, inject, signal, TemplateRef } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 
 import { MatCheckboxModule } from "@angular/material/checkbox";
@@ -20,10 +20,8 @@ import { Store } from "@ngrx/store";
 import { Actions, ofType } from "@ngrx/effects";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { firstValueFrom } from "rxjs";
-import { UsersService } from "../../api/generated";
+import { ModelImportService, UsersService } from "../../api/generated";
 
-import { AccessGroupsDialogComponent } from "./access-groups/access-groups-dialog.component";
-import { AccessGroupsPanelComponent } from "./access-groups/access-groups-panel.component";
 import { NewUserDialogComponent } from "./new-user-dialog/new-user-dialog.component";
 import { type UserRow } from "../../state/users/users.reducer";
 import {
@@ -48,7 +46,6 @@ import {
   selector: "app-users-page",
   standalone: true,
   imports: [
-    AccessGroupsPanelComponent,
     FormsModule,
     MatCheckboxModule,
     MatCardModule,
@@ -68,11 +65,20 @@ export class UsersPageComponent {
   private readonly dialog = inject(MatDialog);
   private readonly usersApi = inject(UsersService);
   private readonly installation = inject(InstallationService);
-  readonly showAccessGroups = computed(
-    () =>
-      this.installation.snapshot()?.mode === "production" &&
-      this.installation.allows("identity_admin"),
-  );
+  readonly production = computed(() => this.installation.snapshot()?.mode === "production");
+  readonly engineering = computed(() => this.installation.allows("development_jobs"));
+  private readonly injector = inject(Injector);
+  readonly grants = signal<Record<number, { groups: string[]; endpoints: string[] }> | null>(null);
+  readonly grantsError = signal(false);
+  private async loadGrants() {
+    try {
+      this.grants.set(
+        await firstValueFrom(this.injector.get(ModelImportService).productionAccess()),
+      );
+    } catch {
+      this.grantsError.set(true);
+    }
+  }
 
   readonly users = toSignal(this.store.select(selectUsers), { initialValue: [] as UserRow[] });
   readonly lastActiveAdminId = computed(() => {
@@ -92,15 +98,6 @@ export class UsersPageComponent {
   readonly engineeringMembers = signal<TeamMember[]>([]);
   readonly engineeringBusy = signal(true);
   readonly engineeringError = signal("");
-
-  openAccessSources(account: UserRow): void {
-    if (!this.showAccessGroups()) return;
-    this.dialog.open(AccessGroupsDialogComponent, {
-      data: { users: [], account },
-      width: "36rem",
-      maxWidth: "95vw",
-    });
-  }
 
   openDetails(template: TemplateRef<unknown>, user: UserRow): void {
     this.detailsUserId = user.id;
@@ -218,7 +215,8 @@ export class UsersPageComponent {
 
     this.store.dispatch(usersPageOpened());
     void this.loadEmailLifecycleAvailability();
-    void this.loadEngineeringGroup();
+    if (this.engineering()) void this.loadEngineeringGroup();
+    if (this.production()) void this.loadGrants();
   }
 
   get lifecycleActionDisabledReason(): string {

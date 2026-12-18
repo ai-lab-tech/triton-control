@@ -36,6 +36,10 @@ export interface Pod {
   containers: Container[];
 }
 export interface InstancePods {
+  message?: string | null;
+  cpu_millicores?: number | null;
+  memory_bytes?: number | null;
+  workload_error?: string | null;
   managed: boolean;
   endpoint_live: boolean;
   endpoint_ready: boolean;

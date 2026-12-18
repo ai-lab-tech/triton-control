@@ -1,3 +1,4 @@
+import { Router, provideRouter } from "@angular/router";
 import { TestBed } from "@angular/core/testing";
 import { of, throwError } from "rxjs";
 import { HttpErrorResponse } from "@angular/common/http";
@@ -42,12 +43,13 @@ describe("Production model imports", () => {
       "saveBindingApiModelsBindingsPut",
     ]);
     service.catalogApiModelsGet.and.returnValue(
-      of({ role, entries: [entry], bindings: [binding] }),
+      of({ role, entries: [structuredClone(entry)], bindings: [binding] }),
     );
     const directory = jasmine.createSpyObj("UsersService", ["listUsersApiAuthUsersGet"]);
     TestBed.configureTestingModule({
       imports: [ModelsComponent],
       providers: [
+        provideRouter([]),
         { provide: UsersService, useValue: directory },
         { provide: ModelImportService, useValue: service },
       ],
@@ -58,6 +60,74 @@ describe("Production model imports", () => {
     fixture.detectChanges();
     return { fixture, service, directory, page: fixture.componentInstance };
   }
+  for (const role of ["member", "admin", "viewer"]) {
+    it("handles sidebar import navigation on the open catalog for " + role, async () => {
+      const { fixture, page } = await setup(role);
+      const router = TestBed.inject(Router);
+      expect(fixture.nativeElement.querySelector(".models-header button")).toBeNull();
+      await router.navigateByUrl("/?import=true");
+      fixture.detectChanges();
+      expect(page.importing).toBe(role !== "viewer");
+      if (role === "viewer") return;
+      expect(fixture.nativeElement.querySelector("fieldset h2").textContent).toContain(
+        "Import model",
+      );
+      page.cancelImport();
+      await fixture.whenStable();
+      expect(router.url).toBe("/");
+      await router.navigateByUrl("/?import=true");
+      expect(page.importing).toBeTrue();
+      await router.navigateByUrl("/");
+      expect(page.importing).toBeFalse();
+    });
+  }
+  it("normalizes pasted Git links and waits for target selection", async () => {
+    const { page, service } = await setup("admin");
+    page.catalog.review_targets = ["iris"];
+    page.target = "";
+    expect(page.targets).toContain("iris");
+    const clipboardData = new DataTransfer();
+    const prefix = "https://github.com/acme/releases/blob/";
+    clipboardData.setData(
+      "text/plain",
+      " " + prefix + "A".repeat(40) + "/release-iris.json?plain=1#L1 ",
+    );
+    page.paste(new ClipboardEvent("paste", { clipboardData }));
+    expect(page.link).toBe(prefix + "a".repeat(40) + "/release-iris.json");
+    expect(page.error).toBe("");
+    expect(page.editor).toBeUndefined();
+    expect(service.testImportApiModelsTestPost).not.toHaveBeenCalled();
+  });
+
+  it("shows revision history and independent approval before review", async () => {
+    const { page, fixture } = await setup("admin");
+    page.catalog.review_targets = ["prod"];
+    Object.assign(page.catalog.entries[0], {
+      imported_by_self: true,
+      lineage: {
+        handoff: {
+          revision: "2",
+          breaking_api_change: true,
+          previous_handoff_id: "old-handoff",
+          mlflow_origin: { record_id: "iris:1" },
+        },
+        replaces_release: { record_id: "old-release" },
+      },
+    });
+    fixture.detectChanges();
+    const text = fixture.nativeElement.textContent;
+    for (const value of [
+      "Handoff revision",
+      "Breaking API change",
+      "old-handoff",
+      "iris:1",
+      "old-release",
+      "awaiting independent admin approval",
+    ])
+      expect(text).toContain(value);
+    expect(text).not.toContain("Review deployment");
+  });
+
   it("keeps an enrolled target on review when cluster status is unavailable", async () => {
     const { fixture, page } = await setup("admin");
     page.catalog.review_targets = [entry.target];
@@ -100,10 +170,18 @@ describe("Production model imports", () => {
     const articles = fixture.nativeElement.querySelectorAll("article");
 
     // Assert
-    expect(articles[1].textContent).toContain("Live");
-    expect(articles[0].querySelectorAll("tr.changed").length).toBe(3);
-    expect(articles[0].textContent).toContain("image@sha256:old");
-    expect(articles[0].textContent).toContain("iris · 2");
+    expect(articles[0].textContent).toContain("Live");
+    expect(articles[1].querySelectorAll("tr.changed").length).toBe(3);
+    expect(articles[1].textContent).toContain("image@sha256:old");
+    expect(articles[1].textContent).toContain("iris · 2");
+  });
+
+  it("filters approval candidates separately from the active release", async () => {
+    const { page } = await arrangeReview();
+    page.filter = "approval";
+    expect(page.groups[0].primary.map((e) => e.digest)).toEqual(["r3"]);
+    page.filter = "live";
+    expect(page.groups[0].primary.map((e) => e.digest)).toEqual(["r2"]);
   });
 
   it("blocks unacknowledged API changes", async () => {
@@ -165,10 +243,36 @@ describe("Production model imports", () => {
     expect(details.textContent).toContain("r-abcdef");
   });
 
+  it("asks for container image access only when the image needs credentials", async () => {
+    const { fixture, service, page } = await setup("member");
+    page.importing = true;
+    page.link = entry.link;
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain("Container image access");
+    service.testImportApiModelsTestPost.and.returnValue(
+      of({
+        entry: {
+          ...entry,
+          release: {
+            ...entry.release,
+            spec: { ...entry.release.spec, image: "private.example.org/team/iris@sha256:abc" },
+          },
+        },
+        errors: { registry: "Pull denied" },
+        needs: ["registry"],
+      }),
+    );
+    await page.test();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain("Container image access");
+    expect(fixture.nativeElement.textContent).toContain("private.example.org/team/iris");
+    expect(fixture.nativeElement.textContent).not.toContain("registry profile");
+  });
+
   it("blocks import when the registry check fails", async () => {
     // Arrange
     const { fixture, service, page } = await setup("member");
-    fixture.nativeElement.querySelector("button").click();
+    await TestBed.inject(Router).navigateByUrl("/?import=true");
     page.link = "s3://model-bucket/release-iris.r1.json";
     service.testImportApiModelsTestPost.and.returnValue(
       of({ entry, errors: { registry: "Pull denied" } }),
@@ -335,6 +439,36 @@ describe("Production model imports", () => {
     expect(page.link).toBe(entry.link);
   });
 
+  it("requires a target, bucket and HTTPS endpoint for a storage profile", async () => {
+    await setup("admin");
+    const editor = TestBed.createComponent(ImportProfileEditorComponent);
+    const draft = {
+      provider: "s3",
+      bucket: "",
+      target: "",
+      endpoint: "https://storage.example.org",
+      revision: 0,
+      storage_only: false,
+    };
+    editor.componentRef.setInput("profile", draft);
+    editor.detectChanges();
+    const form = editor.componentInstance;
+    form.username = "reader";
+    form.password = "secret";
+    expect(form.valid()).toBeFalse();
+    draft.target = "iris";
+    expect(form.valid()).toBeFalse();
+    draft.bucket = "iris-models";
+    expect(form.valid()).toBeTrue();
+    expect(editor.nativeElement.textContent).not.toContain("s3:///");
+    expect(editor.nativeElement.textContent).toContain("Model files");
+    draft.provider = "git";
+    draft.bucket = "";
+    expect(form.valid()).toBeFalse();
+    draft.endpoint = "https://github.com/acme/releases";
+    expect(form.valid()).toBeTrue();
+  });
+
   it("lets administrators grant access by name without typing identifiers", async () => {
     // Arrange
     const { service, directory, page } = await setup("admin");
@@ -350,6 +484,7 @@ describe("Production model imports", () => {
     const form = editor.componentInstance;
     await form.loadPeople();
     editor.detectChanges();
+    form.profile().endpoint = "https://storage.example.org";
     form.username = "reader";
     form.password = "secret";
 
