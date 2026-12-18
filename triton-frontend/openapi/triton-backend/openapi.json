@@ -21328,6 +21328,16 @@
             ],
             "title": "Message"
           },
+          "resource_usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InstanceResourceUsage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "cpu_millicores": {
             "anyOf": [
               {

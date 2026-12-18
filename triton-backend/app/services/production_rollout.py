@@ -57,6 +57,16 @@ def endpoint(target: str) -> Endpoint:
         raise ForbiddenError("Configure this production target in TRITON_ROLLOUT_TARGETS_FILE.") from None
 
 
+def serving_url(target: str, namespace: str) -> str | None:
+    """Optional display-only service mapping. No service discovery permissions required."""
+    try:
+        services = TypeAdapter(dict[Name, Name]).validate_json(os.getenv("TRITON_ROLLOUT_SERVICES", "{}"))
+    except ValueError:
+        return None
+    service = services.get(target)
+    return f"http://{service}.{namespace}.svc:8000" if service else None
+
+
 def image_allowed(image: str, prefix: str) -> bool:
     repository_name = image.partition("@")[0]
     scope = prefix.rstrip("/")

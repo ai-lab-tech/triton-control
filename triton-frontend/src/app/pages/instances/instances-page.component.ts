@@ -6,7 +6,12 @@ import { filter, interval } from "rxjs";
 
 import { FormsModule } from "@angular/forms";
 import { NavigationEnd, Router, RouterLink } from "@angular/router";
-import { MatCardModule } from "@angular/material/card";
+import { InstanceCardComponent } from "./instance-card.component";
+import { ModelImportService, TargetStatus, InstanceResourceUsage } from "../../api/generated";
+import { formatResourceMetrics } from "../../state/instances.utils";
+import { catchError, from, map, mergeMap, of, switchMap } from "rxjs";
+import { toObservable } from "@angular/core/rxjs-interop";
+import { Injector } from "@angular/core";
 import { MatButtonModule } from "@angular/material/button";
 import { MatDialog, MatDialogModule } from "@angular/material/dialog";
 import { MatIconModule } from "@angular/material/icon";
@@ -38,7 +43,7 @@ import { type Instance } from "./instances.data";
   imports: [
     FormsModule,
     RouterLink,
-    MatCardModule,
+    InstanceCardComponent,
     MatButtonModule,
     MatIconModule,
     MatDialogModule,
@@ -100,13 +105,63 @@ export class InstancesPageComponent implements OnInit {
       .items()
       .filter(
         (t) =>
-          [t.name, t.namespace, t.catalog, t.endpoint, t.phase]
+          [t.name, t.namespace, t.catalog, t.endpoint, t.phase, t.models]
             .join(" ")
             .toLowerCase()
             .includes(q) &&
           (this.status === "all" || this.status === this.health(t.phase, t.ready)),
       );
   });
+
+  private readonly injector = inject(Injector);
+  private readonly usage = signal(new Map<string, InstanceResourceUsage>());
+  private metricKey(t: TargetStatus) {
+    return JSON.stringify([t.namespace, t.name, t.applied || t.revision, t.active]);
+  }
+
+  constructor() {
+    // Limit concurrent pod reads and discard responses from previous list refreshes.
+    toObservable(this.serving.items)
+      .pipe(
+        switchMap((items) => {
+          const active = items.filter(
+            (t) =>
+              t.governed ||
+              ((t.applied || t.revision) &&
+                !["Stopped", "Stopping", "Externally managed"].includes(t.phase)),
+          );
+          const keys = new Set(active.map((t) => this.metricKey(t)));
+          this.usage.update((old) => new Map([...old].filter(([key]) => keys.has(key))));
+          return from(active).pipe(
+            mergeMap(
+              (t) =>
+                this.injector
+                  .get(ModelImportService)
+                  .servingPods(t.name, t.governed ? 0 : t.applied || t.revision)
+                  .pipe(
+                    map((snapshot) => snapshot.resource_usage),
+                    catchError(() => of(undefined)),
+                    map((usage) => ({ key: this.metricKey(t), usage })),
+                  ),
+              4,
+            ),
+          );
+        }),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe(({ key, usage }) => this.usage.update((old) => new Map(old).set(key, usage)));
+  }
+
+  targetMetrics(t: TargetStatus) {
+    return formatResourceMetrics({
+      is_self_deployed: true,
+      resource_usage: this.usage().get(this.metricKey(t)),
+    });
+  }
+
+  targetSummary(t: TargetStatus) {
+    return [...(t.models ?? []), t.ready + " / " + t.replicas + " replicas serving"].join(" · ");
+  }
 
   readonly filteredInstances = computed(() => {
     const q = this._query().trim().toLowerCase();

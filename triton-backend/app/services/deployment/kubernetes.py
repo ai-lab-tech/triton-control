@@ -174,6 +174,11 @@ def read_workload_health(namespace: str, deployment_name: str) -> tuple[list[str
         return [], False, {"workload_error": "Kubernetes pod state unavailable."}
 
     statuses = [f"{pod.name}: {pod.phase} ({'Ready' if pod.ready else 'Not Ready'})" for pod in pods]
+    add_workload_capacity(usage, limits, deployment.desired)
+    return statuses, any(pod.ready for pod in pods), usage
+
+
+def add_workload_capacity(usage: dict[str, Any], limits: dict[str, dict[str, str]], desired: int) -> None:
     # These are the live limits of the owned, running Triton containers only.
     if limits:
         gpu_resources = {
@@ -184,8 +189,7 @@ def read_workload_health(namespace: str, deployment_name: str) -> tuple[list[str
         usage["gpu_allocated"] = bool(gpu_resources)
         if any(resource.endswith(".shared") for resource in gpu_resources):
             usage["gpu_shared"] = True
-    usage.update(desired_replicas=deployment.desired, running_triton_containers=len(limits))
-    return statuses, any(pod.ready for pod in pods), usage
+    usage.update(desired_replicas=desired, running_triton_containers=len(limits))
 
 
 def read_workload_usage(

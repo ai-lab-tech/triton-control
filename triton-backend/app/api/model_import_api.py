@@ -150,7 +150,9 @@ def with_governed(
             created_at=datetime.fromisoformat(state["created_at"]) if state.get("created_at") else None,
             phase=state.get("status", "unknown").title(), detail=f"Governed deployment · {config.deployment}",
             replicas=int(state.get("replicas", 0)), ready=int(state.get("ready", 0)), revision=0, applied=0,
-            preparing=0, active=digest, requested=None, endpoint=None, history=[], writable=False,
+            preparing=0, active=digest, requested=None,
+            endpoint=production_rollout.serving_url(name, config.namespace) if digest else None,
+            history=[], writable=False,
             source="", repository="", storage="", registry=None,
         ))
     return targets

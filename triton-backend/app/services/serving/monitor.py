@@ -8,6 +8,7 @@ from sqlmodel import Session
 from app.db.entities import ServingTargetEntity
 from app.exceptions import AppError, BadGatewayError, ConflictError, NotFoundError
 from app.repositories import community_serving as store
+from app.schemas.instance import InstanceResourceUsage
 from app.schemas.pods import PodLogs, ServingPods
 from app.services import import_bindings, production_rollout
 from app.services.deployment import kubernetes, pod_provider, pods
@@ -77,6 +78,8 @@ def snapshot(db: Session, claims: Claims, name: str, revision: int) -> ServingPo
             )
             if revision:
                 state.revision = str(revision)
+            kubernetes.add_workload_capacity(usage, limits, state.desired)
+            result.resource_usage = InstanceResourceUsage(**usage)
             result.deployment = state
             result.pods = owned
             result.message = None
