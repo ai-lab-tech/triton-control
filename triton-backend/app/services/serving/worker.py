@@ -26,7 +26,7 @@ def tick(db: Session, api: Any, name: str) -> None:
     target = store.lock(db, name, skip=True)
     if not target or not owned(target):
         return
-    change = store.operation(db, name, target.revision)
+    change = store.current_operation(db, target)
     if not change:
         return
     try:

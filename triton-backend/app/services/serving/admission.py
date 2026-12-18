@@ -64,6 +64,7 @@ def summary(db: Session, catalog: str, digest: str | None) -> dict[str, Any]:
     return {
         "models": [m["name"] + " v" + ", ".join(m["versions"]) for m in spec["models"]],
         "release_id": release["metadata"]["release"],
+        "memory_floor": resources.get("requests", {}).get("memory"),
         "limits": (f"{limits['cpu']} CPU · {limits['memory']} RAM · {resources.get('gpuCount', 0)} GPU"
                    if limits else None),
     }
@@ -77,7 +78,9 @@ def management(db: Session, target: ServingTargetEntity) -> dict[str, Any]:
             scope = profile.scope
             location = "/".join(filter(None, (scope["endpoint"], scope.get("bucket"), scope.get("prefix"))))
             changes.append(f"{key} · {revision} → {profile.revision} · {location}")
+    active = store.operation(db, target.name, target.applied)
     state = [
+        (active.workload_uid, active.generation) if active else None,
         target.identity.hex, target.applied, target.revision, target.users, target.replicas, target.profiles, changes,
     ]
     token = hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()
@@ -89,19 +92,30 @@ def status(db: Session, target: ServingTargetEntity, role: str) -> TargetStatus:
     current = store.operation(db, target.name, target.applied)
     latest = store.operation(db, target.name, target.revision)
     phase, detail = (latest.phase, latest.detail) if latest else ("Idle", "")
+    if current and current.phase == "Scaling":
+        phase, detail = current.phase, current.detail
+    elif phase == "Failed" and current and current.detail:
+        detail = f"{current.detail} {detail}".strip()
     if phase == "Ready" and target.ready != target.replicas:
         phase = "Degraded"
+        detail = detail or "Check pod readiness and available capacity."
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     observed = target.observed_at or (latest.created_at if latest else now)
     if phase not in {"Stopped", "Failed", "Idle"} and observed < now - timedelta(minutes=2):
         phase = "Unknown"
         detail = "Status is stale. Check the serving worker and its namespace permissions."
-    if not owned(target):
+    community = owned(target)
+    if not community:
         phase = "Externally managed"
         detail = "This target is managed outside Community. Use its assigned approval workflow."
-    admin = management(db, target) if role == "admin" and owned(target) else {}
+    controls: dict[str, Any] = {}
+    if community and role == "admin":
+        controls = management(db, target)
+    elif (community and role == "member" and current and current.workload_uid and current.generation
+          and current.phase == "Ready" and not target.retiring and phase in {"Ready", "Degraded", "Failed"}):
+        controls["token"] = management(db, target)["token"]
     return TargetStatus(
-        **admin,
+        **controls,
         **summary(db, target.catalog, current.digest if current else None),
         created_at=first.created_at if first else None,
         name=target.name,
@@ -118,7 +132,7 @@ def status(db: Session, target: ServingTargetEntity, role: str) -> TargetStatus:
         requested=latest.digest if latest else None,
         endpoint=f"http://{service_name(target)}.{target.namespace}.svc:8000" if current else None,
         history=store.history(db, target.name),
-        writable=owned(target) and role != "viewer",
+        writable=community and role != "viewer",
         source=target.source,
         repository=target.repository,
         storage=target.storage,
@@ -227,8 +241,8 @@ def submit(db: Session, claims: Claims, data: ServeRelease) -> TargetStatus:
     target = store.lock(db, data.name)
     if not target or role == "viewer" or not owned(target) or not permitted(db, target, uid, role):
         raise ForbiddenError("Serving requires a Community target grant and a member or administrator account.")
-    previous = store.operation(db, target.name, target.revision)
-    if (previous and previous.phase != "Stopped" and previous.digest == data.digest
+    previous = store.current_operation(db, target)
+    if (previous and previous.phase not in {"Stopped", "Scaling"} and previous.digest == data.digest
             and data.revision + 1 == target.revision):
         return status(db, target, role)
     if target.revision != data.revision or (previous and previous.phase not in {"Ready", "Failed", "Stopped"}):
@@ -249,9 +263,11 @@ def submit(db: Session, claims: Claims, data: ServeRelease) -> TargetStatus:
 def manage(db: Session, claims: Claims, data: ManageTarget) -> TargetStatus | None:
     uid, role = actor(db, claims)
     target = store.lock(db, data.name)
-    if role != "admin" or not target or not owned(target):
-        raise ForbiddenError("Only an administrator can manage a Community target.")
-    latest = store.operation(db, target.name, target.revision)
+    if not target or not owned(target) or not permitted(db, target, uid, role):
+        raise ForbiddenError("A Community target grant is required.")
+    if role != "admin" and (role != "member" or data.action != "scale"):
+        raise ForbiddenError("Only administrators can change endpoint settings. Granted members can scale replicas.")
+    latest = store.current_operation(db, target)
     if data.action == "rebind":
         lock_registry(db)
     if data.revision != target.revision or data.token != management(db, target)["token"]:
@@ -271,11 +287,21 @@ def manage(db: Session, claims: Claims, data: ManageTarget) -> TargetStatus | No
             pins[key] = profile.revision
         target.profiles = pins
     elif data.action == "scale":
-        if not data.replicas or (latest and latest.phase not in {"Ready", "Stopped"}):
+        if not data.replicas or (not target.applied and latest and latest.phase != "Stopped"):
             raise ConflictError("Scale a ready or stopped target.")
+        if target.applied:
+            active = store.operation(db, target.name, target.applied)
+            if not active or active.phase != "Ready" or not active.workload_uid or not active.generation:
+                raise ConflictError("Refresh after the worker verifies the active deployment.")
+            if data.replicas > 1:
+                entry = pinned(db, target.catalog, active.digest)
+                if not matches(target, entry) or not entry["release"]["spec"].get("models"):
+                    raise ConflictError("Serve a release with a declared startup model set before scaling.")
+            if target.replicas != data.replicas:
+                active.phase, active.detail = "Scaling", ""
+        elif role != "admin":
+            raise ForbiddenError("Members can scale only active deployments.")
         target.replicas = data.replicas
-        if latest and target.applied:
-            latest.phase = "Scaling"
     elif data.action == "stop":
         if not latest or latest.phase == "Stopped":
             raise ConflictError("No workload to stop.")

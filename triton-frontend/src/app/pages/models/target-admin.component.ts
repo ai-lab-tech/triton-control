@@ -13,10 +13,10 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
   selector: "app-target-admin",
   imports: [MatFormFieldModule, MatInputModule, FormsModule, MatButtonModule],
   styleUrl: "./models.component.scss",
-  styles: [":host{padding:0}"],
+  styles: [":host{padding:0} .replica-controls{align-items:center}"],
   template: ` @let t = target();
     <fieldset [disabled]="busy()">
-      <legend>Manage endpoint {{ t.name }}</legend>
+      <legend>{{ scaleOnly() ? "Scale replicas" : "Manage endpoint" }} · {{ t.name }}</legend>
       @if (error()) {
         <p role="alert" class="problem">{{ error() }}</p>
       }
@@ -25,7 +25,7 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
       } @else if (!["Ready", "Stopped", "Idle", "Degraded", "Failed"].includes(t.phase)) {
         <p>Wait for the current operation to finish.</p>
       } @else {
-        @if (t.rotations?.length) {
+        @if (!scaleOnly() && t.rotations?.length) {
           <h3>Changed read profiles</h3>
           @for (change of t.rotations; track change) {
             <p>{{ change }}</p>
@@ -36,48 +36,74 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
           </p>
           <button mat-stroked-button (click)="save('rebind')">Approve profile revisions</button>
         }
-        @if (t.phase !== "Failed") {
-          <div class="row">
-            <mat-form-field appearance="outline"
-              ><mat-label>Replicas</mat-label
-              ><input matInput type="number" min="1" max="32" [(ngModel)]="replicas"
-            /></mat-form-field>
+        @if (t.phase !== "Failed" || t.applied) {
+          @if (t.applied) {
+            <p>
+              {{ t.ready }} of {{ t.replicas }} ready · Revision {{ t.applied }} stays active.
+              @if (t.limits) {
+                Each replica uses {{ t.limits }}.
+              }
+              @if (t.memory_floor) {
+                Scheduling requires a minimum {{ t.memory_floor }} RAM per replica.
+              }
+            </p>
+          }
+          <div class="row replica-controls">
+            <mat-form-field appearance="outline">
+              <mat-label>Desired replicas</mat-label>
+              <input
+                matInput
+                type="number"
+                min="1"
+                max="32"
+                step="1"
+                pattern="[0-9]+"
+                required
+                [(ngModel)]="replicas"
+                #count="ngModel"
+              />
+              <mat-hint>1–32 replicas</mat-hint>
+              <mat-error>Enter a whole number from 1 to 32.</mat-error>
+            </mat-form-field>
             <button
               mat-stroked-button
-              [disabled]="
-                replicas === t.replicas || replicas < 1 || replicas > 32 || replicas % 1 !== 0
-              "
+              [disabled]="count.invalid || replicas === t.replicas"
               (click)="save('scale')"
             >
               Apply replicas
             </button>
           </div>
         }
-        <details>
-          <summary>Access</summary>
-          @for (person of people(); track person.id) {
-            <label
-              ><input
-                type="checkbox"
-                [checked]="users.includes(person.id)"
-                (change)="toggle(person.id)"
-              />{{ person.name }} · {{ person.email }} · {{ person.role }}</label
-            >
+        @if (!scaleOnly()) {
+          <details>
+            <summary>Access</summary>
+            @for (person of people(); track person.id) {
+              <label
+                ><input
+                  type="checkbox"
+                  [checked]="users.includes(person.id)"
+                  (change)="toggle(person.id)"
+                />{{ person.name }} · {{ person.email }} · {{ person.role }}</label
+              >
+            }
+            <button mat-stroked-button [disabled]="!loaded()" (click)="save('access')">
+              Save access
+            </button>
+          </details>
+          @if (t.phase === "Stopped" || t.phase === "Idle") {
+            <button mat-stroked-button color="warn" (click)="save('delete')">
+              Delete endpoint
+            </button>
+          } @else {
+            <button mat-stroked-button color="warn" (click)="save('stop')">Stop serving</button>
           }
-          <button mat-stroked-button [disabled]="!loaded()" (click)="save('access')">
-            Save access
-          </button>
-        </details>
-        @if (t.phase === "Stopped" || t.phase === "Idle") {
-          <button mat-stroked-button color="warn" (click)="save('delete')">Delete endpoint</button>
-        } @else {
-          <button mat-stroked-button color="warn" (click)="save('stop')">Stop serving</button>
         }
       }
       <button mat-button (click)="cancelled.emit()">Close</button>
     </fieldset>`,
 })
 export class TargetAdminComponent implements OnInit {
+  readonly scaleOnly = input(false);
   readonly target = input.required<TargetStatus>();
   readonly done = output<TargetStatus | null>();
   readonly cancelled = output<void>();
@@ -95,6 +121,7 @@ export class TargetAdminComponent implements OnInit {
     const t = this.target();
     this.token = t.token;
     this.replicas = t.replicas;
+    if (this.scaleOnly()) return;
     this.users = [...t.users];
     try {
       const list: UserDTO[] = await firstValueFrom(this.directory.listUsersApiAuthUsersGet());
@@ -112,7 +139,8 @@ export class TargetAdminComponent implements OnInit {
   }
   async save(action: "scale" | "access" | "rebind" | "stop" | "delete") {
     const t = this.target();
-    if (this.busy() || t.token !== this.token) return;
+    if (this.busy() || t.token !== this.token || (this.scaleOnly() && action !== "scale")) return;
+    if (action === "scale" && !Number.isInteger(this.replicas)) return;
     this.busy.set(true);
     try {
       if (action === "stop" || action === "delete") {
