@@ -2,7 +2,7 @@
 import { HttpClient } from "@angular/common/http";
 import { TestBed } from "@angular/core/testing";
 import { MatDialog } from "@angular/material/dialog";
-import { of, Subject } from "rxjs";
+import { of, Subject, throwError } from "rxjs";
 import { Action } from "@ngrx/store";
 import { MockStore, provideMockStore } from "@ngrx/store/testing";
 import { provideMockActions } from "@ngrx/effects/testing";
@@ -12,9 +12,7 @@ import { UsersPageComponent } from "./users-page.component";
 import { InstallationService } from "../../shared/installation/installation.service";
 import { selectUsers, selectUsersInstances } from "../../state/users/users.selectors";
 import {
-  addInstanceToUserRequested,
   deleteUserRequested,
-  removeInstanceFromUserRequested,
   updateUserRoleFailed,
   updateUserRoleRequested,
   updateUserRoleSucceeded,
@@ -140,7 +138,7 @@ describe("UsersPageComponent", () => {
     expect(deleteOwner().disabled).toBeTrue();
     expect(deleteOwner().textContent).toContain("last active admin");
     expect(fixture.nativeElement.querySelector("tbody .admin-notice").textContent).toContain(
-      "before changing this role or deleting this account",
+      "Last active admin",
     );
 
     // Act
@@ -181,10 +179,16 @@ describe("UsersPageComponent", () => {
     );
     const dispatch = spyOn(mockStore, "dispatch");
     // Act
-    await fixture.componentInstance.setEngineer(user, true);
+    fixture.nativeElement.querySelector("mat-slide-toggle button").click();
+    fixture.detectChanges();
+    expect(assignment).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.querySelector(".review").textContent).toContain(
+      "ML engineer: Off → On",
+    );
+    await fixture.componentInstance.save([user], null as any);
     // Assert
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector("tbody tr").textContent).toContain("ML engineer");
+    expect(fixture.componentInstance.dirty()).toBeFalse();
     expect(assignment).toHaveBeenCalledWith("engineering", 2, true);
     expect(fixture.componentInstance.isEngineer(2)).toBeTrue();
     expect(user.role).toBe("member");
@@ -200,103 +204,6 @@ describe("UsersPageComponent", () => {
 
     // Assert
     expect(component).toBeTruthy();
-  });
-
-  it("AvailableInstances_UserHasAssignedSubset_ReturnsOnlyUnassignedInstances", () => {
-    // Arrange
-    mockStore.overrideSelector(selectUsersInstances, ["node-1", "node-2", "node-3"]);
-    mockStore.refreshState();
-    const fixture = TestBed.createComponent(UsersPageComponent);
-    const component = fixture.componentInstance;
-    const user = {
-      id: 1,
-      name: "A",
-      email: "a@example.com",
-      role: "viewer",
-      isActive: true,
-      auth: "local" as const,
-      instances: ["node-2"],
-    };
-
-    // Act
-    const available = component.availableInstances(user);
-
-    // Assert
-    expect(available).toEqual(["node-1", "node-3"]);
-  });
-
-  it("AddInstanceToUser_NoSelectionConfigured_DoesNotDispatchAction", () => {
-    // Arrange
-    const fixture = TestBed.createComponent(UsersPageComponent);
-    const component = fixture.componentInstance;
-    spyOn(mockStore, "dispatch");
-    const user = {
-      id: 1,
-      name: "A",
-      email: "a@example.com",
-      role: "viewer",
-      isActive: true,
-      auth: "local" as const,
-      instances: ["node-1"],
-    };
-
-    // Act
-    component.addInstanceToUser(user);
-
-    // Assert
-    expect(mockStore.dispatch).not.toHaveBeenCalledWith(
-      jasmine.objectContaining({ type: addInstanceToUserRequested.type }),
-    );
-  });
-
-  it("AddInstanceToUser_SelectionPresent_DispatchesActionAndClearsPendingSelection", () => {
-    // Arrange
-    const fixture = TestBed.createComponent(UsersPageComponent);
-    const component = fixture.componentInstance;
-    spyOn(mockStore, "dispatch");
-    const user = {
-      id: 1,
-      name: "A",
-      email: "a@example.com",
-      role: "viewer",
-      isActive: true,
-      auth: "local" as const,
-      instances: ["node-1"],
-    };
-    component.pendingInstanceByEmail[user.email] = "node-2";
-
-    // Act
-    component.addInstanceToUser(user);
-
-    // Assert
-    expect(mockStore.dispatch).toHaveBeenCalledWith(
-      addInstanceToUserRequested({ userId: 1, instances: ["node-1", "node-2"] }),
-    );
-    expect(component.pendingInstanceByEmail[user.email]).toBe("");
-  });
-
-  it("RemoveInstanceFromUser_InstanceExists_DispatchesRemoveAction", () => {
-    // Arrange
-    const fixture = TestBed.createComponent(UsersPageComponent);
-    const component = fixture.componentInstance;
-    spyOn(mockStore, "dispatch");
-    const user = {
-      id: 2,
-      name: "B",
-      email: "b@example.com",
-      role: "member",
-      isActive: true,
-      auth: "local" as const,
-      instances: ["node-1", "node-2"],
-    };
-
-    // Act
-    component.removeInstanceFromUser(user, "node-1");
-
-    // Assert
-    expect(mockStore.dispatch).toHaveBeenCalledWith(
-      removeInstanceFromUserRequested({ userId: 2, instances: ["node-2"] }),
-    );
   });
 
   it("DeleteUser_UserExists_DispatchesDeleteUserAction", () => {
@@ -391,83 +298,89 @@ describe("UsersPageComponent", () => {
     );
   });
 
-  function roleDialog() {
-    const user = {
-      id: 7,
-      name: "G",
-      email: "g@example.com",
-      role: "member",
-      isActive: true,
-      auth: "local" as const,
-      instances: [],
-    };
-    const closed = new Subject<void>();
-    mockStore.overrideSelector(selectUsers, [user]);
+  const alice = {
+    id: 7,
+    name: "Alice",
+    email: "alice@example.org",
+    auth: "local" as const,
+    role: "member",
+    instances: ["iris"],
+    isActive: true,
+  };
+  function editor() {
+    mockStore.overrideSelector(selectUsers, [alice]);
     const fixture = TestBed.createComponent(UsersPageComponent);
-    const component = fixture.componentInstance;
-    const dialog = fixture.debugElement.injector.get(MatDialog);
+    fixture.detectChanges();
+    return fixture.componentInstance;
+  }
+  it("retains drafts across filters and discards role and assignment edits without writing", () => {
+    const c = editor();
+    c.stage(alice, { role: "viewer", instances: ["other"] });
+    c.search.set("bob");
+    expect(c.visible()).toEqual([]);
+    c.search.set("ALICE@");
+    expect(c.visible()).toEqual([alice]);
+    expect(c.drafts()[7]?.instances).toEqual(["other"]);
+    c.discard([alice]);
+    expect(c.dirty()).toBeFalse();
+    expect(usersApiMock.updateUserInstancesApiAuthUsersUserIdInstancesPut).not.toHaveBeenCalled();
+    expect(usersApiMock.updateUserRoleApiAuthUsersUserIdRolePut).not.toHaveBeenCalled();
+  });
+  it("clears reverted edits", () => {
+    const c = editor();
+    c.stage(alice, { role: "viewer", instances: [] });
+    c.stage(alice, { role: "member", instances: ["iris"] });
+    expect(c.dirty()).toBeFalse();
+  });
+  it("requires explicit admin confirmation and ignores concurrent saves", async () => {
+    const c = editor();
+    const dialog = c["dialog"];
     const open = jasmine.isSpy(dialog.open)
       ? (dialog as jasmine.SpyObj<MatDialog>).open
       : spyOn(dialog, "open");
-    open.and.returnValue({ afterClosed: () => closed } as any);
-    fixture.detectChanges();
-    fixture.nativeElement.querySelector(".name-link").click();
-    const dispatch = spyOn(mockStore, "dispatch");
-
-    return { user, closed, component, dispatch };
-  }
-
-  it("keeps the role draft local until confirmed", () => {
-    // Arrange
-    const { user, component, dispatch } = roleDialog();
-    // Act
-    component.selectRole(user, "admin");
-    // Assert
-    expect(dispatch).not.toHaveBeenCalled();
-    expect(component.roleDraft()).toBe("admin");
+    open.and.returnValue({ afterClosed: () => of(false) } as any);
+    c.stage(alice, { role: "admin" });
+    const request = usersApiMock.updateUserRoleApiAuthUsersUserIdRolePut;
+    request.and.returnValue(of({ is_active: true } as any));
+    await c.save([alice], null as any);
+    expect(request).not.toHaveBeenCalled();
+    expect(c.dirty()).toBeTrue();
+    open.and.returnValue({ afterClosed: () => of(true) } as any);
+    await Promise.all([c.save([alice], null as any), c.save([alice], null as any)]);
+    expect(request).toHaveBeenCalledOnceWith({ role: "admin" }, 7);
+    expect(c.dirty()).toBeFalse();
   });
-
-  it("submits a confirmed role only once while saving", () => {
-    // Arrange
-    const { user, component, dispatch } = roleDialog();
-    component.selectRole(user, "admin");
-    // Act
-    component.updateRole(user, component.roleDraft());
-    component.updateRole(user, component.roleDraft());
-    // Assert
-    expect(dispatch).toHaveBeenCalledOnceWith(
-      updateUserRoleRequested({ userId: 7, role: "admin", prevRole: "member" }),
+  it("retries only outstanding assignments after a partial failure", async () => {
+    const c = editor();
+    c.stage(alice, { role: "viewer", instances: [] });
+    const role = usersApiMock.updateUserRoleApiAuthUsersUserIdRolePut;
+    role.and.returnValue(of({ is_active: true } as any));
+    const assign = usersApiMock.updateUserInstancesApiAuthUsersUserIdInstancesPut;
+    assign.and.returnValues(
+      throwError(() => new Error("failed")),
+      of({} as any),
     );
+    await c.save([alice], null as any);
+    expect(c.drafts()[7]?.role).toBeUndefined();
+    expect(c.drafts()[7]?.error).toContain("Some changes were saved");
+    await c.save([alice], null as any);
+    expect(role).toHaveBeenCalledTimes(1);
+    expect(assign).toHaveBeenCalledWith({ assigned_instances: [] }, 7);
+    expect(c.dirty()).toBeFalse();
   });
-
-  it("preserves a failed role change for retry", () => {
-    // Arrange
-    const { user, component } = roleDialog();
-    component.selectRole(user, "admin");
-    component.updateRole(user, component.roleDraft());
-    // Act
-    actionsSubject.next(updateUserRoleFailed({ userId: 7, prevRole: "member", message: "error" }));
-    // Assert
-    expect(component.roleDraft()).toBe("admin");
-    expect(component.roleChangeError()).toBe("error");
-    expect(component.savingRoleFor()).toBeNull();
+  it("keeps the last admin safe in a bulk selection", () => {
+    const c = editor();
+    mockStore.overrideSelector(selectUsers, [alice, { ...alice, id: 8, role: "admin" }]);
+    mockStore.refreshState();
+    c.selectAll(true);
+    c.bulk({ role: "viewer" });
+    expect(c.locked()).toBeTrue();
+    expect(c.dirty()).toBeFalse();
+    c.selectAll(false);
+    c.toggle(alice, true);
+    c.bulk({ role: "viewer" });
+    expect(c.changedSelection()).toEqual([alice]);
   });
-
-  for (const action of ["cancel", "close"]) {
-    it(`discards a draft on ${action}`, () => {
-      // Arrange
-      const { user, closed, component, dispatch } = roleDialog();
-      component.selectRole(user, "viewer");
-      // Act
-      if (action === "cancel") component.clearRoleDraft();
-      else closed.next();
-      // Assert
-      expect(component.roleDraft()).toBe("");
-      expect(component.roleChangeError()).toBe("");
-      expect(dispatch).not.toHaveBeenCalled();
-    });
-  }
-
   it("UpdateRole_ActionFailed_RestoresPendingRoleViaActionSubscription", () => {
     // Arrange
     const fixture = TestBed.createComponent(UsersPageComponent);

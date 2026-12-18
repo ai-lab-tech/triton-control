@@ -49,320 +49,437 @@
       </p>
     }
 
-    <table aria-label="Users">
-      <thead>
-        <tr>
-          <th>User</th>
-          <th class="optional">Role</th>
-          <th>Status</th>
-          <th class="optional">{{ production() ? "Serving endpoints" : "Instances" }}</th>
-          <th aria-label="Actions"></th>
-        </tr>
-      </thead>
-      <tbody>
-        @for (row of users(); track row.id) {
+    <div class="tools">
+      @if (selection().length) {
+        <strong>{{ selection().length }} selected</strong>
+        @if (locked()) {
+          <small>Role changes locked: at least one active admin must remain.</small>
+        }
+        <select
+          aria-label="Change role for selected users"
+          #bulkRole
+          [disabled]="locked() || blocked()"
+          (change)="bulk({ role: bulkRole.value }); bulkRole.value = ''"
+        >
+          <option value="" disabled selected>Change role</option>
+          @for (role of roles; track role) {
+            <option [value]="role">{{ role | titlecase }}</option>
+          }
+        </select>
+        @if (engineering()) {
+          <select
+            aria-label="Edit ML engineer for selected users"
+            #bulkEngineer
+            [disabled]="blocked() || engineeringBusy() || !!engineeringError()"
+            (change)="bulk({ engineer: bulkEngineer.value === 'on' }); bulkEngineer.value = ''"
+          >
+            <option value="" disabled selected>Edit ML engineer</option>
+            <option value="on">Enable</option>
+            <option value="off">Disable</option>
+          </select>
+        }
+        @if (changedSelection().length) {
+          <button mat-stroked-button [disabled]="blocked()" (click)="discard(changedSelection())">
+            Discard selected
+          </button>
+          <button
+            mat-flat-button
+            color="primary"
+            [disabled]="blocked()"
+            (click)="save(changedSelection(), confirmation)"
+          >
+            Save selected ({{ changedSelection().length }})
+          </button>
+        }
+        <button mat-button [disabled]="blocked()" (click)="selected.set([])">
+          Clear selection
+        </button>
+      } @else {
+        <label class="search"
+          ><span class="material-icons" aria-hidden="true">search</span
+          ><input
+            type="search"
+            placeholder="Search users"
+            aria-label="Search users"
+            [(ngModel)]="search"
+        /></label>
+        <select aria-label="Filter by role" [(ngModel)]="roleFilter">
+          <option value="">All roles</option>
+          @for (role of roles; track role) {
+            <option [value]="role">{{ role | titlecase }}</option>
+          }
+        </select>
+        @if (engineering()) {
+          <mat-checkbox [(ngModel)]="engineerOnly">ML engineer only</mat-checkbox>
+        }
+        <select aria-label="Filter by status" [(ngModel)]="statusFilter">
+          <option value="">All statuses</option>
+          <option value="active">Active</option>
+          <option value="invitation_pending">Invitation pending</option>
+          <option value="approval_pending">Approval pending</option>
+          <option value="inactive">Inactive</option>
+        </select>
+        @if (search() || roleFilter() || statusFilter() || engineerOnly()) {
+          <button
+            mat-button
+            (click)="
+              search.set(''); roleFilter.set(''); statusFilter.set(''); engineerOnly.set(false)
+            "
+          >
+            Clear filters
+          </button>
+        }
+      }
+    </div>
+    @if (dirty() && visible().length !== users().length) {
+      <small>Unsaved changes are retained when filtering. Clear filters to review all users.</small>
+    }
+    <div class="table-wrap">
+      <table aria-label="Users">
+        <thead>
           <tr>
-            <td>
-              <div class="user-name-row">
+            <th>
+              <mat-checkbox
+                aria-label="Select all visible active users"
+                [disabled]="blocked() || !selectable().length"
+                [checked]="!!selection().length && selection().length === selectable().length"
+                [indeterminate]="!!selection().length && selection().length < selectable().length"
+                (change)="selectAll($event.checked)"
+              />
+            </th>
+            <th>User</th>
+            <th>Role</th>
+            @if (engineering()) {
+              <th>ML engineer</th>
+            }
+            <th>Status</th>
+            <th>{{ production() ? "Serving endpoints" : "Instances" }}</th>
+            <th aria-label="Actions"></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of visible(); track row.id) {
+            @let draft = drafts()[row.id];
+            @let role = draft?.role ?? row.role;
+            @let assignments = draft?.instances ?? row.instances;
+            <tr [class.edited]="draft">
+              <td>
+                <mat-checkbox
+                  [aria-label]="'Select ' + row.name"
+                  [disabled]="blocked() || !row.isActive"
+                  [checked]="selected().includes(row.id)"
+                  (change)="toggle(row, $event.checked)"
+                />
+              </td>
+              <td>
                 <button class="name-link" type="button" (click)="openDetails(details, row)">
                   {{ row.name }}
                 </button>
-                @if (engineering() && isEngineer(row.id)) {
-                  <span class="chip engineer-badge">ML engineer</span>
-                }
-              </div>
-              <span class="user-email">{{ row.email }}</span>
-              @if (lastActiveAdminId() === row.id) {
-                <p class="admin-notice">
-                  Last active admin. Promote another user to admin before changing this role or
-                  deleting this account.
-                </p>
-              }
-            </td>
-            <td class="optional">{{ row.role }}</td>
-            <td>
-              <span class="chip" [attr.data-tone]="row.isActive ? 'ok' : 'warn'">
-                @if (row.accountStatus === "invitation_pending") {
-                  invitation pending
-                } @else if (row.accountStatus === "approval_pending") {
-                  approval pending
-                } @else if (row.isActive) {
-                  active
+                <span class="user-email">{{ row.email }}</span>
+              </td>
+              <td>
+                @if (lastActiveAdminId() === row.id) {
+                  <span class="locked"
+                    ><span class="material-icons" aria-hidden="true">lock</span> Admin</span
+                  >
+                  <p
+                    class="admin-notice"
+                    title="Promote another user to admin before changing this role or deleting this account."
+                  >
+                    Last active admin
+                  </p>
                 } @else {
-                  inactive
-                }
-              </span>
-            </td>
-            <td class="optional">
-              {{
-                production()
-                  ? row.role.toLowerCase() === "admin"
-                    ? "All"
-                    : grants()
-                      ? (grants()?.[row.id]?.endpoints?.length ?? 0)
-                      : "—"
-                  : row.instances.length
-              }}
-            </td>
-            <td>
-              <div class="row-actions">
-                @if (!row.isActive && row.accountStatus === "approval_pending") {
-                  <button mat-flat-button (click)="approveUser(row)" color="primary">
-                    Approve
-                  </button>
-                }
-                <button
-                  mat-icon-button
-                  [attr.popovertarget]="'actions-' + row.id"
-                  [attr.aria-label]="'Actions for ' + row.name"
-                  (click)="positionActions($event, menu)"
-                >
-                  <span class="material-icons" aria-hidden="true">more_vert</span>
-                </button>
-                <div
-                  #menu
-                  popover="auto"
-                  [id]="'actions-' + row.id"
-                  class="actions-cell app-menu-panel"
-                  (click)="menu.hidePopover()"
-                >
-                  <button class="app-menu-item" type="button" (click)="openDetails(details, row)">
-                    View details
-                  </button>
-                  @if (!row.isActive) {
-                    @if (row.accountStatus === "invitation_pending") {
-                      <button
-                        class="app-menu-item"
-                        type="button"
-                        data-testid="reissue-invitation-action"
-                        (click)="reissueInvitation(row)"
-                        [disabled]="!emailLifecycleAvailable() || lifecycleActionRunning()"
-                        [attr.title]="lifecycleActionDisabledReason || null"
+                  <mat-select
+                    class="role-select"
+                    [aria-label]="'Role for ' + row.name"
+                    [value]="role"
+                    [panelWidth]="null"
+                    [disabled]="blocked()"
+                    (selectionChange)="stage(row, { role: $event.value })"
+                  >
+                    <mat-select-trigger>{{ role | titlecase }}</mat-select-trigger>
+                    @for (option of roles; track option) {
+                      <mat-option [value]="option"
+                        ><strong>{{ option | titlecase }}</strong
+                        ><small class="description">{{ descriptions[option] }}</small></mat-option
                       >
-                        {{ lifecycleActionRunning() ? "Creating link..." : "Reissue invite" }}
-                      </button>
-                      <button
-                        class="app-menu-item app-menu-danger"
-                        type="button"
-                        data-testid="cancel-invitation-action"
-                        (click)="revokeInvitation(row)"
-                        [disabled]="!emailLifecycleAvailable() || lifecycleActionRunning()"
-                        [attr.title]="lifecycleActionDisabledReason || null"
-                      >
-                        Cancel invitation
-                      </button>
-                    } @else if (row.auth === "local" && row.accountStatus !== "approval_pending") {
-                      <button
-                        class="app-menu-item"
-                        type="button"
-                        (click)="reissueInvitation(row)"
-                        [disabled]="!emailLifecycleAvailable() || lifecycleActionRunning()"
-                        [attr.title]="lifecycleActionDisabledReason || null"
-                      >
-                        {{ lifecycleActionRunning() ? "Creating link..." : "Send invitation" }}
-                      </button>
                     }
-                  } @else if (row.auth === "local") {
+                  </mat-select>
+                }
+              </td>
+              @if (engineering()) {
+                <td>
+                  <mat-slide-toggle
+                    [aria-label]="'ML engineer for ' + row.name"
+                    [hideIcon]="true"
+                    [disabled]="
+                      blocked() ||
+                      engineeringBusy() ||
+                      !!engineeringError() ||
+                      (!row.isActive && !isEngineer(row.id))
+                    "
+                    [checked]="draft?.engineer ?? isEngineer(row.id)"
+                    (change)="stage(row, { engineer: $event.checked })"
+                  />
+                </td>
+              }
+              <td>
+                <span class="chip" [attr.data-tone]="row.isActive ? 'ok' : 'warn'">{{
+                  status(row).replace("_", " ")
+                }}</span>
+              </td>
+              <td>
+                @if (production()) {
+                  {{
+                    role === "admin"
+                      ? "All"
+                      : grants()
+                        ? (grants()?.[row.id]?.endpoints?.length ?? 0)
+                        : "—"
+                  }}
+                } @else if (role === "admin") {
+                  All instances
+                } @else {
+                  <app-instance-picker
+                    [name]="row.name"
+                    [assigned]="assignments"
+                    [instances]="instances()"
+                    [disabled]="blocked()"
+                    (changed)="stage(row, { instances: $event })"
+                  />
+                }
+              </td>
+              <td>
+                <div class="row-actions">
+                  @if (!row.isActive && row.accountStatus === "approval_pending") {
                     <button
-                      class="app-menu-item reset-password-action"
-                      type="button"
-                      data-testid="reset-password-action"
-                      (click)="issuePasswordReset(row)"
-                      [disabled]="!emailLifecycleAvailable() || lifecycleActionRunning()"
-                      [attr.title]="lifecycleActionDisabledReason || null"
-                      [attr.aria-busy]="passwordResetUserId() === row.id"
+                      mat-flat-button
+                      color="primary"
+                      [disabled]="blocked() || !!draft"
+                      (click)="approveUser(row)"
                     >
-                      @if (passwordResetUserId() === row.id) {
-                        <mat-spinner
-                          class="reset-password-spinner"
-                          diameter="18"
-                          aria-hidden="true"
-                        ></mat-spinner>
-                        <span>Sending reset…</span>
-                      } @else {
-                        <span>Reset password</span>
-                      }
+                      Approve
                     </button>
                   }
                   <button
-                    class="app-menu-item app-menu-danger"
-                    type="button"
-                    [disabled]="lastActiveAdminId() === row.id"
-                    (click)="deleteUser(row)"
+                    mat-icon-button
+                    [attr.popovertarget]="'actions-' + row.id"
+                    [attr.aria-label]="'Actions for ' + row.name"
+                    (click)="positionActions($event, menu)"
                   >
-                    <span class="material-icons" aria-hidden="true">delete</span>
-                    {{
-                      lastActiveAdminId() === row.id
-                        ? "Delete unavailable · last active admin"
-                        : "Delete"
-                    }}
+                    <span class="material-icons" aria-hidden="true">more_vert</span>
                   </button>
-                </div>
-              </div>
-              <ng-template #details
-                ><section class="account-panel">
-                  <div class="panel-header">
-                    <h2 [id]="'account-' + row.id">{{ row.name }}</h2>
-                    <button mat-icon-button aria-label="Close account details" mat-dialog-close>
-                      <span class="material-icons">close</span>
+                  <div
+                    #menu
+                    popover="auto"
+                    [id]="'actions-' + row.id"
+                    class="actions-cell app-menu-panel"
+                    (click)="menu.hidePopover()"
+                  >
+                    <button class="app-menu-item" type="button" (click)="openDetails(details, row)">
+                      View details
+                    </button>
+                    @if (!row.isActive) {
+                      @if (row.accountStatus === "invitation_pending") {
+                        <button
+                          class="app-menu-item"
+                          type="button"
+                          data-testid="reissue-invitation-action"
+                          (click)="reissueInvitation(row)"
+                          [disabled]="!emailLifecycleAvailable() || lifecycleActionRunning()"
+                          [attr.title]="lifecycleActionDisabledReason || null"
+                        >
+                          {{ lifecycleActionRunning() ? "Creating link..." : "Reissue invite" }}
+                        </button>
+                        <button
+                          class="app-menu-item app-menu-danger"
+                          type="button"
+                          data-testid="cancel-invitation-action"
+                          (click)="revokeInvitation(row)"
+                          [disabled]="!emailLifecycleAvailable() || lifecycleActionRunning()"
+                          [attr.title]="lifecycleActionDisabledReason || null"
+                        >
+                          Cancel invitation
+                        </button>
+                      } @else if (
+                        row.auth === "local" && row.accountStatus !== "approval_pending"
+                      ) {
+                        <button
+                          class="app-menu-item"
+                          type="button"
+                          (click)="reissueInvitation(row)"
+                          [disabled]="!emailLifecycleAvailable() || lifecycleActionRunning()"
+                          [attr.title]="lifecycleActionDisabledReason || null"
+                        >
+                          {{ lifecycleActionRunning() ? "Creating link..." : "Send invitation" }}
+                        </button>
+                      }
+                    } @else if (row.auth === "local") {
+                      <button
+                        class="app-menu-item reset-password-action"
+                        type="button"
+                        data-testid="reset-password-action"
+                        (click)="issuePasswordReset(row)"
+                        [disabled]="!emailLifecycleAvailable() || lifecycleActionRunning()"
+                        [attr.title]="lifecycleActionDisabledReason || null"
+                        [attr.aria-busy]="passwordResetUserId() === row.id"
+                      >
+                        @if (passwordResetUserId() === row.id) {
+                          <mat-spinner
+                            class="reset-password-spinner"
+                            diameter="18"
+                            aria-hidden="true"
+                          ></mat-spinner>
+                          <span>Sending reset…</span>
+                        } @else {
+                          <span>Reset password</span>
+                        }
+                      </button>
+                    }
+                    <button
+                      class="app-menu-item app-menu-danger"
+                      type="button"
+                      [disabled]="blocked() || !!draft || lastActiveAdminId() === row.id"
+                      (click)="deleteUser(row)"
+                    >
+                      <span class="material-icons" aria-hidden="true">delete</span>
+                      {{
+                        lastActiveAdminId() === row.id
+                          ? "Delete unavailable · last active admin"
+                          : "Delete"
+                      }}
                     </button>
                   </div>
-                  <p class="user-email">{{ row.email }}</p>
-                  <p>Authentication · {{ row.auth }}</p>
-                  <div class="instance-access-content">
-                    <div class="access-controls">
-                      <div class="role-control">
-                        <span class="field-label">Role</span>
-                        <mat-form-field appearance="outline" subscriptSizing="dynamic">
-                          <mat-select
-                            [aria-label]="'Role for ' + row.name"
-                            [disabled]="lastActiveAdminId() === row.id || savingRoleFor() !== null"
-                            [ngModel]="roleDraft() || row.role"
-                            (ngModelChange)="selectRole(row, $event)"
-                          >
-                            @for (role of roles; track role) {
-                              <mat-option [value]="role">{{ role }}</mat-option>
-                            }
-                          </mat-select>
-                        </mat-form-field>
-                        @if (lastActiveAdminId() === row.id) {
-                          <p class="admin-notice">
-                            This is the last active admin. Promote another user to admin to unlock
-                            this role.
-                          </p>
+                </div>
+                <ng-template #details
+                  ><section class="account-panel">
+                    <div class="panel-header">
+                      <h2 [id]="'account-' + row.id">{{ row.name }}</h2>
+                      <button mat-icon-button aria-label="Close account details" mat-dialog-close>
+                        <span class="material-icons">close</span>
+                      </button>
+                    </div>
+                    <p class="user-email">{{ row.email }}</p>
+                    <p>Authentication · {{ row.auth }}</p>
+                    <div class="instance-access-content">
+                      <div>Role · {{ row.role | titlecase }}</div>
+                      @if (engineering() && isEngineer(row.id)) {
+                        <span>ML engineer</span>
+                      }
+                      @if (draft) {
+                        <small>Showing saved access. Review unsaved changes in the table.</small>
+                      }
+                      @if (production()) {
+                        @if (grantsError()) {
+                          <p role="alert">Production access could not be loaded.</p>
+                        } @else if (!grants()) {
+                          <p>Loading access…</p>
+                        } @else if (row.role.toLowerCase() === "admin") {
+                          <p>All catalog groups and serving endpoints</p>
+                        } @else {
+                          <h3>Catalog groups</h3>
+                          @for (group of grants()?.[row.id]?.groups ?? []; track group) {
+                            <span class="chip">{{ group }}</span>
+                          } @empty {
+                            <p>None granted</p>
+                          }
+                          <h3>Serving endpoints</h3>
+                          @for (name of grants()?.[row.id]?.endpoints ?? []; track name) {
+                            <span class="chip">{{ name }}</span>
+                          } @empty {
+                            <p>None granted</p>
+                          }
                         }
-                      </div>
-                      @if (engineering()) {
-                        <mat-checkbox
-                          [checked]="isEngineer(row.id)"
-                          [disabled]="
-                            engineeringBusy() ||
-                            !!engineeringError() ||
-                            (!row.isActive && !isEngineer(row.id))
-                          "
-                          (change)="
-                            setEngineer(row, $event.checked);
-                            $event.source.checked = isEngineer(row.id)
-                          "
-                          [aria-label]="'ML engineering responsibility for ' + row.name"
-                          >ML engineer</mat-checkbox
-                        >
+                      } @else {
+                        <h3>Direct instance assignments</h3>
+                        <div class="instance-chips">
+                          @for (instance of row.instances; track instance) {
+                            <span class="instance-chip">
+                              <span class="instance-chip-name">{{ instance }}</span>
+                            </span>
+                          }
+                          @if (!row.instances.length) {
+                            <span class="empty-chip">No instances assigned</span>
+                          }
+                        </div>
                       }
                     </div>
-                    @if (roleDraft() && roleDraft() !== row.role) {
-                      <div class="role-review">
-                        <p aria-live="polite">
-                          Change role from <strong>{{ row.role }}</strong> to
-                          <strong>{{ roleDraft() }}</strong
-                          >.
-                          @if (roleDraft() === "admin") {
-                            This grants administrative access.
-                          } @else if (row.role === "admin") {
-                            This removes administrative access.
-                          }
-                        </p>
-                        @if (roleChangeError()) {
-                          <p role="alert">{{ roleChangeError() }}</p>
+                  </section></ng-template
+                >
+              </td>
+            </tr>
+            @if (draft) {
+              <tr class="edited">
+                <td [attr.colspan]="engineering() ? 7 : 6">
+                  <div class="review">
+                    <div aria-live="polite">
+                      <strong>Unsaved changes</strong>
+                      @if (draft.role) {
+                        <div>Role: {{ row.role | titlecase }} → {{ draft.role | titlecase }}</div>
+                        @if (!row.isActive) {
+                          <div>This role change may activate the account.</div>
                         }
-                        <div class="actions form-actions">
-                          <button
-                            mat-button
-                            type="button"
-                            (click)="clearRoleDraft()"
-                            [disabled]="savingRoleFor() === row.id"
-                          >
-                            Cancel
-                          </button>
-                          <button
-                            mat-flat-button
-                            color="primary"
-                            type="button"
-                            (click)="updateRole(row, roleDraft())"
-                            [disabled]="savingRoleFor() !== null || lastActiveAdminId() === row.id"
-                          >
-                            {{ savingRoleFor() === row.id ? "Changing role…" : "Change role" }}
-                          </button>
-                        </div>
-                      </div>
-                    }
-                    @if (production()) {
-                      @if (grantsError()) {
-                        <p role="alert">Production access could not be loaded.</p>
-                      } @else if (!grants()) {
-                        <p>Loading access…</p>
-                      } @else if (row.role.toLowerCase() === "admin") {
-                        <p>All catalog groups and serving endpoints</p>
-                      } @else {
-                        <h3>Catalog groups</h3>
-                        @for (group of grants()?.[row.id]?.groups ?? []; track group) {
-                          <span class="chip">{{ group }}</span>
-                        } @empty {
-                          <p>None granted</p>
+                        @if (draft.role === "admin") {
+                          <div>Grants administrative access to all instances.</div>
                         }
-                        <h3>Serving endpoints</h3>
-                        @for (name of grants()?.[row.id]?.endpoints ?? []; track name) {
-                          <span class="chip">{{ name }}</span>
-                        } @empty {
-                          <p>None granted</p>
+                        @if (row.role === "admin") {
+                          <div>Removes administrative access.</div>
                         }
                       }
-                    } @else {
-                      <h3>Direct instance assignments</h3>
-                      <div class="instance-chips">
-                        @for (instance of row.instances; track instance) {
-                          <span class="instance-chip">
-                            <span class="instance-chip-name">{{ instance }}</span>
-                            <button
-                              type="button"
-                              class="chip-action"
-                              aria-label="Unassign {{ instance }}"
-                              (click)="removeInstanceFromUser(row, instance)"
-                            >
-                              <span class="material-icons" aria-hidden="true">close</span>
-                            </button>
-                          </span>
+                      @if (draft.engineer !== undefined) {
+                        <div>ML engineer: {{ draft.engineer ? "Off → On" : "On → Off" }}</div>
+                      }
+                      @if (draft.instances) {
+                        @if (difference(assignments, row.instances); as added) {
+                          <div>Add instances: {{ added }}</div>
                         }
-                        @if (!row.instances.length) {
-                          <span class="empty-chip">No instances assigned</span>
+                        @if (difference(row.instances, assignments); as removed) {
+                          <div>Remove instances: {{ removed }}</div>
                         }
-                      </div>
-                      <div class="instance-add">
-                        <mat-form-field appearance="outline" subscriptSizing="dynamic">
-                          <mat-select
-                            [(ngModel)]="pendingInstanceByEmail[row.email]"
-                            placeholder="Add instance"
-                            [aria-label]="'Assign an instance to ' + row.name"
-                          >
-                            @for (instance of availableInstances(row); track instance) {
-                              <mat-option [value]="instance">{{ instance }}</mat-option>
-                            }
-                          </mat-select>
-                        </mat-form-field>
-                        <button
-                          mat-stroked-button
-                          type="button"
-                          (click)="addInstanceToUser(row)"
-                          [disabled]="
-                            !pendingInstanceByEmail[row.email] || !availableInstances(row).length
-                          "
-                        >
-                          Add
-                        </button>
-                      </div>
-                    }
+                      }
+                      @if (draft.error) {
+                        <div role="alert">{{ draft.error }}</div>
+                      }
+                    </div>
+                    <button mat-stroked-button [disabled]="blocked()" (click)="discard([row])">
+                      Discard
+                    </button>
+                    <button
+                      mat-flat-button
+                      color="primary"
+                      [disabled]="blocked()"
+                      (click)="save([row], confirmation)"
+                    >
+                      Save changes
+                    </button>
                   </div>
-                </section></ng-template
-              >
-            </td>
-          </tr>
-        } @empty {
-          @if (!loading() && !error()) {
-            <tr>
-              <td colspan="5">No users found.</td>
-            </tr>
+                </td>
+              </tr>
+            }
+          } @empty {
+            @if (!loading() && !error()) {
+              <tr>
+                <td [attr.colspan]="engineering() ? 7 : 6">No users found.</td>
+              </tr>
+            }
           }
-        }
-      </tbody>
-    </table></mat-card
+        </tbody>
+      </table>
+    </div></mat-card
   >
 </div>
+<ng-template #confirmation>
+  <h2 mat-dialog-title>
+    <span class="material-icons shield" aria-hidden="true">shield</span> Grant admin access?
+  </h2>
+  <mat-dialog-content>
+    <strong>{{ adminNames() }}</strong>
+    <p>Admins can manage users, change settings and access all instances.</p>
+  </mat-dialog-content>
+  <mat-dialog-actions align="end"
+    ><button mat-stroked-button [mat-dialog-close]="false">Cancel</button
+    ><button mat-flat-button color="primary" [mat-dialog-close]="true">
+      Grant admin access
+    </button></mat-dialog-actions
+  >
+</ng-template>

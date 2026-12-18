@@ -141,7 +141,12 @@ export const APP_ROUTES: Routes = [
         component: S3ProfilesPageComponent,
         canDeactivate: [(page: S3ProfilesPageComponent) => page.canLeave()],
       },
-      { path: "users", component: UsersPageComponent, canActivate: [adminGuard] },
+      {
+        path: "users",
+        component: UsersPageComponent,
+        canActivate: [adminGuard],
+        canDeactivate: [(page: UsersPageComponent) => page.canLeave()],
+      },
       { path: "teams", redirectTo: "users", pathMatch: "full" },
       { path: "settings", component: SettingsPageComponent, canActivate: [adminGuard] },
       { path: "error-logs", component: ErrorLogsPageComponent, canActivate: [adminGuard] },
