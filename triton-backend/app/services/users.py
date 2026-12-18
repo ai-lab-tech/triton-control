@@ -15,13 +15,14 @@ from __future__ import annotations
 
 from typing import Any
 
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
 from app.core import installation_policy
 from app.core.access_control import require_admin
 from app.exceptions import ConflictError, NotFoundError
 from app.mappers import user_entity_to_dto
-from app.repositories import access_groups, account_lifecycle, users
+from app.repositories import access_groups, account_lifecycle, developments, users
 from app.schemas import UpdateUserInstancesRequest, UpdateUserRoleRequest, UserDTO
 
 
@@ -56,7 +57,33 @@ def _protect_last_admin(session: Session, user_id: int) -> None:
 def delete_user(session: Session, claims: dict[str, Any], user_id: int) -> None:
     require_admin(claims)
     _protect_last_admin(session, user_id)
-    users.delete(session, get_user_or_404(session, user_id))
+    user = get_user_or_404(session, user_id)
+    workspaces = developments.list_for_owner(session, user_id)
+    if workspaces:
+        names = ", ".join(workspace.name for workspace in workspaces)
+        raise ConflictError(
+            f"This account owns the following workspaces: {names}. "
+            "Have the owner back up any needed files and remove these workspaces before retrying."
+        )
+    try:
+        users.delete(session, user)
+    except IntegrityError as exc:
+        # Roll back token cleanup too if a dependency still prevents deletion.
+        session.rollback()
+        if getattr(exc.orig, "pgcode", None) != "23503" and getattr(
+            exc.orig, "sqlite_errorname", None
+        ) != "SQLITE_CONSTRAINT_FOREIGNKEY":
+            raise
+        table = getattr(getattr(exc.orig, "diag", None), "table_name", None)
+        dependency = {
+            "triton_instances": "Triton instances",
+            "s3_profiles": "S3 profiles",
+            "workflow_s3_credentials": "workflow S3 credentials",
+            "code_servers": "workspaces",
+        }.get(table, "other resources")
+        raise ConflictError(
+            f"This account is still referenced by {dependency}. Resolve those dependencies before retrying."
+        ) from exc
 
 
 def update_user_instances(

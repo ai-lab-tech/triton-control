@@ -172,9 +172,8 @@
                 />
               </td>
               <td>
-                <button class="name-link" type="button" (click)="openDetails(details, row)">
-                  {{ row.name }}
-                </button>
+                <strong class="account-name">{{ row.name }}</strong>
+                <span class="auth-badge">{{ row.auth === "oidc" ? "OIDC" : "Local" }}</span>
                 <span class="user-email">{{ row.email }}</span>
               </td>
               <td>
@@ -230,13 +229,24 @@
               </td>
               <td>
                 @if (production()) {
-                  {{
-                    role === "admin"
-                      ? "All"
-                      : grants()
-                        ? (grants()?.[row.id]?.endpoints?.length ?? 0)
-                        : "—"
-                  }}
+                  @if (role === "admin") {
+                    All catalog groups and serving endpoints
+                  } @else if (grantsError()) {
+                    <span role="alert">Production access unavailable</span>
+                  } @else if (grants(); as access) {
+                    <details class="grants">
+                      <summary>
+                        {{ access[row.id]?.groups?.length ?? 0 }} groups ·
+                        {{ access[row.id]?.endpoints?.length ?? 0 }} endpoints
+                      </summary>
+                      <strong>Catalog groups</strong>
+                      <div>{{ access[row.id]?.groups?.join(", ") || "None granted" }}</div>
+                      <strong>Serving endpoints</strong>
+                      <div>{{ access[row.id]?.endpoints?.join(", ") || "None granted" }}</div>
+                    </details>
+                  } @else {
+                    Loading access…
+                  }
                 } @else if (role === "admin") {
                   All instances
                 } @else {
@@ -276,9 +286,6 @@
                     class="actions-cell app-menu-panel"
                     (click)="menu.hidePopover()"
                   >
-                    <button class="app-menu-item" type="button" (click)="openDetails(details, row)">
-                      View details
-                    </button>
                     @if (!row.isActive) {
                       @if (row.accountStatus === "invitation_pending") {
                         <button
@@ -340,7 +347,7 @@
                       class="app-menu-item app-menu-danger"
                       type="button"
                       [disabled]="blocked() || !!draft || lastActiveAdminId() === row.id"
-                      (click)="deleteUser(row)"
+                      (click)="confirmDelete(row, deleteDialog)"
                     >
                       <span class="material-icons" aria-hidden="true">delete</span>
                       {{
@@ -351,63 +358,23 @@
                     </button>
                   </div>
                 </div>
-                <ng-template #details
-                  ><section class="account-panel">
-                    <div class="panel-header">
-                      <h2 [id]="'account-' + row.id">{{ row.name }}</h2>
-                      <button mat-icon-button aria-label="Close account details" mat-dialog-close>
-                        <span class="material-icons">close</span>
-                      </button>
-                    </div>
-                    <p class="user-email">{{ row.email }}</p>
-                    <p>Authentication · {{ row.auth }}</p>
-                    <div class="instance-access-content">
-                      <div>Role · {{ row.role | titlecase }}</div>
-                      @if (engineering() && isEngineer(row.id)) {
-                        <span>ML engineer</span>
-                      }
-                      @if (draft) {
-                        <small>Showing saved access. Review unsaved changes in the table.</small>
-                      }
-                      @if (production()) {
-                        @if (grantsError()) {
-                          <p role="alert">Production access could not be loaded.</p>
-                        } @else if (!grants()) {
-                          <p>Loading access…</p>
-                        } @else if (row.role.toLowerCase() === "admin") {
-                          <p>All catalog groups and serving endpoints</p>
-                        } @else {
-                          <h3>Catalog groups</h3>
-                          @for (group of grants()?.[row.id]?.groups ?? []; track group) {
-                            <span class="chip">{{ group }}</span>
-                          } @empty {
-                            <p>None granted</p>
-                          }
-                          <h3>Serving endpoints</h3>
-                          @for (name of grants()?.[row.id]?.endpoints ?? []; track name) {
-                            <span class="chip">{{ name }}</span>
-                          } @empty {
-                            <p>None granted</p>
-                          }
-                        }
-                      } @else {
-                        <h3>Direct instance assignments</h3>
-                        <div class="instance-chips">
-                          @for (instance of row.instances; track instance) {
-                            <span class="instance-chip">
-                              <span class="instance-chip-name">{{ instance }}</span>
-                            </span>
-                          }
-                          @if (!row.instances.length) {
-                            <span class="empty-chip">No instances assigned</span>
-                          }
-                        </div>
-                      }
-                    </div>
-                  </section></ng-template
-                >
               </td>
             </tr>
+            @if (deleteError(); as failure) {
+              @if (failure.userId === row.id) {
+                <tr>
+                  <td [attr.colspan]="engineering() ? 7 : 6">
+                    <div class="delete-error" role="alert">
+                      <div>
+                        <strong>Could not delete {{ row.name }}</strong>
+                        <div>{{ failure.message }}</div>
+                      </div>
+                      <button mat-button (click)="deleteError.set(null)">Dismiss</button>
+                    </div>
+                  </td>
+                </tr>
+              }
+            }
             @if (draft) {
               <tr class="edited">
                 <td [attr.colspan]="engineering() ? 7 : 6">
@@ -482,4 +449,16 @@
       Grant admin access
     </button></mat-dialog-actions
   >
+</ng-template>
+
+<ng-template #deleteDialog let-user>
+  <h2 mat-dialog-title>Delete user?</h2>
+  <mat-dialog-content
+    >Delete <strong>{{ user.name }}</strong> ({{ user.email }})? This permanently removes the
+    account. This action cannot be undone.</mat-dialog-content
+  >
+  <mat-dialog-actions align="end">
+    <button mat-stroked-button [mat-dialog-close]="false">Cancel</button>
+    <button mat-flat-button color="warn" [mat-dialog-close]="true">Delete user</button>
+  </mat-dialog-actions>
 </ng-template>

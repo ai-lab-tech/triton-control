@@ -13,6 +13,7 @@ import { InstallationService } from "../../shared/installation/installation.serv
 import { selectUsers, selectUsersInstances } from "../../state/users/users.selectors";
 import {
   deleteUserRequested,
+  deleteUserFailed,
   updateUserRoleFailed,
   updateUserRoleRequested,
   updateUserRoleSucceeded,
@@ -111,7 +112,11 @@ describe("UsersPageComponent", () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain("Serving endpoints");
     expect(fixture.nativeElement.textContent).not.toContain("ML engineer");
-    expect(fixture.componentInstance.grants()?.[2].groups).toEqual(["iris"]);
+    const grants = fixture.nativeElement.querySelector("details.grants");
+    expect(grants.textContent).toContain("iris");
+    expect(grants.textContent).toContain("blue");
+    expect(fixture.nativeElement.textContent).not.toContain("View details");
+    expect(fixture.nativeElement.querySelector(".auth-badge").textContent).toContain("Local");
   });
 
   it("protects the sole active admin until a second admin becomes active", () => {
@@ -206,6 +211,32 @@ describe("UsersPageComponent", () => {
     expect(component).toBeTruthy();
   });
 
+  it("keeps a blocked deletion visible beside the user until dismissed", () => {
+    const user = {
+      id: 3,
+      name: "Kim",
+      email: "kim@example.org",
+      auth: "oidc" as const,
+      role: "viewer",
+      instances: [],
+      isActive: true,
+    };
+    mockStore.overrideSelector(selectUsers, [user]);
+    const fixture = TestBed.createComponent(UsersPageComponent);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector(".auth-badge").textContent).toBe("OIDC");
+    fixture.componentInstance.deleteUser(user);
+    expect(fixture.componentInstance.blocked()).toBeTrue();
+    actionsSubject.next(deleteUserFailed({ userId: user.id, message: "Remove workspace first." }));
+    fixture.detectChanges();
+    expect(fixture.componentInstance.blocked()).toBeFalse();
+    expect(fixture.nativeElement.querySelector(".delete-error").textContent).toContain(
+      "Remove workspace first.",
+    );
+    fixture.nativeElement.querySelector(".delete-error button").click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector(".delete-error")).toBeNull();
+  });
   it("DeleteUser_UserExists_DispatchesDeleteUserAction", () => {
     // Arrange
     const fixture = TestBed.createComponent(UsersPageComponent);

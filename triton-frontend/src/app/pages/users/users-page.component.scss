@@ -30,41 +30,10 @@
   padding: var(--card-padding);
 }
 
-.user-email,
-.empty-chip {
+.user-email {
   color: #64748b;
   font-size: 0.875rem;
 }
-
-.instance-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-.instance-access-content {
-  display: grid;
-  gap: 0.75rem;
-  margin-top: 0.75rem;
-}
-
-.instance-chip {
-  display: inline-flex;
-  align-items: center;
-  max-width: 100%;
-  gap: 0.25rem;
-  padding-inline-start: 0.65rem;
-  border-radius: 999px;
-  background: rgba(20, 184, 166, 0.12);
-  color: #0f766e;
-  font-size: 0.82rem;
-  font-weight: 600;
-}
-
-.instance-chip-name {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
 .reset-password-spinner {
   --mdc-circular-progress-active-indicator-color: currentColor;
   display: inline-block;
@@ -86,23 +55,48 @@ th {
   font-size: 0.8rem;
   color: #475569;
 }
-.name-link {
-  background: transparent;
-  border: none;
-  padding: 0;
-  font: inherit;
+.account-name {
   font-weight: 600;
-  color: #0f766e;
+  overflow-wrap: anywhere;
+}
+.auth-badge {
+  display: inline-block;
+  font-size: 0.75rem;
+  font-weight: 600;
+  border-radius: 20px;
+  margin-left: 0.5rem;
+  padding: 0.1rem 0.5rem;
+  background: #eef2f7;
+  color: #475569;
+}
+.grants {
+  max-width: 22rem;
+  overflow-wrap: anywhere;
+}
+.grants summary {
   cursor: pointer;
-  text-align: left;
+  color: #00695c;
+}
+.grants strong {
+  display: block;
+  margin-top: 0.5rem;
+}
+.delete-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.7rem 1rem;
+  border-radius: 0.5rem;
+  color: #912018;
+  background: #fff2ef;
   overflow-wrap: anywhere;
 }
 .user-email {
   display: block;
   overflow-wrap: anywhere;
 }
-.row-actions,
-.panel-header {
+.row-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -115,27 +109,6 @@ th {
 }
 .actions-cell:popover-open {
   display: grid;
-}
-.account-panel {
-  --control-height: 44px;
-  --mat-form-field-container-height: var(--control-height);
-  --mat-form-field-container-vertical-padding: 10px;
-  padding: clamp(1rem, 4vw, 1.5rem);
-  color: #1e293b;
-}
-.panel-header {
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-.panel-header h2 {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-.account-panel h3 {
-  font-size: 1rem;
-  margin: 0.5rem 0 0;
-  padding-top: 1rem;
-  border-top: 1px solid #e2e8f0;
 }
 .tools,
 .review,

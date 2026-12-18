@@ -33,6 +33,8 @@ import {
   addInstanceToUserSucceeded,
   createUserSucceeded,
   deleteUserRequested,
+  deleteUserFailed,
+  deleteUserSucceeded,
   updateUserRoleFailed,
   updateUserRoleRequested,
   updateUserRoleSucceeded,
@@ -112,14 +114,20 @@ export class UsersPageComponent {
   readonly engineeringBusy = signal(true);
   readonly engineeringError = signal("");
 
-  openDetails(template: TemplateRef<unknown>, user: UserRow): void {
-    this.dialog.open(template, {
-      position: { right: "0", top: "0" },
-      width: "min(28rem, 100vw)",
-      maxWidth: "100vw",
-      height: "100dvh",
-      ariaLabel: "Account details for " + user.name,
-    });
+  readonly deleting = signal(false);
+  readonly deleteError = signal<{ userId: number; message: string } | null>(null);
+  async confirmDelete(user: UserRow, template: TemplateRef<unknown>) {
+    const approved = await firstValueFrom(
+      this.dialog
+        .open(template, {
+          data: user,
+          width: "28rem",
+          ariaLabel: "Delete user?",
+          autoFocus: "first-tabbable",
+        })
+        .afterClosed(),
+    );
+    if (approved === true) this.deleteUser(user);
   }
   positionActions(event: MouseEvent, menu: HTMLElement): void {
     const trigger = (event.currentTarget as HTMLElement).getBoundingClientRect();
@@ -191,7 +199,9 @@ export class UsersPageComponent {
   readonly changedSelection = computed(() => this.selection().filter((u) => this.drafts()[u.id]));
   readonly dirty = computed(() => Object.keys(this.drafts()).length > 0);
   readonly savingRoleFor = signal<number | null>(null);
-  readonly blocked = computed(() => this.busy() || this.savingRoleFor() !== null);
+  readonly blocked = computed(
+    () => this.busy() || this.deleting() || this.savingRoleFor() !== null,
+  );
   readonly adminNames = signal("");
   status(user: UserRow) {
     return user.accountStatus ?? (user.isActive ? "active" : "inactive");
@@ -357,6 +367,16 @@ export class UsersPageComponent {
 
   constructor() {
     const actions$ = inject(Actions);
+    actions$
+      .pipe(ofType(deleteUserFailed, deleteUserSucceeded), takeUntilDestroyed())
+      .subscribe((action) => {
+        this.deleting.set(false);
+        if ("message" in action) this.deleteError.set(action);
+        else {
+          this.selected.update((ids) => ids.filter((id) => id !== action.userId));
+          this.snack.open("User deleted", "Close", { duration: 4000 });
+        }
+      });
 
     // Sync pendingRoleByUserId when data loads or a role update settles
     actions$.pipe(ofType(usersDataLoaded), takeUntilDestroyed()).subscribe(({ users }) => {
@@ -411,6 +431,9 @@ export class UsersPageComponent {
   }
 
   deleteUser(user: UserRow): void {
+    if (this.blocked() || this.drafts()[user.id] || this.lastActiveAdminId() === user.id) return;
+    this.deleting.set(true);
+    this.deleteError.set(null);
     this.store.dispatch(deleteUserRequested({ userId: user.id, email: user.email }));
   }
 

@@ -105,7 +105,12 @@ export class UsersEffects {
         from(this.usersApi.deleteUserApiAuthUsersUserIdDelete(userId)).pipe(
           map(() => deleteUserSucceeded({ userId, email })),
           catchError((error) =>
-            of(deleteUserFailed({ message: mapApiErrorMessage(error, "Failed to delete user.") })),
+            of(
+              deleteUserFailed({
+                userId,
+                message: mapApiErrorMessage(error, "Failed to delete user."),
+              }),
+            ),
           ),
         ),
       ),
@@ -188,13 +193,6 @@ export class UsersEffects {
     this.actions$.pipe(
       ofType(updateUserRoleFailed),
       map(({ message }) => displayFailure({ title: "Role change failed", message })),
-    ),
-  );
-
-  readonly onDeleteFailed$ = createEffect(() =>
-    this.actions$.pipe(
-      ofType(deleteUserFailed),
-      map(({ message }) => displayFailure({ title: "Delete user failed", message })),
     ),
   );
 }
