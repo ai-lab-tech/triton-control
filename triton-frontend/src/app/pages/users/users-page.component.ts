@@ -173,7 +173,6 @@ export class UsersPageComponent {
   readonly roleFilter = signal("");
   readonly statusFilter = signal("");
   readonly engineerOnly = signal(false);
-  readonly selected = signal<number[]>([]);
   readonly drafts = signal<Partial<Record<number, AccessDraft>>>({});
   readonly busy = signal(false);
   readonly snack = inject(MatSnackBar);
@@ -188,28 +187,14 @@ export class UsersPageComponent {
       );
     }),
   );
-  readonly selectable = computed(() => this.visible().filter((u) => u.isActive));
-  readonly selection = computed(() =>
-    this.selectable().filter((u) => this.selected().includes(u.id)),
-  );
-  readonly locked = computed(
-    () =>
-      !this.users().some((u) => u.isActive && u.role === "admin" && !this.selection().includes(u)),
-  );
-  readonly changedSelection = computed(() => this.selection().filter((u) => this.drafts()[u.id]));
   readonly dirty = computed(() => Object.keys(this.drafts()).length > 0);
   readonly savingRoleFor = signal<number | null>(null);
   readonly blocked = computed(
     () => this.busy() || this.deleting() || this.savingRoleFor() !== null,
   );
-  readonly adminNames = signal("");
+  readonly adminName = signal("");
   status(user: UserRow) {
     return user.accountStatus ?? (user.isActive ? "active" : "inactive");
-  }
-  toggle(user: UserRow, checked: boolean) {
-    this.selected.update((ids) =>
-      checked ? [...ids, user.id] : ids.filter((id) => id !== user.id),
-    );
   }
   stage(user: UserRow, patch: AccessDraft) {
     if (this.blocked()) return;
@@ -234,12 +219,8 @@ export class UsersPageComponent {
       return next;
     });
   }
-  discard(rows: UserRow[]) {
-    if (!this.blocked()) for (const row of rows) this.replace(row.id, {});
-  }
-  bulk(patch: AccessDraft) {
-    if (patch.role && this.locked()) return;
-    for (const row of this.selection()) this.stage(row, patch);
+  discard(user: UserRow) {
+    if (!this.blocked()) this.replace(user.id, {});
   }
   difference(items: string[], others: string[]) {
     return items.filter((i) => !others.includes(i)).join(", ");
@@ -252,25 +233,19 @@ export class UsersPageComponent {
     if (this.dirty() || this.busy()) event.preventDefault();
   }
 
-  async save(rows: UserRow[], confirmation: TemplateRef<unknown>) {
-    if (this.blocked() || !rows.length) return;
-    const remainingAdmin = this.users().some(
-      (u) => u.isActive && u.role === "admin" && (!rows.includes(u) || !this.drafts()[u.id]?.role),
-    );
-    if (
-      !remainingAdmin &&
-      rows.some((u) => u.isActive && u.role === "admin" && this.drafts()[u.id]?.role)
-    ) {
+  async save(user: UserRow, confirmation: TemplateRef<unknown>) {
+    const draft = this.drafts()[user.id];
+    if (this.blocked() || !draft) return;
+    if (draft.role && this.lastActiveAdminId() === user.id) {
       this.snack.open("Keep at least one active admin. Save a promotion first.", "Close", {
         duration: 6000,
       });
       return;
     }
-    const admins = rows.filter((u) => this.drafts()[u.id]?.role === "admin");
     this.busy.set(true);
     try {
-      if (admins.length) {
-        this.adminNames.set(admins.map((u) => u.name + " (" + u.role + " → admin)").join(", "));
+      if (draft.role === "admin") {
+        this.adminName.set(user.name + " (" + user.role + " → admin)");
         const approved = await firstValueFrom(
           this.dialog
             .open(confirmation, {
@@ -282,17 +257,9 @@ export class UsersPageComponent {
         );
         if (approved !== true) return;
       }
-      for (const user of rows) {
-        const draft = this.drafts()[user.id];
-        if (!draft) continue;
-        if (!(await this.persist(user, { ...draft }))) return;
+      if (await this.persist(user, { ...draft })) {
+        this.snack.open("Changes saved for " + user.name, "Close", { duration: 4000 });
       }
-      this.selected.set([]);
-      this.snack.open(
-        "Changes saved for " + (rows.length === 1 ? rows[0].name : rows.length + " users"),
-        "Close",
-        { duration: 4000 },
-      );
     } finally {
       this.busy.set(false);
     }
@@ -352,9 +319,6 @@ export class UsersPageComponent {
     }
   }
 
-  selectAll(checked: boolean) {
-    this.selected.set(checked ? this.selectable().map((u) => u.id) : []);
-  }
   pendingRoleByUserId: Record<number, string> = {};
   readonly lifecycleMessage = signal("");
   readonly manualLink = signal("");
@@ -373,7 +337,6 @@ export class UsersPageComponent {
         this.deleting.set(false);
         if ("message" in action) this.deleteError.set(action);
         else {
-          this.selected.update((ids) => ids.filter((id) => id !== action.userId));
           this.snack.open("User deleted", "Close", { duration: 4000 });
         }
       });

@@ -127,7 +127,6 @@ th {
   border-bottom: 1px solid #e2e8f0;
   padding-top: 0;
 }
-.tools small,
 .search,
 .review > div {
   margin-right: auto;
@@ -199,11 +198,10 @@ select:disabled {
 th {
   white-space: nowrap;
 }
-td:first-child,
-td:last-child {
+td:last-child:not([colspan]) {
   width: 1%;
 }
-td:nth-child(2) {
+td:first-child:not([colspan]) {
   min-width: 9rem;
   max-width: 24rem;
 }
@@ -259,27 +257,20 @@ td:nth-child(2) {
     border-bottom: 1px solid #dbe3eb;
     padding: 0.45rem 0;
   }
-  td,
-  td:first-child,
-  td:last-child {
-    width: auto;
+  td {
     border: none;
     padding: 0.25rem;
   }
-  td:nth-child(2) {
+  td:first-child:not([colspan]) {
     flex: 1;
     min-width: 6rem;
+    order: -2;
   }
   td:last-child:not([colspan]) {
+    width: auto;
     order: -1;
   }
-  td:first-child {
-    order: -2;
-  }
   td:nth-child(2) {
-    order: -2;
-  }
-  td:nth-child(3) {
     width: 100%;
   }
   td:has(mat-slide-toggle)::before {

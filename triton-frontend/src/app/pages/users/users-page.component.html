@@ -50,85 +50,39 @@
     }
 
     <div class="tools">
-      @if (selection().length) {
-        <strong>{{ selection().length }} selected</strong>
-        @if (locked()) {
-          <small>Role changes locked: at least one active admin must remain.</small>
+      <label class="search"
+        ><span class="material-icons" aria-hidden="true">search</span
+        ><input
+          type="search"
+          placeholder="Search users"
+          aria-label="Search users"
+          [(ngModel)]="search"
+      /></label>
+      <select aria-label="Filter by role" [(ngModel)]="roleFilter">
+        <option value="">All roles</option>
+        @for (role of roles; track role) {
+          <option [value]="role">{{ role | titlecase }}</option>
         }
-        <select
-          aria-label="Change role for selected users"
-          #bulkRole
-          [disabled]="locked() || blocked()"
-          (change)="bulk({ role: bulkRole.value }); bulkRole.value = ''"
+      </select>
+      @if (engineering()) {
+        <mat-checkbox [(ngModel)]="engineerOnly">ML engineer only</mat-checkbox>
+      }
+      <select aria-label="Filter by status" [(ngModel)]="statusFilter">
+        <option value="">All statuses</option>
+        <option value="active">Active</option>
+        <option value="invitation_pending">Invitation pending</option>
+        <option value="approval_pending">Approval pending</option>
+        <option value="inactive">Inactive</option>
+      </select>
+      @if (search() || roleFilter() || statusFilter() || engineerOnly()) {
+        <button
+          mat-button
+          (click)="
+            search.set(''); roleFilter.set(''); statusFilter.set(''); engineerOnly.set(false)
+          "
         >
-          <option value="" disabled selected>Change role</option>
-          @for (role of roles; track role) {
-            <option [value]="role">{{ role | titlecase }}</option>
-          }
-        </select>
-        @if (engineering()) {
-          <select
-            aria-label="Edit ML engineer for selected users"
-            #bulkEngineer
-            [disabled]="blocked() || engineeringBusy() || !!engineeringError()"
-            (change)="bulk({ engineer: bulkEngineer.value === 'on' }); bulkEngineer.value = ''"
-          >
-            <option value="" disabled selected>Edit ML engineer</option>
-            <option value="on">Enable</option>
-            <option value="off">Disable</option>
-          </select>
-        }
-        @if (changedSelection().length) {
-          <button mat-stroked-button [disabled]="blocked()" (click)="discard(changedSelection())">
-            Discard selected
-          </button>
-          <button
-            mat-flat-button
-            color="primary"
-            [disabled]="blocked()"
-            (click)="save(changedSelection(), confirmation)"
-          >
-            Save selected ({{ changedSelection().length }})
-          </button>
-        }
-        <button mat-button [disabled]="blocked()" (click)="selected.set([])">
-          Clear selection
+          Clear filters
         </button>
-      } @else {
-        <label class="search"
-          ><span class="material-icons" aria-hidden="true">search</span
-          ><input
-            type="search"
-            placeholder="Search users"
-            aria-label="Search users"
-            [(ngModel)]="search"
-        /></label>
-        <select aria-label="Filter by role" [(ngModel)]="roleFilter">
-          <option value="">All roles</option>
-          @for (role of roles; track role) {
-            <option [value]="role">{{ role | titlecase }}</option>
-          }
-        </select>
-        @if (engineering()) {
-          <mat-checkbox [(ngModel)]="engineerOnly">ML engineer only</mat-checkbox>
-        }
-        <select aria-label="Filter by status" [(ngModel)]="statusFilter">
-          <option value="">All statuses</option>
-          <option value="active">Active</option>
-          <option value="invitation_pending">Invitation pending</option>
-          <option value="approval_pending">Approval pending</option>
-          <option value="inactive">Inactive</option>
-        </select>
-        @if (search() || roleFilter() || statusFilter() || engineerOnly()) {
-          <button
-            mat-button
-            (click)="
-              search.set(''); roleFilter.set(''); statusFilter.set(''); engineerOnly.set(false)
-            "
-          >
-            Clear filters
-          </button>
-        }
       }
     </div>
     @if (dirty() && visible().length !== users().length) {
@@ -138,15 +92,6 @@
       <table aria-label="Users">
         <thead>
           <tr>
-            <th>
-              <mat-checkbox
-                aria-label="Select all visible active users"
-                [disabled]="blocked() || !selectable().length"
-                [checked]="!!selection().length && selection().length === selectable().length"
-                [indeterminate]="!!selection().length && selection().length < selectable().length"
-                (change)="selectAll($event.checked)"
-              />
-            </th>
             <th>User</th>
             <th>Role</th>
             @if (engineering()) {
@@ -163,14 +108,6 @@
             @let role = draft?.role ?? row.role;
             @let assignments = draft?.instances ?? row.instances;
             <tr [class.edited]="draft">
-              <td>
-                <mat-checkbox
-                  [aria-label]="'Select ' + row.name"
-                  [disabled]="blocked() || !row.isActive"
-                  [checked]="selected().includes(row.id)"
-                  (change)="toggle(row, $event.checked)"
-                />
-              </td>
               <td>
                 <strong class="account-name">{{ row.name }}</strong>
                 <span class="auth-badge">{{ row.auth === "oidc" ? "OIDC" : "Local" }}</span>
@@ -363,7 +300,7 @@
             @if (deleteError(); as failure) {
               @if (failure.userId === row.id) {
                 <tr>
-                  <td [attr.colspan]="engineering() ? 7 : 6">
+                  <td [attr.colspan]="engineering() ? 6 : 5">
                     <div class="delete-error" role="alert">
                       <div>
                         <strong>Could not delete {{ row.name }}</strong>
@@ -377,7 +314,7 @@
             }
             @if (draft) {
               <tr class="edited">
-                <td [attr.colspan]="engineering() ? 7 : 6">
+                <td [attr.colspan]="engineering() ? 6 : 5">
                   <div class="review">
                     <div aria-live="polite">
                       <strong>Unsaved changes</strong>
@@ -408,14 +345,14 @@
                         <div role="alert">{{ draft.error }}</div>
                       }
                     </div>
-                    <button mat-stroked-button [disabled]="blocked()" (click)="discard([row])">
+                    <button mat-stroked-button [disabled]="blocked()" (click)="discard(row)">
                       Discard
                     </button>
                     <button
                       mat-flat-button
                       color="primary"
                       [disabled]="blocked()"
-                      (click)="save([row], confirmation)"
+                      (click)="save(row, confirmation)"
                     >
                       Save changes
                     </button>
@@ -426,7 +363,7 @@
           } @empty {
             @if (!loading() && !error()) {
               <tr>
-                <td [attr.colspan]="engineering() ? 7 : 6">No users found.</td>
+                <td [attr.colspan]="engineering() ? 6 : 5">No users found.</td>
               </tr>
             }
           }
@@ -440,7 +377,7 @@
     <span class="material-icons shield" aria-hidden="true">shield</span> Grant admin access?
   </h2>
   <mat-dialog-content>
-    <strong>{{ adminNames() }}</strong>
+    <strong>{{ adminName() }}</strong>
     <p>Admins can manage users, change settings and access all instances.</p>
   </mat-dialog-content>
   <mat-dialog-actions align="end"

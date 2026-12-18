@@ -190,7 +190,7 @@ describe("UsersPageComponent", () => {
     expect(fixture.nativeElement.querySelector(".review").textContent).toContain(
       "ML engineer: Off → On",
     );
-    await fixture.componentInstance.save([user], null as any);
+    await fixture.componentInstance.save(user, null as any);
     // Assert
     fixture.detectChanges();
     expect(fixture.componentInstance.dirty()).toBeFalse();
@@ -352,7 +352,7 @@ describe("UsersPageComponent", () => {
     c.search.set("ALICE@");
     expect(c.visible()).toEqual([alice]);
     expect(c.drafts()[7]?.instances).toEqual(["other"]);
-    c.discard([alice]);
+    c.discard(alice);
     expect(c.dirty()).toBeFalse();
     expect(usersApiMock.updateUserInstancesApiAuthUsersUserIdInstancesPut).not.toHaveBeenCalled();
     expect(usersApiMock.updateUserRoleApiAuthUsersUserIdRolePut).not.toHaveBeenCalled();
@@ -373,11 +373,11 @@ describe("UsersPageComponent", () => {
     c.stage(alice, { role: "admin" });
     const request = usersApiMock.updateUserRoleApiAuthUsersUserIdRolePut;
     request.and.returnValue(of({ is_active: true } as any));
-    await c.save([alice], null as any);
+    await c.save(alice, null as any);
     expect(request).not.toHaveBeenCalled();
     expect(c.dirty()).toBeTrue();
     open.and.returnValue({ afterClosed: () => of(true) } as any);
-    await Promise.all([c.save([alice], null as any), c.save([alice], null as any)]);
+    await Promise.all([c.save(alice, null as any), c.save(alice, null as any)]);
     expect(request).toHaveBeenCalledOnceWith({ role: "admin" }, 7);
     expect(c.dirty()).toBeFalse();
   });
@@ -391,26 +391,28 @@ describe("UsersPageComponent", () => {
       throwError(() => new Error("failed")),
       of({} as any),
     );
-    await c.save([alice], null as any);
+    await c.save(alice, null as any);
     expect(c.drafts()[7]?.role).toBeUndefined();
     expect(c.drafts()[7]?.error).toContain("Some changes were saved");
-    await c.save([alice], null as any);
+    await c.save(alice, null as any);
     expect(role).toHaveBeenCalledTimes(1);
     expect(assign).toHaveBeenCalledWith({ assigned_instances: [] }, 7);
     expect(c.dirty()).toBeFalse();
   });
-  it("keeps the last admin safe in a bulk selection", () => {
-    const c = editor();
-    mockStore.overrideSelector(selectUsers, [alice, { ...alice, id: 8, role: "admin" }]);
-    mockStore.refreshState();
-    c.selectAll(true);
-    c.bulk({ role: "viewer" });
-    expect(c.locked()).toBeTrue();
-    expect(c.dirty()).toBeFalse();
-    c.selectAll(false);
-    c.toggle(alice, true);
-    c.bulk({ role: "viewer" });
-    expect(c.changedSelection()).toEqual([alice]);
+  it("keeps filters visible and edits only one account at a time", () => {
+    const other = { ...alice, id: 8, name: "Bob" };
+    mockStore.overrideSelector(selectUsers, [alice, other]);
+    const fixture = TestBed.createComponent(UsersPageComponent);
+    const c = fixture.componentInstance;
+    c.stage(alice, { role: "viewer" });
+    c.stage(other, { role: "viewer" });
+    c.discard(alice);
+    fixture.detectChanges();
+    expect(c.drafts()[alice.id]).toBeUndefined();
+    expect(c.drafts()[other.id]?.role).toBe("viewer");
+    expect(fixture.nativeElement.querySelector("table mat-checkbox")).toBeNull();
+    expect(fixture.nativeElement.querySelector(".tools input[type=search]")).not.toBeNull();
+    expect(fixture.nativeElement.querySelectorAll(".tools select").length).toBe(2);
   });
   it("UpdateRole_ActionFailed_RestoresPendingRoleViaActionSubscription", () => {
     // Arrange
