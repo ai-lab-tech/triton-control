@@ -60,7 +60,9 @@ def endpoint(target: str) -> Endpoint:
 def serving_url(target: str, namespace: str) -> str | None:
     """Optional display-only service mapping. No service discovery permissions required."""
     try:
-        services = TypeAdapter(dict[Name, Name]).validate_json(os.getenv("TRITON_ROLLOUT_SERVICES", "{}"))
+        services: dict[str, str] = TypeAdapter(dict[Name, Name]).validate_json(
+            os.getenv("TRITON_ROLLOUT_SERVICES", "{}")
+        )
     except ValueError:
         return None
     service = services.get(target)
