@@ -30,12 +30,25 @@ export function waitingForTestData(task: Pick<Task, "state" | "blocked_reasons">
 }
 
 export interface QueueEntry {
+  stage?: string;
+  validation_status?: string;
+  validation_method?: string;
+  current_release_link?: string | null;
+  engineer?: boolean;
+  can_edit_tests?: boolean;
+  submitted_by_me?: boolean;
+  assigned_to_me?: boolean;
+  test_data_needed?: boolean;
+  last_published_at?: string | null;
   task: Task;
   source: {
     kind: string;
+    location?: string | null;
+    model_version?: string | null;
     revision: string | null;
     models: string[];
     snapshot_id: string | null;
+    previous_label?: string | null;
     previous_handoff_id?: string | null;
     breaking_api_change?: boolean;
     mlflow_model?: string | null;
@@ -47,6 +60,7 @@ export interface QueueEntry {
   submitter_name: string;
   assignee_name: string | null;
   actions: {
+    add_test_data?: boolean;
     claim: boolean;
     release: boolean;
     request_information: boolean;
@@ -63,6 +77,7 @@ interface CapturedFile {
 }
 
 export interface Overview extends QueueEntry {
+  test_data_requested?: boolean;
   handoff_inputs?: {
     model_files: CapturedFile[];
     dataset: CapturedFile | null;
@@ -208,7 +223,7 @@ export class PreparationApiService {
   }
   action(
     task: Task,
-    action: "claim" | "release-claim" | "request-information",
+    action: "claim" | "release-claim" | "request-information" | "cancel",
     extra: Record<string, unknown> = {},
   ) {
     return this.http.post<Task>(

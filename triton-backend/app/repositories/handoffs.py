@@ -1,9 +1,11 @@
 """Handoff receipt and recipient-scoped notification persistence."""
 
+from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy import select as sql_select
 from sqlmodel import Session, col, select
 
 from app.db.entities import (
@@ -14,6 +16,7 @@ from app.db.entities import (
     PreparationTaskEventEntity,
 )
 from app.exceptions import NotFoundError
+from app.schemas.handoffs import PreviousHandoff
 
 
 def find_source(
@@ -59,6 +62,78 @@ def find_source(
          if tuple(sorted(row.payload["request"]["source"]["model"]["versions"])) == model_versions),
         None,
     )
+
+
+def folder_history(
+    session: Session, installation: str, endpoint: str, bucket: str, key: str,
+    actor: int, teams: list[UUID], *, admin: bool,
+) -> Iterable[HandoffEntity]:
+    """Newest first, restricted to visible submissions from the same repository."""
+    payload = HandoffEntity.payload
+    task = PreparationTaskEntity
+    query = select(HandoffEntity).join(task, col(task.id) == col(HandoffEntity.task_id)).where(
+        col(task.state) != "cancelled",
+        # Explicitly linked folders can inherit the MLflow installation. The
+        # service checks their predecessor before accepting a foreign origin.
+        (payload["request"]["origin"]["installation_id"].as_string() == installation)
+        | payload["request"]["previous_handoff_id"].as_string().is_not(None),
+        payload["request"]["lineage"]["origin"]["record_id"].as_string().is_(None),
+        payload["request"]["source"]["model"]["name"].as_string().is_(None),
+        payload["request"]["source"]["kind"].as_string() == "s3_repository",
+        payload["source"]["endpoint"].as_string() == endpoint,
+        payload["source"]["bucket"].as_string() == bucket,
+        payload["source"]["key"].as_string() == key,
+    )
+    if not admin:
+        query = query.where((col(task.submitter_user_id) == actor) | col(task.assigned_team_id).in_(teams))
+    ordered = query.order_by(col(HandoffEntity.created_at).desc(), col(HandoffEntity.id).desc())
+    return session.exec(ordered.execution_options(yield_per=25))
+
+
+def instance_predecessors(
+    session: Session, instance_id: int, model: str, version: int,
+    actor: int, teams: list[UUID], *, admin: bool,
+) -> list[PreviousHandoff]:
+    """Find the latest compatible submission per visible API on this local instance.
+
+    A linked submission inherits its predecessor's installation, even when the
+    selected model belongs to a local Triton instance.
+    """
+    payload = HandoffEntity.payload
+    request = payload["request"]
+    source = request["source"]
+    query = sql_select(
+        col(HandoffEntity.id), col(HandoffEntity.task_id), col(HandoffEntity.created_at),
+        payload["api_target_id"].as_string(), request["title"].as_string(), source["model"]["versions"],
+        request["breaking_api_change"].as_boolean(),
+    ).join(PreparationTaskEntity, col(PreparationTaskEntity.id) == col(HandoffEntity.task_id)).where(
+        col(PreparationTaskEntity.state) != "cancelled",
+        request["origin"]["record_id"].as_string() == f"instance:{instance_id}:{model}",
+        source["kind"].as_string() == "s3_repository",
+        source["model"]["name"].as_string() == model,
+    )
+    if not admin:
+        query = query.where(
+            (col(PreparationTaskEntity.submitter_user_id) == actor)
+            | col(PreparationTaskEntity.assigned_team_id).in_(teams)
+        )
+    matches: list[PreviousHandoff] = []
+    closed: set[str] = set()
+    rows = session.execute(query.order_by(col(HandoffEntity.created_at).desc(), col(HandoffEntity.id).desc()))
+    for receipt, task, created, target, title, versions, breaking in rows:
+        key = target or str(task)
+        if key in closed:
+            continue
+        # A breaking submission starts a new API history, even if its version is too high.
+        if breaking:
+            closed.add(key)
+        if not versions or len(versions) != 1 or int(versions[0]) > version:
+            continue
+        # A correction to the same version continues the chain. Never replace
+        # a newer submission with a higher version from before a numbering reset.
+        matches.append(PreviousHandoff(id=receipt, title=title, version=versions[0], created_at=created))
+        closed.add(key)
+    return sorted(matches, key=lambda item: int(item.version), reverse=True)
 
 
 def unique_mlflow_handoff(

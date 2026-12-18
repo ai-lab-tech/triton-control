@@ -18,18 +18,22 @@ from app.repositories import s3_profiles
 from app.schemas.handoffs import ResolvedInput, S3Input, S3RepositoryInput
 from app.schemas.lineage import FileEntry
 from app.schemas.preparation_settings import PreparationLimits
+from app.schemas.s3 import S3EntryDTO, S3ListResponse
 from app.services.preparation_settings import effective
 from app.services.storage.s3_client import S3Config, build_s3_client
 
 
 def authorize(session: Session, source: S3Input | S3RepositoryInput) -> tuple[S3Config, str, str]:
-    profile = s3_profiles.get(session, source.profile_id)
+    root = isinstance(source, S3RepositoryInput) and source.path == "."
+    return _location(session, source.profile_id, "" if root else source.path)
+
+
+def _location(session: Session, profile_id: int, path: str) -> tuple[S3Config, str, str]:
+    profile = s3_profiles.get(session, profile_id)
     if profile is None:
         raise ForbiddenError("Source profile is unavailable")
     session.refresh(profile)
-    path = source.path
-    profile_root = isinstance(source, S3RepositoryInput) and source.model is not None and path == "."
-    if not profile_root and (
+    if path and (
         path.startswith("/")
         or "\\" in path
         or ":" in path
@@ -38,7 +42,7 @@ def authorize(session: Session, source: S3Input | S3RepositoryInput) -> tuple[S3
     ):
         raise BadRequestError("Source path must be relative to the configured profile prefix")
     prefix = (profile.prefix or "").strip("/")
-    key = prefix if profile_root else "/".join(part for part in (prefix, path) if part)
+    key = prefix if not path else "/".join(part for part in (prefix, path) if part)
     if len(key.encode("utf-8")) > 1024:
         raise BadRequestError("Source object key exceeds the S3 length limit")
     return (
@@ -56,6 +60,31 @@ def authorize(session: Session, source: S3Input | S3RepositoryInput) -> tuple[S3
         profile.bucket,
         key,
     )
+
+
+def browse(session: Session, profile_id: int, prefix: str) -> S3ListResponse:
+    config, bucket, key = _location(session, profile_id, prefix)
+    root = key + "/" if key else ""
+    entries = []
+    try:
+        with closing(build_s3_client(
+            config, client_config=Config(connect_timeout=3, read_timeout=10, retries={"max_attempts": 1})
+        )) as client:
+            pages = client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=root, Delimiter="/")
+            for page in pages:
+                for kind, group, field in (("folder", "CommonPrefixes", "Prefix"), ("file", "Contents", "Key")):
+                    for item in page.get(group, []):
+                        value = item[field]
+                        name = value[len(root):].removesuffix("/") if kind == "folder" else value[len(root):]
+                        if (not value.startswith(root) or name in {"", ".", ".."} or "/" in name
+                                or ":" in name or "\\" in name or not name.isprintable()):
+                            continue
+                        entries.append(S3EntryDTO(name=name, path=prefix, type=kind, size=item.get("Size")))
+                        if len(entries) > 2000:
+                            raise BadRequestError("Too many entries. Enter a narrower folder path.")
+    except (BotoCoreError, ClientError):
+        raise BadGatewayError("Cannot list this folder. Check S3 list access or enter the path directly.") from None
+    return S3ListResponse(prefix=prefix, entries=sorted(entries, key=lambda e: (e.type != "folder", e.name)))
 
 
 def version_id(metadata: dict[str, Any]) -> str | None:

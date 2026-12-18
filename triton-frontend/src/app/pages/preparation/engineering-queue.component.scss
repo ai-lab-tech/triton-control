@@ -64,7 +64,7 @@
     background 140ms ease,
     color 140ms ease;
 
-  &:hover:enabled {
+  &:hover:enabled:not([aria-pressed="true"]) {
     color: var(--ink-900);
   }
 
@@ -164,9 +164,9 @@ table {
 
 th,
 td {
-  padding: 0.95rem 1.25rem;
+  padding: 1rem;
   border-bottom: 1px solid var(--mist-200);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   vertical-align: middle;
 }
 
@@ -179,7 +179,8 @@ thead {
 }
 
 tbody th {
-  width: 38%;
+  width: 40%;
+  overflow-wrap: anywhere;
   font-weight: 600;
 }
 
@@ -236,12 +237,21 @@ small {
   font-weight: 500;
 }
 
-.team-cell,
 .owner {
+  min-width: 9rem;
+  overflow-wrap: anywhere;
   font-size: 0.9rem;
   color: var(--ink-700);
 }
 
+.previous {
+  color: #0f766e;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.state-cell {
+  min-width: 10rem;
+}
 .unassigned {
   color: var(--ink-500);
 }
@@ -314,7 +324,30 @@ a.task-link {
   font-size: 18px;
 }
 
-@media (max-width: 780px) {
+@media (max-width: 600px) {
+  .view-tabs {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-radius: 16px;
+  }
+  .view-tab {
+    padding-inline: 4px;
+    font-size: 13px;
+  }
+  .toolbar {
+    padding: 12px;
+  }
+}
+@media (max-width: 1100px) {
+  table,
+  tbody {
+    display: block;
+  }
+  .owner,
+  .state-cell {
+    min-width: 0;
+  }
   .toolbar {
     align-items: stretch;
   }
@@ -349,18 +382,104 @@ a.task-link {
   tbody th {
     grid-column: 1 / -1;
   }
-  .team-cell,
+  .state-cell,
   .owner {
     grid-column: 1;
     font-size: 0.85rem;
   }
   .row-action {
     grid-column: 2;
-    grid-row: 2 / 5;
+    grid-row: 2 / 4;
     align-self: center;
   }
   .mobile-label {
     display: inline;
     color: var(--ink-500);
+  }
+}
+
+@media (max-width: 480px) {
+  tbody tr {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .row-action {
+    grid-column: 1;
+    grid-row: auto;
+    text-align: start;
+  }
+  .owner small {
+    display: inline;
+    margin-left: 8px;
+  }
+}
+
+.delete-task {
+  margin-inline-start: 0.5rem;
+  vertical-align: middle;
+  color: #b42318;
+}
+.delete-dialog {
+  box-sizing: border-box;
+  width: min(28rem, calc(100% - 2rem));
+  padding: 1.5rem;
+  border: 1px solid var(--mist-200);
+  border-radius: 1rem;
+  color: inherit;
+  overflow-wrap: anywhere;
+  h2 {
+    margin: 0;
+    font-size: 1.25rem;
+  }
+  p {
+    line-height: 1.5;
+  }
+  &::backdrop {
+    background: rgb(15 23 42 / 40%);
+  }
+}
+.delete-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  .confirm-delete {
+    --mat-button-filled-container-color: #b42318;
+  }
+}
+
+.search-form {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.8rem;
+}
+.search-form select {
+  padding: 0.55rem;
+  border: 1px solid #ccd5de;
+  border-radius: 0.5rem;
+  background: white;
+}
+.toolbar,
+.view-tabs {
+  flex-wrap: wrap;
+}
+th[scope="row"] {
+  width: 30%;
+  overflow-wrap: anywhere;
+}
+td small {
+  display: block;
+  margin-top: 0.35rem;
+}
+.queue-surface {
+  min-width: 0;
+}
+
+.criterion {
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 900px) {
+  .view-tabs {
+    border-radius: 1rem;
   }
 }

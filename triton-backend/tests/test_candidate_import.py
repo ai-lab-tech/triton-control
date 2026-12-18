@@ -243,6 +243,15 @@ class CandidateImportTests(CandidateFixture, unittest.TestCase):
                 self.do_import()
         self.assertEqual(self.counts(), (0, 0))
 
+    def test_mismatch_identifies_the_config_and_folder_name(self):
+        (self.source / "iris/config.pbtxt").write_bytes(b'name: "iris-old" backend: "onnxruntime"')
+
+        with self.assertRaises(BadRequestError) as error:
+            self.do_import()
+
+        self.assertIn("iris/config.pbtxt", error.exception.detail)
+        self.assertIn('Change name: "iris-old" to name: "iris"', error.exception.detail)
+
     def test_malformed_proto_is_rejected(self):
         # Arrange
         (self.source / "iris/config.pbtxt").write_bytes(b'backend: "onnxruntime" unknown_field: true')

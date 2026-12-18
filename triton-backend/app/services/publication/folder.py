@@ -22,7 +22,7 @@ from app.schemas.serving_metadata import Resources
 from app.services import publish_destinations
 from app.services.candidates.artifacts import CaptureLimits
 from app.services.candidates.importer import capture_candidate_record
-from app.services.candidates.validation import partition, workspace_models
+from app.services.candidates.validation import check_model_name, partition, workspace_models
 from app.services.preparation_settings import effective
 from app.services.publication import workspace
 from app.services.publication.errors import publication_errors
@@ -80,8 +80,7 @@ def checked_configs(client: Any, bucket: str, prefix: str, plan: Materialization
                 or "sha256:" + hashlib.sha256(content).hexdigest() != entries[path].digest):
             raise ConflictError(f"Production config differs from the selected file: {path}")
         config = parse_triton_config_pbtxt(content, schema)
-        if config.name and config.name != model.name:
-            raise BadRequestError(f"Model {model.name} disagrees with its configured name")
+        check_model_name(model.name, config.name)
         if model.name + "/model.py" in entries and config.backend != "python":
             raise BadRequestError(f"Root model.py requires the Python backend for {model.name}")
 

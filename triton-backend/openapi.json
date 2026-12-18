@@ -5206,6 +5206,7 @@
                   "enum": [
                     "all",
                     "mine",
+                    "submitted",
                     "unassigned",
                     "handoffs"
                   ],
@@ -6276,6 +6277,139 @@
         ]
       }
     },
+    "/api/preparation/handoff-predecessors": {
+      "get": {
+        "tags": [
+          "handoffs"
+        ],
+        "summary": "Instance Predecessors",
+        "operationId": "instance_predecessors_api_preparation_handoff_predecessors_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "model",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "pattern": "^(_[_.-]*)?[A-Za-z0-9][A-Za-z0-9_.-]*$",
+              "title": "Model"
+            }
+          },
+          {
+            "name": "instance_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "title": "Instance Id"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 19,
+              "pattern": "^[1-9][0-9]*$",
+              "title": "Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PreviousHandoff"
+                  },
+                  "title": "Response Instance Predecessors Api Preparation Handoff Predecessors Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/preparation/handoff-files": {
+      "get": {
+        "tags": [
+          "handoffs"
+        ],
+        "summary": "Browse Source",
+        "operationId": "browse_source_api_preparation_handoff_files_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "profile_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "title": "Profile Id"
+            }
+          },
+          {
+            "name": "prefix",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 1024,
+              "default": "",
+              "title": "Prefix"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/S3ListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/preparation/handoff-source-check": {
       "post": {
         "tags": [
@@ -6304,6 +6438,24 @@
               ],
               "title": "Require S3 Versioning"
             }
+          },
+          {
+            "name": "installation_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Installation Id"
+            }
           }
         ],
         "requestBody": {
@@ -6330,11 +6482,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "title": "Response Check Source Api Preparation Handoff Source Check Post"
+                  "$ref": "#/components/schemas/SourceCheck"
                 }
               }
             }
@@ -15492,6 +15640,16 @@
           "requirements": {
             "$ref": "#/components/schemas/HandoffRequirements"
           },
+          "can_claim": {
+            "type": "boolean",
+            "title": "Can Claim",
+            "default": false
+          },
+          "can_open_workspace": {
+            "type": "boolean",
+            "title": "Can Open Workspace",
+            "default": false
+          },
           "can_update_test_data": {
             "type": "boolean",
             "title": "Can Update Test Data",
@@ -15607,6 +15765,11 @@
           },
           "origin": {
             "$ref": "#/components/schemas/Origin"
+          },
+          "new_model": {
+            "type": "boolean",
+            "title": "New Model",
+            "default": false
           },
           "breaking_api_change": {
             "type": "boolean",
@@ -18753,6 +18916,37 @@
         ],
         "title": "Preview"
       },
+      "PreviousHandoff": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "version",
+          "created_at"
+        ],
+        "title": "PreviousHandoff"
+      },
       "ProbeResult": {
         "properties": {
           "branch": {
@@ -18952,6 +19146,52 @@
       },
       "QueueEntry": {
         "properties": {
+          "stage": {
+            "type": "string",
+            "title": "Stage",
+            "default": "Queued"
+          },
+          "validation_status": {
+            "type": "string",
+            "title": "Validation Status",
+            "default": ""
+          },
+          "validation_method": {
+            "type": "string",
+            "title": "Validation Method",
+            "default": ""
+          },
+          "current_release_link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Release Link"
+          },
+          "submitted_by_me": {
+            "type": "boolean",
+            "title": "Submitted By Me",
+            "default": false
+          },
+          "assigned_to_me": {
+            "type": "boolean",
+            "title": "Assigned To Me",
+            "default": false
+          },
+          "engineer": {
+            "type": "boolean",
+            "title": "Engineer",
+            "default": false
+          },
+          "can_edit_tests": {
+            "type": "boolean",
+            "title": "Can Edit Tests",
+            "default": false
+          },
           "task": {
             "$ref": "#/components/schemas/TaskDTO"
           },
@@ -18979,6 +19219,23 @@
           },
           "actions": {
             "$ref": "#/components/schemas/TaskActions"
+          },
+          "test_data_needed": {
+            "type": "boolean",
+            "title": "Test Data Needed",
+            "default": false
+          },
+          "last_published_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Published At"
           }
         },
         "type": "object",
@@ -19636,6 +19893,36 @@
           "preparedInventoryDigest"
         ],
         "title": "Repository"
+      },
+      "RepositoryHistory": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "versions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Versions"
+          },
+          "previous": {
+            "items": {
+              "$ref": "#/components/schemas/PreviousHandoff"
+            },
+            "type": "array",
+            "title": "Previous"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "model",
+          "versions",
+          "previous"
+        ],
+        "title": "RepositoryHistory"
       },
       "RepositoryInput": {
         "properties": {
@@ -21062,6 +21349,35 @@
         ],
         "title": "SnapshotReceipt"
       },
+      "SourceCheck": {
+        "properties": {
+          "versioned": {
+            "type": "boolean",
+            "title": "Versioned"
+          },
+          "require_s3_versioning": {
+            "type": "boolean",
+            "title": "Require S3 Versioning"
+          },
+          "repository": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RepositoryHistory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "versioned",
+          "require_s3_versioning"
+        ],
+        "title": "SourceCheck"
+      },
       "SourceGrant": {
         "properties": {
           "location": {
@@ -21690,6 +22006,11 @@
             "title": "Select Destination",
             "default": false
           },
+          "add_test_data": {
+            "type": "boolean",
+            "title": "Add Test Data",
+            "default": false
+          },
           "claim": {
             "type": "boolean",
             "title": "Claim",
@@ -21882,6 +22203,52 @@
       },
       "TaskOverview": {
         "properties": {
+          "stage": {
+            "type": "string",
+            "title": "Stage",
+            "default": "Queued"
+          },
+          "validation_status": {
+            "type": "string",
+            "title": "Validation Status",
+            "default": ""
+          },
+          "validation_method": {
+            "type": "string",
+            "title": "Validation Method",
+            "default": ""
+          },
+          "current_release_link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Release Link"
+          },
+          "submitted_by_me": {
+            "type": "boolean",
+            "title": "Submitted By Me",
+            "default": false
+          },
+          "assigned_to_me": {
+            "type": "boolean",
+            "title": "Assigned To Me",
+            "default": false
+          },
+          "engineer": {
+            "type": "boolean",
+            "title": "Engineer",
+            "default": false
+          },
+          "can_edit_tests": {
+            "type": "boolean",
+            "title": "Can Edit Tests",
+            "default": false
+          },
           "task": {
             "$ref": "#/components/schemas/TaskDTO"
           },
@@ -21909,6 +22276,28 @@
           },
           "actions": {
             "$ref": "#/components/schemas/TaskActions"
+          },
+          "test_data_needed": {
+            "type": "boolean",
+            "title": "Test Data Needed",
+            "default": false
+          },
+          "last_published_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Published At"
+          },
+          "test_data_requested": {
+            "type": "boolean",
+            "title": "Test Data Requested",
+            "default": false
           },
           "handoff_inputs": {
             "anyOf": [
@@ -22042,6 +22431,28 @@
             "title": "Kind",
             "default": "unavailable"
           },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location"
+          },
+          "model_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version"
+          },
           "revision": {
             "anyOf": [
               {
@@ -22071,6 +22482,17 @@
               }
             ],
             "title": "Previous Handoff Id"
+          },
+          "previous_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Label"
           },
           "breaking_api_change": {
             "type": "boolean",

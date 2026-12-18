@@ -140,7 +140,7 @@ jobs:
           version: v0.33.0
           kubectl_version: v1.31.4
       - name: Create isolated Kubernetes test cluster
-        run: kind create cluster --name pods-contract --image kindest/node:v1.37.0 --kubeconfig "$RUNNER_TEMP/pods-kubeconfig" --wait 60s
+        run: bash triton-backend/scripts/ci_kind_cluster.sh 1.37 pods-contract --kubeconfig "$RUNNER_TEMP/pods-kubeconfig" --wait 60s
       - name: Install backend
         working-directory: triton-backend
         run: pip install -e ".[dev]"
@@ -177,8 +177,11 @@ jobs:
         run: pip install -e ".[dev]"
       - uses: helm/kind-action@v1.15.2
         with:
+          install_only: true
           version: v0.26.0
           kubectl_version: v1.31.4
+      - name: Create teams test cluster
+        run: bash triton-backend/scripts/ci_kind_cluster.sh 1.32 teams --wait 120s
       - name: Verify teams, operations and deployment recovery on PostgreSQL and Kubernetes
         working-directory: triton-backend
         env:

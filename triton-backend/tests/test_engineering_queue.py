@@ -73,6 +73,29 @@ class EngineeringQueueTests(PreparationFixture, unittest.TestCase):
         release = engineering_queue.overview(self.session, self.engineer, task.id).published_release
         assert release is not None
         self.assertEqual(release.release_link, "s3://artifacts/new")
+        summary = engineering_queue.queue(self.session, self.submitter)[0]
+        self.assertIsNotNone(summary.last_published_at)
+        self.assertEqual(summary.current_release_link, release.release_link)
+        self.assertEqual(summary.stage, "Published")
+        self.assertTrue(summary.submitted_by_me)
+        detail = engineering_queue.overview(self.session, self.submitter, task.id)
+        self.assertEqual(detail.stage, summary.stage)
+        self.assertEqual(detail.current_release_link, summary.current_release_link)
+        self.assertEqual(detail.validation_status, "Not tested")
+
+    def test_first_queue_page_prefers_new_work_over_older_releases(self):
+        old = self.create()
+        row = task_records.get(self.session, old.id)
+        row.revision += 1
+        task_records.add_event(self.session, row, 2, "published", {
+            "destination": "Dev", "release_link": "s3://artifacts/release", "validation": "not_tested",
+        })
+        self.session.commit()
+        new = self.create()
+        first = engineering_queue.queue(self.session, self.submitter, limit=1, view="all")
+        self.assertEqual([item.task.id for item in first], [new.id])
+        second = engineering_queue.queue(self.session, self.submitter, limit=1, offset=1, view="all")
+        self.assertEqual([item.task.id for item in second], [old.id])
 
     def test_submitter_visibility_does_not_grant_engineer_actions(self):
         task = self.create()
@@ -118,6 +141,19 @@ class EngineeringQueueTests(PreparationFixture, unittest.TestCase):
         self.assertEqual(result.candidates[1].models[0].model_dump(), {"name": "smollm", "versions": ["1"]})
         self.assertEqual(result.task.state, "queued")
         self.assertEqual(preparation.get_task(self.session, self.engineer, task.id).revision, task.revision)
+
+    def test_my_submissions_filter_applies_before_pagination_regardless_of_assignment(self):
+        # Arrange
+        client = self.client(self.engineer)
+        self.claim(self.create())
+        submitted = preparation.create_task(self.session, self.engineer, TaskCreate(title="My classifier"))
+
+        # Act
+        response = client.get("/api/preparation-tasks/queue", params={"view": "submitted", "limit": 1})
+
+        # Assert
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([row["task"]["id"] for row in response.json()], [str(submitted.id)])
 
     def test_queue_views_filter_assignment_and_cancelled_tasks(self):
         # Arrange
@@ -192,6 +228,27 @@ class HandoffOverviewTests(HandoffFixture, unittest.TestCase):
         # Assert
         self.assertEqual([row.source.handoff_id for row in rows], [second.id, first.id])
         self.assertEqual(hidden, [])
+
+    def test_only_required_inputs_prompt_the_submitter_and_engineers_can_still_claim(self):
+        # Arrange
+        required = self.submit()
+        self.allow_untested_handoffs()
+        optional = self.submit(self.request(revision="2", previous_handoff_id=required.id))
+
+        # Act
+        submitted = engineering_queue.queue(self.session, self.submitter, view="submitted")
+        assigned = engineering_queue.overview(self.session, self.engineer, required.task.id)
+
+        # Assert
+        self.assertEqual([item.source.handoff_id for item in submitted], [optional.id, required.id])
+        self.assertEqual(submitted[0].source.previous_label, required.request.title)
+        self.assertFalse(submitted[0].test_data_needed)
+        self.assertFalse(submitted[0].actions.add_test_data)
+        self.assertTrue(submitted[1].test_data_needed)
+        self.assertTrue(submitted[1].actions.add_test_data)
+        self.assertTrue(assigned.test_data_needed)
+        self.assertFalse(assigned.actions.add_test_data)
+        self.assertTrue(assigned.actions.claim)
 
     def test_flags_legacy_free_text_criteria(self):
         # Arrange

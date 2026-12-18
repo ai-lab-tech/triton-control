@@ -27,77 +27,89 @@ import { TaskWorkspaceOptions, WorkspaceSizing } from "./handoffs-api.service";
   `,
   template: `
     @if (sizing().existing_storage_size; as storage) {
-      <p>Workspace image: {{ sizing().existing_image }}</p>
-      <p>GPUs: {{ sizing().existing_gpu_count ?? 0 }}</p>
-      <p>CPU: {{ sizing().existing_cpu || "Cluster default" }}</p>
-      <p>RAM: {{ sizing().existing_memory || "Cluster default" }}</p>
-      <p>Writable storage: {{ storage }}</p>
+      <details>
+        <summary class="app-disclosure">Workspace settings</summary>
+        <p>Workspace image: {{ sizing().existing_image }}</p>
+        <p>GPUs: {{ sizing().existing_gpu_count ?? 0 }}</p>
+        <p>CPU: {{ sizing().existing_cpu || "Cluster default" }}</p>
+        <p>RAM: {{ sizing().existing_memory || "Cluster default" }}</p>
+        <p>Writable storage: {{ storage }}</p>
+      </details>
     } @else {
       <p>
-        Recommended storage: {{ sizing().recommended_gib }} GiB. Maximum:
-        {{ sizing().maximum_gib }} GiB.
+        {{ draft().gpu ? draft().gpu + " GPU" : "CPU only" }} · {{ draft().storage ?? "—" }} GiB
+        storage
       </p>
-      <div class="workspace-fields">
-        <mat-form-field appearance="outline">
-          <mat-label>Workspace image</mat-label>
-          <input matInput [(ngModel)]="draft().image" [disabled]="busy()" required />
-        </mat-form-field>
-        <mat-form-field appearance="outline">
-          <mat-label>GPU count</mat-label>
-          <input
-            matInput
-            type="number"
-            min="0"
-            step="1"
-            [(ngModel)]="draft().gpu"
-            [disabled]="busy()"
-            required
-          />
-          <mat-hint>Use 0 for CPU only.</mat-hint>
-        </mat-form-field>
-        <mat-form-field appearance="outline">
-          <mat-label>CPU cores (optional)</mat-label>
-          <input
-            matInput
-            type="number"
-            min="0.001"
-            step="0.001"
-            [(ngModel)]="draft().cpu"
-            [disabled]="busy()"
-            placeholder="2"
-          />
-        </mat-form-field>
-        <mat-form-field appearance="outline">
-          <mat-label>RAM (MiB, optional)</mat-label>
-          <input
-            matInput
-            type="number"
-            min="1"
-            step="1"
-            [(ngModel)]="draft().memory"
-            [disabled]="busy()"
-            placeholder="4096"
-          />
-        </mat-form-field>
-        <mat-form-field appearance="outline">
-          <mat-label>Writable workspace storage (GiB)</mat-label>
-          <input
-            matInput
-            type="number"
-            step="1"
-            [min]="sizing().recommended_gib"
-            [max]="sizing().maximum_gib"
-            [(ngModel)]="draft().storage"
-            [disabled]="busy()"
-            required
-          />
-        </mat-form-field>
-      </div>
-      <p>Leave CPU and RAM blank to use cluster defaults.</p>
+      <details>
+        <summary class="app-disclosure">Workspace settings</summary>
+        <p>
+          Recommended storage: {{ sizing().recommended_gib }} GiB. Maximum:
+          {{ sizing().maximum_gib }} GiB.
+        </p>
+        <div class="workspace-fields">
+          <mat-form-field appearance="outline">
+            <mat-label>Workspace image</mat-label>
+            <input matInput [(ngModel)]="draft().image" [disabled]="busy()" required />
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>GPU count</mat-label>
+            <input
+              matInput
+              type="number"
+              min="0"
+              step="1"
+              [(ngModel)]="draft().gpu"
+              [disabled]="busy()"
+              required
+            />
+            <mat-hint>Use 0 for CPU only.</mat-hint>
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>CPU cores (optional)</mat-label>
+            <input
+              matInput
+              type="number"
+              min="0.001"
+              step="0.001"
+              [(ngModel)]="draft().cpu"
+              [disabled]="busy()"
+              placeholder="2"
+            />
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>RAM (MiB, optional)</mat-label>
+            <input
+              matInput
+              type="number"
+              min="1"
+              step="1"
+              [(ngModel)]="draft().memory"
+              [disabled]="busy()"
+              placeholder="4096"
+            />
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Writable workspace storage (GiB)</mat-label>
+            <input
+              matInput
+              type="number"
+              step="1"
+              [min]="sizing().recommended_gib"
+              [max]="sizing().maximum_gib"
+              [(ngModel)]="draft().storage"
+              [disabled]="busy()"
+              required
+            />
+          </mat-form-field>
+        </div>
+        <p>Leave CPU and RAM blank to use cluster defaults.</p>
+      </details>
       @if (sizing().recommended_gib > sizing().maximum_gib) {
         <p role="alert">
           This task exceeds the workspace storage maximum. Contact an administrator.
         </p>
+      } @else if (!valid()) {
+        <p role="alert">Check the workspace settings before continuing.</p>
       }
     }
     <button

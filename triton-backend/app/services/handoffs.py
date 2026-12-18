@@ -7,7 +7,7 @@ from sqlmodel import Session
 
 from app.core import installation_policy
 from app.db.entities import HandoffEntity, HandoffNotificationEntity
-from app.exceptions import BadRequestError, ConflictError, ForbiddenError
+from app.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from app.repositories import handoffs as repository
 from app.repositories import preparation as tasks
 from app.repositories import teams
@@ -18,6 +18,8 @@ from app.schemas.handoffs import (
     HandoffRequest,
     HandoffSubmissionPolicy,
     NotificationDTO,
+    PreviousHandoff,
+    RepositoryHistory,
     ResolvedInput,
     ResolvedRepository,
     S3Input,
@@ -27,30 +29,99 @@ from app.schemas.handoffs import (
 )
 from app.schemas.lineage import InventoryV1, Origin, Snapshot
 from app.schemas.preparation import TaskCreate
-from app.services import handoff_repositories, handoff_sources, preparation
+from app.services import handoff_repositories, handoff_sources, preparation, task_workspace_access
 from app.services.lineage import digest, inventory_digest
 from app.services.preparation_settings import effective, recorded, requirements
 
 
-def _actor(session: Session, claims: dict[str, Any]) -> int:
+def _handoff_access(session: Session, claims: dict[str, Any]) -> tuple[int, bool]:
     if claims.get("token_use"):
         raise ForbiddenError("An interactive user credential is required for handoffs")
-    actor, _, role = preparation._actor(session, claims)
+    actor, admin, role = preparation._actor(session, claims)
     if role not in {"member", "admin"}:
         raise ForbiddenError("Member or admin role required")
-    return actor
+    return actor, admin
+
+
+def _actor(session: Session, claims: dict[str, Any]) -> int:
+    return _handoff_access(session, claims)[0]
 
 
 def _receipt(session: Session, claims: dict[str, Any], row: HandoffEntity) -> HandoffReceipt:
     task = preparation.get_task(session, claims, row.task_id)
     payload = {**row.payload, "requirements": recorded(session, effective(session), row.payload)}
-    can_update = task.state != "cancelled" and task.submitter_user_id == _actor(session, claims)
-    return HandoffReceipt(id=row.id, task=task, created_at=row.created_at, can_update_test_data=can_update, **payload)
+    # Older folder receipts used the first task ID implicitly when publishing.
+    source = payload["request"]["source"]
+    if source.get("kind") == "s3_repository" and not source.get("model") and not payload["request"].get("lineage"):
+        payload.setdefault("api_target_id", str(row.task_id))
+    actor = _actor(session, claims)
+    engineer = actor in teams.eligible_user_ids(session, task.assigned_team_id)
+    active = task.state != "cancelled"
+    denial = task_workspace_access.workspace_denial(
+        task, assigned=engineer and task.assignee_user_id == actor, has_snapshot=False,
+    )
+    return HandoffReceipt(
+        id=row.id, task=task, created_at=row.created_at,
+        can_update_test_data=active and task.submitter_user_id == actor,
+        can_claim=active and engineer and task.assignee_user_id is None,
+        can_open_workspace=denial is None, **payload,
+    )
 
 
 def get(session: Session, claims: dict[str, Any], handoff_id: UUID) -> HandoffReceipt:
     _actor(session, claims)
     return _receipt(session, claims, repository.get(session, handoff_id))
+
+
+def folder_history(session: Session, claims: dict[str, Any], source: S3RepositoryInput,
+                   model: str, versions: list[str], installation: str) -> RepositoryHistory:
+    actor, admin = _handoff_access(session, claims)
+    memberships = [] if admin else list(tasks.eligible_members(session, actor_id=actor))
+    config, bucket, key = handoff_sources.authorize(session, source)
+    rows = repository.folder_history(
+        session, installation, config["s3_endpoint"] or "", bucket, key, actor, memberships, admin=admin,
+    )
+    # Each API contributes its newest receipt. For legacy duplicates prefer
+    # the closest compatible version, then the most recent submission.
+    closest: PreviousHandoff | None = None
+    seen = set()
+    for row in rows:
+        request = row.payload["request"]
+        files = row.payload["source"]["files"]
+        prior = handoff_repositories.single_model(item["file"]["path"] for item in files)
+        if not prior or prior[0] != model:
+            continue
+        if request["origin"]["installation_id"] != installation:
+            # Only follow an explicit bridge to an accessible MLflow predecessor.
+            previous_id = UUID(request["previous_handoff_id"])
+            try:
+                previous = get(session, claims, previous_id)
+            except (ForbiddenError, NotFoundError):
+                continue
+            if not (previous.request.lineage or previous.request.origin.record_id.startswith("models:/")):
+                continue
+        target = row.payload.get("api_target_id") or str(row.task_id)
+        if target not in seen:
+            seen.add(target)
+            latest = prior[1][-1]
+            if int(latest) <= int(versions[-1]) and (closest is None or int(latest) > int(closest.version)):
+                closest = PreviousHandoff(id=row.id, title=request["title"], version=latest, created_at=row.created_at)
+        # A reset or explicit link supersedes all earlier targets for this model.
+        # Its target may have already contributed a newer version above.
+        if request.get("new_model") or request.get("previous_handoff_id"):
+            break
+    return RepositoryHistory(model=model, versions=versions, previous=[closest] if closest else [])
+
+
+def instance_predecessors(
+    session: Session, claims: dict[str, Any], instance_id: int, model: str, version: int,
+) -> list[PreviousHandoff]:
+    installation_policy.require("development_jobs")
+    actor, admin = _handoff_access(session, claims)
+    memberships = [] if admin else list(tasks.eligible_members(session, actor_id=actor))
+    return repository.instance_predecessors(
+        session, instance_id, model, version, actor, memberships, admin=admin,
+    )
 
 
 def submission_policy(session: Session, claims: dict[str, Any],
@@ -288,6 +359,17 @@ def submit(session: Session, claims: dict[str, Any], request: HandoffRequest, *,
             return item.model_dump(mode="json") if item else None
 
         inferred_id = None
+        if (isinstance(request.source, S3RepositoryInput) and request.source.model is None
+                and not request.new_model and not request.lineage and not request.previous_handoff_id
+                and isinstance(source, ResolvedRepository)):
+            # Use the verified inventory under the submission lock, even when
+            # the client skipped the preview or another version arrived since.
+            inherited_target = task.id
+            detected = handoff_repositories.single_model(item.file.path for item in source.files)
+            if detected:
+                history = folder_history(session, claims, request.source, *detected, request.origin.installation_id)
+                if history.previous:
+                    inferred_id = history.previous[0].id
         predecessor = request.lineage.previous_serving_model if request.lineage else None
         if predecessor and not request.previous_handoff_id:
             if (predecessor.installation_id == request.origin.installation_id
@@ -297,11 +379,11 @@ def submit(session: Session, claims: dict[str, Any], request: HandoffRequest, *,
                 inferred_id = repository.unique_mlflow_handoff(
                     session, predecessor.installation_id, predecessor.model_uri, actor, memberships, admin=admin,
                 )
-            if inferred_id:
-                previous = get(session, claims, inferred_id)
-                inherited_target = previous.api_target_id or previous.task.id
-            elif request.breaking_api_change:
+            if not inferred_id and request.breaking_api_change:
                 raise ConflictError("Select the previous handoff explicitly for this API change")
+        if inferred_id:
+            previous = get(session, claims, inferred_id)
+            inherited_target = previous.api_target_id or previous.task.id
         row = HandoffEntity(
             identity_digest=identity,
             request_digest=content,

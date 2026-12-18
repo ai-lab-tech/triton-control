@@ -1,3 +1,6 @@
+import { HandoffPageComponent } from "../handoffs/handoff-page.component";
+import { verifiedInputs, hasUnversionedInputs } from "../handoffs/handoff-view";
+import { HandoffReceipt } from "../handoffs/handoffs-api.service";
 import { releaseProgress } from "./release-progress";
 import { TASK_WORKSPACE_DELETED } from "../../shared/workspace-directory.service";
 import { ClipboardModule } from "@angular/cdk/clipboard";
@@ -39,6 +42,7 @@ import { TaskWorkspaceOptionsComponent } from "../handoffs/task-workspace-option
   selector: "app-preparation-detail",
   standalone: true,
   imports: [
+    HandoffPageComponent,
     ClipboardModule,
     PublishDestinationsComponent,
     DatePipe,
@@ -54,6 +58,78 @@ import { TaskWorkspaceOptionsComponent } from "../handoffs/task-workspace-option
   styleUrls: ["./preparation.scss", "./preparation-detail.component.scss"],
 })
 export class PreparationDetailComponent {
+  private readonly route = inject(ActivatedRoute);
+  readonly verifiedInputs = verifiedInputs;
+  readonly hasUnversionedInputs = hasUnversionedInputs;
+  readonly audit = signal<HandoffReceipt | null>(null);
+  readonly auditError = signal("");
+  async showAudit(id: string) {
+    if (this.audit()) return;
+    this.auditError.set("");
+    const generation = this.generation;
+    try {
+      const item = await firstValueFrom(this.workspaces.get(id));
+      if (generation === this.generation) this.audit.set(item);
+    } catch (e) {
+      if (generation === this.generation)
+        this.auditError.set(mapApiErrorMessage(e, "Could not load verified files."));
+    }
+  }
+  readonly testsOpen = signal(false);
+  @ViewChild("testDialog") set drawer(el: ElementRef<HTMLDialogElement> | undefined) {
+    this.testDialog = el?.nativeElement;
+    if (el && !el.nativeElement.open && this.testsOpen()) el.nativeElement.showModal();
+  }
+  testDialog?: HTMLDialogElement;
+  editTests() {
+    this.testsOpen.set(true);
+    if (this.testDialog && !this.testDialog.open) this.testDialog.showModal();
+  }
+  closeTests() {
+    this.testsOpen.set(false);
+    if (this.route.snapshot?.queryParamMap?.has("evaluation"))
+      void this.router.navigate([], {
+        relativeTo: this.route,
+        queryParams: { evaluation: null },
+        queryParamsHandling: "merge",
+        replaceUrl: true,
+      });
+  }
+  readonly inputOptions = [
+    ["evaluation_dataset", "Test inputs"],
+    ["baseline", "Expected answers"],
+    ["acceptance_criteria", "Acceptance criteria"],
+    ["model_files", "Model files"],
+    ["expected_behavior", "Expected behavior"],
+  ];
+  toggleInput(key: string, checked: boolean) {
+    const keys = new Set(this.missing.split(",").filter(Boolean));
+    if (checked) keys.add(key);
+    else keys.delete(key);
+    this.missing = Array.from(keys).join(",");
+  }
+  milestones(item: Overview) {
+    const progress = this.releaseProgress(item);
+    const status = (name: string) => progress.steps.find((s) => s.label === name)?.status;
+    const published = status("Publication") === "Complete";
+    return [
+      { name: "Submitted", state: "Complete" },
+      {
+        name: "Workspace & conversion",
+        state:
+          status("Prepared model") === "Complete"
+            ? "Complete"
+            : item.workspace_state === "created"
+              ? "In progress"
+              : "Pending",
+      },
+      {
+        name: "Validation",
+        state: progress.skipped ? (published ? "Skipped" : "Optional") : status("Validation"),
+      },
+      { name: "Published", state: status("Publication") },
+    ];
+  }
   publishOpen = false;
   @ViewChild(PublishDestinationsComponent) publishPicker?: PublishDestinationsComponent;
   @ViewChild("publishDialog") private publishDialog?: ElementRef<HTMLDialogElement>;
@@ -250,6 +326,10 @@ export class PreparationDetailComponent {
     this.validationError.set("");
     this.optionalTests = false;
     this.selectValidation("");
+    this.audit.set(null);
+    this.auditError.set("");
+    this.testsOpen.set(false);
+    this.reason = this.missing = "";
     this.entry.set(null);
     this.snapshot.set(null);
     this.sizing.set(null);
@@ -266,6 +346,11 @@ export class PreparationDetailComponent {
       const entry = await firstValueFrom(this.api.overview(id));
       if (generation !== this.generation) return;
       this.entry.set(entry);
+      if (
+        this.route.snapshot?.queryParamMap?.get("evaluation") === "1" &&
+        (entry.can_edit_tests || entry.actions.add_test_data)
+      )
+        this.testsOpen.set(true);
       if (
         entry.actions.read_validation &&
         (!entry.published_release || entry.release_current === false)
@@ -305,7 +390,6 @@ export class PreparationDetailComponent {
       names.every((name) => /^[a-z][a-z0-9_]{0,79}$/.test(name))
     );
   }
-  readonly requestedFor = signal("");
   async action(action: "claim" | "release-claim" | "request-information", testsOnly = false) {
     const entry = this.entry();
     const gaps = entry && testsOnly ? missingTestInputs(entry.task) : [];
@@ -320,7 +404,8 @@ export class PreparationDetailComponent {
       !entry ||
       !allowed ||
       this.busy() ||
-      (action === "request-information" && (testsOnly ? !gaps.length : !this.validInformation()))
+      (action === "request-information" &&
+        (testsOnly ? entry.test_data_requested || !gaps.length : !this.validInformation()))
     )
       return;
     const generation = this.generation;
@@ -344,7 +429,6 @@ export class PreparationDetailComponent {
             : {},
         ),
       );
-      if (testsOnly) this.requestedFor.set(entry.task.id);
     } catch (error) {
       message = mapApiErrorMessage(
         error,

@@ -17,10 +17,22 @@
     background: currentColor;
     flex: none;
   }
-  &[data-state="claimed"] {
+  &[data-state="Check failed"],
+  &[data-state="Needs reassignment"],
+  &[data-state="No engineer available"] {
+    background: #fee2e2;
+    color: #991b1b;
+  }
+  &[data-state="Published"],
+  &[data-state="Validated"],
+  &[data-state="Ready to publish"],
+  &[data-state="claimed"],
+  &[data-state="Assigned"] {
     background: #ccfbf1;
     color: #115e59;
   }
+  &[data-state="Waiting on data"],
+  &[data-state="Awaiting review"],
   &[data-state="awaiting_information"] {
     background: #fef3c7;
     color: #854d0e;

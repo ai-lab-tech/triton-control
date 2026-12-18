@@ -14,13 +14,28 @@ import { PreparationApiService, QueueEntry } from "../preparation/preparation-ap
   template: `
     <details #picker (toggle)="picker.open && !started && load('')">
       <summary>
-        {{ linkOnly() ? "Link a previous handoff" : "Start a revision from an existing handoff" }}
+        {{
+          linkOnly()
+            ? linked()
+              ? "Change previous version"
+              : "Link a previous version"
+            : "Copy a previous submission"
+        }}
       </summary>
+      @if (linked()) {
+        <button
+          type="button"
+          mat-button
+          (click)="selected.emit({ id: '', title: '' }); picker.open = false"
+        >
+          Unlink previous version
+        </button>
+      }
       @if (!linkOnly()) {
-        <p>Choose a handoff to replace this draft with a copy. The original stays unchanged.</p>
+        <p>Copying replaces this draft. The original submission stays unchanged.</p>
       }
       <mat-form-field appearance="outline">
-        <mat-label>Search by handoff title</mat-label>
+        <mat-label>Search by submission title</mat-label>
         <input
           matInput
           #search
@@ -31,10 +46,10 @@ import { PreparationApiService, QueueEntry } from "../preparation/preparation-ap
         />
       </mat-form-field>
       @if (loading()) {
-        <p role="status">Finding handoffs…</p>
+        <p role="status">Finding submissions…</p>
       } @else if (failed()) {
         <p role="alert">
-          Could not load handoffs.
+          Could not load submissions.
           <button type="button" mat-button (click)="load(search.value, offset)">Retry</button>
         </p>
       } @else {
@@ -43,11 +58,14 @@ import { PreparationApiService, QueueEntry } from "../preparation/preparation-ap
             @if (linkOnly()) {
               <button
                 type="button"
-                mat-button
-                (click)="selected.emit(item.source.handoff_id!); picker.open = false"
+                class="result"
+                (click)="
+                  selected.emit({ id: item.source.handoff_id!, title: item.task.title });
+                  picker.open = false
+                "
               >
-                {{ item.task.title }} · {{ item.submitter_name }} ·
-                {{ item.task.created_at | date: "medium" }}
+                <strong>{{ item.task.title }}</strong>
+                <span>{{ item.submitter_name }} · {{ item.task.created_at | date: "medium" }}</span>
               </button>
             } @else {
               <a
@@ -59,17 +77,17 @@ import { PreparationApiService, QueueEntry } from "../preparation/preparation-ap
               </a>
             }
           } @empty {
-            <p role="status">{{ offset ? "No more handoffs." : "No matching handoffs." }}</p>
+            <p role="status">{{ offset ? "No more submissions." : "No matching submissions." }}</p>
           }
         </div>
         @if (offset) {
           <button mat-button type="button" (click)="load(search.value, offset - 50)">
-            Newer handoffs
+            Newer submissions
           </button>
         }
         @if (rows().length === 50) {
           <button mat-button type="button" (click)="load(search.value, offset + 50)">
-            Older handoffs
+            Older submissions
           </button>
         }
       }
@@ -79,7 +97,7 @@ import { PreparationApiService, QueueEntry } from "../preparation/preparation-ap
     `
       :host {
         display: block;
-        margin-bottom: 20px;
+        margin: 10px 0;
       }
       summary {
         cursor: pointer;
@@ -98,6 +116,21 @@ import { PreparationApiService, QueueEntry } from "../preparation/preparation-ap
         max-height: 16rem;
         overflow: auto;
       }
+      mat-form-field,
+      .result {
+        width: 100%;
+      }
+      mat-form-field {
+        margin-top: 12px;
+      }
+      .result {
+        cursor: pointer;
+        background: white;
+        text-align: left;
+        border: 0;
+        font: inherit;
+      }
+      .result,
       a {
         display: grid;
         gap: 4px;
@@ -107,6 +140,8 @@ import { PreparationApiService, QueueEntry } from "../preparation/preparation-ap
         border-bottom: 1px solid #e2e8f0;
         text-decoration: none;
       }
+      .result:hover,
+      .result:focus-visible,
       a:hover,
       a:focus-visible {
         background: #f0fdfa;
@@ -117,7 +152,8 @@ import { PreparationApiService, QueueEntry } from "../preparation/preparation-ap
 })
 export class HandoffPickerComponent {
   readonly linkOnly = input(false);
-  readonly selected = output<string>();
+  readonly linked = input(false);
+  readonly selected = output<{ id: string; title: string }>();
   private readonly api = inject(PreparationApiService);
   private readonly requests = new Subject<{ search: string; offset: number; delay: number }>();
   readonly rows = signal<QueueEntry[]>([]);

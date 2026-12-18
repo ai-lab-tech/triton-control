@@ -32,10 +32,23 @@
     <header class="detail-hero">
       <div class="hero-main">
         <div class="hero-title-row">
-          <span class="task-status" [attr.data-state]="item.task.state">{{
-            label(item.task.state)
+          <span class="task-status" [attr.data-state]="item.stage || item.task.state">{{
+            item.stage || label(item.task.state)
           }}</span>
-          <h1 class="page-title">{{ item.task.title }}</h1>
+          <h1 class="page-title">
+            {{ item.source.models.join(", ") || item.task.title }}
+            @if (item.source.model_version) {
+              · v{{ item.source.model_version }}
+            }
+          </h1>
+          @if (item.source.previous_handoff_id; as previous) {
+            <a class="destination-pill" [routerLink]="['/preparation/handoffs', previous]"
+              >Updates {{ item.source.previous_label || "previous version" }}</a
+            >
+          }
+          @if (item.source.breaking_api_change) {
+            <strong>Breaking API change</strong>
+          }
         </div>
         <div class="hero-meta">
           <span
@@ -45,7 +58,19 @@
           <span class="hero-meta-sep" aria-hidden="true">·</span>
           <span>Team: {{ item.team_name }}</span>
           <span class="hero-meta-sep" aria-hidden="true">·</span>
-          <span>Source: {{ sourceLabel(item.source.kind) }}</span>
+          @if (item.source.models.length && item.task.title !== item.source.models.join(", ")) {
+            <span>{{ item.task.title }}</span>
+          }
+          @if (item.source.instance_id) {
+            <a [routerLink]="['/instances', item.source.instance_id]"
+              >Instance · {{ item.source.location }}</a
+            >
+          } @else {
+            <span
+              >{{ item.source.mlflow_model || sourceLabel(item.source.kind) }} ·
+              {{ item.source.location }}</span
+            >
+          }
           @if (item.publish_destination) {
             <span class="hero-meta-sep" aria-hidden="true">·</span>
             <span class="destination-pill"
@@ -68,7 +93,7 @@
             <button
               type="button"
               mat-stroked-button
-              [disabled]="publishPicker?.busy()"
+              [disabled]="publishOpen && (publishPicker?.busy() ?? true)"
               (click)="publishDialog.close()"
             >
               Close
@@ -86,22 +111,47 @@
       }
     </header>
 
+    <ol class="milestones" aria-label="Task progress">
+      @for (step of milestones(item); track step.name) {
+        <li [class.done]="step.state === 'Complete' || step.state === 'Passed'">
+          <strong>{{ step.name }}</strong> · {{ step.state }}
+        </li>
+      }
+    </ol>
+    @if ((item.can_edit_tests || item.actions.add_test_data) && item.source.handoff_id) {
+      <dialog #testDialog class="test-drawer" aria-label="Test data" (close)="closeTests()">
+        <div class="dialog-heading">
+          <h2>Test data</h2>
+          <button mat-button (click)="testDialog.close()">Close</button>
+        </div>
+        @if (testsOpen()) {
+          <app-handoff-page
+            [evaluationId]="item.source.handoff_id"
+            (saved)="testDialog.close(); closeTests(); load()"
+          />
+        }
+      </dialog>
+    }
     <div class="task-grid">
       <div class="task-body card">
         @let progress = releaseProgress(item);
         <section class="detail-section release-status" aria-label="Release status">
           <div class="section-heading">
             <h2>Release status</h2>
-            <span>{{ progress.completed }} of {{ progress.steps.length }} complete</span>
           </div>
-          <ol class="release-steps" aria-label="Release progress">
-            @for (step of progress.steps; track step.label) {
-              <li [class.done]="step.done" [attr.data-status]="step.status">
-                <span aria-hidden="true">{{ step.done ? "✓" : "○" }}</span>
-                {{ step.label }}<small>{{ step.status }}</small>
-              </li>
-            }
-          </ol>
+          <details>
+            <summary class="app-disclosure">
+              Release steps · {{ progress.completed }} of {{ progress.steps.length }} complete
+            </summary>
+            <ol class="release-steps" aria-label="Release progress">
+              @for (step of progress.steps; track step.label) {
+                <li [class.done]="step.done" [attr.data-status]="step.status">
+                  <span aria-hidden="true">{{ step.done ? "✓" : "○" }}</span>
+                  {{ step.label }}<small>{{ step.status }}</small>
+                </li>
+              }
+            </ol>
+          </details>
           @if (item.published_release; as release) {
             <strong
               >{{ item.release_current === false ? "Previous release" : "Published" }} to
@@ -127,30 +177,33 @@
             </div>
           }
           @if (!item.published_release || item.release_current === false) {
-            @if (progress.next) {
+            @if (
+              item.test_data_requested &&
+              item.validation_required === false &&
+              item.source.handoff_id
+            ) {
+              <p>Engineering requested test data. Publishing is still possible without it.</p>
+            }
+            @if (progress.waiting && item.actions.add_test_data) {
+              <p>Add test data before publishing. Engineering can start now.</p>
+            } @else if (progress.next) {
               <p>{{ progress.next }}</p>
             }
-            @if (progress.waiting && item.source.handoff_id) {
-              <p>
-                Publication is blocked until the submitter provides test data and validation passes.
-                Preparation can continue.
-              </p>
-              <a [routerLink]="['/preparation/handoffs', item.source.handoff_id]">Open handoff</a>
+            @if (progress.waiting && item.source.handoff_id && !item.actions.add_test_data) {
+              <p>Preparation can continue. The submitter must add test data before publication.</p>
               @if (item.actions.request_information && item.task.missing_inputs.length) {
                 <button
                   mat-stroked-button
                   type="button"
-                  [disabled]="busy() || requestedFor() === item.task.id"
+                  [disabled]="busy() || item.test_data_requested"
                   (click)="action('request-information', true)"
                 >
-                  {{
-                    requestedFor() === item.task.id ? "Test data requested" : "Request test data"
-                  }}
+                  {{ item.test_data_requested ? "Test data requested" : "Request test data" }}
                 </button>
               }
             }
             @if (progress.skipped) {
-              <p class="muted-note">Validation is off.</p>
+              <p class="muted-note">Tests are optional.</p>
             }
             @if (!validation() && validating()) {
               <p role="status">Loading release status…</p>
@@ -300,57 +353,57 @@
         <section class="review detail-section">
           <h2>Input readiness</h2>
           @if (item.handoff_inputs; as inputs) {
-            <p class="muted-note">
-              File checksums were verified at capture. Model validation is a separate step.
-            </p>
-            <dl class="input-summary">
-              @if (item.versioning_required !== null && item.versioning_required !== undefined) {
-                <dt>S3 input versioning</dt>
-                <dd>{{ item.versioning_required ? "Required" : "Not required" }}</dd>
-              }
-              <dt>Validation before publishing</dt>
-              <dd>{{ item.validation_required === false ? "Not required" : "Required" }}</dd>
-              <dt>Model</dt>
-              <dd>
-                <details [open]="inputs.model_files.length === 1">
-                  <summary>
-                    {{ inputs.model_files.length }} verified
-                    {{ inputs.model_files.length === 1 ? "file" : "files" }}
-                  </summary>
-                  @for (file of inputs.model_files; track file.path) {
-                    <div>
-                      <code>{{ file.path }}</code> · {{ file.size | number }} bytes
-                    </div>
+            <details>
+              <summary class="app-disclosure">Files and test settings</summary>
+              <dl class="input-summary">
+                @if (item.versioning_required !== null && item.versioning_required !== undefined) {
+                  <dt>S3 input versioning</dt>
+                  <dd>{{ item.versioning_required ? "Required" : "Not required" }}</dd>
+                }
+                <dt>Validation before publishing</dt>
+                <dd>{{ item.validation_required === false ? "Not required" : "Required" }}</dd>
+                <dt>Model</dt>
+                <dd>
+                  <details [open]="inputs.model_files.length === 1">
+                    <summary>
+                      {{ inputs.model_files.length }} verified
+                      {{ inputs.model_files.length === 1 ? "file" : "files" }}
+                    </summary>
+                    @for (file of inputs.model_files; track file.path) {
+                      <div>
+                        <code>{{ file.path }}</code> · {{ file.size | number }} bytes
+                      </div>
+                    }
+                  </details>
+                </dd>
+                <dt>Test dataset</dt>
+                <dd>
+                  @if (inputs.dataset; as file) {
+                    <code>{{ file.path }}</code> · {{ file.size | number }} bytes · Verified
+                  } @else {
+                    Not provided
                   }
-                </details>
-              </dd>
-              <dt>Test dataset</dt>
-              <dd>
-                @if (inputs.dataset; as file) {
-                  <code>{{ file.path }}</code> · {{ file.size | number }} bytes · Verified
-                } @else {
-                  Not provided
-                }
-              </dd>
-              <dt>Expected results</dt>
-              <dd>
-                @if (inputs.baseline; as file) {
-                  <code>{{ file.path }}</code> · {{ file.size | number }} bytes · Verified
-                } @else if (inputs.manual_review) {
-                  Not required for engineer review
-                } @else {
-                  Not provided
-                }
-              </dd>
-              <dt>Acceptance criteria</dt>
-              <dd>
-                {{
-                  inputs.manual_review
-                    ? "Engineer review"
-                    : inputs.acceptance_criteria || "Not provided"
-                }}
-              </dd>
-            </dl>
+                </dd>
+                <dt>Expected results</dt>
+                <dd>
+                  @if (inputs.baseline; as file) {
+                    <code>{{ file.path }}</code> · {{ file.size | number }} bytes · Verified
+                  } @else if (inputs.manual_review) {
+                    Not required for engineer review
+                  } @else {
+                    Not provided
+                  }
+                </dd>
+                <dt>Acceptance criteria</dt>
+                <dd>
+                  {{
+                    inputs.manual_review
+                      ? "Engineer review"
+                      : inputs.acceptance_criteria || "Not provided"
+                  }}
+                </dd>
+              </dl>
+            </details>
             @if (inputs.invalid_criteria) {
               <p class="blockers" role="status">
                 <strong>Invalid acceptance criteria.</strong> Automated validation requires a
@@ -378,15 +431,15 @@
             <details class="request">
               <summary class="app-disclosure">Request information</summary>
               <form (ngSubmit)="action('request-information')">
-                <label>
-                  Missing inputs (comma-separated identifiers)
-                  <input
-                    name="missing"
-                    [(ngModel)]="missing"
-                    placeholder="For example, evaluation_dataset, baseline"
-                    required
-                  />
-                </label>
+                @for (option of inputOptions; track option[0]) {
+                  <label class="input-option"
+                    ><input
+                      type="checkbox"
+                      [checked]="missing.split(',').includes(option[0])"
+                      (change)="toggleInput(option[0], $any($event.target).checked)"
+                    />{{ option[1] }}</label
+                  >
+                }
                 <label>
                   Information needed
                   <textarea
@@ -415,11 +468,14 @@
           <div class="section-heading">
             <h2>Model source</h2>
             <div class="source-links">
-              @if (item.source.handoff_id) {
+              @if (
+                item.source.handoff_id && item.submitted_by_me && item.task.state !== "cancelled"
+              ) {
                 <a
-                  mat-stroked-button
-                  [routerLink]="['/preparation/handoffs', item.source.handoff_id]"
-                  >Open handoff receipt</a
+                  mat-button
+                  routerLink="/preparation/handoffs/new"
+                  [queryParams]="{ previous: item.source.handoff_id }"
+                  >Submit new version</a
                 >
               }
               @if (item.source.instance_id) {
@@ -433,9 +489,11 @@
             <dt>Source</dt>
             <dd>{{ sourceLabel(item.source.kind) }}</dd>
             @if (item.source.previous_handoff_id; as previous) {
-              <dt>Previous handoff</dt>
+              <dt>Previous version</dt>
               <dd>
-                <a [routerLink]="['/preparation/handoffs', previous]">{{ previous }}</a>
+                <a class="previous-version" [routerLink]="['/preparation/handoffs', previous]">{{
+                  item.source.previous_label || "View submission"
+                }}</a>
               </dd>
             }
             @if (item.source.breaking_api_change) {
@@ -450,15 +508,17 @@
               <dt>Previous MLflow serving model</dt>
               <dd>{{ previousModel }}</dd>
             }
-            @if (item.source.revision) {
-              <dt>Revision</dt>
-              <dd>{{ item.source.revision }}</dd>
-            }
             @if (item.source.models.length) {
               <dt>Models</dt>
               <dd>{{ item.source.models.join(", ") }}</dd>
             }
           </dl>
+          @if (item.source.revision && !item.source.handoff_id) {
+            <details>
+              <summary class="app-disclosure">Submission revision</summary>
+              <code>{{ item.source.revision }}</code>
+            </details>
+          }
           @if (sourceError()) {
             <p class="task-alert" role="alert">{{ sourceError() }}</p>
           }
@@ -522,15 +582,41 @@
           </section>
         }
 
+        @if (item.source.handoff_id; as id) {
+          <details class="records" #inventory (toggle)="inventory.open && showAudit(id)">
+            <summary class="app-disclosure">Verified source files &amp; checksums</summary>
+            @if (audit(); as receipt) {
+              @if (hasUnversionedInputs(receipt)) {
+                <p>Some files have no S3 version ID.</p>
+              }
+              @if (receipt.source_snapshot?.inventory) {
+                <p>
+                  Repository inventory · <code>{{ receipt.source_snapshot?.inventory }}</code>
+                </p>
+              }
+              @for (input of verifiedInputs(receipt); track input.label) {
+                @if (input.value; as value) {
+                  <h3>{{ input.label }}</h3>
+                  <p>{{ value.key }} · {{ value.file.size | number }} bytes</p>
+                  <p>
+                    S3 version · <code>{{ value.version_id || "Unversioned" }}</code>
+                  </p>
+                  <p>
+                    SHA-256 · <code>{{ value.file.digest }}</code>
+                  </p>
+                }
+              }
+            } @else {
+              <p>{{ auditError() || "Loading verified files…" }}</p>
+            }
+          </details>
+        }
         <details class="records">
           <summary class="app-disclosure">Build history</summary>
           <p class="muted-note">
             Build status is independent of task status, validation and deployment.
           </p>
           <div class="section-actions">
-            <a mat-stroked-button [routerLink]="['/preparation/tasks', item.task.id, 'builds']"
-              >Build serving image</a
-            >
             @if (!builds().length || moreBuilds()) {
               <button
                 mat-stroked-button
@@ -644,8 +730,8 @@
       <section class="assignment card">
         <h2>Assignment</h2>
         <dl class="assignment-meta">
-          <dt>Assigned to</dt>
-          <dd>{{ item.assignee_name || "Unassigned" }}</dd>
+          <dt>Engineer</dt>
+          <dd>{{ item.assignee_name || "Not assigned" }}</dd>
           <dt>Team</dt>
           <dd>{{ item.team_name }}</dd>
           @if (item.actions.select_destination || item.publish_destination) {
@@ -654,6 +740,11 @@
           }
         </dl>
         <div class="task-actions">
+          @if ((item.can_edit_tests || item.actions.add_test_data) && item.source.handoff_id) {
+            <button mat-stroked-button (click)="editTests()">
+              {{ item.handoff_inputs?.test_inputs_provided ? "Update" : "Add" }} test data
+            </button>
+          }
           @if (item.actions.claim) {
             <button
               mat-flat-button
@@ -662,10 +753,10 @@
               [disabled]="busy()"
               color="primary"
             >
-              Claim task
+              Assign to me
             </button>
           }
-          @if (item.actions.open_workspace || item.actions.release) {
+          @if (!sizing() && (item.actions.open_workspace || item.actions.release)) {
             <button
               mat-flat-button
               type="button"
@@ -676,7 +767,11 @@
               "
               color="primary"
             >
-              Open task workspace
+              {{
+                releaseProgress(item).next.includes("Choose Publish model")
+                  ? "Publish in workspace"
+                  : "Open task workspace"
+              }}
             </button>
             @if (!item.actions.open_workspace) {
               <p id="workspace-blocked-reason" class="blocked-hint" role="status">
@@ -688,7 +783,7 @@
               </p>
             }
           }
-          @if (sizing(); as size) {
+          @if (item.actions.open_workspace && sizing(); as size) {
             <app-task-workspace-options
               [sizing]="size"
               [busy]="busy()"
@@ -704,18 +799,25 @@
               }}
             </button>
           }
-          <a mat-stroked-button [routerLink]="['/preparation/tasks', item.task.id, 'builds']">
-            Build serving image
-          </a>
-          @if (item.actions.release) {
-            <button
-              mat-stroked-button
-              type="button"
-              (click)="action('release-claim')"
-              [disabled]="busy()"
-            >
-              Release claim
-            </button>
+          @if (item.actions.release || item.actions.select_destination) {
+            <details>
+              <summary class="app-disclosure">More actions</summary>
+              <div class="task-actions">
+                <a mat-stroked-button [routerLink]="['/preparation/tasks', item.task.id, 'builds']"
+                  >Build serving image</a
+                >
+                @if (item.actions.release) {
+                  <button
+                    mat-stroked-button
+                    type="button"
+                    (click)="action('release-claim')"
+                    [disabled]="busy()"
+                  >
+                    {{ item.actions.open_workspace ? "Unassign myself" : "Unassign engineer" }}
+                  </button>
+                }
+              </div>
+            </details>
           }
           @if (!publishOpen) {
             <ng-container [ngTemplateOutlet]="workspaceAlert" />

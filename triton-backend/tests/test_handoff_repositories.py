@@ -4,14 +4,16 @@ import hashlib
 import io
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 from botocore.exceptions import ClientError
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from sqlmodel import select
+from sqlmodel import Session, select
 
 from app.api.handoffs_api import router
 from app.core.canonical import digest
@@ -20,11 +22,25 @@ from app.db.database import get_session
 from app.db.entities import HandoffEntity, PreparationTaskEntity, S3ProfileEntity
 from app.exceptions import BadRequestError, ConflictError, ForbiddenError
 from app.repositories import handoffs as handoff_records
+from app.repositories import operations
 from app.schemas.handoffs import S3RepositoryInput
+from app.schemas.preparation import ReasonRequest
 from app.schemas.preparation_settings import PreparationLimits
+from app.services import (
+    engineering_queue,
+    handoff_capture,
+    handoff_sources,
+    handoffs,
+    preparation,
+    preparation_settings,
+    task_workspace_access,
+    task_workspaces,
+    teams,
+)
 from app.services import handoff_repositories as repositories
-from app.services import handoff_sources, handoffs, preparation_settings, task_workspace_access, task_workspaces
 from app.services.development.task_stage_runner import stage
+from app.services.operations import OperationService, OperationWorker
+from app.services.publication.workspace_bundle import handoff_history
 from tests.test_handoffs import HandoffFixture
 
 
@@ -48,6 +64,199 @@ class RepositoryTests(HandoffFixture, unittest.TestCase):
         self.client.get_object.side_effect = self.get_object
         self.enterContext(patch.object(repositories, "build_s3_client", return_value=self.client))
         self.enterContext(patch.object(handoff_sources, "build_s3_client", return_value=self.client))
+
+    def test_browse_scopes_keys_to_profile_and_filters_invalid_entries(self):
+        pages = self.client.get_paginator.return_value.paginate
+        pages.side_effect = None
+        pages.return_value = [{"CommonPrefixes": [{"Prefix": "allowed/repo/iris/"}]},
+                              {"Contents": [{"Key": key} for key in
+                                ("allowed/repo/model", "elsewhere", "allowed/repo/../secret")]}]
+        result = handoff_sources.browse(self.session, 1, "repo")
+        pages.assert_called_once_with(Bucket="models", Prefix="allowed/repo/", Delimiter="/")
+        self.assertEqual([(e.type, e.name) for e in result.entries], [("folder", "iris"), ("file", "model")])
+        with self.assertRaises(BadRequestError):
+            handoff_sources.browse(self.session, 1, "../other")
+
+    def test_new_model_skips_inference_and_requires_no_explicit_link(self):
+        first = handoffs.submit(self.session, self.submitter, self.repository_request())
+        self.contents["repo/iris/2/model.onnx"] = b"second"
+        second = handoffs.submit(self.session, self.submitter, self.repository_request(revision="v2", new_model=True))
+        self.assertIsNone(second.inferred_handoff_id)
+        self.assertNotEqual(first.api_target_id, second.api_target_id)
+        with self.assertRaises(ValidationError):
+            self.repository_request(new_model=True, previous_handoff_id=first.id)
+
+    def test_repository_at_profile_root_is_verified_and_captured(self):
+        profile = self.session.get(S3ProfileEntity, 1)
+        assert profile is not None
+        profile.prefix = "allowed/repo/"
+        self.session.commit()
+        source = S3RepositoryInput(kind="s3_repository", profile_id=1, path=".")
+        self.assertEqual(repositories.inspect_source(self.session, source)[1], ("iris", ["1"]))
+        result = repositories.resolve(self.session, source)
+        self.assertEqual(result.key, "allowed/repo")
+        self.assertIn("iris/config.pbtxt", [item.file.path for item in result.files])
+        self.assertTrue(all(item.key.startswith("allowed/repo/") for item in result.files))
+        for path in ("..", "./iris", "iris/.."):
+            with self.assertRaises(BadRequestError):
+                handoff_sources.authorize(self.session, source.model_copy(update={"path": path}))
+        with self.assertRaisesRegex(BadRequestError, "parent Triton repository"):
+            repositories.inspect_source(self.session, source.model_copy(update={"path": "iris"}))
+
+    def test_reset_stays_on_new_target_even_when_old_versions_are_closer(self):
+        self.contents["repo/iris/2/model.onnx"] = b"old"
+        old = handoffs.submit(self.session, self.submitter, self.repository_request())
+        del self.contents["repo/iris/2/model.onnx"]
+        reset = handoffs.submit(self.session, self.submitter, self.repository_request(revision="new", new_model=True))
+        self.assertNotEqual(reset.api_target_id, old.api_target_id)
+        previous = reset
+        for version in ("2", "3"):
+            self.contents[f"repo/iris/{version}/model.onnx"] = b"new"
+            request = self.repository_request(revision=version)
+            history = handoffs.folder_history(
+                self.session, self.submitter, request.source, "iris", [version], "dev-lab",
+            )
+            self.assertEqual([item.id for item in history.previous], [previous.id])
+            current = handoffs.submit(self.session, self.submitter, request)
+            self.assertEqual(current.api_target_id, reset.api_target_id)
+            self.assertEqual(current.inferred_handoff_id, previous.id)
+            previous = current
+
+    def test_folder_manually_linked_to_mlflow_continues_from_local_installation(self):
+        external = self.submit(self.request(
+            origin={"installation_id": "mlflow-lab", "record_id": "models:/iris/1"}, revision="external",
+        ))
+        linked = handoffs.submit(self.session, self.submitter, self.repository_request(
+            previous_handoff_id=external.id, origin={"installation_id": "mlflow-lab", "record_id": "iris"}))
+        self.contents["repo/iris/2/model.onnx"] = b"second"
+        current = handoffs.submit(self.session, self.submitter, self.repository_request(revision="next"))
+        self.assertEqual(current.inferred_handoff_id, linked.id)
+        self.assertEqual(current.api_target_id, external.task.id)
+
+    def test_folder_check_detects_versions_and_latest_visible_submission(self):
+        request = self.repository_request()
+        first = handoffs.submit(self.session, self.submitter, request)
+        self.contents["repo/iris/2/model.onnx"] = b"second version"
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_session] = lambda: self.session
+        app.dependency_overrides[get_claims] = lambda: self.submitter
+        client = self.enterContext(TestClient(app))
+
+        def check():
+            response = client.post("/api/preparation/handoff-source-check?installation_id=dev-lab",
+                                   json=request.source.model_dump(mode="json"))
+            self.assertEqual(response.status_code, 200, response.text)
+            return response.json()["repository"]
+
+        history = check()
+        self.assertEqual(history["versions"], ["1", "2"])
+        self.assertEqual(history["model"], "iris")
+        self.assertEqual([item["id"] for item in history["previous"]], [str(first.id)])
+        second = handoffs.submit(self.session, self.submitter, self.repository_request(revision="second"))
+        self.assertEqual(second.inferred_handoff_id, first.id)
+        self.assertEqual(second.api_target_id, first.api_target_id)
+        self.assertEqual([item["id"] for item in check()["previous"]], [str(second.id)])
+        second_file = self.contents.pop("repo/iris/2/model.onnx")
+        handoffs.submit(self.session, self.submitter, self.repository_request(revision="older"))
+        self.contents["repo/iris/2/model.onnx"] = second_file
+        self.assertEqual([item["id"] for item in check()["previous"]], [str(second.id)])
+        other = handoffs.submit(self.session, self.submitter, self.repository_request(revision="separate"))
+        self.assertEqual([item["id"] for item in check()["previous"]], [str(other.id)])
+
+    def test_folder_versions_share_one_target_without_preview_or_manual_ids(self):
+        first = handoffs.submit(self.session, self.submitter, self.repository_request())
+        self.contents["repo/iris/2/model.onnx"] = b"second"
+        second = handoffs.submit(self.session, self.submitter, self.repository_request(revision="v2"))
+        self.contents["repo/iris/3/model.onnx"] = b"third"
+        request = self.repository_request(revision="v3", title="Renamed submission")
+        third = handoffs.submit(self.session, self.submitter, request)
+        retry = handoffs.submit(self.session, self.submitter, request)
+
+        self.assertEqual({item.api_target_id for item in (first, second, third)}, {first.task.id})
+        self.assertIsNone(first.inferred_handoff_id)
+        self.assertEqual(second.inferred_handoff_id, first.id)
+        self.assertEqual(third.inferred_handoff_id, second.id)
+        self.assertEqual(retry.id, third.id)
+        self.assertEqual(retry.inferred_handoff_id, second.id)
+        self.assertIsNone(third.request.previous_handoff_id)
+        entry = engineering_queue.overview(self.session, self.submitter, third.task.id)
+        self.assertEqual(entry.source.previous_handoff_id, second.id)
+        self.assertEqual(entry.source.previous_label, "iris:2")
+        self.assertEqual(entry.source.model_version, "3")
+        self.assertTrue(entry.can_edit_tests)
+        self.assertEqual(handoff_history(self.session, third.task.id).previous_handoff_id, second.id)
+
+    def test_folder_history_through_capture_api_and_worker(self):
+        service = OperationService()
+        service.register(handoff_capture.KIND, handoff_capture.adapter)
+        self.enterContext(patch.object(handoff_capture, "service", service))
+        self.enterContext(patch.object(operations, "now", lambda _: datetime.utcnow()))
+        worker = OperationWorker(service, lambda: Session(self.engine))
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_session] = lambda: self.session
+        app.dependency_overrides[get_claims] = lambda: self.submitter
+        client = self.enterContext(TestClient(app))
+        base = "/api/preparation"
+        receipts: list[dict[str, Any]] = []
+        for version in (1, 2, 3):
+            self.contents[f"repo/iris/{version}/model.onnx"] = f"weights-{version}".encode()
+            request = self.request(source={"kind": "s3_repository", "profile_id": 1, "path": "repo"},
+                                   revision=f"revision-{version}").model_dump(mode="json")
+            preview = client.post(base + "/handoff-source-check", json=request["source"],
+                                  params={"installation_id": request["origin"]["installation_id"]})
+            self.assertEqual(preview.status_code, 200, preview.text)
+            history = preview.json()["repository"]
+            self.assertEqual(history["versions"][-1], str(version))
+            self.assertEqual([item["version"] for item in history["previous"]],
+                             [str(version - 1)] if receipts else [])
+
+            headers = {"Idempotency-Key": f"folder-capture-{version}"}
+            queued = client.post(base + "/handoff-captures", headers=headers, json=request)
+            self.assertEqual(queued.status_code, 202, queued.text)
+            worker.run_once()
+            result = service.read(self.session, self.submitter, queued.json()["id"])
+            self.assertEqual(result.state, "succeeded", result.message)
+            response = client.get(base + "/handoffs/" + result.result["handoff_id"])
+            self.assertEqual(response.status_code, 200, response.text)
+            receipt = response.json()
+            self.assertEqual(receipt["inferred_handoff_id"], receipts[-1]["id"] if receipts else None)
+            receipts.append(receipt)
+            self.assertEqual(receipt["api_target_id"], receipts[0]["task"]["id"])
+            retry = client.post(base + "/handoff-captures", headers=headers, json=request)
+            self.assertEqual(retry.json()["id"], result.id)
+        self.assertEqual(len(self.session.exec(select(HandoffEntity)).all()), 3)
+
+    def test_existing_folder_receipt_uses_its_task_as_the_stable_target(self):
+        add = handoff_records.add
+
+        def insert_legacy(session, row, recipients):
+            row.payload.pop("api_target_id")
+            add(session, row, recipients)
+
+        with patch.object(handoff_records, "add", side_effect=insert_legacy):
+            first = handoffs.submit(self.session, self.submitter, self.repository_request())
+        self.contents["repo/iris/2/model.onnx"] = b"second"
+
+        second = handoffs.submit(self.session, self.submitter, self.repository_request(revision="v2"))
+
+        self.assertEqual(second.api_target_id, first.task.id)
+        self.assertEqual(second.inferred_handoff_id, first.id)
+        self.assertNotIn("api_target_id", self.session.get(HandoffEntity, first.id).payload)
+
+    def test_folder_history_does_not_cross_installations(self):
+        first = handoffs.submit(self.session, self.submitter, self.repository_request())
+        self.contents["repo/iris/2/model.onnx"] = b"second"
+        request = self.repository_request(revision="v2", origin={"installation_id": "other", "record_id": "iris"})
+        second = handoffs.submit(self.session, self.submitter, request)
+        self.assertIsNone(second.inferred_handoff_id)
+        self.assertNotEqual(second.api_target_id, first.api_target_id)
+
+    def test_folder_detection_requires_one_model_and_sorts_versions_numerically(self):
+        files = ["iris/config.pbtxt", "iris/10/model", "iris/2/model", "iris/2/weights", "iris/docs/info"]
+        self.assertEqual(repositories.single_model(files), ("iris", ["2", "10"]))
+        self.assertIsNone(repositories.single_model([*files, "another/config.pbtxt"]))
 
     def test_repository_check_uses_only_metadata(self):
         # Arrange
@@ -121,6 +330,136 @@ class RepositoryTests(HandoffFixture, unittest.TestCase):
             baseline={"profile_id": 1, "path": "baseline.json"},
             expected_behavior="correct prediction", acceptance_criteria="accuracy >= 0.95", **changes,
         )
+
+    def instance_handoff(
+        self, version, revision, previous=None, instance=16, claims=None, *, breaking=False, installation="lab",
+    ):
+        self.contents[f"repo/iris/{version}/model.onnx"] = b"model"
+        source = S3RepositoryInput.model_validate({
+            "kind": "s3_repository", "profile_id": 1, "path": "repo",
+            "model": {"name": "iris", "versions": [str(version)]},
+        })
+        request = self.repository_request(
+            origin={"installation_id": installation, "record_id": f"instance:{instance}:iris"},
+            breaking_api_change=breaking,
+            revision=revision, previous_handoff_id=previous,
+        )
+        return handoffs.submit(self.session, claims or self.submitter, request.model_copy(update={"source": source}))
+
+    def test_latest_revision_per_visible_target_includes_same_version(self):
+        # Arrange
+        first = self.instance_handoff(2, "first")
+        tenth = self.instance_handoff(10, "tenth", first.id)
+        retry = self.instance_handoff(10, "retry", tenth.id)
+        current = self.instance_handoff(11, "current")
+        self.instance_handoff(12, "future")
+        self.instance_handoff(9, "other-instance", instance=17)
+        self.instance_handoff(9, "private", claims=self.engineer)
+
+        # Act
+        matches = handoffs.instance_predecessors(self.session, self.submitter, 16, "iris", 11)
+        successor = self.instance_handoff(11, "update", matches[1].id)
+
+        # Assert
+        self.assertEqual([(item.id, item.version) for item in matches], [(current.id, "11"), (retry.id, "10")])
+        self.assertEqual(successor.api_target_id, first.task.id)
+        self.assertEqual(handoffs.instance_predecessors(self.session, self.submitter, 16, "other", 11), [])
+
+    def test_cross_installation_link_remains_visible_without_merging_independent_targets(self):
+        # Arrange
+        local = self.instance_handoff(1, "local")
+        external = self.submit(self.request(
+            origin={"installation_id": "mlflow-lab", "record_id": "models:/iris/1"}, revision="external",
+        ))
+        linked = self.instance_handoff(2, "linked", external.id, installation="mlflow-lab")
+
+        # Act
+        matches = handoffs.instance_predecessors(self.session, self.submitter, 16, "iris", 3)
+
+        # Assert
+        self.assertEqual([item.id for item in matches], [linked.id, local.id])
+        self.assertEqual(linked.api_target_id, external.task.id)
+
+    def test_reset_skips_older_higher_versions_and_stops_at_breaking_change(self):
+        # Arrange
+        root = self.instance_handoff(1, "first")
+        old = self.instance_handoff(2, "second", root.id)
+        reset = self.instance_handoff(1, "reset", old.id, breaking=True)
+
+        # Act
+        matches = handoffs.instance_predecessors(self.session, self.submitter, 16, "iris", 3)
+        new = self.instance_handoff(4, "next-api", reset.id, breaking=True)
+
+        # Assert
+        self.assertEqual([item.id for item in matches], [reset.id])
+        self.assertEqual(new.api_target_id, root.task.id)
+        self.assertEqual(handoffs.instance_predecessors(self.session, self.submitter, 16, "iris", 3), [])
+
+    def test_corrections_link_to_the_latest_submission_including_version_one(self):
+        # Arrange
+        root = self.instance_handoff(1, "first")
+        first = handoffs.instance_predecessors(self.session, self.submitter, 16, "iris", 1)
+        second = self.instance_handoff(2, "second", root.id)
+        correction = self.instance_handoff(2, "corrected", second.id)
+
+        # Act
+        matches = handoffs.instance_predecessors(self.session, self.submitter, 16, "iris", 2)
+
+        # Assert
+        self.assertEqual([item.id for item in first], [root.id])
+        self.assertEqual([item.id for item in matches], [correction.id])
+        self.assertEqual(correction.api_target_id, root.task.id)
+
+    def test_queue_shows_the_previous_model_version_only_while_access_is_current(self):
+        # Arrange
+        previous = self.instance_handoff(1, "original")
+        current = self.instance_handoff(2, "update", previous.id, claims=self.engineer)
+
+        # Act
+        before = engineering_queue.overview(self.session, self.engineer, current.task.id)
+        teams.set_member(self.session, self.admin, self.team.id, 2, active=False)
+        after = engineering_queue.overview(self.session, self.engineer, current.task.id)
+
+        # Assert
+        self.assertEqual(before.source.previous_label, "iris:1")
+        self.assertEqual(before.source.previous_handoff_id, previous.id)
+        self.assertIsNone(after.source.previous_label)
+        self.assertIsNone(after.source.previous_handoff_id)
+
+    def test_predecessor_endpoint_omits_cancelled_tasks_and_rejects_viewers(self):
+        # Arrange
+        previous = self.instance_handoff(1, "original")
+        cancelled = self.instance_handoff(1, "discarded")
+        preparation.cancel(self.session, self.submitter, cancelled.task.id,
+                           ReasonRequest(expected_revision=cancelled.task.revision, reason="Discarded"))
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_session] = lambda: self.session
+        app.dependency_overrides[get_claims] = lambda: self.submitter
+        client = self.enterContext(TestClient(app))
+        path = "/api/preparation/handoff-predecessors?instance_id=16&model=iris&version=2"
+
+        # Act
+        result = client.get(path)
+        app.dependency_overrides[get_claims] = lambda: self.claims(5)
+        denied = client.get(path)
+
+        # Assert
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual([row["id"] for row in result.json()], [str(previous.id)])
+        self.assertEqual(set(result.json()[0]), {"id", "title", "version", "created_at"})
+        self.assertEqual(denied.status_code, 403)
+
+    def test_independent_api_targets_require_a_choice_even_with_identical_titles(self):
+        # Arrange
+        first = self.instance_handoff(1, "one")
+        second = self.instance_handoff(1, "two")
+
+        # Act
+        matches = handoffs.instance_predecessors(self.session, self.engineer, 16, "iris", 2)
+
+        # Assert
+        self.assertCountEqual([item.id for item in matches], [first.id, second.id])
 
     def test_served_model_handoff_captures_only_selected_version_with_its_config(self):
         # Arrange

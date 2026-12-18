@@ -1,8 +1,22 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
+import { DOCUMENT } from "@angular/common";
 import { HttpClient } from "@angular/common/http";
 import { inject, Injectable } from "@angular/core";
 import { BASE_PATH, CodeServerDTO, ControlLineage } from "../../api/generated";
+
+export interface RepositoryHistory {
+  model: string;
+  versions: string[];
+  previous: PreviousHandoff[];
+}
+
+export interface PreviousHandoff {
+  id: string;
+  title: string;
+  version: string;
+  created_at: string;
+}
 
 export interface WorkspaceSizing {
   input_bytes: number;
@@ -56,6 +70,7 @@ export interface HandoffRequest extends Partial<Requirements> {
   schema_version: 1;
   origin: { installation_id: string; record_id: string };
   breaking_api_change?: boolean;
+  new_model?: boolean;
   previous_handoff_id?: string | null;
   revision: string;
   title: string;
@@ -78,6 +93,8 @@ export interface ResolvedRepository {
 export interface HandoffReceipt {
   inferred_handoff_id?: string | null;
   requirements?: Requirements;
+  can_claim?: boolean;
+  can_open_workspace?: boolean;
   can_update_test_data?: boolean;
   id: string;
   request: HandoffRequest;
@@ -113,13 +130,21 @@ export interface SourceProfile {
 @Injectable({ providedIn: "root" })
 export class HandoffsApiService {
   private readonly http = inject(HttpClient);
+  private readonly document = inject(DOCUMENT);
   private readonly base = `${inject(BASE_PATH, { optional: true }) ?? ""}`.replace(/\/$/, "");
   checkSource(source: RepositoryInput | SourceInput, versioning?: boolean) {
-    return this.http.post<{ versioned: boolean; require_s3_versioning: boolean }>(
-      this.base + "/api/preparation/handoff-source-check",
-      source,
-      { params: versioning === undefined ? {} : { require_s3_versioning: versioning } },
-    );
+    return this.http.post<{
+      versioned: boolean;
+      require_s3_versioning: boolean;
+      repository?: RepositoryHistory;
+    }>(this.base + "/api/preparation/handoff-source-check", source, {
+      params: {
+        ...(versioning === undefined ? {} : { require_s3_versioning: versioning }),
+        ...(source.kind === "s3_repository" && !source.model
+          ? { installation_id: this.document.location.origin }
+          : {}),
+      },
+    });
   }
   submit(request: HandoffRequest, submissionId: string) {
     return this.http.post<CaptureOperation>(
@@ -167,6 +192,12 @@ export class HandoffsApiService {
       workspace ? { workspace } : {},
     );
   }
+  browse(profile_id: number, prefix: string) {
+    return this.http.get<{ entries: { name: string; type: "folder" | "file" }[] }>(
+      this.base + "/api/preparation/handoff-files",
+      { params: { profile_id, prefix } },
+    );
+  }
   profiles() {
     return this.http.get<SourceProfile[]>(this.base + "/api/s3-profiles");
   }
@@ -181,6 +212,11 @@ export class HandoffsApiService {
         expected_behavior: draft.expected_behavior,
       },
     );
+  }
+  predecessors(instanceId: string, model: string, version: string) {
+    return this.http.get<PreviousHandoff[]>(this.base + "/api/preparation/handoff-predecessors", {
+      params: { instance_id: instanceId, model, version },
+    });
   }
   submissionPolicy() {
     return this.http.get<

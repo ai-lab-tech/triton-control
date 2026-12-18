@@ -104,6 +104,70 @@ describe("Engineering preparation workflow", () => {
     });
   });
   afterEach(() => http.verify());
+  it("only lets admins delete from the queue after confirming the named task", async () => {
+    const fixture = TestBed.createComponent(EngineeringQueueComponent);
+    http.expectOne((req) => req.params.get("view") === "all").flush([entry]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelector(".delete-task")).toBeNull();
+    TestBed.inject(AuthStore).setAuthenticatedUser({
+      name: "Admin",
+      email: "admin@example.test",
+      role: "admin",
+    });
+    fixture.detectChanges();
+    const remove = {
+      click: () => {
+        host.querySelector<HTMLButtonElement>(".mat-mdc-menu-trigger")!.click();
+        fixture.detectChanges();
+        document.querySelector<HTMLButtonElement>(".delete-task")!.click();
+      },
+    };
+    const dialog = host.querySelector<HTMLDialogElement>(".delete-dialog")!;
+    const endpoint = "/api/preparation-tasks/task-1/cancel";
+    remove.click();
+    fixture.detectChanges();
+    expect(dialog.open).toBeTrue();
+    expect(dialog.textContent).toContain(entry.task.title);
+    dialog.querySelector<HTMLButtonElement>("button")!.click();
+    expect(dialog.open).toBeFalse();
+    http.expectNone(endpoint);
+    remove.click();
+    fixture.detectChanges();
+    dialog.querySelector<HTMLButtonElement>(".confirm-delete")!.click();
+    const request = http.expectOne(endpoint);
+    expect(request.request.body.expected_revision).toBe(entry.task.revision);
+    expect(request.request.body.reason).toBeTruthy();
+    expect(fixture.componentInstance.entries().length).toBe(1);
+    request.flush({ ...entry.task, state: "cancelled" });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.entries()).toEqual([]);
+    expect(host.querySelector(".task-title-link")).toBeNull();
+  });
+  it("keeps a task visible if deletion fails after a concurrent change", async () => {
+    TestBed.inject(AuthStore).setAuthenticatedUser({
+      name: "Admin",
+      email: "admin@example.test",
+      role: "admin",
+    });
+    const fixture = TestBed.createComponent(EngineeringQueueComponent);
+    http.expectOne((req) => req.params.get("view") === "all").flush([entry]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    fixture.nativeElement.querySelector(".mat-mdc-menu-trigger").click();
+    fixture.detectChanges();
+    document.querySelector<HTMLButtonElement>(".delete-task")!.click();
+    fixture.nativeElement.querySelector(".confirm-delete").click();
+    http
+      .expectOne("/api/preparation-tasks/task-1/cancel")
+      .flush({ detail: "Preparation task changed" }, { status: 409, statusText: "Conflict" });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector("tbody th").textContent).toContain(entry.task.title);
+    expect(fixture.nativeElement.querySelector('[role="alert"]')).not.toBeNull();
+  });
   it("shows incomplete tasks and refreshes the winning assignment after a claim conflict", async () => {
     // Arrange
     const fixture = TestBed.createComponent(EngineeringQueueComponent);
@@ -130,14 +194,56 @@ describe("Engineering preparation workflow", () => {
     // Assert
     expect(fixture.nativeElement.textContent).toContain("Other engineer");
     expect(fixture.nativeElement.textContent).toContain("Already assigned");
-    expect(fixture.nativeElement.textContent).not.toContain("Claim task");
+    expect(fixture.nativeElement.textContent).not.toContain("Assign to me");
   });
+  it("links my required test data directly and keeps optional inputs out of warnings", async () => {
+    // Arrange
+    const fixture = TestBed.createComponent(EngineeringQueueComponent);
+    const optional = {
+      submitted_by_me: true,
+      ...entry,
+      task: {
+        ...entry.task,
+        missing_inputs: ["baseline", "evaluation_dataset", "acceptance_criteria"],
+        blocked_reasons: [],
+      },
+      source: { ...entry.source, previous_handoff_id: "old-id", previous_label: "classifier:1" },
+      actions: { ...entry.actions, claim: false },
+    };
+
+    // Act
+    fixture.componentInstance.selectView("submitted");
+    http
+      .expectOne((req) => req.params.get("view") === "all")
+      .flush([
+        optional,
+        {
+          ...optional,
+          task: { ...optional.task, id: "task-2" },
+          test_data_needed: true,
+          actions: { ...optional.actions, add_test_data: true },
+        },
+      ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const rows = fixture.nativeElement.querySelectorAll("tbody tr");
+    expect(rows[1].querySelector(".missing")).toBeNull();
+    expect(rows[0].textContent).toContain("classifier:1");
+    expect(rows[0].textContent).not.toContain("old-id");
+    expect(rows[0].textContent).toContain("Test data needed");
+    expect(rows[0].querySelector(".row-action a").getAttribute("href")).toBe(
+      "/preparation/tasks/task-2?evaluation=1",
+    );
+  });
+
   it("confirms a claim even when the task leaves the unassigned view", async () => {
     const fixture = TestBed.createComponent(EngineeringQueueComponent);
     http.expectOne("/api/preparation-tasks/queue?limit=50&offset=0&view=all").flush([entry]);
     await fixture.whenStable();
     fixture.componentInstance.selectView("unassigned");
-    http.expectOne("/api/preparation-tasks/queue?limit=50&offset=0&view=unassigned").flush([entry]);
+
     await fixture.whenStable();
 
     const pending = fixture.componentInstance.claim(entry);
@@ -145,20 +251,23 @@ describe("Engineering preparation workflow", () => {
     http.expectOne("/api/preparation-tasks/task-1/claim").flush(task);
     await Promise.resolve();
     await Promise.resolve();
-    http.expectOne("/api/preparation-tasks/queue?limit=50&offset=0&view=unassigned").flush([]);
+    http.expectOne("/api/preparation-tasks/queue?limit=50&offset=0&view=all").flush([
+      {
+        ...entry,
+        task,
+        assigned_to_me: true,
+        assignee_name: "Engineer",
+        actions: { ...entry.actions, claim: false },
+      },
+    ]);
     await pending;
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.textContent).toContain("Assigned to you (Engineer)");
+    expect(fixture.nativeElement.textContent).toContain("Assigned to you · Prepare Iris");
     expect(fixture.nativeElement.textContent).toContain("Open task");
     expect(fixture.nativeElement.textContent).toContain("No unassigned preparation tasks.");
 
     fixture.componentInstance.selectView("mine");
-    http
-      .expectOne("/api/preparation-tasks/queue?limit=50&offset=0&view=mine")
-      .flush([
-        { ...entry, task, assignee_name: "Engineer", actions: { ...entry.actions, claim: false } },
-      ]);
     await fixture.whenStable();
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector("tbody").textContent).toContain("Engineer");
@@ -209,6 +318,29 @@ describe("Engineering preparation workflow", () => {
     expect(text).not.toContain("Open task workspace");
     fixture.destroy();
   });
+  it("keeps the workspace visible and groups secondary engineer actions", async () => {
+    // Arrange
+    const fixture = TestBed.createComponent(PreparationDetailComponent);
+    await finishDetailLoad({
+      ...entry,
+      actions: { ...entry.actions, claim: false, open_workspace: true, release: true },
+    });
+
+    // Act
+    fixture.detectChanges();
+
+    // Assert
+    const host = fixture.nativeElement as HTMLElement;
+    const actions = host.querySelector(".assignment details");
+    expect(actions?.hasAttribute("open")).toBeFalse();
+    expect(actions?.textContent).toContain("Unassign myself");
+    expect(actions?.textContent).toContain("Build serving image");
+    expect(actions?.textContent).not.toContain("Open task workspace");
+    expect(host.querySelector(".task-actions > button")?.textContent).toContain(
+      "Open task workspace",
+    );
+    fixture.destroy();
+  });
   it("loads build history without changing task status", async () => {
     // Arrange
     const fixture = TestBed.createComponent(PreparationDetailComponent);
@@ -256,7 +388,150 @@ describe("Engineering preparation workflow", () => {
     fixture.detectChanges();
     // Assert
     http.expectNone("/api/preparation-tasks/task-1/claim");
-    expect(fixture.nativeElement.textContent).not.toContain("Claim task");
+    expect(fixture.nativeElement.textContent).not.toContain("Assign to me");
+  });
+  it("renders repository files with their exact versions and inventory hash", async () => {
+    // Arrange
+    const fixture = TestBed.createComponent(PreparationDetailComponent);
+    await finishDetailLoad(entry);
+    fixture.detectChanges();
+    http.expectNone("/api/preparation/handoffs/handoff-1");
+    const pending = fixture.componentInstance.showAudit("handoff-1");
+    http.expectOne("/api/preparation/handoffs/handoff-1").flush({
+      request: { source: { kind: "s3_repository" } },
+      source_snapshot: { inventory: "sha256:inventory" },
+      source: {
+        key: "repositories/iris",
+        files: [
+          {
+            key: "repositories/iris/iris/config.pbtxt",
+            version_id: "config-v1",
+            file: { path: "iris/config.pbtxt", digest: "sha256:config", size: 12 },
+          },
+          {
+            key: "repositories/iris/iris/1/model.onnx",
+            version_id: "model-v2",
+            file: { path: "iris/1/model.onnx", digest: "sha256:model", size: 42 },
+          },
+        ],
+      },
+    });
+
+    // Act
+    await pending;
+    fixture.detectChanges();
+
+    // Assert
+    const text = fixture.nativeElement.textContent;
+    for (const expected of [
+      "config-v1",
+      "model-v2",
+      "sha256:inventory",
+      "iris/1/model.onnx",
+      "sha256:model",
+    ]) {
+      expect(text).toContain(expected);
+    }
+  });
+  it("loads one page at a time and clears a vanished source on refresh", async () => {
+    const fixture = TestBed.createComponent(EngineeringQueueComponent);
+    const page = fixture.componentInstance;
+    http
+      .expectOne((req) => req.params.get("offset") === "0")
+      .flush(
+        Array.from({ length: 50 }, (_, i) => ({
+          ...entry,
+          task: { ...entry.task, id: String(i) },
+          source: { ...entry.source, instance_id: 1 },
+        })),
+      );
+    await fixture.whenStable();
+    fixture.detectChanges();
+    http.expectNone((req) => req.params.get("offset") === "50");
+    expect(page.busy()).toBeFalse();
+    expect(page.hasMore()).toBeTrue();
+    const pending = page.load();
+    http.expectOne((req) => req.params.get("offset") === "50").flush([entry]);
+    await pending;
+    expect(page.entries().length).toBe(51);
+    page.source.set("Instance");
+    fixture.detectChanges();
+    const refresh = page.load(true);
+    http.expectOne((req) => req.params.get("offset") === "0").flush([entry]);
+    await refresh;
+    fixture.detectChanges();
+    expect(page.source()).toBe("");
+    expect(page.visible().length).toBe(1);
+  });
+  it("searches visible fields and prioritizes test data in the waiting view", async () => {
+    const fixture = TestBed.createComponent(EngineeringQueueComponent);
+    const page = fixture.componentInstance;
+    http
+      .expectOne((req) => req.params.get("view") === "all")
+      .flush([
+        {
+          ...entry,
+          stage: "Check failed",
+          assignee_name: "Alex",
+          task: { ...entry.task, state: "claimed" },
+          source: { ...entry.source, location: "lab/path", model_version: "2" },
+          test_data_needed: true,
+          actions: { ...entry.actions, add_test_data: true },
+        },
+      ]);
+    await fixture.whenStable();
+    page.selectView("waiting");
+    fixture.detectChanges();
+    for (const term of ["lab/path", "alex", "v2"]) {
+      page.search.set(term);
+      expect(page.visible().length).toBe(1);
+    }
+    expect(fixture.nativeElement.querySelector(".row-action").textContent).toContain(
+      "Add test data",
+    );
+    expect(fixture.nativeElement.querySelector(".status").getAttribute("data-state")).toBe(
+      "Check failed",
+    );
+  });
+  it("uses the computed stage on detail and does not reopen a visible drawer", async () => {
+    const fixture = TestBed.createComponent(PreparationDetailComponent);
+    await finishDetailLoad({ ...entry, stage: "Ready to publish", can_edit_tests: true });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector(".task-status").textContent).toContain(
+      "Ready to publish",
+    );
+    const dialog = fixture.nativeElement.querySelector(".test-drawer") as HTMLDialogElement;
+    dialog.showModal();
+    const show = spyOn(dialog, "showModal");
+    fixture.componentInstance.editTests();
+    expect(show).not.toHaveBeenCalled();
+    dialog.close();
+  });
+  it("keeps stale releases active and filters current releases by submitter and source", async () => {
+    const fixture = TestBed.createComponent(EngineeringQueueComponent);
+    http
+      .expectOne((req) => req.params.get("view") === "all")
+      .flush([
+        { ...entry, last_published_at: "2026-01-01" },
+        {
+          ...entry,
+          task: { ...entry.task, id: "second" },
+          current_release_link: "s3://bucket/model",
+          submitter_name: "Sarah",
+          stage: "Published",
+        },
+      ]);
+    await fixture.whenStable();
+    const page = fixture.componentInstance;
+    expect(page.groups().all.map((e) => e.task.id)).toEqual(["task-1"]);
+    page.selectView("published");
+    page.filter("SARAH");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain("Copy release link");
+    expect(page.counts()["all"]).toBe(0);
+    page.source.set("Instance");
+    expect(page.visible()).toEqual([]);
   });
   async function finishDetailLoad(value: Overview) {
     http.expectOne("/api/preparation-tasks/task-1/overview").flush(value);
@@ -275,6 +550,63 @@ describe("Engineering preparation workflow", () => {
     http.expectOne("/api/preparation-tasks/task-1/events?limit=50&offset=0").flush([]);
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
   }
+  it("opens Change publish destination in a modal and updates the task only after Use succeeds", async () => {
+    const fixture = TestBed.createComponent(PreparationDetailComponent);
+    await finishDetailLoad({
+      ...entry,
+      publish_destination: "Old",
+      actions: { ...entry.actions, select_destination: true },
+    });
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const dialog = host.querySelector<HTMLDialogElement>("dialog.destination-dialog")!;
+    expect(dialog.open).toBeFalse();
+    Array.from(host.querySelectorAll("button"))
+      .find((b) => b.textContent.trim() === "Change publish destination")!
+      .click();
+    fixture.detectChanges();
+    expect(dialog.open).toBeTrue();
+    const api = "/api/publish-destinations/tasks/task-1";
+    http
+      .expectOne((req) => req.url.endsWith(api + "/choices"))
+      .flush({
+        selected: "old",
+        can_manage: false,
+        destinations: [
+          { id: "old", name: "Old", models: { bucket: "previous" } },
+          { id: "new", name: "New", models: { bucket: "next" } },
+        ],
+      });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(dialog.querySelector(".current h3")?.textContent).toBe("Old");
+    dialog.querySelector<HTMLButtonElement>('[aria-label="Use New"]')!.click();
+    const selection = () => http.expectOne((req) => req.url.endsWith(api + "/selection"));
+    selection().flush({ detail: "Unavailable" }, { status: 409, statusText: "Conflict" });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(dialog.querySelector(".current h3")?.textContent).toBe("Old");
+    expect(dialog.querySelector('[role="alert"]')).not.toBeNull();
+    dialog.querySelector<HTMLButtonElement>('[aria-label="Use New"]')!.click();
+    const request = selection();
+    expect(request.request.body).toEqual({ destination_id: "new" });
+    expect(host.querySelector(".destination-pill")?.textContent).toContain("Old");
+    request.flush({
+      model_location: "s3://next/models",
+      metadata_location: "Git",
+      startup_args: [],
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(host.querySelector(".destination-pill")?.textContent).toContain("New");
+    expect(dialog.querySelector(".current h3")?.textContent).toBe("New");
+    dialog.close();
+    // Native dialogs can trigger the task's window-focus refresh in Chrome.
+    for (const refresh of http.match("/api/preparation-tasks/task-1/overview")) {
+      refresh.flush(fixture.componentInstance.entry());
+    }
+    fixture.destroy();
+  });
   const verifiedInputs = {
     model_files: [{ path: "classifier/2/model.py", size: 543 }],
     dataset: { path: "evaluation/input.json", size: 52 },
@@ -417,10 +749,40 @@ describe("Engineering preparation workflow", () => {
 
     // Assert
     expect(status.textContent).toContain("1 of 8 complete");
-    expect(status.textContent).toContain("Publication is blocked");
+    expect(status.textContent).toContain("must add test data before publication");
     expect(status.textContent).toContain("Preparation can continue");
     expect(status.textContent).toContain("Request test data");
     expect(fixture.nativeElement.textContent).toContain("S3 input versioning");
+    fixture.destroy();
+  });
+  it("keeps a pending test data request disabled after a reload", async () => {
+    // Arrange
+    const fixture = TestBed.createComponent(PreparationDetailComponent);
+    await finishDetailLoad({
+      ...entry,
+      validation_required: true,
+      test_data_requested: true,
+      test_data_needed: true,
+      task: { ...entry.task, missing_inputs: ["evaluation_dataset"], blocked_reasons: [] },
+      actions: { ...entry.actions, request_information: true, add_test_data: false },
+      handoff_inputs: {
+        ...verifiedInputs,
+        dataset: null,
+        baseline: null,
+        acceptance_criteria: null,
+        test_inputs_provided: false,
+      },
+    });
+
+    // Act
+    fixture.detectChanges();
+
+    // Assert
+    const host = fixture.nativeElement as HTMLElement;
+    const buttons = Array.from(host.querySelectorAll<HTMLButtonElement>(".release-status button"));
+    expect(
+      buttons.find((button) => button.textContent?.includes("Test data requested"))?.disabled,
+    ).toBeTrue();
     fixture.destroy();
   });
   it("shows that an engineer can claim a handoff with complete test inputs", async () => {
@@ -438,7 +800,7 @@ describe("Engineering preparation workflow", () => {
 
     // Assert
     expect(status.textContent).toContain("2 of 8 complete");
-    expect(status.textContent).toContain("An engineer can now claim");
+    expect(status.textContent).toContain("Assign this task to yourself");
     fixture.destroy();
   });
   it("refreshes the release progress when another tab deletes this task's workspace", async () => {
@@ -497,9 +859,11 @@ describe("Engineering preparation workflow", () => {
     });
     return fixture;
   }
-  it("shows the pending publication when validation is disabled", async () => {
+  it("shows the pending publication to an engineer with workspace access", async () => {
     // Arrange
-    const fixture = await untestedDetail();
+    const fixture = await untestedDetail({
+      actions: { ...entry.actions, claim: false, open_workspace: true },
+    });
 
     // Act
     fixture.detectChanges();
@@ -852,19 +1216,15 @@ describe("Engineering preparation workflow", () => {
       fixture.nativeElement.querySelector('nav[aria-label="Breadcrumb"] a[href="/preparation"]')
         ?.textContent,
     ).toContain("Engineering queue");
-    expect(fixture.nativeElement.querySelector('a[href="/instances/7"]')?.textContent?.trim()).toBe(
-      "Open source instance",
-    );
     expect(
       fixture.nativeElement
-        .querySelector('a[href="/preparation/handoffs/handoff-1"]')
+        .querySelector('.source-links a[href="/instances/7"]')
         ?.textContent?.trim(),
-    ).toBe("Open handoff receipt");
+    ).toBe("Open source instance");
+    expect(fixture.nativeElement.textContent).toContain("Verified source files & checksums");
     expect(
-      fixture.nativeElement
-        .querySelector('.assignment a[href="/preparation/tasks/task-1/builds"]')
-        ?.textContent?.trim(),
-    ).toBe("Build serving image");
+      fixture.nativeElement.querySelector('.assignment a[href="/preparation/tasks/task-1/builds"]'),
+    ).toBeNull();
     fixture.destroy();
   });
   function captureFixture() {

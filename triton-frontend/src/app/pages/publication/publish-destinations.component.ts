@@ -89,7 +89,7 @@ export class PublishDestinationsComponent implements OnInit {
     );
     this.entries.set(choices.destinations);
     this.canManage.set(choices.can_manage);
-    this.selected = choices.selected ?? this.selected;
+    this.selected = choices.selected ?? "";
     if (choices.can_manage) {
       const [connections, teams, profiles] = await Promise.all([
         firstValueFrom(this.api.listConnectionsApiPublishDestinationsConnectionsGet()),
@@ -102,6 +102,20 @@ export class PublishDestinationsComponent implements OnInit {
     }
   }
   async edit(item?: Destination) {
+    if (item && this.task()) {
+      // Task choices can include a generated target name. Only edit the shared settings.
+      const id = item.id;
+      let saved: Destination | undefined;
+      await this.run(async () => {
+        const settings = await firstValueFrom(this.api.listDestinationsApiPublishDestinationsGet());
+        saved = settings.destinations.find(
+          (entry: Destination) => entry.id === id && entry.team_id === this.team(),
+        );
+        if (!saved) this.error.set("This destination is no longer available.");
+      });
+      if (!saved) return;
+      item = saved;
+    }
     this.editingId = item?.id ?? "";
     this.form = item ? { ...item, models: { ...item.models } } : this.blank();
     this.serving = structuredClone(
@@ -253,9 +267,9 @@ export class PublishDestinationsComponent implements OnInit {
           : this.api.createDestinationApiPublishDestinationsPost(body),
       );
       this.closeEditor();
-      await this.load();
-      this.selected = result.id;
       this.preview.set(null);
+      await this.load();
+      if (this.task() && this.selected === result.id) this.destinationChosen.emit(result.name);
       this.message.set("Destination saved.");
     });
   }
@@ -271,7 +285,6 @@ export class PublishDestinationsComponent implements OnInit {
   async choose(id: string) {
     const task = this.task();
     if (!task || !id || this.busy()) return;
-    this.selected = id;
     this.preview.set(null);
     await this.run(async () => {
       this.preview.set(
@@ -282,7 +295,8 @@ export class PublishDestinationsComponent implements OnInit {
           ),
         ),
       );
-      const choice = this.entries().find((item) => item.id === this.selected);
+      this.selected = id;
+      const choice = this.entries().find((item) => item.id === id);
       if (choice) {
         this.destinationChosen.emit(choice.name);
         this.message.set(`Task destination saved: ${choice.name}.`);

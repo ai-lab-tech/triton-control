@@ -12,9 +12,10 @@ Covers:
 import os
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import httpx
+from sqlalchemy.exc import IntegrityError
 
 from app.db.entities import OidcConfigEntity
 from app.exceptions import BadRequestError
@@ -141,6 +142,14 @@ class OidcSettingsTests(unittest.TestCase):
 
         # Assert
         self.assertTrue(dto.strict_discovery_document_validation)
+
+    def test_concurrent_first_visit_reads_the_winning_settings(self):
+        session = MagicMock()
+        winner = OidcConfigEntity(id=1, oidc_enabled=True)
+        session.get.side_effect = [None, winner]
+        session.commit.side_effect = IntegrityError("insert", {}, Exception())
+        self.assertIs(get_or_create_settings_entity(session), winner)
+        session.rollback.assert_called_once()
 
     def test_GetOrCreateSettingsEntity_ExistingOrMissingRow_ReturnsPersistedEntity(self):
         # Arrange

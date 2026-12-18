@@ -1,14 +1,6 @@
-import {
-  verifiedInputs,
-  hasBlockingInputs,
-  hasUnversionedInputs,
-  taskStateLabel,
-  inputLabel,
-} from "./handoff-view";
-import { missingTestInputs, waitingForTestData } from "../preparation/preparation-api.service";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
-import { Component, DestroyRef, inject, signal } from "@angular/core";
+import { Component, Input, output, DestroyRef, inject, signal } from "@angular/core";
 import { DOCUMENT, DatePipe, DecimalPipe, NgTemplateOutlet } from "@angular/common";
 import { FormsModule } from "@angular/forms";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
@@ -31,13 +23,11 @@ import {
   HandoffsApiService,
   HandoffReceipt,
   HandoffRequest,
+  PreviousHandoff,
   ResolvedInput,
   SourceInput,
   SourceProfile,
-  TaskWorkspaceOptions,
-  WorkspaceSizing,
 } from "./handoffs-api.service";
-import { TaskWorkspaceOptionsComponent } from "./task-workspace-options.component";
 
 import { HandoffPickerComponent } from "./handoff-picker.component";
 import { HandoffSourceCheck } from "./handoff-source-check.service";
@@ -59,7 +49,6 @@ import { HandoffSourceCheck } from "./handoff-source-check.service";
     MatProgressSpinnerModule,
     MatInputModule,
     MatSelectModule,
-    TaskWorkspaceOptionsComponent,
     HandoffPickerComponent,
   ],
   templateUrl: "./handoff-page.component.html",
@@ -73,14 +62,16 @@ export class HandoffPageComponent {
   private readonly document = inject(DOCUMENT);
   readonly isAdmin = inject(AuthStore).isAdmin;
   readonly canSubmit = inject(AuthStore).canWriteInstances;
-  readonly waitingForTestData = waitingForTestData;
-  readonly missingTestInputs = missingTestInputs;
   readonly profiles = signal<SourceProfile[]>([]);
   versioningOptional = false;
   validationOptional = false;
   readonly validationRequired = signal(false);
+  readonly showTestData = signal(false);
   get editingEvaluation() {
-    return !!this.originalId && this.route.snapshot.queryParamMap.get("evaluation") === "1";
+    return (
+      this.embedded ||
+      (!!this.originalId && this.route.snapshot.queryParamMap.get("evaluation") === "1")
+    );
   }
   engineerReview = false;
   get missingTests() {
@@ -93,10 +84,8 @@ export class HandoffPageComponent {
   readonly checkState = this.verification.checkState;
   readonly checkError = this.verification.checkError;
   readonly requireS3Versioning = this.verification.requireS3Versioning;
-  readonly receipt = signal<HandoffReceipt | null>(null);
   readonly busy = signal(false);
   readonly error = signal("");
-  readonly workspaceSizing = signal<WorkspaceSizing | null>(null);
   readonly detail = signal(false);
   readonly draftLoading = signal(false);
   readonly draftLoadFailed = signal(false);
@@ -113,20 +102,20 @@ export class HandoffPageComponent {
   readonly capture = signal<CaptureOperation | null>(null);
   readonly evaluationHelp = {
     dataset: {
-      label: "Evaluation dataset",
+      label: "Test inputs",
       text: 'For the standard test, put representative inputs in a JSON file on S3, e.g. {"data":[{"X":[3]}]}. Use your model\'s input names.',
     },
     baseline: {
-      label: "Baseline",
+      label: "Expected answers",
       text: 'For the standard test, put expected outputs in the same order in a JSON file on S3, e.g. {"validation_data":[{"Y":[6]}]}. For text, use {"Y":{"contains":"Paris"}}. For numbers, use {"Y":{"values":[6],"absoluteTolerance":0.1}}. Replace Y with your output name.',
     },
     behavior: {
-      label: "Expected behavior",
+      label: "Review notes",
       text: "Describe what the model should do for typical inputs and how it should handle important edge cases.",
     },
     criteria: {
-      label: "Acceptance criteria",
-      text: "For example, accuracy >= 0.95 requires 95% of the test cases to match their expected outputs.",
+      label: "Pass rule",
+      text: "Enter 95 to require at least 95 correct answers out of 100. For a custom test, use a rule such as accuracy >= 0.95.",
     },
   };
   readonly openHelp = signal<keyof HandoffPageComponent["evaluationHelp"] | null>(null);
@@ -137,22 +126,213 @@ export class HandoffPageComponent {
   title = "";
   profileId: number | null = null;
   sourcePath = "";
-  sourceKind: "s3" | "s3_repository" = "s3";
-  revision = "1";
+  sourceKind: "s3" | "s3_repository" = "s3_repository";
+  get revision() {
+    return `revision-${this.submissionId}`;
+  }
+  readonly detectedModel = signal("");
+  private folderModel = "";
+
+  get suggestedTitle() {
+    if (this.servingInstance || this.originalId) return "";
+    return (
+      this.folderModel ||
+      (this.sourcePath.trim() === "."
+        ? this.selectedProfile?.prefix?.split("/").filter(Boolean).pop() ||
+          this.selectedProfile?.bucket
+        : "") ||
+      this.sourcePath.trim().split("/").filter(Boolean).pop() ||
+      ""
+    ).slice(0, 200);
+  }
+  private checkedFolder = "";
   breakingApiChange = false;
   previousHandoffId = "";
+  previousTitle = "";
+  readonly candidates = signal<PreviousHandoff[]>([]);
+  readonly lookup = signal<"idle" | "loading" | "failed" | "choose" | "linked">("idle");
+  private lookupGeneration = 0;
+
+  get lookupBlocked() {
+    return ["loading", "failed", "choose"].includes(this.lookup());
+  }
+
+  linkPrevious(id = "", title = "") {
+    this.manualHistory = this.newModel = false;
+    ++this.lookupGeneration;
+    this.previousHandoffId = id;
+    this.previousTitle = title;
+    this.breakingApiChange = false;
+    this.lookup.set(id ? "linked" : "idle");
+  }
+
+  candidateLabel(item: PreviousHandoff) {
+    return item.title + " · Version " + item.version;
+  }
+
+  async findPrevious() {
+    this.linkPrevious();
+    this.candidates.set([]);
+    const [model, version] = this.selectedVersion.split(":");
+    if (!version) return;
+    const generation = this.lookupGeneration;
+    this.lookup.set("loading");
+    try {
+      const matches = await firstValueFrom(this.api.predecessors(this.instanceId, model, version));
+      if (this.destroyed || generation !== this.lookupGeneration) return;
+      this.candidates.set(matches);
+      if (matches.length === 1) {
+        this.linkPrevious(matches[0].id, model + ":" + matches[0].version);
+      } else {
+        this.lookup.set(matches.length ? "choose" : "idle");
+      }
+    } catch {
+      if (!this.destroyed && generation === this.lookupGeneration) this.lookup.set("failed");
+    }
+  }
   datasetPath = "";
   datasetProfileId: number | null = null;
   baselinePath = "";
   baselineProfileId: number | null = null;
   expectedBehavior = "";
-  criteria = "";
+  customRule = false;
+  customCriteria = "";
+  minimumPercent = "";
 
+  get includeTestData() {
+    return !!this.originalId || this.showTestData();
+  }
+
+  private get percentage() {
+    const value = this.minimumPercent.trim().replace(",", ".");
+    if (!value) return null;
+    return /^\d{1,3}(?:\.\d{1,2})?$/.test(value) ? Number(value) : NaN;
+  }
+
+  get criteria(): string {
+    if (this.customRule) return this.customCriteria;
+    const percent = this.percentage;
+    if (percent === null || !Number.isFinite(percent) || percent > 100) return "";
+    return "accuracy >= " + Number((percent / 100).toFixed(4));
+  }
+
+  set criteria(value: string) {
+    const standard = /^accuracy >= (0(?:\.\d{1,4})?|1(?:\.0{1,4})?)$/.exec(value);
+    this.customRule = !!value && !standard;
+    this.customCriteria = this.customRule ? value : "";
+    this.minimumPercent = standard ? String(Number((Number(standard[1]) * 100).toFixed(2))) : "";
+  }
+
+  get invalidPercent() {
+    if (!this.includeTestData || this.engineerReview || this.customRule) return false;
+    const percent = this.percentage;
+    return percent !== null && (!Number.isFinite(percent) || percent > 100);
+  }
+
+  embedded = false;
+  @Input() set evaluationId(id: string) {
+    this.embedded = true;
+    this.originalId = id;
+    void this.loadDraft();
+  }
+  readonly saved = output<void>();
+  instanceMode = false;
+  readonly choices = signal<{ id: string; name: string }[]>([]);
+  readonly listing = signal<{ type: string; name: string }[]>([]);
+  readonly loading = signal(false);
+  readonly pickerError = signal("");
+  private browseGeneration = 0;
+  private instanceGeneration = 0;
+  get insideModel() {
+    return this.listing().some((item) => item.type === "file" && item.name === "config.pbtxt");
+  }
+  get hasSubfolders() {
+    return this.listing().some((item) => item.type === "folder");
+  }
+  get parentPrefix() {
+    return this.prefix.split("/").slice(0, -1).join("/");
+  }
+  prefix = "";
+  manualHistory = false;
+  newModel = false;
+  chooseSource(kind: "instance" | "s3" | "s3_repository") {
+    this.error.set("");
+    ++this.instanceGeneration;
+    this.instanceMode = kind === "instance";
+    if (kind === "instance") {
+      void this.listInstances();
+      return;
+    }
+    this.sourceKind = kind;
+    this.sourcePath = "";
+    this.linkPrevious();
+    if (this.instanceId)
+      void this.router.navigate(["/preparation/handoffs/new"]).then(() => {
+        this.sourceKind = kind;
+        this.checkSource();
+      });
+    else this.checkSource();
+  }
+  async listInstances() {
+    const generation = ++this.instanceGeneration;
+    this.error.set("");
+    try {
+      const items = await firstValueFrom(this.instances.listInstancesApiInstancesGet(100));
+      if (this.destroyed || generation !== this.instanceGeneration) return;
+      this.choices.set(
+        items
+          .filter((item: { preparation_task_id?: string | null }) => !item.preparation_task_id)
+          .map((item: { id: number; name: string }) => ({
+            id: String(item.id),
+            name: item.name,
+          })),
+      );
+    } catch {
+      if (this.destroyed || generation !== this.instanceGeneration) return;
+      this.error.set("Could not list instances. Try again.");
+    }
+  }
+  pickInstance(instance: string) {
+    void this.router.navigate(["/preparation/handoffs/new"], { queryParams: { instance } });
+  }
+  async browse(prefix = "") {
+    const profileId = this.profileId;
+    if (!profileId) return;
+    const generation = ++this.browseGeneration;
+    const current = () =>
+      !this.destroyed && generation === this.browseGeneration && profileId === this.profileId;
+    this.pickerError.set("");
+    this.loading.set(true);
+    this.listing.set([]);
+    this.prefix = prefix;
+    try {
+      const result = await firstValueFrom(this.api.browse(profileId, prefix));
+      if (current()) this.listing.set(result.entries);
+    } catch (e) {
+      if (current())
+        this.pickerError.set(
+          mapApiErrorMessage(e, "Cannot browse this folder. Enter a path instead."),
+        );
+    } finally {
+      if (generation === this.browseGeneration) this.loading.set(false);
+    }
+  }
+  pickPath(path: string, dialog: HTMLDialogElement) {
+    this.sourcePath = path;
+    this.checkSource(0);
+    dialog.close();
+  }
+  overrideHistory(id = "", title = "") {
+    this.linkPrevious(id, title);
+    this.newModel = !id;
+    this.manualHistory = true;
+  }
   constructor() {
     inject(DestroyRef).onDestroy(() => {
       this.destroyed = true;
       clearTimeout(this.captureTimer);
     });
+    if (this.route.snapshot.paramMap?.has("taskId")) return;
     const captureId = this.route.snapshot.queryParamMap.get("capture");
     if (captureId && this.canSubmit()) void this.monitorCapture(captureId);
     const draftSource = this.route.queryParamMap.pipe(
@@ -168,18 +348,21 @@ export class HandoffPageComponent {
         if (previous !== this.originalId || instance !== this.instanceId) {
           this.originalId = previous;
           this.instanceId = instance;
+          this.instanceMode = !!instance;
           this.servingInstance = null;
+          this.showTestData.set(false);
           this.readyVersions = [];
           this.selectedVersion = "";
           this.original.set(null);
           this.title = this.sourcePath = this.datasetPath = this.baselinePath = "";
           this.engineerReview = false;
-          this.expectedBehavior = this.criteria = this.previousHandoffId = "";
+          this.expectedBehavior = this.criteria = "";
+          this.linkPrevious();
+          this.candidates.set([]);
           this.profileId = this.datasetProfileId = this.baselineProfileId = null;
-          this.sourceKind = "s3";
+          this.sourceKind = "s3_repository";
           this.checkSource();
           this.breakingApiChange = false;
-          this.revision = "1";
           this.openHelp.set(null);
           this.submissionId = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
         }
@@ -188,8 +371,7 @@ export class HandoffPageComponent {
         if (this.handoffId) this.busy.set(false);
         this.handoffId = id ?? "";
         this.detail.set(!!id);
-        this.receipt.set(null);
-        this.workspaceSizing.set(null);
+
         this.error.set("");
         if (id) void this.loadReceipt(id);
         else if (this.canSubmit()) void this.loadDraft();
@@ -221,6 +403,7 @@ export class HandoffPageComponent {
       this.validationRequired.set(requirements.require_model_validation);
       this.requireS3Versioning.set(requirements.require_s3_versioning);
       this.profiles.set(profiles);
+      if (!original && !serving && profiles.length === 1) this.profileId = profiles[0].id;
       if (serving) {
         if (serving.preparationTaskId) {
           await this.router.navigate(["/preparation/tasks", serving.preparationTaskId], {
@@ -244,7 +427,6 @@ export class HandoffPageComponent {
         this.expectedBehavior = request.expected_behavior ?? "";
         this.engineerReview = request.acceptance_criteria === "human-review == 1";
         this.criteria = this.engineerReview ? "" : (request.acceptance_criteria ?? "");
-        this.revision = `revision-${this.submissionId}`;
       }
       if (original) this.checkSource(0);
     } catch (error) {
@@ -254,8 +436,8 @@ export class HandoffPageComponent {
         mapApiErrorMessage(
           error,
           this.originalId
-            ? "Could not load the original handoff or its source profiles."
-            : "Could not load handoff settings or source profiles.",
+            ? "Could not load the original submission or its source profiles."
+            : "Could not load submission settings or source profiles.",
         ),
       );
     } finally {
@@ -289,7 +471,7 @@ export class HandoffPageComponent {
       this.error.set(
         !this.readyVersions.length
           ? "This instance has no ready model versions."
-          : "No handoff S3 profile covers the serving repository. Configure a profile for its endpoint, bucket and prefix.",
+          : "No S3 profile covers the serving repository. Configure a profile for its endpoint, bucket and prefix.",
       );
       return;
     }
@@ -302,9 +484,9 @@ export class HandoffPageComponent {
 
   selectServingVersion(value: string): void {
     this.selectedVersion = value;
+    void this.findPrevious();
     this.checkSource(0);
     this.title = value ? `Prepare ${value} from ${this.servingInstance?.name}`.slice(0, 200) : "";
-    this.revision = value ? `revision-${this.submissionId}` : "";
   }
 
   completingHandoff(): boolean {
@@ -344,69 +526,21 @@ export class HandoffPageComponent {
     }
     return input;
   }
-  readonly hasUnversionedInputs = hasUnversionedInputs;
   private async loadReceipt(id: string) {
     const generation = this.receiptGeneration;
     this.busy.set(true);
     try {
       const receipt = await firstValueFrom(this.api.get(id));
-      if (generation === this.receiptGeneration) this.receipt.set(receipt);
+      if (!this.destroyed && generation === this.receiptGeneration)
+        await this.router.navigate(["/preparation/tasks", receipt.task.id], {
+          replaceUrl: true,
+          queryParamsHandling: "preserve",
+        });
     } catch (error) {
       if (generation === this.receiptGeneration)
-        this.error.set(mapApiErrorMessage(error, "Could not load handoff."));
+        this.error.set(mapApiErrorMessage(error, "Could not load submission."));
     } finally {
       if (generation === this.receiptGeneration) this.busy.set(false);
-    }
-  }
-  async claimTask() {
-    const receipt = this.receipt();
-    if (!receipt || receipt.task.revision === undefined || this.busy()) return;
-    const generation = this.receiptGeneration;
-    this.busy.set(true);
-    this.error.set("");
-    try {
-      await firstValueFrom(this.api.claim(receipt.task.id, receipt.task.revision));
-      if (generation === this.receiptGeneration) await this.loadReceipt(receipt.id);
-    } catch (error) {
-      if (generation === this.receiptGeneration)
-        this.error.set(mapApiErrorMessage(error, "Could not claim this task."));
-    } finally {
-      if (generation === this.receiptGeneration) this.busy.set(false);
-    }
-  }
-  async prepareWorkspace() {
-    const receipt = this.receipt();
-    if (!receipt || this.busy()) return;
-    this.busy.set(true);
-    this.error.set("");
-    try {
-      const sizing = await firstValueFrom(this.api.workspaceSizing(receipt.task.id));
-      this.workspaceSizing.set(sizing);
-    } catch (error) {
-      this.error.set(mapApiErrorMessage(error, "Could not calculate workspace storage."));
-    } finally {
-      this.busy.set(false);
-    }
-  }
-  async openWorkspace(options?: TaskWorkspaceOptions) {
-    const receipt = this.receipt();
-    if (!receipt || this.busy()) return;
-    this.busy.set(true);
-    this.error.set("");
-    try {
-      const result = await firstValueFrom(this.api.openWorkspace(receipt.task.id, options));
-      await this.router.navigate(["/workspaces"], {
-        queryParams: { workspace: result.workspace.id },
-      });
-    } catch (error) {
-      this.error.set(
-        mapApiErrorMessage(
-          error,
-          "Could not open task workspace. Check your assignment and input access.",
-        ),
-      );
-    } finally {
-      this.busy.set(false);
     }
   }
   private sameSource(profileId: number, path: string) {
@@ -464,10 +598,30 @@ export class HandoffPageComponent {
       (!this.servingInstance || this.selectedVersion)
         ? this.modelSource(profileId, path)
         : null;
+    const folder =
+      !this.originalId && !this.instanceId && source?.kind === "s3_repository"
+        ? profileId + ":" + path
+        : "";
+    if (folder !== this.checkedFolder) {
+      this.checkedFolder = folder;
+      this.linkPrevious();
+      this.candidates.set([]);
+    }
+    this.detectedModel.set("");
+    this.folderModel = "";
     this.verification.check(
       source,
       delay,
       this.versioningOptional ? this.requireS3Versioning() : undefined,
+      ({ model, versions, previous }) => {
+        if (!folder) return;
+        this.folderModel = model;
+        this.detectedModel.set(model + " · Version " + versions[versions.length - 1]);
+        const prior = previous[0];
+        if (!this.manualHistory && (prior?.id ?? "") !== this.previousHandoffId) {
+          this.linkPrevious(prior?.id, prior?.version);
+        }
+      },
     );
   }
 
@@ -475,7 +629,6 @@ export class HandoffPageComponent {
     ++this.captureGeneration;
     clearTimeout(this.captureTimer);
     this.submissionId = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
-    if (this.servingInstance || this.originalId) this.revision = `revision-${this.submissionId}`;
     this.capture.set(null);
     this.error.set("");
     this.checkSource();
@@ -484,15 +637,16 @@ export class HandoffPageComponent {
     if (
       this.busy() ||
       this.sourceBlocked ||
+      this.lookupBlocked ||
+      this.invalidPercent ||
       !this.canSubmit() ||
       (this.originalId && !this.original()) ||
       (this.editingEvaluation && this.missingTests) ||
       this.capture() !== null ||
       (this.instanceId && !this.originalId && !this.readyVersions.includes(this.selectedVersion)) ||
       this.profileId === null ||
-      !this.title.trim() ||
+      !(this.title.trim() || this.suggestedTitle) ||
       !this.sourcePath.trim() ||
-      !this.revision.trim() ||
       this.unavailableRevisionProfile()
     )
       return;
@@ -515,24 +669,31 @@ export class HandoffPageComponent {
                 ? `instance:${this.servingInstance.id}:${source.kind === "s3_repository" ? source.model?.name : ""}`
                 : `s3-profile:${profileId}:${bytesToHex(sha256(new TextEncoder().encode(path)))}`,
             },
-      previous_handoff_id: original?.id ?? (this.previousHandoffId.trim() || null),
+      // Resolve folder history against the captured files on the server.
+      previous_handoff_id:
+        original?.id ??
+        (this.checkedFolder && !this.manualHistory && !this.breakingApiChange
+          ? null
+          : this.previousHandoffId.trim() || null),
       ...(this.breakingApiChange && (original || this.previousHandoffId.trim())
         ? { breaking_api_change: true }
         : {}),
-      revision: this.revision.trim(),
-      title: this.title.trim(),
+      ...(this.newModel && !original ? { new_model: true } : {}),
+      revision: this.revision,
+      title: this.title.trim() || this.suggestedTitle,
       source,
       ...(sameSource && previous?.lineage ? { lineage: previous.lineage } : {}),
-      dataset: this.datasetPath.trim()
-        ? this.objectInput(
-            this.datasetPath,
-            this.datasetProfileId ?? profileId,
-            previous?.dataset,
-            original?.dataset,
-          )
-        : null,
+      dataset:
+        this.includeTestData && this.datasetPath.trim()
+          ? this.objectInput(
+              this.datasetPath,
+              this.datasetProfileId ?? profileId,
+              previous?.dataset,
+              original?.dataset,
+            )
+          : null,
       baseline:
-        !this.engineerReview && this.baselinePath.trim()
+        this.includeTestData && !this.engineerReview && this.baselinePath.trim()
           ? this.objectInput(
               this.baselinePath,
               this.baselineProfileId ?? profileId,
@@ -540,8 +701,12 @@ export class HandoffPageComponent {
               original?.baseline,
             )
           : null,
-      expected_behavior: this.expectedBehavior.trim() || null,
-      acceptance_criteria: this.engineerReview ? "human-review == 1" : this.criteria.trim() || null,
+      expected_behavior: this.includeTestData ? this.expectedBehavior.trim() || null : null,
+      acceptance_criteria: !this.includeTestData
+        ? null
+        : this.engineerReview
+          ? "human-review == 1"
+          : this.criteria.trim() || null,
     };
     this.busy.set(true);
     this.error.set("");
@@ -549,16 +714,15 @@ export class HandoffPageComponent {
       if (!original && draft.previous_handoff_id) {
         const linked = await firstValueFrom(this.api.get(draft.previous_handoff_id));
         draft.origin.installation_id = linked.request.origin.installation_id;
-        if (draft.revision === linked.request.revision)
-          draft.revision = `revision-${this.submissionId}`;
       }
       if (this.editingEvaluation && original) {
         if (original.task.revision === undefined)
-          throw new Error("Reload the handoff before updating test data.");
+          throw new Error("Reload the submission before updating test data.");
         const updated = await firstValueFrom(
           this.api.updateEvaluation(original.id, original.task.revision, draft),
         );
-        await this.router.navigate(["/preparation/handoffs", updated.id]);
+        if (this.embedded) this.saved.emit();
+        else await this.router.navigate(["/preparation/tasks", updated.task.id]);
         return;
       }
       const operation = await firstValueFrom(this.api.submit(draft, this.submissionId));
@@ -571,9 +735,7 @@ export class HandoffPageComponent {
       });
       await this.acceptCapture(operation);
     } catch (error) {
-      this.error.set(
-        mapApiErrorMessage(error, "Could not submit handoff. Retry with the same revision."),
-      );
+      this.error.set(mapApiErrorMessage(error, "Could not submit the model. Please try again."));
     } finally {
       this.busy.set(false);
     }
@@ -618,17 +780,9 @@ export class HandoffPageComponent {
     }
   }
 
-  readonly verifiedInputs = verifiedInputs;
-
-  readonly hasBlockingInputs = hasBlockingInputs;
-
   reloadReceipt(): void {
     if (!this.handoffId || this.busy()) return;
     this.error.set("");
     void this.loadReceipt(this.handoffId);
   }
-
-  readonly taskStateLabel = taskStateLabel;
-
-  readonly inputLabel = inputLabel;
 }

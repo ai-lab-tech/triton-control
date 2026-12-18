@@ -7,7 +7,7 @@ export KUBECONFIG="$smoke_tmp/kubeconfig"
 smoke_forward_pid=""
 cleanup() {
   smoke_result=$?
-  if (( smoke_result != 0 )); then
+  if (( smoke_result != 0 )) && [[ -s "$KUBECONFIG" ]]; then
     kubectl get pods -n triton-control || true
     kubectl get events -n triton-control --sort-by=.lastTimestamp || true
     kubectl logs -n triton-control deployment/triton-control --tail=100 || true
@@ -19,7 +19,7 @@ cleanup() {
 trap cleanup EXIT
 
 docker build -f triton-backend/scripts/workspace-smoke.Dockerfile -t triton-workspace-smoke:ci .
-kind create cluster --name "$smoke_cluster" --wait 120s
+bash triton-backend/scripts/ci_kind_cluster.sh 1.32 "$smoke_cluster" --wait 120s
 kind load docker-image triton-workspace-smoke:ci --name "$smoke_cluster"
 helm repo add argo https://argoproj.github.io/argo-helm
 helm dependency build charts/triton-control

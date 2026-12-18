@@ -157,6 +157,21 @@ summary {
   align-items: center;
   overflow-wrap: anywhere;
 }
+.destination-list li.current {
+  background: #f0fdfa;
+}
+.current-label {
+  color: #0f766e;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+section[aria-label="Publish preview"] {
+  margin-bottom: 1rem;
+  h3,
+  p {
+    margin: 0;
+  }
+}
 .destination-list li + li {
   border-top: 1px solid var(--mat-sys-outline-variant, #cad5df);
 }
@@ -193,7 +208,7 @@ summary {
 .row-actions {
   grid-column: 2;
   grid-row: 1;
-  gap: 0.15rem;
+  gap: 0.5rem;
 }
 @media (max-width: 480px) {
   .destination-list li {

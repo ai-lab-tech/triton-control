@@ -1,37 +1,61 @@
-import { Component, inject, signal } from "@angular/core";
+import { Component, computed, DestroyRef, inject, signal } from "@angular/core";
+import { MatMenuModule } from "@angular/material/menu";
 import { DatePipe } from "@angular/common";
 import { RouterLink } from "@angular/router";
 import { MatButtonModule } from "@angular/material/button";
 import { firstValueFrom } from "rxjs";
-import { PreparationApiService, QueueEntry, waitingForTestData } from "./preparation-api.service";
+import { PreparationApiService, QueueEntry, missingTestInputs } from "./preparation-api.service";
 import { AuthStore } from "../../shared/auth/auth.store";
 import { mapApiErrorMessage } from "../../shared/api-error-message";
 
 @Component({
   selector: "app-engineering-queue",
   standalone: true,
-  imports: [DatePipe, RouterLink, MatButtonModule],
+  imports: [MatMenuModule, DatePipe, RouterLink, MatButtonModule],
   styleUrl: "./engineering-queue.component.scss",
   template: `
     <div class="queue-page">
       <header class="header-row">
-        <div>
-          <h1 class="page-title">Engineering queue</h1>
-          <p class="page-subtitle">
-            Claim model handoffs, prepare verified workspaces, and validate candidates for release.
-          </p>
-        </div>
+        <h1 class="page-title">Engineering queue</h1>
         <div class="header-actions">
           <button mat-stroked-button type="button" (click)="load(true)" [disabled]="busy()">
             <span class="material-icons queue-action-icon" aria-hidden="true">refresh</span>
             Refresh
           </button>
-          <a mat-flat-button routerLink="/preparation/handoffs/new" color="primary">
-            Submit model
-          </a>
+          @if (canSubmit()) {
+            <a mat-flat-button routerLink="/preparation/handoffs/new" color="primary">
+              Submit model
+            </a>
+          }
         </div>
       </header>
 
+      <dialog
+        #deleteDialog
+        class="delete-dialog"
+        aria-labelledby="delete-title"
+        (close)="deleting.set(null)"
+      >
+        <h2 id="delete-title">Delete from queue?</h2>
+        <p>
+          This cancels <strong>{{ deleting()?.task?.title }}</strong
+          >. Task history, workspace files and published releases are kept.
+        </p>
+        <div class="delete-actions">
+          <button type="button" mat-stroked-button autofocus (click)="deleteDialog.close()">
+            Keep task
+          </button>
+          <button
+            type="button"
+            mat-flat-button
+            class="confirm-delete"
+            [disabled]="busy()"
+            (click)="deleteFromQueue(); deleteDialog.close()"
+          >
+            Delete from queue
+          </button>
+        </div>
+      </dialog>
       <div class="queue-surface card">
         <div class="toolbar">
           <div class="view-tabs" role="group" aria-label="Queue view">
@@ -43,40 +67,42 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
                 [disabled]="busy()"
                 (click)="selectView(option.value)"
               >
-                {{ option.label }}
+                {{ option.label }} ({{ counts()[option.value] }})
               </button>
             }
           </div>
-          <form class="search-form" (submit)="applySearch(searchInput.value, $event)">
+          <div class="search-form">
             <div class="search-field">
               <span class="material-icons search-icon" aria-hidden="true">search</span>
               <input
-                #searchInput
                 type="search"
                 maxlength="200"
-                [value]="search"
-                aria-label="Search task titles"
-                placeholder="Search task titles"
+                aria-label="Search model, version, title, source or owner"
+                placeholder="Search tasks…"
+                (input)="filter($any($event.target).value)"
               />
             </div>
-            <button mat-stroked-button type="submit" [disabled]="busy()">Search</button>
-            @if (search) {
-              <button
-                mat-button
-                type="button"
-                [disabled]="busy()"
-                (click)="searchInput.value = ''; applySearch('', $event)"
-              >
-                Clear
-              </button>
-            }
-          </form>
+            <select
+              aria-label="Source"
+              [value]="source()"
+              (change)="source.set($any($event.target).value)"
+            >
+              <option value="">All sources</option>
+              @for (kind of kinds(); track kind) {
+                <option>{{ kind }}</option>
+              }
+            </select>
+            <label
+              ><input type="checkbox" (change)="breaking.set($any($event.target).checked)" />
+              Breaking API</label
+            >
+          </div>
         </div>
 
         <div role="status">
           @if (claimed(); as entry) {
             <div class="status-banner claimed-banner">
-              <span>Assigned to you ({{ assignee(entry) }}).</span>
+              <span>Assigned to you · {{ entry.task.title }}</span>
               <a
                 class="task-link"
                 [routerLink]="['/preparation/tasks', entry.task.id]"
@@ -96,76 +122,105 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
           <p class="alert-banner" role="alert">{{ error() }}</p>
         }
 
-        @if (entries().length) {
+        @if (visible().length) {
           <div class="table-scroll" role="region" aria-label="Preparation tasks" tabindex="0">
             <table>
               <thead>
                 <tr>
-                  <th scope="col">Task</th>
-                  <th scope="col">Team</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Assigned to</th>
+                  <th scope="col">Model &amp; lineage</th>
+
+                  <th scope="col">Stage</th>
+                  <th scope="col">Validation</th>
+                  <th scope="col">Owner</th>
                   <th scope="col"><span class="visually-hidden">Action</span></th>
                 </tr>
               </thead>
               <tbody>
-                @for (entry of entries(); track entry.task.id) {
+                @for (entry of visible(); track entry.task.id) {
                   <tr>
                     <th scope="row">
                       <a
                         class="task-title-link"
                         [routerLink]="['/preparation/tasks', entry.task.id]"
-                        >{{ entry.task.title }}</a
-                      >
-                      <small class="task-meta">
-                        Submitted by {{ entry.submitter_name }} ·
-                        {{ entry.task.created_at | date: "mediumDate" }}
-                      </small>
+                        >{{ entry.source.models.join(", ") || entry.task.title }}
+                        @if (entry.source.model_version) {
+                          · v{{ entry.source.model_version }}
+                        }
+                      </a>
+                      @if (
+                        entry.source.models.length &&
+                        entry.task.title !== entry.source.models.join(", ")
+                      ) {
+                        <small class="task-meta">{{ entry.task.title }}</small>
+                      }
+                      <small class="task-meta">{{ kind(entry) }} {{ entry.source.location }}</small>
                       @if (entry.source.previous_handoff_id; as previous) {
                         <small class="task-meta">
-                          @if (entry.source.breaking_api_change) {
-                            Breaking API change ·
-                          }
-                          <a [routerLink]="['/preparation/handoffs', previous]">Previous handoff</a>
+                          <a class="previous" [routerLink]="['/preparation/handoffs', previous]"
+                            >Previous version ·
+                            {{ entry.source.previous_label || "View submission" }}</a
+                          >
                         </small>
                       }
-                      @if (entry.source.models.length) {
-                        <div class="model-tags">
-                          @for (model of entry.source.models; track model) {
-                            <span class="model-tag">{{ model }}</span>
-                          }
-                        </div>
+                      @if (entry.source.breaking_api_change) {
+                        <small class="missing">Breaking API change</small>
                       }
                     </th>
-                    <td class="team-cell">
-                      <span class="mobile-label">Team </span>{{ entry.team_name }}
-                    </td>
-                    <td>
-                      <span class="status" [attr.data-state]="entry.task.state">{{
+                    <td class="state-cell">
+                      <span class="status" [attr.data-state]="status(entry)">{{
                         status(entry)
                       }}</span>
-                      @if (entry.task.missing_inputs.length) {
-                        <small class="missing">
-                          Missing: {{ entry.task.missing_inputs.map(inputLabel).join(", ") }}
-                        </small>
+                      @if (missingDetails(entry); as missing) {
+                        <small class="missing">Missing · {{ missing }}</small>
+                      }
+                      @if (entry.last_published_at) {
+                        <small
+                          >Last published {{ entry.last_published_at | date: "mediumDate" }}</small
+                        >
                       }
                     </td>
+                    <td>
+                      <strong class="criterion">{{ method(entry.validation_method) }}</strong
+                      ><small [class.missing]="entry.test_data_needed">{{
+                        entry.validation_status ||
+                          (entry.test_data_needed ? "Test data needed before publishing" : "—")
+                      }}</small>
+                    </td>
                     <td class="owner">
-                      <span class="mobile-label">Assigned to </span>
-                      <span [class.unassigned]="entry.task.assignee_user_id === null">{{
-                        assignee(entry)
-                      }}</span>
+                      @if (entry.assignee_name || entry.task.assignee_user_id !== null) {
+                        <span class="mobile-label">Assigned to </span>{{ assignee(entry) }}
+                      } @else {
+                        <span class="unassigned">Unassigned</span>
+                      }
+                      <small
+                        >By {{ entry.submitter_name }} ·
+                        {{ entry.task.created_at | date: "mediumDate" }}</small
+                      >
                     </td>
                     <td class="row-action">
-                      @if (entry.actions.claim) {
+                      @if (
+                        !entry.current_release_link &&
+                        entry.actions.add_test_data &&
+                        entry.source.handoff_id &&
+                        (!entry.actions.claim || view() === "submitted" || view() === "waiting")
+                      ) {
+                        <a
+                          mat-flat-button
+                          color="primary"
+                          [routerLink]="['/preparation/tasks', entry.task.id]"
+                          [queryParams]="{ evaluation: 1 }"
+                          [attr.aria-label]="'Add test data for ' + entry.task.title"
+                          >Add test data</a
+                        >
+                      } @else if (!entry.current_release_link && entry.actions.claim) {
                         <button
                           mat-stroked-button
                           type="button"
                           (click)="claim(entry)"
                           [disabled]="busy()"
-                          [attr.aria-label]="'Claim task: ' + entry.task.title"
+                          [attr.aria-label]="'Assign to me: ' + entry.task.title"
                         >
-                          Claim task
+                          Assign to me
                         </button>
                       } @else {
                         <a
@@ -179,6 +234,30 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
                           >
                         </a>
                       }
+                      @if (entry.current_release_link) {
+                        <button mat-button (click)="copy(entry)">
+                          {{ copied() === entry.task.id ? "Copied" : "Copy release link" }}
+                        </button>
+                      }
+                      @if (isAdmin()) {
+                        <button
+                          mat-icon-button
+                          [matMenuTriggerFor]="menu"
+                          [attr.aria-label]="'More actions for ' + entry.task.title"
+                        >
+                          <span class="material-icons">more_horiz</span>
+                        </button>
+                        <mat-menu #menu="matMenu"
+                          ><button
+                            mat-menu-item
+                            class="delete-task"
+                            [disabled]="busy()"
+                            (click)="deleting.set(entry); deleteDialog.showModal()"
+                          >
+                            Delete from queue
+                          </button></mat-menu
+                        >
+                      }
                     </td>
                   </tr>
                 }
@@ -188,12 +267,19 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
         } @else if (!busy() && !error()) {
           <div class="empty">
             <span class="material-icons empty-icon" aria-hidden="true">assignment_turned_in</span>
-            <p>{{ search ? "No tasks match your search." : emptyMessages[view()] }}</p>
+            <p>
+              {{
+                search() || source() || breaking()
+                  ? "No tasks match your search."
+                  : emptyMessages[view()]
+              }}
+            </p>
           </div>
         }
 
         @if (hasMore()) {
           <div class="queue-footer">
+            <small>Counts and filters cover the {{ entries().length }} loaded tasks.</small>
             <button mat-stroked-button type="button" (click)="load()" [disabled]="busy()">
               Load more tasks
             </button>
@@ -206,40 +292,112 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
 export class EngineeringQueueComponent {
   private readonly api = inject(PreparationApiService);
   private readonly auth = inject(AuthStore);
+  readonly canSubmit = this.auth.canWriteInstances;
+  readonly isAdmin = this.auth.isAdmin;
+  readonly deleting = signal<QueueEntry | null>(null);
   readonly views = [
     { value: "all", label: "All active" },
-    { value: "unassigned", label: "Unassigned" },
-    { value: "mine", label: "My tasks" },
+    { value: "unassigned", label: "Needs triage" },
+    { value: "mine", label: "Assigned to me" },
+    { value: "waiting", label: "Waiting on data" },
+    { value: "submitted", label: "My submissions" },
+    { value: "published", label: "Published" },
   ] as const;
   readonly view = signal<(typeof this.views)[number]["value"]>("all");
   readonly emptyMessages = {
+    published: "No current releases.",
+    waiting: "No tasks waiting on data.",
     all: "No active preparation tasks.",
+    submitted: "You have no active submissions.",
     mine: "No tasks are assigned to you.",
     unassigned: "No unassigned preparation tasks.",
   };
   readonly claimed = signal<QueueEntry | null>(null);
-  search = "";
   readonly entries = signal<QueueEntry[]>([]);
   readonly busy = signal(false);
   readonly error = signal("");
+  readonly copied = signal("");
   readonly hasMore = signal(false);
+  private offset = 0;
+  readonly search = signal("");
+  readonly source = signal("");
+  readonly breaking = signal(false);
+  private timer?: ReturnType<typeof setTimeout>;
+  private readonly destroyRef = inject(DestroyRef);
   constructor() {
+    this.destroyRef.onDestroy(() => clearTimeout(this.timer));
     void this.load(true);
   }
-  selectView(view: (typeof this.views)[number]["value"]) {
-    if (this.busy() || view === this.view()) return;
-    this.view.set(view);
-    this.entries.set([]);
-    this.hasMore.set(false);
-    void this.load(true);
+  selectView(v: (typeof this.views)[number]["value"]) {
+    this.claimed.set(null);
+    this.view.set(v);
   }
-  applySearch(value: string, event: Event) {
-    event.preventDefault();
-    if (this.busy()) return;
-    this.search = value.trim();
-    this.entries.set([]);
-    this.hasMore.set(false);
-    void this.load(true);
+  method(rule?: string) {
+    const match = /^Automatic · accuracy >= (0(?:\.\d+)?|1(?:\.0+)?)$/.exec(rule || "");
+    return match ? "Automatic ≥ " + Number((Number(match[1]) * 100).toFixed(2)) + "%" : rule;
+  }
+  kind(e: QueueEntry) {
+    return e.source.instance_id || e.source.kind === "instance"
+      ? "Instance"
+      : e.source.mlflow_model
+        ? "MLflow"
+        : e.source.kind === "s3_repository"
+          ? "S3 repository"
+          : e.source.kind === "s3"
+            ? "S3 file"
+            : this.inputLabel(e.source.kind);
+  }
+  readonly kinds = computed(() => Array.from(new Set(this.entries().map((e) => this.kind(e)))));
+  filter(q: string) {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.search.set(q.trim().toLowerCase()), 220);
+  }
+  readonly groups = computed(() => {
+    const rows = this.entries().filter(
+      (e) =>
+        (!this.breaking() || e.source.breaking_api_change) &&
+        (!this.source() || this.kind(e) === this.source()) &&
+        [
+          e.task.title,
+          ...e.source.models,
+          e.submitter_name,
+          e.source.location,
+          e.source.mlflow_model,
+          e.assignee_name || "Unassigned",
+          e.source.model_version ? "v" + e.source.model_version : "",
+          e.source.previous_label,
+          this.kind(e),
+          this.status(e),
+          this.method(e.validation_method),
+          e.validation_status,
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(this.search()),
+    );
+    const all = rows.filter((e) => !e.current_release_link);
+    return {
+      all,
+      unassigned: all.filter((e) => e.task.assignee_user_id === null),
+      mine: all.filter((e) => e.assigned_to_me),
+      waiting: all.filter((e) => e.test_data_needed || e.task.state === "awaiting_information"),
+      submitted: all.filter((e) => e.submitted_by_me).reverse(),
+      published: rows
+        .filter((e) => e.current_release_link)
+        .sort((a, b) => (b.last_published_at || "").localeCompare(a.last_published_at || "")),
+    };
+  });
+  readonly counts = computed(() =>
+    Object.fromEntries(Object.entries(this.groups()).map(([k, v]) => [k, v.length])),
+  );
+  readonly visible = computed(() => this.groups()[this.view()]);
+  async copy(e: QueueEntry) {
+    try {
+      await navigator.clipboard.writeText(e.current_release_link!);
+      this.copied.set(e.task.id);
+    } catch {
+      this.error.set("Clipboard unavailable. Open the task to copy the link.");
+    }
   }
   assignee(entry: QueueEntry) {
     return (
@@ -248,16 +406,28 @@ export class EngineeringQueueComponent {
     );
   }
   status(entry: QueueEntry) {
-    if (entry.source.handoff_id && waitingForTestData(entry.task)) return "Waiting for test data";
+    if (entry.current_release_link) return "Published";
+    if (entry.task.blocked_reasons.includes("no_eligible_engineers"))
+      return "No engineer available";
+    if (entry.task.blocked_reasons.includes("assignee_ineligible")) return "Needs reassignment";
     return (
-      (
+      entry.stage ||
+      ((
         {
           queued: "Queued",
           claimed: "Assigned",
           awaiting_information: "Awaiting information",
         } as Record<string, string>
-      )[entry.task.state] ?? this.inputLabel(entry.task.state)
+      )[entry.task.state] ??
+        this.inputLabel(entry.task.state))
     );
+  }
+  missingDetails(entry: QueueEntry) {
+    const testInputs = entry.source.handoff_id ? missingTestInputs(entry.task) : [];
+    return entry.task.missing_inputs
+      .filter((name) => !testInputs.includes(name))
+      .map(this.inputLabel)
+      .join(", ");
   }
   inputLabel(value: string) {
     const label = value.replaceAll("_", " ");
@@ -268,13 +438,55 @@ export class EngineeringQueueComponent {
     this.busy.set(true);
     this.error.set("");
     try {
-      const rows = await firstValueFrom(
-        this.api.queue(reset ? 0 : this.entries().length, this.view(), this.search),
-      );
-      this.entries.set(reset ? rows : [...this.entries(), ...rows]);
+      const offset = reset ? 0 : this.offset;
+      const rows = await firstValueFrom(this.api.queue(offset));
+      if (this.destroyRef.destroyed) return;
+      this.offset = offset + rows.length;
       this.hasMore.set(rows.length === 50);
+      const entries = reset ? rows : [...this.entries(), ...rows];
+      if (!this.entries().length && reset && entries.length && this.view() === "all") {
+        this.view.set(
+          entries.every((e) => e.current_release_link)
+            ? "published"
+            : entries.every((e) => e.engineer === false) && this.canSubmit() && !this.isAdmin()
+              ? "submitted"
+              : entries.some((e) => e.assigned_to_me && !e.current_release_link)
+                ? "mine"
+                : entries.some((e) => e.actions.claim && !e.current_release_link)
+                  ? "unassigned"
+                  : "all",
+        );
+      }
+      this.entries.set(Array.from(new Map(entries.map((e) => [e.task.id, e])).values()));
+      this.syncSource();
     } catch (error) {
       this.error.set(mapApiErrorMessage(error, "Could not load engineering tasks."));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+  private syncSource() {
+    if (this.source() && !this.kinds().includes(this.source())) this.source.set("");
+  }
+  async deleteFromQueue() {
+    const entry = this.deleting();
+    if (!entry || !this.isAdmin() || this.busy()) return;
+    this.busy.set(true);
+    this.error.set("");
+    try {
+      await firstValueFrom(
+        this.api.action(entry.task, "cancel", {
+          reason: "Deleted from the engineering queue by an administrator",
+        }),
+      );
+      this.entries.update((rows) => rows.filter((row) => row.task.id !== entry.task.id));
+      this.offset = Math.max(0, this.offset - 1);
+      this.syncSource();
+      if (this.claimed()?.task.id === entry.task.id) this.claimed.set(null);
+    } catch (error) {
+      this.error.set(
+        mapApiErrorMessage(error, "Could not delete the task. Refresh and try again."),
+      );
     } finally {
       this.busy.set(false);
     }

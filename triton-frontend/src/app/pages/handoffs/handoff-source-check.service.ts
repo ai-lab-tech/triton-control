@@ -2,7 +2,7 @@ import { DestroyRef, Injectable, inject, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { Subscription, of, switchMap, timer } from "rxjs";
 import { mapApiErrorMessage } from "../../shared/api-error-message";
-import { HandoffsApiService, HandoffRequest } from "./handoffs-api.service";
+import { HandoffsApiService, HandoffRequest, RepositoryHistory } from "./handoffs-api.service";
 
 @Injectable()
 export class HandoffSourceCheck {
@@ -15,7 +15,12 @@ export class HandoffSourceCheck {
   >("idle");
   readonly checkError = signal("");
 
-  check(source: HandoffRequest["source"] | null, delay: number, versioning?: boolean) {
+  check(
+    source: HandoffRequest["source"] | null,
+    delay: number,
+    versioning?: boolean,
+    onRepository?: (history: RepositoryHistory) => void,
+  ) {
     this.sourceCheck?.unsubscribe();
     this.checkState.set("idle");
     this.checkError.set("");
@@ -36,6 +41,7 @@ export class HandoffSourceCheck {
       .subscribe({
         next: (result) => {
           this.requireS3Versioning.set(result.require_s3_versioning);
+          if (result.repository) onRepository?.(result.repository);
           this.checkState.set(
             result.versioned
               ? "verified"
