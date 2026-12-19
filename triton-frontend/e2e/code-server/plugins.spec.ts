@@ -176,6 +176,14 @@ test.describe.serial("code-server plugin workflows", () => {
     await command("View: Show Explorer");
   }
 
+  async function expectS3WorkspaceReady(): Promise<void> {
+    // The workbench can restore editors before the extension host populates Explorer.
+    const timeout = 90_000;
+    await expect(workbench.locator(".monaco-workbench.vs-dark")).toBeVisible({ timeout });
+    await expect(page.locator(".frame-loading")).toBeHidden();
+    await expect(row("S3 · Smoke S3 · plugin-smoke")).toBeVisible({ timeout });
+  }
+
   function row(name: string) {
     return workbench.locator('.monaco-list-row[role="treeitem"]').filter({
       has: workbench.getByText(name, { exact: true }),
@@ -275,11 +283,7 @@ test.describe.serial("code-server plugin workflows", () => {
     // Angular rehydrates authentication from the real backend session cookie.
     await page.goto("/workspaces");
     workbench = page.frameLocator('iframe[title="Workspace"]');
-    await expect(workbench.locator(".monaco-workbench.vs-dark")).toBeVisible({ timeout: 90_000 });
-    await expect(page.locator(".frame-loading")).toBeHidden({ timeout: 30_000 });
-    await expect(
-      workbench.getByText("S3 · Smoke S3 · plugin-smoke", { exact: true }),
-    ).toBeVisible();
+    await expectS3WorkspaceReady();
   });
 
   test.afterEach(async () => {
@@ -552,11 +556,7 @@ test.describe.serial("code-server plugin workflows", () => {
     await page.goto("/workspaces");
     expect(readFile(`/workspace/${repository}/${model}/1/model.py`)).toContain("TritonPythonModel");
     expect(readFile(`/workspace/remote-${phase}.txt`)).toBe("edited smoke content");
-    await expect(workbench.locator(".monaco-workbench.vs-dark")).toBeVisible({ timeout: 90_000 });
-    await expect(page.locator(".frame-loading")).toBeHidden({ timeout: 30_000 });
-    await expect(
-      workbench.getByText("S3 · Smoke S3 · plugin-smoke", { exact: true }),
-    ).toBeVisible();
+    await expectS3WorkspaceReady();
     await command("Triton Control: Refresh Repositories");
     await explorer();
     // Quick Open can still be indexing after restart. Open the persisted file
