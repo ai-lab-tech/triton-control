@@ -79,6 +79,13 @@
           @if (target.rotations?.length) {
             <span class="chip" data-tone="warn">Profile rotation pending</span>
           }
+          @if (
+            canScaleEndpoint() && !canManageEndpoint() && production.managing() !== target.name
+          ) {
+            <button mat-stroked-button (click)="production.managing.set(target.name)">
+              Scale replicas
+            </button>
+          }
           @if (canManageEndpoint() && production.managing() !== target.name) {
             <button mat-stroked-button (click)="production.managing.set(target.name)">
               Manage endpoint
@@ -143,8 +150,14 @@
         }
       </div>
     </header>
-    @if (target && production && canManageEndpoint() && production.managing() === target.name) {
+    @if (
+      target &&
+      production &&
+      (canManageEndpoint() || canScaleEndpoint()) &&
+      production.managing() === target.name
+    ) {
       <app-target-admin
+        [scaleOnly]="!canManageEndpoint()"
         [target]="target"
         (done)="production.managed(target.name, $event)"
         (cancelled)="production.managing.set('')"

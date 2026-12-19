@@ -76,3 +76,18 @@ def gpu_runtime_class_name(api: Any, gpu_count: int | None) -> str | None:
     except Exception as exc:
         logger.warning("Could not inspect RuntimeClass/%s: %s", name, exc)
     return None
+
+
+def scale_deployment(
+    apps: Any, namespace: str, name: str, uid: str, resource_version: str, replicas: int,
+) -> None:
+    """Fence the scale write against replacement and any edits since the ownership check."""
+    apps.patch_namespaced_deployment_scale(
+        name, namespace,
+        [
+            {"op": "test", "path": "/metadata/uid", "value": uid},
+            {"op": "test", "path": "/metadata/resourceVersion", "value": resource_version},
+            {"op": "replace", "path": "/spec/replicas", "value": replicas},
+        ],
+        _request_timeout=(3, 10),
+    )

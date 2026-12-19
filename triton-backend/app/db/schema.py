@@ -26,6 +26,8 @@ def create_tables(engine: Engine) -> None:
                                     "NOT NULL DEFAULT FALSE"))
             connection.execute(text("UPDATE s3_profiles SET publication_only = TRUE WHERE id IN "
                                     "(SELECT s3_profile_id FROM publish_connections WHERE s3_profile_id IS NOT NULL)"))
+        if "generation" not in {c["name"] for c in inspect(connection).get_columns("serving_operations")}:
+            connection.execute(text("ALTER TABLE serving_operations ADD COLUMN generation INTEGER"))
         instance_columns = inspect(connection).get_columns("triton_instances")
         if not any(column["name"] == "model_state" for column in instance_columns):
             connection.execute(text("ALTER TABLE triton_instances ADD COLUMN model_state JSON"))

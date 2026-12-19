@@ -140,14 +140,189 @@ class CommunityTests(unittest.TestCase):
         self.case.uid = 1
         self.submit().raise_for_status()
 
-    def test_scale_stop_and_delete_require_worker_cleanup(self):
+    def active_target(self):
         self.submit().raise_for_status()
         target = store.lock(self.db, "iris")
-        target.applied = 1
+        target.applied = target.ready = 1
         change = store.operation(self.db, "iris", 1)
-        change.phase, change.workload_uid = "Ready", "uid"
+        change.phase, change.workload_uid, change.generation = "Ready", "uid", 1
         store.save(self.db, target, change)
+        return target, change
+
+    def test_scale_rejects_viewer_missing_grant_wrong_target_and_governed_writes(self):
+        # Arrange
+        target, _ = self.active_target()
+        token = self.api.get("/api/models/targets").json()[0]["token"]
+        body = dict(name="iris", revision=1, action="scale", replicas=3, token=token)
+        path = "/api/models/targets/manage"
+
+        # Act
+        self.case.uid = 3
+        viewer = self.api.post(path, json=body)
+        self.case.uid = 4
+        unassigned = self.api.post(path, json=body)
+        self.case.uid = 2
+        unknown = self.api.post(path, json={**body, "name": "other"})
+        override = self.api.post(path, json={**body, "deployment": "other"})
+        forbidden = self.api.post(path, json={**body, "action": "stop"})
+        self.case.uid = 1
+        with patch.dict(os.environ, TRITON_ENTERPRISE_TARGETS="iris"):
+            governed = self.api.post(path, json=body)
+        target.writer = "enterprise"
+        store.save(self.db, target)
+        private = self.api.post(path, json=body)
+
+        # Assert
+        for result in (viewer, unassigned, unknown, forbidden, governed, private):
+            self.assertEqual(result.status_code, 403, result.text)
+        self.assertEqual(override.status_code, 422)
+        self.assertEqual(store.lock(self.db, "iris").replicas, 1)
+
+    def test_scale_requires_current_generation_bounded_count_and_declared_models(self):
+        # Arrange
+        target, change = self.active_target()
+        self.case.uid = 2
+        status = self.api.get("/api/models/targets").json()[0]
+        change.generation += 1
+        store.save(self.db, target, change)
+
+        # Act
+        stale = self.manage("scale", replicas=3, token=status["token"])
+        invalid = [self.manage("scale", replicas=n) for n in (0, 33, True, 2.5, "2")]
+        entry = release(FIRST).snapshot
+        entry["release"]["spec"]["models"] = []
+        with patch.object(admission, "pinned", return_value=entry):
+            empty = self.manage("scale", replicas=3)
+
+        # Assert
+        self.assertIsNone(status["users"])
+        self.assertIsNone(status["rotations"])
+        self.assertEqual(stale.status_code, 409)
+        self.assertEqual(empty.status_code, 409)
+        self.assertTrue(all(result.status_code == 422 for result in invalid))
+        self.assertEqual(store.lock(self.db, "iris").replicas, 1)
+
+    def test_member_scale_conflict_and_partial_scheduling_preserve_active_release(self):
+        # Arrange
+        target, change = self.active_target()
+        self.case.uid = 2
+        engine = executor.Executor(MagicMock(), target)
+        engine.apps = MagicMock()
+        engine.core = MagicMock()
+        obj = engine.apps.read_namespaced_deployment.return_value
+        obj.metadata.labels = obj.spec.selector.match_labels = engine.selector(1)
+        obj.metadata.annotations = {executor.RELEASE: FIRST}
+        obj.metadata.uid, obj.metadata.generation = "uid", 2
+        obj.spec.replicas, obj.status.ready_replicas = 3, 2
+
+        # Act
+        accepted = self.manage("scale", replicas=3)
+        self.case.uid = 1
+        conflict = self.manage("scale", replicas=2)
+        self.db.expire_all()
+        engine.reconcile(self.db, change)
+        store.save(self.db, target, change)
+        observed = self.api.get("/api/models/targets").json()[0]
+
+        # Assert
+        self.assertEqual(accepted.json()["phase"], "Scaling")
+        self.assertEqual(conflict.status_code, 409)
+        self.assertEqual((observed["phase"], observed["ready"], observed["replicas"]), ("Degraded", 2, 3))
+        self.assertIn("capacity", observed["detail"])
+        self.assertEqual((observed["active"], observed["applied"]), (FIRST, 1))
+        engine.apps.patch_namespaced_deployment_scale.assert_not_called()
+        self.assertEqual(engine.core.mock_calls, [])
+
+    def serving_worker(self, target):
+        engine = executor.Executor(MagicMock(), target)
+        self.enterContext(patch.object(worker, "Executor", return_value=engine))
+        engine.apps = MagicMock()
+        engine.core = MagicMock()
+        engine.core.read_namespaced_service.return_value = None
+        obj = engine.apps.read_namespaced_deployment.return_value
+        obj.metadata.labels = obj.spec.selector.match_labels = engine.selector(1)
+        obj.metadata.annotations = {executor.RELEASE: FIRST}
+        obj.metadata.uid, obj.metadata.generation = "uid", 2
+        obj.spec.replicas = obj.status.ready_replicas = 1
+        return engine, obj
+
+    def test_generation_conflict_returns_to_live_state_and_allows_reviewed_retry(self):
+        # Arrange
+        target, change = self.active_target()
+        engine, obj = self.serving_worker(target)
+        obj.spec.replicas = obj.status.ready_replicas = 2
         self.manage("scale", replicas=3).raise_for_status()
+
+        # Act
+        worker.tick(self.db, MagicMock(), "iris")
+        worker.tick(self.db, MagicMock(), "iris")
+        observed = self.api.get("/api/models/targets").json()[0]
+        retry = self.manage("scale", replicas=3)
+
+        # Assert
+        engine.apps.patch_namespaced_deployment_scale.assert_not_called()
+        self.assertEqual((observed["phase"], observed["ready"], observed["replicas"]), ("Ready", 2, 2))
+        self.assertIn("generation changed", observed["detail"])
+        self.assertEqual(change.generation, 2)
+        self.assertEqual(retry.json()["phase"], "Scaling")
+
+    def test_scale_worker_rejects_replacement_before_recovering_generation(self):
+        # Arrange
+        target, change = self.active_target()
+        engine, obj = self.serving_worker(target)
+        obj.metadata.uid = "replacement"
+        self.manage("scale", replicas=3).raise_for_status()
+
+        # Act
+        worker.tick(self.db, MagicMock(), "iris")
+
+        # Assert
+        engine.apps.patch_namespaced_deployment_scale.assert_not_called()
+        self.assertEqual((change.workload_uid, change.generation), ("uid", 1))
+        self.assertIn("replaced", change.detail)
+
+    def test_member_scales_live_revision_after_failed_candidate_without_losing_failure(self):
+        # Arrange
+        target, active = self.active_target()
+        active.generation = None
+        store.save(self.db, target, active)
+        self.submit(digest=SECOND, revision=1).raise_for_status()
+        candidate = store.operation(self.db, "iris", 2)
+        candidate.phase, candidate.detail = "Failed", "Startup failed."
+        store.save(self.db, target, candidate)
+        engine, obj = self.serving_worker(target)
+        self.case.uid = 2
+
+        # Act
+        worker.tick(self.db, MagicMock(), "iris")
+        before = self.api.get("/api/models/targets").json()[0]
+        accepted = self.manage("scale", replicas=3)
+        concurrent = self.submit(digest=SECOND, revision=2)
+        stale = self.submit(digest=FIRST, revision=1)
+        self.case.uid = 1
+        stop = self.manage("stop")
+        worker.tick(self.db, MagicMock(), "iris")
+        obj.spec.replicas = obj.status.ready_replicas = 3
+        obj.metadata.generation = 3
+        worker.tick(self.db, MagicMock(), "iris")
+        observed = self.api.get("/api/models/targets").json()[0]
+
+        # Assert
+        self.assertTrue(before["token"])
+        self.assertEqual(before["memory_floor"], "128Mi")
+        self.assertEqual(accepted.json()["phase"], "Scaling")
+        self.assertEqual((concurrent.status_code, stale.status_code, stop.status_code), (409, 409, 409))
+        engine.apps.patch_namespaced_deployment_scale.assert_called_once()
+        self.assertEqual(engine.apps.patch_namespaced_deployment_scale.call_args.args[0], f"{engine.name}-1")
+        self.assertEqual((observed["active"], observed["applied"], observed["ready"]), (FIRST, 1, 3))
+        self.assertEqual((observed["phase"], observed["detail"]), ("Failed", "Startup failed."))
+        self.assertEqual((active.generation, candidate.generation), (3, None))
+
+    def test_scale_stop_and_delete_require_worker_cleanup(self):
+        target, change = self.active_target()
+        self.case.uid = 2
+        self.manage("scale", replicas=3).raise_for_status()
+        self.case.uid = 1
         self.db.expire_all()
         engine = executor.Executor(MagicMock(), target)
         engine.apps = MagicMock()
@@ -155,6 +330,7 @@ class CommunityTests(unittest.TestCase):
         obj.metadata.labels = obj.spec.selector.match_labels = engine.selector(1)
         obj.metadata.annotations = {executor.RELEASE: FIRST}
         obj.metadata.uid = "uid"
+        obj.metadata.generation = 1
         obj.spec.replicas = 1
         engine.reconcile(self.db, change)
         engine.apps.patch_namespaced_deployment_scale.assert_called_once()
@@ -634,7 +810,7 @@ class CommunityTests(unittest.TestCase):
 
 @unittest.skipUnless(DATABASE, "Set PREPARATION_TEST_DATABASE_URL for PostgreSQL")
 class PostgresTests(unittest.TestCase):
-    def test_concurrent_releases_have_one_writer(self):
+    def setUp(self):
         # Arrange
         schema = "serving_" + uuid4().hex
         admin = create_engine(DATABASE)
@@ -657,6 +833,39 @@ class PostgresTests(unittest.TestCase):
             db.commit()
             self.enterContext(patch.object(admission, "check_scope"))
             admission.create(db, {}, admission.CreateTarget(**{**CREATE, "users": []}))
+        self.engine = engine
+
+    def test_concurrent_scaling_has_one_writer(self):
+        # Arrange
+        with Session(self.engine) as db:
+            admission.submit(db, {}, ServeRelease(name="iris", digest=FIRST, revision=0))
+            target = store.lock(db, "iris")
+            target.applied = 1
+            change = store.operation(db, "iris", 1)
+            change.phase, change.workload_uid, change.generation = "Ready", "uid", 1
+            store.save(db, target, change)
+            token = admission.management(db, target)["token"]
+        gate = Barrier(2)
+
+        def scale(count):
+            request = admission.ManageTarget(name="iris", revision=1, action="scale", replicas=count, token=token)
+            with Session(self.engine) as db:
+                gate.wait(timeout=10)
+                try:
+                    return admission.manage(db, {}, request).phase
+                except ConflictError:
+                    return "Conflict"
+
+        # Act
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(scale, [2, 3]))
+
+        # Assert
+        self.assertCountEqual(outcomes, ["Scaling", "Conflict"])
+
+    def test_concurrent_releases_have_one_writer(self):
+        # Arrange
+        engine = self.engine
         gate = Barrier(2)
 
         def start(digest):

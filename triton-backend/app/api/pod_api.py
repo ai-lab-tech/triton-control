@@ -97,4 +97,7 @@ def scale_instance_model_state(
     session: Session = Depends(get_session),
     claims: dict[str, Any] = Depends(get_claims),
 ) -> ModelState:
-    return model_state.change(session, claims, instance_id, action="scale", replicas=request.replicas)
+    return model_state.change(
+        session, claims, instance_id, action="scale", replicas=request.replicas,
+        expected_generation=request.expected_generation,
+    )

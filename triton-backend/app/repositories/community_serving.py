@@ -32,6 +32,15 @@ def operation(db: Session, name: str, revision: int) -> ServingOperationEntity |
     return db.get(ServingOperationEntity, (name, revision)) if revision else None
 
 
+def current_operation(db: Session, target: ServingTargetEntity) -> ServingOperationEntity | None:
+    """A failed candidate stays in history while the serving revision scales."""
+    if target.applied and target.applied != target.revision:
+        active = operation(db, target.name, target.applied)
+        if active and active.phase == "Scaling":
+            return active
+    return operation(db, target.name, target.revision)
+
+
 def history(db: Session, name: str) -> list[str]:
     query = (
         select(ServingOperationEntity.digest)

@@ -483,7 +483,8 @@ print(Path('/var/run/triton-materialization/receipt.json').read_text())
                 cm, pod = serving_manifests(*args, **kwargs)
                 cm["data"]["fixture.py"] = Path(__file__).with_name("readiness_triton_server.py").read_text()
                 main = pod["spec"]["containers"][0]
-                main.update(image=IMAGE, command=["python", "/fixture/fixture.py"], args=["slow"])
+                # Keep the generated Triton args visible to the scaling guard.
+                main.update(image=IMAGE, command=["python", "/fixture/fixture.py", "slow"])
                 main["volumeMounts"].append({"name": "materialization-plan", "mountPath": "/fixture", "readOnly": True})
                 pod["spec"]["terminationGracePeriodSeconds"] = 1
                 return [cm, pod]
@@ -493,20 +494,20 @@ print(Path('/var/run/triton-materialization/receipt.json').read_text())
             with patch.object(model_state, "api_client", side_effect=lambda: nullcontext(self.api)), patch.object(
                 provider_module, "serving_manifests", side_effect=render,
             ):
-                await_state(lambda state: state.interactive_allowed)
+                interactive = await_state(lambda state: state.interactive_allowed)
                 with self.assertRaises(ConflictError):
-                    change("scale", replicas=2)
+                    change("scale", replicas=2, expected_generation=interactive.generation)
                 declared = change("declare", release_digest=release)
                 self.assertEqual(declared.mode, "declared")
                 self.assertFalse(declared.can_scale_above_one)
                 with self.assertRaises(ConflictError):
-                    change("scale", replicas=2)
-                await_state(lambda state: state.can_scale_above_one)
-                change("scale", replicas=2)
-                await_state(lambda state: state.replicas == 2 and state.rollout_complete)
+                    change("scale", replicas=2, expected_generation=declared.generation)
+                ready = await_state(lambda state: state.can_scale_above_one)
+                change("scale", replicas=2, expected_generation=ready.generation)
+                scaled = await_state(lambda state: state.replicas == 2 and state.rollout_complete)
                 _, replicas = provider.snapshot(self.ns, name)
                 self.assertEqual([pod.release for pod in replicas], [release, release])
-                change("scale", replicas=1)
+                change("scale", replicas=1, expected_generation=scaled.generation)
                 stable = await_state(lambda state: state.can_restore)
                 self.assertFalse(stable.interactive_allowed)
                 change("restore")
