@@ -127,7 +127,7 @@
       </div>
     }
     <ng-template #infrastructure>
-      <div class="tab-panel overview-panel">
+      <div class="tab-panel overview-panel" [class.infrastructure-layout]="!production">
         <div class="overview-primary">
           <section class="panel-card workload-capacity-card">
             @if (target && production) {
@@ -176,31 +176,25 @@
             } @else if (managedModelState()) {
               <div class="capacity-toolbar">
                 <div class="capacity-summary">
-                  <div class="capacity-heading-row">
-                    <h2 class="panel-title">Workload &amp; capacity</h2>
-                    @if (deploymentModelState(); as state) {
-                      <span
-                        class="chip capacity-mode-chip"
-                        [attr.data-tone]="state.rollout_complete ? 'ok' : 'warn'"
-                      >
-                        {{ state.mode === "declared" ? "Declared startup" : "Interactive" }} ·
-                        {{ state.rollout_complete ? "Stable" : "Updating" }}
-                      </span>
-                    }
-                  </div>
                   @if (deploymentModelState(); as state) {
-                    <p class="panel-hint" role="status">
-                      {{ state.replicas }} desired
-                      {{ state.replicas === 1 ? "replica" : "replicas" }}
-                      @if (state.pending_replicas) {
-                        · Rolling out loaded models, then scaling to
-                        {{ state.pending_replicas }} replicas
-                      } @else if (state.capacity_owner === "source") {
-                        · Managed by release source
-                      } @else if (state.capacity_owner !== "manual") {
-                        · Managed by Kubernetes autoscaler
-                      }
-                    </p>
+                    @if (
+                      !state.rollout_complete ||
+                      state.pending_replicas ||
+                      state.capacity_owner !== "manual"
+                    ) {
+                      <p class="panel-hint" role="status">
+                        @if (state.pending_replicas) {
+                          Rolling out loaded models, then scaling to
+                          {{ state.pending_replicas }} replicas
+                        } @else if (!state.rollout_complete) {
+                          Updating replicas
+                        } @else if (state.capacity_owner === "source") {
+                          Managed by release source
+                        } @else {
+                          Managed by Kubernetes autoscaler
+                        }
+                      </p>
+                    }
                   } @else if (modelStateReadError(); as error) {
                     <p class="panel-hint health-error" role="alert">{{ error }}</p>
                   } @else {
@@ -280,10 +274,10 @@
                   }
                 }
               </div>
-              <div class="capacity-divider" role="separator"></div>
             }
             @if (!production || production.monitor()) {
               <app-workload-panel
+                #workload
                 [instanceId]="target?.name ?? instance()?.id"
                 [servingRevision]="production ? production.revision() : undefined"
                 [embedded]="true"
@@ -368,29 +362,27 @@
               <div class="panel-card deployment-card">
                 <div class="panel-title">Deployment details</div>
                 <div class="spec-list">
-                  <div class="kv">
-                    <span class="kv-label">{{
-                      instance.deploymentBackend.includes(",") ? "Backends" : "Backend"
-                    }}</span>
-                    <span class="kv-value">{{ instance.deploymentBackend }}</span>
-                  </div>
-                  <div class="kv">
-                    <span class="kv-label">Image</span>
-                    <span class="kv-value">
-                      @if (instance.deploymentImage) {
+                  @if (instance.deploymentBackend) {
+                    <div class="kv">
+                      <span class="kv-label">{{
+                        instance.deploymentBackend.includes(",") ? "Backends" : "Backend"
+                      }}</span>
+                      <span class="kv-value">{{ instance.deploymentBackend }}</span>
+                    </div>
+                  }
+                  @if (instance.deploymentImage || workloadPanel()?.tritonImage(); as image) {
+                    <div class="kv">
+                      <span class="kv-label">Image</span>
+                      <span class="kv-value">
                         <span class="copyable-code-row">
-                          <code
-                            class="network-url compact-code"
-                            [title]="instance.deploymentImage"
-                            >{{ instance.deploymentImage }}</code
-                          >
+                          <code class="network-url compact-code" [title]="image">{{ image }}</code>
                           <button
                             mat-icon-button
                             type="button"
                             class="inline-copy-btn"
                             aria-label="Copy deployment image"
                             matTooltip="Copy image"
-                            (click)="copyOverviewText(instance.deploymentImage, 'image')"
+                            (click)="copyOverviewText(image, 'image')"
                           >
                             <mat-icon>content_copy</mat-icon>
                           </button>
@@ -400,65 +392,50 @@
                             }
                           }
                         </span>
-                      } @else {
-                        <span>Unavailable</span>
-                      }
-                    </span>
-                  </div>
-                  <div class="kv">
-                    <span class="kv-label">Repository</span>
-                    <span class="kv-value">
-                      @if (instance.deploymentRepository) {
-                        <code
-                          class="network-url compact-code"
-                          [title]="instance.deploymentRepository"
-                          >{{ instance.deploymentRepository }}</code
-                        >
-                      } @else {
-                        <span>Unavailable</span>
-                      }
-                    </span>
-                  </div>
-                  <div class="kv">
-                    <span class="kv-label">Workload</span>
-                    <span class="kv-value">
-                      {{ instance.deploymentName || "Unavailable" }}
-                      @if (instance.deploymentServiceName) {
-                        <span class="muted-inline">· svc/{{ instance.deploymentServiceName }}</span>
-                      }
-                    </span>
-                  </div>
+                      </span>
+                    </div>
+                  }
+                  @for (
+                    item of [
+                      { label: "Namespace", value: instance.deploymentNamespace },
+                      { label: "Workload", value: instance.deploymentName },
+                      { label: "Service", value: instance.deploymentServiceName },
+                    ];
+                    track item.label
+                  ) {
+                    @if (item.value) {
+                      <div class="kv">
+                        <span class="kv-label">{{ item.label }}</span
+                        ><span class="kv-value">{{ item.value }}</span>
+                      </div>
+                    }
+                  }
                 </div>
               </div>
             }
             <div class="panel-card secondary-disclosures-card">
               <details class="clean-disclosure">
                 <summary class="overview-disclosure">
-                  <span>Users &amp; permissions ({{ instance.assignedUsers.length }})</span>
-                  <mat-icon class="disclosure-chevron" aria-hidden="true">expand_more</mat-icon>
-                </summary>
-                <div class="chip-row disclosure-body">
-                  @for (user of instance.assignedUsers; track user) {
-                    <span class="user-chip" data-tone="ok">
-                      <span class="material-icons user-chip-icon" aria-hidden="true">person</span>
-                      <span class="user-name">{{ user.name }}</span>
-                      <span class="permission-chip">{{ user.role }}</span>
-                    </span>
-                  }
-                  @if (!instance.assignedUsers.length) {
-                    <span class="empty-chip"
-                      >No explicit user assignments (admins have access)</span
-                    >
-                  }
-                </div>
-              </details>
-              <div class="disclosure-divider" role="separator"></div>
-              <details class="clean-disclosure">
-                <summary class="overview-disclosure">
                   <span>Triton server metadata</span>
                   <mat-icon class="disclosure-chevron" aria-hidden="true">expand_more</mat-icon>
                 </summary>
                 <div class="disclosure-body metadata-disclosure-body">
+                  @if (deploymentModelState(); as state) {
+                    <div class="kv">
+                      <span class="kv-label">Model control</span
+                      ><span>{{
+                        state.mode === "declared" ? "Declared startup" : "Interactive"
+                      }}</span>
+                    </div>
+                  }
+                  @if (instance.deploymentRepository) {
+                    <div class="kv">
+                      <span class="kv-label">Repository</span
+                      ><code class="network-url compact-code">{{
+                        instance.deploymentRepository
+                      }}</code>
+                    </div>
+                  }
                   <div class="endpoint-row">
                     <span class="endpoint-method">GET</span>
                     <code>{{ instance.url }}/v2</code>
@@ -1034,6 +1011,28 @@
               </section>
             }
             <ng-container [ngTemplateOutlet]="backendConnection" />
+            <div class="panel-card secondary-disclosures-card">
+              <details class="clean-disclosure">
+                <summary class="overview-disclosure">
+                  <span>Users &amp; permissions ({{ instance.assignedUsers.length }})</span>
+                  <mat-icon class="disclosure-chevron" aria-hidden="true">expand_more</mat-icon>
+                </summary>
+                <div class="chip-row disclosure-body">
+                  @for (user of instance.assignedUsers; track user) {
+                    <span class="user-chip" data-tone="ok">
+                      <span class="material-icons user-chip-icon" aria-hidden="true">person</span>
+                      <span class="user-name">{{ user.name }}</span>
+                      <span class="permission-chip">{{ user.role }}</span>
+                    </span>
+                  }
+                  @if (!instance.assignedUsers.length) {
+                    <span class="empty-chip"
+                      >No explicit user assignments (admins have access)</span
+                    >
+                  }
+                </div>
+              </details>
+            </div>
           </div>
           <h2 class="panel-title">S3 Connection</h2>
           <div class="tab-panel">

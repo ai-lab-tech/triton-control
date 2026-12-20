@@ -22,6 +22,7 @@ import {
   linkedSignal,
   OnInit,
   signal,
+  viewChild,
 } from "@angular/core";
 import { rxResource, takeUntilDestroyed, toSignal } from "@angular/core/rxjs-interop";
 import { distinctUntilChanged, firstValueFrom, interval, map } from "rxjs";
@@ -290,6 +291,7 @@ export class InstanceDetailPageComponent implements OnInit {
     this.selectedDetailTabIndex.set(this.tabs[mode]);
   }
 
+  readonly workloadPanel = viewChild<WorkloadPanelComponent>("workload");
   readonly currentPodStates = computed(() =>
     this.podStateSummary().filter((state) => !/^(Failed|Succeeded)(?:\s|$)/.test(state.label)),
   );

@@ -1,4 +1,4 @@
-import { DatePipe, DecimalPipe } from "@angular/common";
+import { NgTemplateOutlet, DatePipe, DecimalPipe } from "@angular/common";
 import { HttpClient, HttpErrorResponse, HttpParams } from "@angular/common/http";
 import {
   Component,
@@ -33,6 +33,7 @@ import { mapApiErrorMessage } from "../../../shared/api-error-message";
   selector: "app-workload-panel",
   standalone: true,
   imports: [
+    NgTemplateOutlet,
     DatePipe,
     DecimalPipe,
     FormsModule,
@@ -169,7 +170,15 @@ export class WorkloadPanelComponent implements OnChanges {
   readonly autoRefresh = signal(false);
   readonly now = signal(Date.now());
   readonly nextRead = signal(0);
-  readonly podSectionOverrides = new Map<string, boolean>();
+  readonly tritonImage = computed(() => {
+    const images = new Set(
+      this.state()
+        ?.pods.filter((pod) => !this.isHistoricalPod(pod) && !pod.terminating)
+        .map((pod) => pod.containers.find((container) => container.name === "triton")?.image)
+        .filter(Boolean),
+    );
+    return images.size === 1 ? [...images][0] : undefined;
+  });
   readonly collapsedStreams = new Set<string>();
   rememberStream(event: Event, key: string): void {
     if ((event.target as HTMLDetailsElement).open) this.collapsedStreams.delete(key);
@@ -255,7 +264,7 @@ export class WorkloadPanelComponent implements OnChanges {
   ngOnChanges(changes: SimpleChanges): void {
     if (this.identity !== this.workloadUrl) {
       this.identity = this.workloadUrl;
-      this.podSectionOverrides.clear();
+
       this.stateRequest++;
       this.logRequest++;
       this.state.set(null);

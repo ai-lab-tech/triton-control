@@ -446,7 +446,7 @@ pre {
   overflow-wrap: anywhere;
 }
 .rollout-details {
-  margin-bottom: 12px;
+  margin-top: 12px;
   color: #475569;
   font-size: 13px;
 }
@@ -470,43 +470,51 @@ summary:focus-visible {
   outline-offset: 3px;
   border-radius: 4px;
 }
-.pod-list {
-  display: grid;
-  gap: 16px;
-}
 .pod-card {
-  @include mat.button-overrides(
-    (
-      filled-container-color: #1d4ed8,
-      filled-label-text-color: #fff,
-      outlined-outline-color: #cbd5e1,
-      outlined-label-text-color: #1d4ed8,
-    )
-  );
-  border: 1px solid #dbe4ed;
-  border-radius: 12px;
-  padding: 16px;
-  min-width: 0;
+  position: relative;
+  border-top: 1px solid #e2e8f0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  display: flow-root;
+}
+.pod-card .pod-logs {
+  position: absolute;
+  right: 0;
+  top: 10px;
 }
 .pod-heading {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(110px, 1fr) 100px 100px minmax(0, 1fr);
   align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
+  gap: 12px;
+  padding-right: 145px;
+  min-height: 64px;
+  box-sizing: border-box;
+  list-style: none;
+  strong {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  span {
+    margin: 0;
+  }
+  b {
+    color: #334155;
+    font-weight: 600;
+  }
+  &:hover {
+    background: #f8fafc;
+  }
+  &::-webkit-details-marker {
+    display: none;
+  }
 }
-.pod-identity {
-  flex: 1 1 280px;
-  min-width: 0;
-  overflow-wrap: anywhere;
+.pod-heading .has-restarts {
+  color: #92400e;
 }
-.pod-identity strong {
-  font-size: 15px;
-}
-.pod-identity small {
-  display: block;
-  color: #64748b;
-  margin-top: 6px;
-  font-size: 12px;
+.pod-status {
+  justify-self: start;
 }
 .pod-status {
   display: inline-flex;
@@ -516,11 +524,6 @@ summary:focus-visible {
   border-radius: 20px;
   font-size: 12px;
   font-weight: 600;
-}
-.pod-status mat-icon {
-  font-size: 16px;
-  width: 16px;
-  height: 16px;
 }
 .is-ready {
   background: #ecfdf5;
@@ -557,37 +560,52 @@ summary:focus-visible {
   font-weight: 500;
   overflow-wrap: anywhere;
 }
-.pod-facts .has-restarts {
-  color: #92400e;
-}
-.container-details {
-  border-top: 1px solid #e2e8f0;
-  font-size: 13px;
-}
-.container-grid {
+.container-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
-  gap: 12px;
-  margin: 8px 0;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) 110px auto;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 8px 14px;
+  background: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+  clear: both;
+  p,
+  .termination {
+    grid-column: 1/-1;
+    margin: 0;
+    color: #92400e;
+  }
 }
-.container-card {
-  padding: 16px;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  overflow-wrap: anywhere;
+.technical {
+  padding: 0 14px;
+  color: #475569;
 }
-.container-title {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
+@container (max-width: 860px) {
+  .pod-heading {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    strong {
+      grid-column: 1/3;
+    }
+  }
 }
-.container-title span {
-  color: #64748b;
-}
-.container-card small {
-  display: block;
-  color: #64748b;
-  margin-bottom: 16px;
+@container (max-width: 580px) {
+  .pod-heading {
+    display: flex;
+    flex-wrap: wrap;
+    padding-right: 0;
+    strong {
+      width: 100%;
+    }
+  }
+  .container-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 8px;
+  }
+  .pod-card .pod-logs {
+    position: static;
+    margin: 8px 0 0;
+  }
 }
 .pods-empty {
   padding: 32px;
@@ -602,9 +620,6 @@ summary:focus-visible {
   }
   .pod-facts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .pod-card {
-    padding: 16px;
   }
 }
 [role="alert"] {
@@ -1144,17 +1159,4 @@ summary:focus-visible {
   color: #64748b;
   font-size: 12px;
   margin: 0 0 12px;
-}
-
-.restart-details {
-  padding: 12px;
-  margin: 12px 0;
-  border-left: 3px solid #cbd5e1;
-  background: #f8fafc;
-  border-radius: 4px;
-
-  small {
-    display: block;
-    margin-top: 8px;
-  }
 }

@@ -1123,19 +1123,22 @@
   margin: 0;
 }
 
-.capacity-heading-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+.infrastructure-layout {
+  .spec-list {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+    column-gap: 32px;
+    .kv {
+      border: 0;
+      padding: 4px 0;
+    }
+  }
+  grid-template-columns: minmax(0, 1fr);
+  .capacity-summary:empty,
+  .capacity-controls:empty,
+  .capacity-toolbar:not(:has(p, button)) {
+    display: none;
+  }
 }
-
-.capacity-mode-chip {
-  min-height: 22px;
-  padding: 2px 8px;
-  font-size: 12px;
-}
-
 .capacity-controls {
   display: flex;
   flex-wrap: wrap;
@@ -1208,11 +1211,6 @@
 .model-state-input::-webkit-inner-spin-button {
   appearance: none;
   margin: 0;
-}
-
-.capacity-divider {
-  height: 1px;
-  background: #e2e8f0;
 }
 
 .card-head-row {
@@ -1304,12 +1302,9 @@
   white-space: nowrap;
 }
 
-.muted-inline {
-  color: #64748b;
-  font-size: 12px;
-  margin-left: 4px;
+.endpoints-panel .secondary-disclosures-card {
+  grid-column: 1/-1;
 }
-
 .secondary-disclosures-card {
   padding: 6px 20px !important;
   gap: 0;
@@ -1351,11 +1346,6 @@
 .metadata-disclosure-body {
   display: grid;
   gap: 12px;
-}
-
-.disclosure-divider {
-  height: 1px;
-  background: #f1f5f9;
 }
 
 @media (max-width: 900px) {
