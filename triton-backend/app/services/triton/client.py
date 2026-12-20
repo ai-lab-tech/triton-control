@@ -21,7 +21,6 @@ import os
 import ssl
 from datetime import datetime, timezone
 from hashlib import sha256
-from math import isfinite
 from typing import Any, Dict, List, Tuple
 from urllib.parse import quote
 
@@ -248,14 +247,7 @@ class TritonService:
         values: dict[str, list[float]] = {}
         memory_devices: dict[str, list[str]] = {}
         devices: set[str] = set()
-        quantiles = []
-        series = []
         for name, labels, value in samples(text):
-            if name in {"nv_inference_request_success", "nv_inference_request_failure"}:
-                series.append((name, sorted(labels.items())))
-            if name == "nv_inference_request_summary_us" and labels.get("quantile") in {"0.95", "0.950"}:
-                quantiles.append(value / 1000)
-
             values.setdefault(name, []).append(value)
             if name in {
                 "nv_gpu_utilization", "gpu_utilization", "nv_gpu_memory_used_bytes", "nv_gpu_memory_total_bytes",
@@ -302,22 +294,10 @@ class TritonService:
         total_ids = memory_devices.get("nv_gpu_memory_total_bytes", [])
         paired = (set(used_ids) == set(total_ids) and len(set(used_ids)) == len(used_ids) == len(total_ids)
                   and (len(used_ids) == 1 or "" not in used_ids))
-        successes = values.get("nv_inference_request_success", [])
-        failures = values.get("nv_inference_request_failure", [])
-        counters = None
-        if successes and failures and isfinite(sum(successes) + sum(failures)):
-            counters = {
-                "success": sum(successes),
-                "failure": sum(failures),
-                "series": sha256(repr(sorted(series)).encode()).hexdigest(),
-                # Per-model quantiles cannot be combined into an instance percentile.
-                "p95_ms": quantiles[0] if len(quantiles) == len(successes) == 1 else None,
-            }
         recognized = any(name.startswith("nv_") or name in {"cpu_utilization", "gpu_utilization"} for name in values)
         error = None if recognized else "Metrics endpoint returned no recognized Triton samples."
         ram = (ram_used / ram_total * 100) if ram_total > 0 else 0.0
         return {
-            "counters": counters,
             "resource_usage": {
                 **({"gpu_device_ids": sorted(devices)} if devices else {}),
                 "gpu_percent": TritonService._clamp_percent(gpu) if gpu_values else None,

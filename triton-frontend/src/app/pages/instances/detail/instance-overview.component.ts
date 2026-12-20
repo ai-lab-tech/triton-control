@@ -1,58 +1,11 @@
 import { Component, computed, inject, input } from "@angular/core";
-import { DatePipe, DecimalPipe } from "@angular/common";
 import { rxResource } from "@angular/core/rxjs-interop";
 import { catchError, forkJoin, map, of } from "rxjs";
 import { InstancesService } from "../../../api/generated";
-import type { Instance, PerformancePoint } from "../instances.data";
-
-type SeriesKey = "requests_per_second" | "p95_ms" | "error_percent";
-
-function chart(
-  points: PerformancePoint[],
-  key: SeriesKey,
-  label: string,
-  unit: string,
-  end: number,
-) {
-  const start = end - 3600;
-  const valid = points.filter((p) => p.timestamp >= start && p.timestamp <= end);
-  const max = Math.max(0, ...valid.map((p) => p[key] ?? 0)) || 1;
-  const step = Math.pow(10, Math.floor(Math.log10(max)));
-  const scale = Math.ceil(max / step) * step;
-  const segments: { x: number; y: number }[][] = [];
-  let previous = 0;
-  for (const p of valid) {
-    const value = p[key];
-    if (value == null) {
-      previous = 0;
-      continue;
-    }
-    if (!previous || p.timestamp - previous > 120) segments.push([]);
-    segments[segments.length - 1].push({
-      x: (p.timestamp - start) / 12,
-      y: 100 - (value / scale) * 98,
-    });
-    previous = p.timestamp;
-  }
-  const latest = valid.at(-1);
-  return {
-    label,
-    unit,
-    key,
-    scale,
-    value: latest && end - latest.timestamp <= 120 ? (latest[key] ?? null) : null,
-    segments: segments.map((segment) => ({
-      line: segment.map(({ x, y }) => x + "," + y).join(" "),
-      first: segment[0].x,
-      last: segment[segment.length - 1],
-    })),
-    ticks: [0, 1, 2, 3, 4].map((t) => (start + t * 900) * 1000),
-  };
-}
+import type { Instance } from "../instances.data";
 
 @Component({
   selector: "app-instance-overview",
-  imports: [DatePipe, DecimalPipe],
   templateUrl: "./instance-overview.component.html",
   styleUrl: "./instance-overview.component.scss",
 })
@@ -122,15 +75,6 @@ export class InstanceOverviewComponent {
         usage?.memory_bytes,
         usage?.memory_limit_bytes,
       ),
-    ];
-  });
-  readonly charts = computed(() => {
-    const data = this.instance().performance ?? [];
-    const end = Math.floor(Date.now() / 1000);
-    return [
-      chart(data, "requests_per_second", "Requests/sec", "", end),
-      chart(data, "p95_ms", "P95 latency", " ms", end),
-      chart(data, "error_percent", "Error rate", "%", end),
     ];
   });
 }

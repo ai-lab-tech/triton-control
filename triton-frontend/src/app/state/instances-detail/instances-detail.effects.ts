@@ -281,7 +281,6 @@ export class InstancesDetailEffects {
         ? ((dto as TritonInstanceDTO & Record<string, unknown>)["pod_statuses"] as string[])
         : [],
       usage: instance.usage,
-      performance: instance.performance,
       resourceMetrics: instance.resourceMetrics,
       serverMetadata: (dto.server_metadata ?? null) as Record<string, unknown> | null,
       repositoryModels: instance.repositoryModels,

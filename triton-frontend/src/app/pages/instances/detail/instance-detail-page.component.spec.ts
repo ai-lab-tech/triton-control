@@ -363,13 +363,11 @@ describe("InstanceDetailPageComponent", () => {
     fixture.destroy();
   }));
 
-  it("renders real samples including zero errors, and routes endpoint changes to Settings", fakeAsync(() => {
-    const timestamp = Math.floor(Date.now() / 1000);
+  it("shows replica readiness and model backend and routes endpoint changes to Settings", fakeAsync(() => {
     mockStore.overrideSelector(selectDetailInstance, {
       ...MOCK_INSTANCE,
       usage: { desired_replicas: 2, cpu_millicores: 16, cpu_limit_millicores: 2000 },
       podStatuses: ["pod-a: Running (Ready)", "pod-b: Running (Not Ready)"],
-      performance: [{ timestamp, requests_per_second: 12.4, p95_ms: 8, error_percent: 0 }],
       repositoryModels: [{ name: "iris", version: "1", state: "READY", reason: "" }],
     });
     const fixture = TestBed.createComponent(InstanceDetailPageComponent);
@@ -379,10 +377,7 @@ describe("InstanceDetailPageComponent", () => {
     const overview = fixture.nativeElement.querySelector("app-instance-overview");
     expect(overview.textContent).toContain("1 / 2 ready");
     expect(overview.textContent).toContain("onnxruntime");
-    expect(overview.querySelectorAll("svg").length).toBe(3);
-    expect(overview.textContent).toContain("12.4");
-    expect(overview.textContent).toContain("8 ms");
-    expect(overview.textContent).toContain("0%");
+    expect(overview.textContent).not.toContain("Performance");
     overview.querySelector(".compact-card-btn").click();
     fixture.detectChanges();
     tick(600);
@@ -406,7 +401,6 @@ describe("InstanceDetailPageComponent", () => {
     fixture.detectChanges();
     const overview = fixture.nativeElement.querySelector("app-instance-overview");
     expect(overview.textContent).toContain("23 mCPU");
-    expect(overview.textContent).toContain("P95 unavailable");
     expect(overview.querySelectorAll("tbody tr").length).toBe(2);
     expect(fixture.nativeElement.querySelector(".detail-stats")).toBeNull();
     const tabs = Array.from(

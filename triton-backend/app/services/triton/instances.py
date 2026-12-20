@@ -32,7 +32,6 @@ from app.mappers import entity_to_dto
 from app.repositories import dashboard_alerts, instances, users
 from app.repositories import perf_analyzer as perf_analyzer_repo
 from app.schemas import CreateTritonInstanceRequest, TritonInstanceDTO, UpdateTritonInstanceRequest
-from app.schemas.instance import InferenceSample
 from app.services.access import effective_instance_names, ensure_instance_access, get_instance_or_404
 from app.services.deployment import kubernetes as deployment_k8s
 from app.services.deployment.managed_metrics import ManagedMetricsService, trusted_metrics_url
@@ -167,10 +166,6 @@ async def update_instance(
     repository_models = normalize_repository_models(await triton_service.get_repository_index())
 
     session.refresh(instance, with_for_update=True)
-    if instance.url != request.url or instance.metrics_url != request.metrics_url:
-        instance.resource_usage = {
-            k: v for k, v in (instance.resource_usage or {}).items() if k not in {"baseline", "history"}
-        }
     instance.url = request.url
     instance.model_names = repository_model_names(repository_models)
     instance.repository_models = repository_models
@@ -273,9 +268,6 @@ def _instance_dto(session: Session, instance: Any) -> TritonInstanceDTO:
 def _entity_to_dto_with_repository_backends(session: Session, instance: Any) -> TritonInstanceDTO:
     dto = _instance_dto(session, instance)
     dto.deployment_backend = discover_instance_repository_backends(instance)
-    cutoff = datetime.now(timezone.utc).timestamp() - 3600
-    history = (getattr(instance, "resource_usage", None) or {}).get("history", [])
-    dto.performance = [InferenceSample(**point) for point in history if point["timestamp"] >= cutoff]
     return dto
 
 
