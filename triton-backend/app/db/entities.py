@@ -948,5 +948,6 @@ class ServingOperationEntity(SQLModel, table=True):
     phase: str = "Queued"
     detail: str = ""
     workload_uid: str | None = None
+    generation: int | None = None
     ready: int = 0
     created_at: datetime = Field(default_factory=datetime.utcnow)

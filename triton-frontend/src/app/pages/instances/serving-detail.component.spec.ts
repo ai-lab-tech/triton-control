@@ -27,6 +27,7 @@ describe("Serving target details", () => {
     models: ["iris v1"],
     release_id: "iris-release",
   };
+  const manage = jasmine.createSpy("manageServingTarget");
   const list = jasmine.createSpy("listServingTargets");
   const enable = () =>
     TestBed.inject(InstallationService).snapshot.set({
@@ -36,6 +37,7 @@ describe("Serving target details", () => {
     });
   beforeEach(() => {
     list.calls.reset();
+    manage.calls.reset();
     TestBed.configureTestingModule({
       imports: [InstanceDetailPageComponent],
       providers: [
@@ -74,6 +76,7 @@ describe("Serving target details", () => {
                 ],
               }),
             listServingTargets: list,
+            manageServingTarget: manage,
           },
         },
       ],
@@ -120,6 +123,128 @@ describe("Serving target details", () => {
     expect(page.textContent).toContain("Release models · iris-release");
     expect(page.textContent).not.toContain("Revision 0");
     http.verify();
+  });
+
+  it("lets a granted member scale one to three without exposing endpoint settings", async () => {
+    // Arrange
+    const target = {
+      ...governed,
+      governed: false,
+      writable: true,
+      revision: 1,
+      applied: 1,
+      ready: 1,
+      replicas: 1,
+      token: "observed",
+      active: "new",
+      catalog: "production",
+    };
+    list.and.returnValue(of([target]));
+    manage.and.returnValue(of({ ...target, phase: "Scaling", replicas: 3, token: null }));
+    TestBed.inject(AuthStore).setAuthenticatedUser({ name: "Member", role: "member" });
+    const directory = spyOn(TestBed.inject(UsersService), "listUsersApiAuthUsersGet");
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    fixture.detectChanges();
+    const page: HTMLElement = fixture.nativeElement;
+    const button = (label: string) =>
+      Array.from(page.querySelectorAll("button")).find((item) =>
+        item.textContent?.includes(label),
+      )!;
+
+    // Act
+    button("Scale replicas").click();
+    fixture.detectChanges();
+    const panel = page.querySelector("app-target-admin")!;
+    const input = panel.querySelector("input")!;
+    const enter = (value: string) => {
+      input.value = value;
+      input.dispatchEvent(new Event("input"));
+      fixture.detectChanges();
+    };
+    const apply = button("Apply replicas");
+    const blocked = ["", "0", "1", "1.5", "33"].map((value) => {
+      enter(value);
+      return apply.disabled;
+    });
+    enter("3");
+    apply.click();
+    await Promise.resolve();
+    fixture.detectChanges();
+
+    // Assert
+    expect(blocked.every(Boolean)).toBeTrue();
+    expect(directory).not.toHaveBeenCalled();
+    expect(panel.textContent).not.toMatch(/Stop serving|Access|Delete endpoint/);
+    expect(manage).toHaveBeenCalledOnceWith({
+      name: "iris",
+      revision: 1,
+      action: "scale",
+      replicas: 3,
+      token: "observed",
+    });
+    expect(page.textContent).toContain("1 / 3");
+    expect(page.textContent).toContain("Scaling");
+  });
+
+  it("scales the active revision after a failed candidate and explains fractional counts", async () => {
+    // Arrange
+    const target = {
+      ...governed,
+      governed: false,
+      writable: true,
+      phase: "Failed",
+      revision: 2,
+      applied: 1,
+      token: "current",
+      active: "live",
+      requested: "new",
+      catalog: "production",
+      limits: "2 CPU · 4Gi RAM",
+      memory_floor: "1Gi",
+    };
+    list.and.returnValue(of([target]));
+    TestBed.inject(AuthStore).setAuthenticatedUser({ name: "Member", role: "member" });
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    fixture.detectChanges();
+    const page: HTMLElement = fixture.nativeElement;
+    const scale = Array.from(page.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("Scale replicas"),
+    )!;
+
+    // Act
+    scale.click();
+    fixture.detectChanges();
+    await Promise.resolve();
+    const panel = page.querySelector("app-target-admin")!;
+    const input = panel.querySelector("input")!;
+    input.value = "1.5";
+    input.dispatchEvent(new Event("input"));
+    input.dispatchEvent(new Event("blur"));
+    fixture.detectChanges();
+
+    // Assert
+    expect(panel.textContent).toContain("Revision 1 stays active");
+    expect(panel.textContent).toContain("minimum 1Gi RAM");
+    expect(panel.querySelector("mat-error")?.textContent).toContain("Enter a whole number");
+    expect(panel.querySelector("button")?.disabled).toBeTrue();
+    expect(manage).not.toHaveBeenCalled();
+  });
+
+  it("hides scaling from viewers even with a cached member response", () => {
+    // Arrange
+    list.and.returnValue(
+      of([
+        { ...governed, governed: false, writable: true, applied: 1, revision: 1, token: "cached" },
+      ]),
+    );
+    TestBed.inject(AuthStore).setAuthenticatedUser({ name: "Viewer", role: "viewer" });
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+
+    // Act
+    fixture.detectChanges();
+
+    // Assert
+    expect(fixture.nativeElement.textContent).not.toMatch(/Scale replicas|Manage endpoint/);
   });
 
   it("keeps endpoint controls admin-only and shows active inference URLs", async () => {

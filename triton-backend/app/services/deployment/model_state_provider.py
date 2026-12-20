@@ -15,6 +15,7 @@ from app.schemas.serving_metadata import ServingRelease, StartupModel
 from app.schemas.validation import HardwareRuntime
 from app.services.deployment.pod_provider import RELEASE_KEY, TIMEOUT, PodProvider, controlled_by
 from app.services.deployment.replica_startup import serving_template
+from app.services.kubernetes_client import scale_deployment
 from app.services.materialization.budgets import configured_limits
 from app.services.materialization.kubernetes import ReleaseApproval, manifests, serving_manifests
 from app.services.materialization.normalization import MaterializationError
@@ -33,6 +34,15 @@ class ModelStateProvider(PodProvider):
             and target.get("name") == name
             for item in self.items(api.list_namespaced_horizontal_pod_autoscaler, namespace)
         )
+
+    def scale(self, deployment: dict[str, Any], replicas: int) -> None:
+        meta = deployment["metadata"]
+        scale_deployment(self.apps, meta["namespace"], meta["name"], meta["uid"], meta["resourceVersion"], replicas)
+
+    def clear_pending(self, deployment: dict[str, Any]) -> None:
+        annotations = dict(deployment["metadata"]["annotations"])
+        del annotations[SCALE_TARGET]
+        self.patch(deployment, "/metadata/annotations", annotations)
 
     def patch(
         self, deployment: dict[str, Any], path: str, value: Any, *, replace_single_pod: bool = False,

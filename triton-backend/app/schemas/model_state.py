@@ -27,11 +27,13 @@ class DeclareModelState(BaseModel):
     release_digest: Digest
 
 
-class ScaleModelState(BaseModel):
+class ScaleModelState(BaseModel, extra="forbid"):
+    expected_generation: int = Field(strict=True, ge=1)
     replicas: int = Field(strict=True, ge=1, le=100)
 
 
 class ModelState(BaseModel):
+    generation: int
     capacity_owner: Literal["manual", "source", "autoscaler"]
     mode: Literal["interactive", "declared"]
     replicas: int

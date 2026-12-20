@@ -24,6 +24,23 @@ Scaling works with versioning enabled or disabled. With a mutable repository,
 overwriting a file under the same model version can change the bytes a new pod
 loads. The readiness check runs with Python 3 inside the serving image.
 
+## Scale a Community production endpoint
+
+Open **Serving → Instances** and select an active Community endpoint. Members
+with a grant for this endpoint choose **Scale replicas**. Administrators choose
+**Manage endpoint**. Change **Desired replicas** from **1** to **3**, then choose
+**Apply replicas**. Each new pod uses the active release's startup models,
+resource limits and credentials. Check **Serving replicas** for **3 / 3**.
+If only some pods become ready, check pod events and available CPU, RAM and
+GPU capacity. You can lower the count while the endpoint is degraded.
+
+The Community API accepts 1–32 replicas. Read the endpoint from
+`GET /api/models/targets` and send its current `name`, `revision` and `token`
+with `"action": "scale"` and `"replicas": 3` to `POST /api/models/targets/manage`.
+The token includes the worker's observed deployment generation. Refresh after
+a conflict and review the new count before applying another change. Viewers
+cannot scale. Governed targets require their assigned approval workflow.
+
 ## Use an operator-prepared startup release
 
 A trusted cluster operator prepares a development startup release and a
@@ -79,8 +96,9 @@ repository and does not reconstruct ephemeral per-model actions from the old pod
 
 The instance-scoped API exposes status at `GET /api/instances/{id}/model-state`.
 Use `POST .../declare` with `release_digest`, `PUT .../replicas` with
-`replicas`, and `POST .../interactive`. A mutation response acknowledges
-acceptance; use the status endpoint to observe convergence. Concurrent model
+`replicas` (1–100) and `expected_generation` from the status response's
+`generation`, and `POST .../interactive`. A mutation response acknowledges
+acceptance. Use the status endpoint to observe convergence. Concurrent model
 or capacity mutations may return HTTP 409 and can be retried after refreshing.
 Deployments with an HPA are read-only for these controls. Production installation
 policy continues to block these mutations.
@@ -92,4 +110,4 @@ observation of a legacy managed instance records its existing Deployment UID,
 desired replicas, capacity owner, and mode without patching the workload or
 resetting its replica count. Later observations reconcile that record from the
 current Deployment. The development Helm Role adds read-only access to list
-HorizontalPodAutoscalers. Refresh equivalent custom RBAC before upgrading.
+HorizontalPodAutoscalers and patch permission on `deployments/scale`. Refresh equivalent custom RBAC before upgrading.

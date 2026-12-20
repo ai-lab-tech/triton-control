@@ -9,10 +9,13 @@ from sqlmodel import Session
 from app.db.entities import ServingOperationEntity, ServingTargetEntity
 from app.exceptions import ConflictError
 from app.repositories import community_serving as store
+from app.services.kubernetes_client import scale_deployment
+from app.services.production_rollout import TARGET
 from app.services.serving.admission import service_name
 from app.services.serving.render import Workload, prepare
 
 TIMEOUT = (3, 10)
+SCALE_CONFLICT = "Deployment generation changed. Scaling was cancelled. Review the current replicas before retrying."
 OWNER = "triton-control/owner"
 REVISION = "triton-control/revision"
 RELEASE = "triton-control/release"
@@ -102,6 +105,7 @@ class Executor:
             require_owned(obj, labels, change.workload_uid)
             if (
                 (obj.metadata.annotations or {}).get(RELEASE) != change.digest
+                or TARGET in (obj.metadata.annotations or {})
                 or obj.spec.selector.match_labels != labels
                 or (change.phase != "Scaling" and obj.spec.replicas != self.target.replicas)
             ):
@@ -190,18 +194,20 @@ class Executor:
             obj = self.deployment(change)
             if not obj or not change.workload_uid or change.revision != target.applied:
                 raise ConflictError("The active deployment is unavailable.")
-            if obj.spec.replicas != target.replicas:
-                self.apps.patch_namespaced_deployment_scale(
-                    obj.metadata.name, self.ns,
-                    [
-                        {"op": "test", "path": "/metadata/uid", "value": change.workload_uid},
-                        {"op": "test", "path": "/metadata/resourceVersion", "value": obj.metadata.resource_version},
-                        {"op": "replace", "path": "/spec/replicas", "value": target.replicas},
-                    ], _request_timeout=TIMEOUT,
+            drifted = obj.metadata.generation != change.generation
+            if obj.spec.replicas != target.replicas and not drifted and change.generation:
+                scale_deployment(
+                    self.apps, self.ns, f"{self.name}-{change.revision}", change.workload_uid,
+                    obj.metadata.resource_version, target.replicas,
                 )
                 return
+            # A matching count also covers an earlier write whose response was lost.
+            # Otherwise a different writer won. Return to the verified live state.
+            change.detail = SCALE_CONFLICT if obj.spec.replicas != target.replicas else ""
+            target.replicas = obj.spec.replicas
+            change.generation = obj.metadata.generation
             target.ready = obj.status.ready_replicas or 0
-            change.phase, change.detail = "Ready", ""
+            change.phase = "Ready"
             return
         if target.retiring:
             pending = store.operation(db, target.name, target.retiring)
@@ -219,11 +225,14 @@ class Executor:
         elif target.service_uid:
             raise ConflictError("The managed Service is missing.")
         previous = store.operation(db, target.name, target.applied)
+        live = self.deployment(previous) if previous else None
         if previous:
-            live = self.deployment(previous)
             target.ready = (live.status.ready_replicas or 0) if live else 0
+            if live and previous.workload_uid and not previous.generation:
+                previous.generation = live.metadata.generation
         if change.phase == "Ready":
-            change.detail = "" if target.ready == target.replicas else "Check pod readiness and available capacity."
+            if change.detail != SCALE_CONFLICT:
+                change.detail = "" if target.ready == target.replicas else "Check pod readiness and available capacity."
             return
         if change.phase == "Failed":
             return
@@ -261,5 +270,6 @@ class Executor:
         # Save the observed switch before cleanup. A timed-out delete must never mask live traffic.
         target.retiring = target.applied
         target.applied = change.revision
+        change.generation = candidate.metadata.generation
         target.ready = change.ready
         change.phase, change.detail = "Ready", ""
