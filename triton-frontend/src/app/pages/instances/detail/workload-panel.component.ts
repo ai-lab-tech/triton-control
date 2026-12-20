@@ -57,7 +57,7 @@ export class WorkloadPanelComponent implements OnChanges {
       ? `${this.base}/api/instances/${id}`
       : `${this.base}/api/models/targets/${id}/${this.servingRevision}`;
   }
-  @Input() view: "pods" | "metrics" | "logs" = "pods";
+  @Input() view: "pods" | "metrics" | "logs" | "infrastructure" = "pods";
   @Input() active = true;
   readonly embedded = input(false);
   @Input() initialPodUid = "";
@@ -247,6 +247,46 @@ export class WorkloadPanelComponent implements OnChanges {
       .join("\n\n"),
   );
 
+  get hasLogs(): boolean {
+    return this.view === "logs" || this.view === "infrastructure";
+  }
+
+  readonly rolloutFailure = computed(() => {
+    const snapshot = this.state();
+    if (!snapshot?.deployment) return false;
+    const { conditions, desired, available } = snapshot.deployment;
+    if (
+      conditions.some(
+        (c) =>
+          (c.type === "ReplicaFailure" && c.status === "True") ||
+          (c.type === "Progressing" && c.status === "False"),
+      )
+    )
+      return true;
+
+    // Pod failures can precede the deployment's progress deadline.
+    const failed = /BackOff|Error|Failed|ErrImagePull|InvalidImageName|Unschedulable|OOMKilled/;
+    return snapshot.pods.some(
+      (pod) =>
+        pod.current_revision &&
+        !pod.ready &&
+        !pod.terminating &&
+        ((pod.phase === "Failed" && available < desired) ||
+          (!this.isHistoricalPod(pod) &&
+            (failed.test(pod.reason ?? "") ||
+              pod.containers.some((container) => failed.test(container.reason ?? ""))))),
+    );
+  });
+
+  private focusLogs = false;
+
+  ngAfterViewChecked(): void {
+    if (this.focusLogs && this.workspace?.nativeElement.isConnected) {
+      this.focusLogs = false;
+      this.workspace.nativeElement.focus();
+    }
+  }
+
   constructor() {
     interval(1000)
       .pipe(takeUntilDestroyed())
@@ -262,6 +302,9 @@ export class WorkloadPanelComponent implements OnChanges {
   }
 
   ngOnChanges(changes: SimpleChanges): void {
+    if (this.view === "infrastructure" && changes["selectionRevision"] && this.selectionRevision) {
+      this.focusLogs = true;
+    }
     if (this.identity !== this.workloadUrl) {
       this.identity = this.workloadUrl;
 
@@ -316,7 +359,7 @@ export class WorkloadPanelComponent implements OnChanges {
       }
       if (
         !state.message &&
-        this.view === "logs" &&
+        this.hasLogs &&
         this.active &&
         (initialSelection || (includeLogs && this.autoRefresh()))
       )
@@ -392,7 +435,7 @@ export class WorkloadPanelComponent implements OnChanges {
     this.logs.set(null);
     this.lastLoaded.set(null);
     this.logError.set("");
-    this.pendingRead.set(this.view === "logs" && this.active);
+    this.pendingRead.set(this.hasLogs && this.active);
     if (this.pendingRead() && this.canRead()) void this.readLogs();
   }
 

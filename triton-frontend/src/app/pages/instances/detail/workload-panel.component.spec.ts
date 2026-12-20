@@ -159,6 +159,24 @@ describe("WorkloadPanelComponent", () => {
     expect(component.previous()).toBeFalse();
   });
 
+  it("shows pods and their logs together and exposes failed rollout diagnostics", async () => {
+    const deployment = {
+      ...snapshot.deployment!,
+      conditions: [{ type: "Progressing", status: "False", reason: "ProgressDeadlineExceeded" }],
+    };
+    fixture.componentRef.setInput("view", "infrastructure");
+    fixture.detectChanges();
+
+    await refresh({ ...snapshot, deployment });
+
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.querySelector(".pod-card")).not.toBeNull();
+    expect(page.querySelector(".log-workspace")).not.toBeNull();
+    expect(page.querySelector(".rollout-details")?.textContent).toContain(
+      "ProgressDeadlineExceeded",
+    );
+  });
+
   it("shows readiness and keeps healthy pod diagnostics collapsed until requested", async () => {
     await refresh({
       ...snapshot,
@@ -174,7 +192,7 @@ describe("WorkloadPanelComponent", () => {
     });
     const page = fixture.nativeElement as HTMLElement;
     expect(page.textContent).toContain("1 of 1 replica ready");
-    expect(page.querySelector<HTMLDetailsElement>(".rollout-details")!.open).toBeFalse();
+    expect(page.querySelector(".rollout-details")).toBeNull();
     const pods = page.querySelector<HTMLDetailsElement>(".pod-details")!;
     expect(pods.open).toBeFalse();
     pods.querySelector("summary")!.click();

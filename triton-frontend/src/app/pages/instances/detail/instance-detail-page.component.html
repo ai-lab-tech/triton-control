@@ -278,6 +278,11 @@
             @if (!production || production.monitor()) {
               <app-workload-panel
                 #workload
+                [view]="!production && instance()?.isSelfDeployed ? 'infrastructure' : 'pods'"
+                [initialPodUid]="production ? '' : selectedPodUid()"
+                [initialContainer]="selectedLogContainer()"
+                [initialPrevious]="selectedPreviousRun()"
+                [selectionRevision]="production ? 0 : podLogSelectionRevision()"
                 [instanceId]="target?.name ?? instance()?.id"
                 [servingRevision]="production ? production.revision() : undefined"
                 [embedded]="true"
@@ -287,6 +292,21 @@
                 (viewLogs)="openPodLogs($event)"
                 (viewContainerLogs)="openPodLogs($event.uid, $event.container, $event.previous)"
               />
+            }
+            @if (instance()?.isSelfDeployed) {
+              <details class="apply-messages">
+                <summary>
+                  <mat-icon>history</mat-icon
+                  ><span>Deployment messages<small>Resource creation and initial setup</small></span
+                  ><mat-icon class="expand-icon">expand_more</mat-icon>
+                </summary>
+                <p class="panel-hint">
+                  Recorded resource-creation messages, separate from runtime container logs.
+                </p>
+                <pre class="json-block deployment-log-block">{{
+                  instance()?.deploymentLog || "No apply messages recorded."
+                }}</pre>
+              </details>
             }
           </section>
         </div>
@@ -858,7 +878,7 @@
           </ng-template>
         </mat-tab>
       }
-      @if (production?.monitor() || instance()?.isSelfDeployed) {
+      @if (production?.monitor()) {
         <mat-tab label="Logs">
           <div class="tab-panel logs-panel">
             @if (target?.phase === "Failed" && production?.detail(); as failure) {
@@ -871,27 +891,12 @@
               [instanceId]="target?.name ?? instance()?.id"
               [servingRevision]="production ? production.revision() : undefined"
               view="logs"
-              [active]="selectedDetailTabIndex() === tabs.logs()"
+              [active]="selectedDetailTabIndex() === tabs.logs"
               [initialPodUid]="selectedPodUid()"
               [initialContainer]="selectedLogContainer()"
               [initialPrevious]="selectedPreviousRun()"
               [selectionRevision]="podLogSelectionRevision()"
             />
-            @if (instance(); as instance) {
-              <details class="apply-messages">
-                <summary>
-                  <mat-icon>history</mat-icon
-                  ><span>Deployment messages<small>Resource creation and initial setup</small></span
-                  ><mat-icon class="expand-icon">expand_more</mat-icon>
-                </summary>
-                <p class="panel-hint">
-                  Recorded resource-creation messages, separate from runtime container logs.
-                </p>
-                <pre class="json-block deployment-log-block">{{
-                  instance.deploymentLog || "No apply messages recorded."
-                }}</pre>
-              </details>
-            }
           </div>
         </mat-tab>
       }

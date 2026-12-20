@@ -1,5 +1,8 @@
 <ng-content />
 <section>
+  @if (replicas(); as count) {
+    <small class="replicas">Replicas · {{ count }}</small>
+  }
   <h2>Models</h2>
   <div class="table-scroll">
     <table>
@@ -58,18 +61,4 @@
       }}
     </button>
   }
-</section>
-<section>
-  <h2>Resources</h2>
-  <div class="columns">
-    @for (item of resources(); track item.label) {
-      <div class="column">
-        <h3>{{ item.label }}</h3>
-        <strong>{{ item.value }}</strong>
-        <div class="track" aria-hidden="true">
-          <div [style.width.%]="item.percent ?? 0" [class.nonzero]="item.percent"></div>
-        </div>
-      </div>
-    }
-  </div>
 </section>

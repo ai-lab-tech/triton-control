@@ -391,7 +391,7 @@ describe("InstanceDetailPageComponent", () => {
     expect(fixture.nativeElement.textContent).toContain("S3 Connection");
     fixture.destroy();
   }));
-  it("summarizes resources and models on Overview and keeps full statistics in Metrics", fakeAsync(() => {
+  it("summarizes models on Overview and keeps full statistics in Metrics", fakeAsync(() => {
     // Arrange
     mockStore.overrideSelector(selectDetailInstance, {
       ...MOCK_INSTANCE,
@@ -405,7 +405,7 @@ describe("InstanceDetailPageComponent", () => {
     // Act
     fixture.detectChanges();
     const overview = fixture.nativeElement.querySelector("app-instance-overview");
-    expect(overview.textContent).toContain("23 mCPU");
+    expect(overview.textContent).not.toContain("23 mCPU");
     expect(overview.querySelectorAll("tbody tr").length).toBe(2);
     expect(fixture.nativeElement.querySelector(".detail-stats")).toBeNull();
     const tabs = Array.from(
@@ -734,7 +734,7 @@ describe("InstanceDetailPageComponent", () => {
     const fixture = TestBed.createComponent(InstanceDetailPageComponent);
     fixture.componentInstance.openPodLogs("pod-uid-123");
     expect(fixture.componentInstance.selectedPodUid()).toBe("pod-uid-123");
-    expect(fixture.componentInstance.selectedDetailTabIndex()).toBe(5);
+    expect(fixture.componentInstance.selectedDetailTabIndex()).toBe(2);
     expect(
       deploymentsApiMock.getDeploymentLogsApiDeploymentsInstanceIdLogsGet,
     ).not.toHaveBeenCalled();
@@ -761,7 +761,7 @@ describe("InstanceDetailPageComponent", () => {
     tick();
 
     // Assert
-    expect(component.selectedDetailTabIndex()).toBe(5);
+    expect(component.selectedDetailTabIndex()).toBe(2);
     expect(window.history.state.openLogsOnce).toBeUndefined();
     expect(
       deploymentsApiMock.getDeploymentLogsApiDeploymentsInstanceIdLogsGet,

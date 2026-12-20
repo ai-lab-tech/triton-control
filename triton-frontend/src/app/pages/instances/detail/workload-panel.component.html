@@ -1,6 +1,6 @@
 <section
   aria-label="Kubernetes workload"
-  [class.pods-panel]="view === 'pods'"
+  [class.pods-panel]="view === 'pods' || view === 'infrastructure'"
   [class.is-embedded]="embedded()"
 >
   @if (error()) {
@@ -37,7 +37,7 @@
       @if (snapshot.workload_error) {
         <p>{{ snapshot.workload_error }}</p>
       }
-    } @else if (view === "pods") {
+    } @else if (view === "pods" || view === "infrastructure") {
       <header class="logs-heading">
         <div class="heading-title">
           <span class="heading-icon"><mat-icon>dns</mat-icon></span>
@@ -254,7 +254,7 @@
           </div>
         </ng-template>
       }
-      @if (snapshot.deployment; as deployment) {
+      @if (rolloutFailure() && snapshot.deployment; as deployment) {
         <details class="rollout-details">
           <summary class="app-disclosure">
             <span>Rollout details</span>
@@ -292,8 +292,9 @@
           }
         </details>
       }
-    } @else {
-      <div class="log-workspace" #workspace>
+    }
+    @if (hasLogs && snapshot.managed && !(servingRevision !== undefined && snapshot.message)) {
+      <div class="log-workspace" #workspace tabindex="-1" aria-label="Container logs">
         <header class="logs-heading">
           <div class="heading-title">
             <span class="heading-icon"><mat-icon>terminal</mat-icon></span>

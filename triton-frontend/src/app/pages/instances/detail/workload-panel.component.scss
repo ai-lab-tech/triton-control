@@ -1160,3 +1160,10 @@ summary:focus-visible {
   font-size: 12px;
   margin: 0 0 12px;
 }
+
+.pods-panel .log-workspace:not(:fullscreen) {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid var(--mist-200);
+  scroll-margin-top: 80px;
+}

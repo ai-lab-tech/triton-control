@@ -167,7 +167,7 @@ export class InstanceDetailPageComponent implements OnInit {
     infrastructure: 2,
     metrics: this.production ? 2 : 3,
     perf: 4,
-    logs: computed(() => (this.production ? 3 : this.showPerf() ? 5 : 4)),
+    logs: this.production ? 3 : 2,
   } as const;
   readonly selectedDetailTabIndex = signal<number>(this.tabs.overview);
   readonly selectedPodUid = signal("");
@@ -180,7 +180,7 @@ export class InstanceDetailPageComponent implements OnInit {
     this.selectedLogContainer.set(container);
     this.selectedPodUid.set(uid);
     this.podLogSelectionRevision.update((value) => value + 1);
-    this.selectedDetailTabIndex.set(this.tabs.logs());
+    this.selectedDetailTabIndex.set(this.tabs.logs);
   }
   private dialogPointerStartedOnBackdrop = false;
   private openLogsOnce = false;
@@ -208,8 +208,8 @@ export class InstanceDetailPageComponent implements OnInit {
   readonly instance = this.production
     ? signal<Instance | null>(null)
     : toSignal(this.store.select(selectDetailInstance), { initialValue: null });
-  readonly settingsIndex = computed(
-    () => this.tabs.logs() + (this.instance()?.isSelfDeployed ? 1 : 0),
+  readonly settingsIndex = computed(() =>
+    this.showPerf() ? this.tabs.perf + 1 : this.tabs.metrics + 1,
   );
   readonly endpointResource = rxResource({
     params: () => {
@@ -562,7 +562,7 @@ export class InstanceDetailPageComponent implements OnInit {
     if (this.production) {
       const production = this.production;
       effect(() => {
-        if (!production.monitor() && this.selectedDetailTabIndex() === this.tabs.logs()) {
+        if (!production.monitor() && this.selectedDetailTabIndex() === this.tabs.logs) {
           this.selectedDetailTabIndex.set(this.tabs.overview);
         }
       });
@@ -615,8 +615,8 @@ export class InstanceDetailPageComponent implements OnInit {
         if (!id || !/^[0-9]+$/.test(id)) return;
         this.loadRequested.set(true);
         this.store.dispatch(instanceDetailPageOpened({ instanceId: id }));
-        if (this.openLogsOnce) {
-          this.selectedDetailTabIndex.set(this.tabs.logs());
+        if (this.openLogsOnce || this.route.snapshot.queryParamMap.get("tab") === "logs") {
+          this.openPodLogs("");
           this.openLogsOnce = false;
         }
       });
