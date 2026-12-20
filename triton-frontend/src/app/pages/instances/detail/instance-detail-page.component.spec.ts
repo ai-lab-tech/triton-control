@@ -620,11 +620,78 @@ describe("InstanceDetailPageComponent", () => {
     expect(fixture.componentInstance.podStateSummary()).toEqual([]);
   });
 
+  it("opens Perf Analyzer from the selected model and keeps its version across refreshes", fakeAsync(() => {
+    const models = [
+      { name: "iris", version: "1", state: "READY", reason: "" },
+      { name: "other", version: "2", state: "READY", reason: "" },
+      { name: "other", version: "3", state: "READY", reason: "" },
+    ];
+    const selector = mockStore.overrideSelector(selectDetailInstance, {
+      ...MOCK_INSTANCE,
+      repositoryModels: models,
+    });
+    instancesApiMock.getInstanceApiInstancesInstanceIdGet.and.returnValue(of(MOCK_INSTANCE as any));
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    const component = fixture.componentInstance;
+    const render = () => {
+      fixture.detectChanges();
+      tick(600);
+      fixture.detectChanges();
+      flushMicrotasks();
+    };
+    render();
+    expect(component.profileSelection()).toEqual({ name: "iris", version: "1" });
+    expect(perfAnalyzersApiMock.getModelPerfStatus).not.toHaveBeenCalled();
+    component.selectedDetailTabIndex.set(component.tabs.models);
+    render();
+    const buttons = Array.from(
+      fixture.nativeElement.querySelectorAll(".model-action-btn"),
+    ) as HTMLButtonElement[];
+    buttons.filter((b) => b.textContent.includes("Perf Analyzer"))[2].click();
+    render();
+    expect(perfAnalyzersApiMock.getModelPerfStatus).toHaveBeenCalledWith(7, "other", "3");
+    expect(fixture.nativeElement.querySelectorAll(".perf-selectors mat-select").length).toBe(2);
+    selector.setResult({ ...MOCK_INSTANCE, repositoryModels: [...models] });
+    mockStore.refreshState();
+    render();
+    expect(component.profileSelection()).toEqual({ name: "other", version: "3" });
+    expect(perfAnalyzersApiMock.getModelPerfStatus).toHaveBeenCalledTimes(1);
+    component.selectProfile("other", "2");
+    render();
+    expect(perfAnalyzersApiMock.getModelPerfStatus).toHaveBeenCalledWith(7, "other", "2");
+    component.selectProfile("iris");
+    render();
+    expect(perfAnalyzersApiMock.getModelPerfStatus).toHaveBeenCalledWith(7, "iris", "1");
+    fixture.destroy();
+  }));
+
+  it("shows a hint with no model versions and hides Perf Analyzer for viewers", fakeAsync(() => {
+    mockStore.overrideSelector(selectDetailInstance, MOCK_INSTANCE);
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    fixture.detectChanges();
+    const tabs = Array.from(
+      fixture.nativeElement.querySelectorAll('[role="tab"]'),
+    ) as HTMLElement[];
+    tabs.find((tab) => tab.textContent.trim() === "Perf Analyzer")!.click();
+    fixture.detectChanges();
+    tick(600);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain("No model versions available");
+    expect(perfAnalyzersApiMock.getModelPerfStatus).not.toHaveBeenCalled();
+    authState.setAuthenticatedUser({ name: "Viewer", role: "viewer", accessAllowed: true });
+    fixture.detectChanges();
+    tick(600);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain("Perf Analyzer");
+    expect(fixture.componentInstance.settingsIndex()).toBe(4);
+    fixture.destroy();
+  }));
+
   it("opens runtime logs for the exact selected pod UID", () => {
     const fixture = TestBed.createComponent(InstanceDetailPageComponent);
     fixture.componentInstance.openPodLogs("pod-uid-123");
     expect(fixture.componentInstance.selectedPodUid()).toBe("pod-uid-123");
-    expect(fixture.componentInstance.selectedDetailTabIndex()).toBe(4);
+    expect(fixture.componentInstance.selectedDetailTabIndex()).toBe(5);
     expect(
       deploymentsApiMock.getDeploymentLogsApiDeploymentsInstanceIdLogsGet,
     ).not.toHaveBeenCalled();
@@ -651,7 +718,7 @@ describe("InstanceDetailPageComponent", () => {
     tick();
 
     // Assert
-    expect(component.selectedDetailTabIndex()).toBe(4);
+    expect(component.selectedDetailTabIndex()).toBe(5);
     expect(window.history.state.openLogsOnce).toBeUndefined();
     expect(
       deploymentsApiMock.getDeploymentLogsApiDeploymentsInstanceIdLogsGet,

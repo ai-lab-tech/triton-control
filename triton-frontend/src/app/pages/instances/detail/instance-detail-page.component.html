@@ -712,20 +712,11 @@
                               mat-stroked-button
                               type="button"
                               class="model-action-btn"
-                              [routerLink]="[
-                                '/instances',
-                                instance.id,
-                                'models',
-                                model.name,
-                                'versions',
-                                model.version,
-                                'profile',
-                              ]"
-                              [state]="{ instanceName: instance.name, instanceUrl: instance.url }"
+                              (click)="selectProfile(model.name, model.version)"
                               [disabled]="!canOpenProfile(model.name, model.state, model.version)"
                             >
                               <span class="material-icons">speed</span>
-                              Perf
+                              Perf Analyzer
                             </button>
                           }
                         </div>
@@ -890,6 +881,43 @@
           }
         </ng-template>
       </mat-tab>
+      @if (showPerf()) {
+        <mat-tab label="Perf Analyzer">
+          <ng-template matTabContent>
+            <div class="perf-panel">
+              @if (profileSelection(); as target) {
+                <div class="perf-selectors">
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Model</mat-label>
+                    <mat-select
+                      [value]="target.name"
+                      (selectionChange)="selectProfile($event.value)"
+                    >
+                      @for (name of profileModels().keys(); track name) {
+                        <mat-option [value]="name">{{ name }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Version</mat-label>
+                    <mat-select
+                      [value]="target.version"
+                      (selectionChange)="selectProfile(target.name, $event.value)"
+                    >
+                      @for (version of profileModels().get(target.name); track version) {
+                        <mat-option [value]="version">v{{ version }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
+                </div>
+                <app-instance-model-profile-page [target]="target" />
+              } @else {
+                <div class="panel-hint">No model versions available for Perf Analyzer.</div>
+              }
+            </div>
+          </ng-template>
+        </mat-tab>
+      }
       @if (production?.monitor() || instance()?.isSelfDeployed) {
         <mat-tab label="Logs">
           <div class="tab-panel logs-panel">
@@ -903,7 +931,7 @@
               [instanceId]="target?.name ?? instance()?.id"
               [servingRevision]="production ? production.revision() : undefined"
               view="logs"
-              [active]="selectedDetailTabIndex() === tabs.logs"
+              [active]="selectedDetailTabIndex() === tabs.logs()"
               [initialPodUid]="selectedPodUid()"
               [initialContainer]="selectedLogContainer()"
               [initialPrevious]="selectedPreviousRun()"

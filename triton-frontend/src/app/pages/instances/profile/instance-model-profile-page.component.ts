@@ -1,4 +1,14 @@
-import { Component, computed, inject, OnInit, OnDestroy, signal } from "@angular/core";
+import {
+  Component,
+  computed,
+  inject,
+  input,
+  OnChanges,
+  SimpleChanges,
+  OnInit,
+  OnDestroy,
+  signal,
+} from "@angular/core";
 import { toSignal, takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { firstValueFrom } from "rxjs";
 
@@ -45,7 +55,7 @@ import { InstanceS3BrowserPageComponent } from "../s3/instance-s3-browser-page.c
   styleUrl: "./instance-model-profile-page.component.scss",
   templateUrl: "./instance-model-profile-page.component.html",
 })
-export class InstanceModelProfilePageComponent implements OnInit, OnDestroy {
+export class InstanceModelProfilePageComponent implements OnInit, OnChanges, OnDestroy {
   private static readonly LEGACY_TEMP_INPUT_PATH = "/tmp/pa_input.json";
   private static readonly LEGACY_SHM_INPUT_PATH = "/dev/shm/pa_input.json";
   private readonly route = inject(ActivatedRoute);
@@ -55,9 +65,10 @@ export class InstanceModelProfilePageComponent implements OnInit, OnDestroy {
     initialValue: this.route.snapshot.paramMap,
   });
 
+  readonly target = input<{ name: string; version: string }>();
   readonly instanceId = computed(() => this.params().get("id") ?? "");
-  readonly modelName = computed(() => this.params().get("modelName") ?? "");
-  readonly version = computed(() => this.params().get("version") ?? "");
+  readonly modelName = computed(() => this.target()?.name ?? this.params().get("modelName") ?? "");
+  readonly version = computed(() => this.target()?.version ?? this.params().get("version") ?? "");
   readonly profileKey = computed(
     () => `${this.instanceId()}:${this.modelName()}:${this.version()}`,
   );
@@ -100,33 +111,41 @@ export class InstanceModelProfilePageComponent implements OnInit, OnDestroy {
 
   constructor() {
     this.route.paramMap.pipe(takeUntilDestroyed()).subscribe(() => {
-      this.generation++;
-      this.instanceS3.set(null);
-      this.instanceName = "";
-      this.instanceUrl = "";
-      clearTimeout(this.timer);
-      this.activeRun.set(null);
-      this.latestRun.set(null);
-      this.output.set("");
-      this.loadingStatus.set(true);
-      this.statusError.set("");
-      this.actionError.set("");
-      this.busy.set(false);
-      this.logToMlflow = false;
-      this.mlflow.set(null);
-      this.image = "";
-      this.batchSize = 1;
-      this.concurrencyRange = "1";
-      this.measurementRequestCount = 50;
-      this.inputData = "";
-      this.restoredKey = "";
-      // Defer until the route signal receives the new parameters as well.
-      queueMicrotask(() => {
-        if (!this.destroyed && this.hasValidRoute()) {
-          void this.loadStatus();
-          void this.resolveInstance();
-        }
-      });
+      this.resetProfile();
+    });
+  }
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if (changes["target"] && !changes["target"].firstChange) this.resetProfile();
+  }
+
+  private resetProfile(): void {
+    const generation = ++this.generation;
+    this.instanceS3.set(null);
+    this.instanceName = "";
+    this.instanceUrl = "";
+    clearTimeout(this.timer);
+    this.activeRun.set(null);
+    this.latestRun.set(null);
+    this.output.set("");
+    this.loadingStatus.set(true);
+    this.statusError.set("");
+    this.actionError.set("");
+    this.busy.set(false);
+    this.logToMlflow = false;
+    this.mlflow.set(null);
+    this.image = "";
+    this.batchSize = 1;
+    this.concurrencyRange = "1";
+    this.measurementRequestCount = 50;
+    this.inputData = "";
+    this.restoredKey = "";
+    // Defer until the route signal receives the new parameters as well.
+    queueMicrotask(() => {
+      if (!this.destroyed && generation === this.generation && this.hasValidRoute()) {
+        void this.loadStatus();
+        void this.resolveInstance();
+      }
     });
   }
 

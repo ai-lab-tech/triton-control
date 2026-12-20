@@ -1,3 +1,4 @@
+import { InstanceModelProfilePageComponent } from "../profile/instance-model-profile-page.component";
 import { InstanceOverviewComponent } from "./instance-overview.component";
 import { TargetAdminComponent } from "../../models/target-admin.component";
 import { CopyValueComponent } from "../../../shared/copy-value.component";
@@ -10,7 +11,16 @@ import { S3ProfileLabelComponent } from "../../../shared/s3-profile-label.compon
 import { HttpClient } from "@angular/common/http";
 import { MatSelectModule } from "@angular/material/select";
 import { BASE_PATH, ModelState, PodsService } from "../../../api/generated";
-import { Component, computed, DestroyRef, effect, inject, OnInit, signal } from "@angular/core";
+import {
+  Component,
+  computed,
+  DestroyRef,
+  effect,
+  inject,
+  linkedSignal,
+  OnInit,
+  signal,
+} from "@angular/core";
 import { rxResource, takeUntilDestroyed, toSignal } from "@angular/core/rxjs-interop";
 import { distinctUntilChanged, firstValueFrom, interval, map } from "rxjs";
 
@@ -70,6 +80,7 @@ import { isSelfDeployedStarting } from "../../../state/instances.utils";
   providers: [ServingTargets, ServingDetail],
   imports: [
     InstanceOverviewComponent,
+    InstanceModelProfilePageComponent,
     TargetAdminComponent,
     CopyValueComponent,
     ExperimentPreparationComponent,
@@ -150,7 +161,8 @@ export class InstanceDetailPageComponent implements OnInit {
     models: 1,
     infrastructure: 2,
     metrics: this.production ? 2 : 3,
-    logs: this.production ? 3 : 4,
+    perf: 4,
+    logs: computed(() => (this.production ? 3 : this.showPerf() ? 5 : 4)),
   } as const;
   readonly selectedDetailTabIndex = signal<number>(this.tabs.overview);
   readonly selectedPodUid = signal("");
@@ -163,7 +175,7 @@ export class InstanceDetailPageComponent implements OnInit {
     this.selectedLogContainer.set(container);
     this.selectedPodUid.set(uid);
     this.podLogSelectionRevision.update((value) => value + 1);
-    this.selectedDetailTabIndex.set(this.tabs.logs);
+    this.selectedDetailTabIndex.set(this.tabs.logs());
   }
   private dialogPointerStartedOnBackdrop = false;
   private openLogsOnce = false;
@@ -191,7 +203,9 @@ export class InstanceDetailPageComponent implements OnInit {
   readonly instance = this.production
     ? signal<Instance | null>(null)
     : toSignal(this.store.select(selectDetailInstance), { initialValue: null });
-  readonly settingsIndex = computed(() => (this.instance()?.isSelfDeployed ? 5 : 4));
+  readonly settingsIndex = computed(
+    () => this.tabs.logs() + (this.instance()?.isSelfDeployed ? 1 : 0),
+  );
   readonly endpointResource = rxResource({
     params: () => {
       const instance = this.instance();
@@ -224,11 +238,41 @@ export class InstanceDetailPageComponent implements OnInit {
     ),
   );
 
-  readonly hasProfileTarget = computed(() =>
-    this.instance()?.repositoryModels.some((model) =>
-      this.canOpenProfile(model.name, model.state, model.version),
-    ),
+  readonly showPerf = computed(
+    () =>
+      !this.production && this.canWriteInstances() && this.installation.allows("development_jobs"),
   );
+  readonly profileModels = computed(() => {
+    const models = new Map<string, string[]>();
+    const instance = this.instance();
+    if (instance?.id !== this.instanceId()) return models;
+    for (const model of instance?.repositoryModels ?? []) {
+      if (!this.canOpenProfile(model.name, model.state, model.version)) continue;
+      const versions = models.get(model.name) ?? [];
+      if (!versions.includes(model.version)) versions.push(model.version);
+      models.set(model.name, versions);
+    }
+    return models;
+  });
+  readonly hasProfileTarget = computed(() => this.profileModels().size > 0);
+  readonly profileSelection = linkedSignal({
+    source: () => ({ id: this.instanceId(), models: this.profileModels() }),
+    computation: ({ id, models }, previous): { name: string; version: string } | null => {
+      const prior = previous?.source.id === id ? previous?.value : null;
+      const name = prior && models.has(prior.name) ? prior.name : models.keys().next().value;
+      if (!name) return null;
+      const versions = models.get(name)!;
+      if (prior?.name === name && versions.includes(prior.version)) return prior;
+      return { name, version: versions[0] };
+    },
+  });
+  selectProfile(name: string, version = this.profileModels().get(name)?.[0]): void {
+    if (version && this.profileModels().get(name)?.includes(version)) {
+      this.profileSelection.set({ name, version });
+      this.selectedDetailTabIndex.set(this.tabs.perf);
+    }
+  }
+
   readonly currentPodStates = computed(() =>
     this.podStateSummary().filter((state) => !/^(Failed|Succeeded)(?:\s|$)/.test(state.label)),
   );
@@ -499,7 +543,7 @@ export class InstanceDetailPageComponent implements OnInit {
     if (this.production) {
       const production = this.production;
       effect(() => {
-        if (!production.monitor() && this.selectedDetailTabIndex() === this.tabs.logs) {
+        if (!production.monitor() && this.selectedDetailTabIndex() === this.tabs.logs()) {
           this.selectedDetailTabIndex.set(this.tabs.overview);
         }
       });
@@ -553,7 +597,7 @@ export class InstanceDetailPageComponent implements OnInit {
         this.loadRequested.set(true);
         this.store.dispatch(instanceDetailPageOpened({ instanceId: id }));
         if (this.openLogsOnce) {
-          this.selectedDetailTabIndex.set(this.tabs.logs);
+          this.selectedDetailTabIndex.set(this.tabs.logs());
           this.openLogsOnce = false;
         }
       });

@@ -1552,3 +1552,18 @@ app-instance-overview .endpoint-summary {
     text-align: left;
   }
 }
+
+.perf-selectors {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 1rem;
+  max-width: 42rem;
+  margin-bottom: 1rem;
+  @media (max-width: 600px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.perf-panel {
+  padding: 1.2rem 0;
+}
