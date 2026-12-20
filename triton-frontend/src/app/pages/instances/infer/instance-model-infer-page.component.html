@@ -1,19 +1,20 @@
 @if (hasValidRoute()) {
   <div class="infer-page">
-    <div class="infer-header">
-      <nav class="page-breadcrumbs" aria-label="Breadcrumb">
-        <a routerLink="/instances">Triton Instances</a>
-        <span class="breadcrumb-separator">/</span>
-        <a [routerLink]="['/instances', instanceId()]">{{
-          instanceName || "Instance #" + instanceId()
-        }}</a>
-        <span class="breadcrumb-separator">/</span>
-        <span aria-current="page">Infer {{ modelName() }}</span>
-      </nav>
-      <h1 class="page-title">Model Inference</h1>
-      <p class="page-subtitle">{{ modelName() }} - Version {{ version() }}</p>
-    </div>
-
+    @if (!target()) {
+      <div class="infer-header">
+        <nav class="page-breadcrumbs" aria-label="Breadcrumb">
+          <a routerLink="/instances">Triton Instances</a>
+          <span class="breadcrumb-separator">/</span>
+          <a [routerLink]="['/instances', instanceId()]">{{
+            instanceName || "Instance #" + instanceId()
+          }}</a>
+          <span class="breadcrumb-separator">/</span>
+          <span aria-current="page">Infer {{ modelName() }}</span>
+        </nav>
+        <h1 class="page-title">Model Inference</h1>
+        <p class="page-subtitle">{{ modelName() }} - Version {{ version() }}</p>
+      </div>
+    }
     <mat-card class="card infer-card">
       <div class="endpoint-list">
         <div class="endpoint-row">

@@ -1,3 +1,4 @@
+import { selectInferRequestLatencyMs } from "../../../state/instances-infer/instances-infer.selectors";
 import { InstallationService } from "../../../shared/installation/installation.service";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { HttpClient, HttpErrorResponse } from "@angular/common/http";
@@ -217,9 +218,13 @@ describe("InstanceDetailPageComponent", () => {
     expect(page.querySelector(".page-title")?.textContent).toContain("node-7");
     expect(page.querySelector(".detail-stats")).toBeNull();
     expect(page.querySelector('[role="tablist"]')?.textContent).toContain("Metrics");
-    const inference = page.querySelector<HTMLAnchorElement>(".hero-actions a.hero-secondary-btn");
+    const inference = page.querySelector<HTMLButtonElement>(
+      ".hero-actions button.hero-secondary-btn",
+    );
     expect(inference?.textContent).toContain("Test inference · iris (v2)");
-    expect(inference?.getAttribute("href")).toBe("/instances/7/models/iris/versions/2/infer");
+    inference!.click();
+    expect(fixture.componentInstance.inferenceSelection()).toEqual({ name: "iris", version: "2" });
+    expect(fixture.componentInstance.selectedDetailTabIndex()).toBe(1);
     const shortcut = Array.from(page.querySelectorAll("a")).find((link) =>
       link.textContent.includes("Prepare for production"),
     );
@@ -414,7 +419,7 @@ describe("InstanceDetailPageComponent", () => {
     expect(summary).toContain("23 mCPU");
     expect(summary).toContain("1 / 1");
     expect(summary).not.toContain("All ready");
-    expect(fixture.nativeElement.textContent).toContain("Models (2)");
+    expect(fixture.nativeElement.textContent).toContain("Inference");
     fixture.destroy();
   }));
   it("loads the current route's access and discards the previous endpoint request", fakeAsync(() => {
@@ -449,7 +454,7 @@ describe("InstanceDetailPageComponent", () => {
     fixture.destroy();
   }));
 
-  it("opens the model versions tab when repository rows exist without an inference target", () => {
+  it("disables inference for unavailable rows and shows the empty state", () => {
     // Arrange
     mockStore.overrideSelector(selectDetailInstance, {
       ...MOCK_INSTANCE,
@@ -458,11 +463,8 @@ describe("InstanceDetailPageComponent", () => {
     const fixture = TestBed.createComponent(InstanceDetailPageComponent);
     fixture.detectChanges();
     // Act
-    fixture.nativeElement.querySelector(".hero-actions button").click();
-    // Assert
-    expect(fixture.componentInstance.selectedDetailTabIndex()).toBe(
-      fixture.componentInstance.tabs.models,
-    );
+    expect(fixture.nativeElement.querySelector(".model-action-btn").disabled).toBeTrue();
+    expect(fixture.componentInstance.inferenceSelection()).toBeNull();
   });
 
   it("omits the model shortcut when only a summary count is available", () => {
@@ -620,6 +622,48 @@ describe("InstanceDetailPageComponent", () => {
     expect(fixture.componentInstance.podStateSummary()).toEqual([]);
   });
 
+  it("opens the selected version from Overview and switches inference targets independently", fakeAsync(() => {
+    mockStore.overrideSelector(selectInferRequestLatencyMs, null);
+    mockStore.overrideSelector(selectDetailInstance, {
+      ...MOCK_INSTANCE,
+      repositoryModels: [
+        { name: "iris", version: "1", state: "READY", reason: "" },
+        { name: "iris", version: "2", state: "READY", reason: "" },
+        { name: "other", version: "3", state: "READY", reason: "" },
+      ],
+    });
+    instancesApiMock.getInstanceApiInstancesInstanceIdGet.and.returnValue(of(MOCK_INSTANCE as any));
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    const component = fixture.componentInstance;
+    const render = () => {
+      fixture.detectChanges();
+      tick(600);
+      fixture.detectChanges();
+      flushMicrotasks();
+      fixture.detectChanges();
+    };
+    render();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.querySelector('[role="tablist"]')?.textContent).not.toContain("Models");
+    page
+      .querySelectorAll<HTMLButtonElement>("tbody tr")[1]
+      .querySelector<HTMLButtonElement>(".model-action-btn")!
+      .click();
+    render();
+    expect(component.inferenceSelection()).toEqual({ name: "iris", version: "2" });
+    expect(page.querySelectorAll(".model-selectors mat-select").length).toBe(2);
+    expect(
+      page.querySelector("app-instance-model-infer-page .endpoint-url")?.textContent,
+    ).toContain("/iris/versions/2/infer");
+    component.selectTarget("inference", "other");
+    render();
+    expect(
+      page.querySelector("app-instance-model-infer-page .endpoint-url")?.textContent,
+    ).toContain("/other/versions/3/infer");
+    expect(component.profileSelection()).toEqual({ name: "iris", version: "1" });
+    fixture.destroy();
+  }));
+
   it("opens Perf Analyzer from the selected model and keeps its version across refreshes", fakeAsync(() => {
     const models = [
       { name: "iris", version: "1", state: "READY", reason: "" },
@@ -642,24 +686,23 @@ describe("InstanceDetailPageComponent", () => {
     render();
     expect(component.profileSelection()).toEqual({ name: "iris", version: "1" });
     expect(perfAnalyzersApiMock.getModelPerfStatus).not.toHaveBeenCalled();
-    component.selectedDetailTabIndex.set(component.tabs.models);
-    render();
+
     const buttons = Array.from(
       fixture.nativeElement.querySelectorAll(".model-action-btn"),
     ) as HTMLButtonElement[];
     buttons.filter((b) => b.textContent.includes("Perf Analyzer"))[2].click();
     render();
     expect(perfAnalyzersApiMock.getModelPerfStatus).toHaveBeenCalledWith(7, "other", "3");
-    expect(fixture.nativeElement.querySelectorAll(".perf-selectors mat-select").length).toBe(2);
+    expect(fixture.nativeElement.querySelectorAll(".model-selectors mat-select").length).toBe(2);
     selector.setResult({ ...MOCK_INSTANCE, repositoryModels: [...models] });
     mockStore.refreshState();
     render();
     expect(component.profileSelection()).toEqual({ name: "other", version: "3" });
     expect(perfAnalyzersApiMock.getModelPerfStatus).toHaveBeenCalledTimes(1);
-    component.selectProfile("other", "2");
+    component.selectTarget("perf", "other", "2");
     render();
     expect(perfAnalyzersApiMock.getModelPerfStatus).toHaveBeenCalledWith(7, "other", "2");
-    component.selectProfile("iris");
+    component.selectTarget("perf", "iris");
     render();
     expect(perfAnalyzersApiMock.getModelPerfStatus).toHaveBeenCalledWith(7, "iris", "1");
     fixture.destroy();

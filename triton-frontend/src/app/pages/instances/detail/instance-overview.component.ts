@@ -1,17 +1,27 @@
-import { Component, computed, inject, input } from "@angular/core";
+import { NgTemplateOutlet } from "@angular/common";
+import { Component, computed, inject, input, signal, TemplateRef } from "@angular/core";
 import { rxResource } from "@angular/core/rxjs-interop";
 import { catchError, forkJoin, map, of } from "rxjs";
 import { InstancesService } from "../../../api/generated";
 import type { Instance } from "../instances.data";
 
 @Component({
+  imports: [NgTemplateOutlet],
   selector: "app-instance-overview",
   templateUrl: "./instance-overview.component.html",
   styleUrl: "./instance-overview.component.scss",
 })
 export class InstanceOverviewComponent {
   readonly instance = input.required<Instance>();
-  readonly models = computed(() => this.instance().repositoryModels.slice(0, 8));
+  readonly actions = input<TemplateRef<{ $implicit: Instance["repositoryModels"][number] }> | null>(
+    null,
+  );
+  readonly expanded = signal(false);
+  readonly models = computed(() =>
+    this.expanded()
+      ? this.instance().repositoryModels
+      : this.instance().repositoryModels.slice(0, 8),
+  );
   private readonly api = inject(InstancesService);
   // Do not fetch configs again on each telemetry refresh.
   private readonly configKeys = computed(() =>

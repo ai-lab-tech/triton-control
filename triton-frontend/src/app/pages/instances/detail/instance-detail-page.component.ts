@@ -1,3 +1,5 @@
+import { MatMenuModule } from "@angular/material/menu";
+import { InstanceModelInferPageComponent } from "../infer/instance-model-infer-page.component";
 import { InstanceModelProfilePageComponent } from "../profile/instance-model-profile-page.component";
 import { InstanceOverviewComponent } from "./instance-overview.component";
 import { TargetAdminComponent } from "../../models/target-admin.component";
@@ -80,6 +82,8 @@ import { isSelfDeployedStarting } from "../../../state/instances.utils";
   providers: [ServingTargets, ServingDetail],
   imports: [
     InstanceOverviewComponent,
+    MatMenuModule,
+    InstanceModelInferPageComponent,
     InstanceModelProfilePageComponent,
     TargetAdminComponent,
     CopyValueComponent,
@@ -158,7 +162,7 @@ export class InstanceDetailPageComponent implements OnInit {
   readonly modelActionError = signal<Record<string, string>>({});
   readonly tabs = {
     overview: 0,
-    models: 1,
+    inference: 1,
     infrastructure: 2,
     metrics: this.production ? 2 : 3,
     perf: 4,
@@ -242,35 +246,48 @@ export class InstanceDetailPageComponent implements OnInit {
     () =>
       !this.production && this.canWriteInstances() && this.installation.allows("development_jobs"),
   );
-  readonly profileModels = computed(() => {
+  readonly profileModels = computed(() => this.modelVersions("perf"));
+  readonly inferenceModels = computed(() => this.modelVersions("inference"));
+
+  private modelVersions(mode: "perf" | "inference") {
     const models = new Map<string, string[]>();
     const instance = this.instance();
     if (instance?.id !== this.instanceId()) return models;
     for (const model of instance?.repositoryModels ?? []) {
-      if (!this.canOpenProfile(model.name, model.state, model.version)) continue;
+      const allowed =
+        mode === "perf"
+          ? this.canOpenProfile(model.name, model.state, model.version)
+          : this.canInferModel(model.state, model.version);
+      if (!allowed) continue;
       const versions = models.get(model.name) ?? [];
       if (!versions.includes(model.version)) versions.push(model.version);
       models.set(model.name, versions);
     }
     return models;
-  });
+  }
   readonly hasProfileTarget = computed(() => this.profileModels().size > 0);
-  readonly profileSelection = linkedSignal({
-    source: () => ({ id: this.instanceId(), models: this.profileModels() }),
-    computation: ({ id, models }, previous): { name: string; version: string } | null => {
-      const prior = previous?.source.id === id ? previous?.value : null;
-      const name = prior && models.has(prior.name) ? prior.name : models.keys().next().value;
-      if (!name) return null;
-      const versions = models.get(name)!;
-      if (prior?.name === name && versions.includes(prior.version)) return prior;
-      return { name, version: versions[0] };
-    },
-  });
-  selectProfile(name: string, version = this.profileModels().get(name)?.[0]): void {
-    if (version && this.profileModels().get(name)?.includes(version)) {
-      this.profileSelection.set({ name, version });
-      this.selectedDetailTabIndex.set(this.tabs.perf);
-    }
+  readonly profileSelection = this.modelSelection(this.profileModels);
+  readonly inferenceSelection = this.modelSelection(this.inferenceModels);
+  private modelSelection(choices: () => Map<string, string[]>) {
+    return linkedSignal({
+      source: () => ({ id: this.instanceId(), models: choices() }),
+      computation: ({ id, models }, previous): { name: string; version: string } | null => {
+        const prior = previous?.source.id === id ? previous?.value : null;
+        const name = prior && models.has(prior.name) ? prior.name : models.keys().next().value;
+        if (!name) return null;
+        const versions = models.get(name)!;
+        if (prior?.name === name && versions.includes(prior.version)) return prior;
+        return { name, version: versions[0] };
+      },
+    });
+  }
+  selectTarget(mode: "perf" | "inference", name: string, version?: string): void {
+    const versions = (mode === "perf" ? this.profileModels() : this.inferenceModels()).get(name);
+    const selected = version ?? versions?.[0];
+    if (!selected || !versions?.includes(selected)) return;
+    const selection = mode === "perf" ? this.profileSelection : this.inferenceSelection;
+    selection.set({ name, version: selected });
+    this.selectedDetailTabIndex.set(this.tabs[mode]);
   }
 
   readonly currentPodStates = computed(() =>

@@ -9,6 +9,9 @@
           <th>Version</th>
           <th>Backend</th>
           <th>Status</th>
+          @if (actions()) {
+            <th class="actions">Actions</th>
+          }
         </tr>
       </thead>
       <tbody>
@@ -20,18 +23,40 @@
             <td [title]="model.reason">
               <span class="dot" [class.ready]="model.state.toUpperCase() === 'READY'"></span
               >{{ model.state === "READY" ? "Ready" : model.state || "Unknown" }}
+              @if (model.reason) {
+                <div>
+                  <small>{{ model.reason }}</small>
+                </div>
+              }
             </td>
+            @if (actions()) {
+              <td class="actions">
+                <ng-container
+                  [ngTemplateOutlet]="actions()"
+                  [ngTemplateOutletContext]="{ $implicit: model }"
+                />
+              </td>
+            }
           </tr>
         } @empty {
           <tr>
-            <td colspan="4">No models detected.</td>
+            <td [attr.colspan]="actions() ? 5 : 4">No models detected.</td>
           </tr>
         }
       </tbody>
     </table>
   </div>
-  @if (instance().repositoryModels.length > models().length) {
-    <small>Showing the first {{ models().length }} versions. Open Models for the full list.</small>
+  @if (instance().repositoryModels.length > 8) {
+    <button
+      type="button"
+      class="expand"
+      [attr.aria-expanded]="expanded()"
+      (click)="expanded.set(!expanded())"
+    >
+      {{
+        expanded() ? "Show fewer" : "Show all " + instance().repositoryModels.length + " versions"
+      }}
+    </button>
   }
 </section>
 <section>

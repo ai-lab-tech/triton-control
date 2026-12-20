@@ -73,32 +73,14 @@
           >
         } @else if (instance(); as instance) {
           @if (firstInferableModel(); as readyModel) {
-            <a
+            <button
+              type="button"
               mat-stroked-button
               class="hero-secondary-btn"
-              [routerLink]="[
-                '/instances',
-                instance.id,
-                'models',
-                readyModel.name,
-                'versions',
-                readyModel.version,
-                'infer',
-              ]"
-              [state]="{ instanceName: instance.name, instanceUrl: instance.url }"
+              (click)="selectTarget('inference', readyModel.name, readyModel.version)"
             >
               <mat-icon>bolt</mat-icon>
               Test inference · {{ readyModel.name }} (v{{ readyModel.version }})
-            </a>
-          } @else if (instance.repositoryModels.length > 0) {
-            <button
-              mat-stroked-button
-              type="button"
-              class="hero-secondary-btn"
-              (click)="selectedDetailTabIndex.set(tabs.models)"
-            >
-              <mat-icon>view_in_ar</mat-icon>
-              View models
             </button>
           }
           @if (instance.preparationTaskId && canPrepare()) {
@@ -525,6 +507,88 @@
         </div>
       </div>
     </ng-template>
+    <ng-template #modelActions let-model>
+      <div class="model-actions">
+        @if (installation.allows("interactive_inference")) {
+          <button
+            mat-stroked-button
+            type="button"
+            class="model-action-btn"
+            (click)="selectTarget('inference', model.name, model.version)"
+            [disabled]="!canInferModel(model.state, model.version)"
+          >
+            <mat-icon>rocket_launch</mat-icon>Infer
+          </button>
+        }
+        @if (showPerf()) {
+          <button
+            mat-stroked-button
+            type="button"
+            class="model-action-btn"
+            (click)="selectTarget('perf', model.name, model.version)"
+            [disabled]="!canOpenProfile(model.name, model.state, model.version)"
+          >
+            <mat-icon>speed</mat-icon>Perf Analyzer
+          </button>
+        }
+        @if (canControlModels()) {
+          <button
+            mat-icon-button
+            type="button"
+            [matMenuTriggerFor]="actions"
+            [attr.aria-label]="'Manage ' + model.name + ' version ' + model.version"
+            [disabled]="
+              isModelActionLoading(model.name, model.version, 'load') ||
+              isModelActionLoading(model.name, model.version, 'unload')
+            "
+          >
+            <mat-icon>more_vert</mat-icon>
+          </button>
+          <mat-menu #actions="matMenu">
+            <button mat-menu-item (click)="loadModel(model.name, model.version)">
+              <mat-icon>play_arrow</mat-icon
+              >{{ loadModelLabel(model.name, model.version, model.state) }}
+            </button>
+            <button
+              mat-menu-item
+              (click)="unloadModel(model.name, model.version)"
+              [disabled]="!canUnloadModel(model.state)"
+            >
+              <mat-icon>stop</mat-icon>{{ unloadModelLabel(model.name, model.version) }}
+            </button>
+          </mat-menu>
+        }
+      </div>
+      @if (getModelActionMessage(model.name, model.version); as message) {
+        <div class="panel-hint model-action-message" role="status">{{ message }}</div>
+      }
+      @if (getModelActionError(model.name, model.version); as error) {
+        <div class="panel-hint health-error" role="alert">{{ error }}</div>
+      }
+    </ng-template>
+    <ng-template #picker let-mode let-target="target" let-models="models">
+      <div class="model-selectors">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Model</mat-label>
+          <mat-select [value]="target.name" (selectionChange)="selectTarget(mode, $event.value)">
+            @for (name of models.keys(); track name) {
+              <mat-option [value]="name">{{ name }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Version</mat-label>
+          <mat-select
+            [value]="target.version"
+            (selectionChange)="selectTarget(mode, target.name, $event.value)"
+          >
+            @for (version of models.get(target.name); track version) {
+              <mat-option [value]="version">v{{ version }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+      </div>
+    </ng-template>
     <mat-tab-group
       class="detail-tabs"
       [mat-stretch-tabs]="false"
@@ -535,7 +599,14 @@
         @if (production) {
           <ng-container [ngTemplateOutlet]="infrastructure" />
         } @else if (instance(); as instance) {
-          <app-instance-overview [instance]="instance">
+          <app-instance-overview
+            [instance]="instance"
+            [actions]="
+              installation.allows('interactive_inference') || showPerf() || canControlModels()
+                ? modelActions
+                : null
+            "
+          >
             <div class="panel-card endpoint-summary">
               @let endpoint = endpointAccess();
               <div class="card-head-row">
@@ -623,112 +694,24 @@
           </div></mat-tab
         >
       } @else if (instance(); as instance) {
-        <mat-tab [label]="'Models (' + instance.repositoryModels.length + ')'">
-          <div class="tab-panel">
-            <div class="panel-card">
-              <div class="panel-title">Deployed models</div>
-              <div class="models-list">
-                @if (instance.repositoryModels.length) {
-                  @for (
-                    model of instance.repositoryModels;
-                    track model.name + "|" + model.version
-                  ) {
-                    <div class="repository-model-card">
-                      <div class="repository-model-row">
-                        <div class="repository-model-main">
-                          <div class="repository-model-name">{{ model.name }}</div>
-                          <div class="repository-model-meta">
-                            <span>Version {{ model.version || "-" }}</span>
-                            @if (model.reason) {
-                              <span class="repository-model-reason">{{ model.reason }}</span>
-                            }
-                          </div>
-                          @if (getModelActionMessage(model.name, model.version)) {
-                            <div class="panel-hint model-row-message model-action-message">
-                              {{ getModelActionMessage(model.name, model.version) }}
-                            </div>
-                          }
-                          @if (getModelActionError(model.name, model.version)) {
-                            <div class="panel-hint model-row-message health-error">
-                              {{ getModelActionError(model.name, model.version) }}
-                            </div>
-                          }
-                        </div>
-                        <div class="repository-model-state">
-                          <span
-                            class="model-state-badge"
-                            [attr.data-tone]="modelStateTone(model.state)"
-                          >
-                            {{ modelStateLabel(model.state) }}
-                          </span>
-                        </div>
-                        <div class="repository-model-actions">
-                          @if (canControlModels()) {
-                            <button
-                              mat-stroked-button
-                              type="button"
-                              class="model-action-btn"
-                              (click)="loadModel(model.name, model.version)"
-                              [disabled]="isModelActionLoading(model.name, model.version, 'load')"
-                            >
-                              <span class="material-icons">play_arrow</span>
-                              {{ loadModelLabel(model.name, model.version, model.state) }}
-                            </button>
-                            <button
-                              mat-stroked-button
-                              type="button"
-                              class="model-action-btn"
-                              (click)="unloadModel(model.name, model.version)"
-                              [disabled]="
-                                isModelActionLoading(model.name, model.version, 'unload') ||
-                                !canUnloadModel(model.state)
-                              "
-                            >
-                              <span class="material-icons">stop</span>
-                              {{ unloadModelLabel(model.name, model.version) }}
-                            </button>
-                          }
-                          <button
-                            mat-stroked-button
-                            type="button"
-                            class="model-action-btn"
-                            [routerLink]="[
-                              '/instances',
-                              instance.id,
-                              'models',
-                              model.name,
-                              'versions',
-                              model.version,
-                              'infer',
-                            ]"
-                            [state]="{ instanceName: instance.name, instanceUrl: instance.url }"
-                            [disabled]="!canInferModel(model.state, model.version)"
-                          >
-                            <span class="material-icons">rocket_launch</span>
-                            Infer
-                          </button>
-                          @if (canWriteInstances()) {
-                            <button
-                              mat-stroked-button
-                              type="button"
-                              class="model-action-btn"
-                              (click)="selectProfile(model.name, model.version)"
-                              [disabled]="!canOpenProfile(model.name, model.state, model.version)"
-                            >
-                              <span class="material-icons">speed</span>
-                              Perf Analyzer
-                            </button>
-                          }
-                        </div>
-                      </div>
-                    </div>
-                  }
-                } @else {
-                  <div class="panel-hint">No models returned from the Triton repository index.</div>
-                }
-              </div>
+        <mat-tab label="Inference" [disabled]="!installation.allows('interactive_inference')">
+          <ng-template matTabContent>
+            <div class="model-tool-panel">
+              @if (inferenceSelection(); as target) {
+                <ng-container
+                  [ngTemplateOutlet]="picker"
+                  [ngTemplateOutletContext]="{
+                    $implicit: 'inference',
+                    target,
+                    models: inferenceModels(),
+                  }"
+                />
+                <app-instance-model-infer-page [target]="target" />
+              } @else {
+                <div class="panel-hint">No model versions are ready for inference.</div>
+              }
             </div>
-          </div>
+          </ng-template>
         </mat-tab>
         <mat-tab label="Infrastructure"
           ><ng-container [ngTemplateOutlet]="infrastructure"
@@ -884,32 +867,12 @@
       @if (showPerf()) {
         <mat-tab label="Perf Analyzer">
           <ng-template matTabContent>
-            <div class="perf-panel">
+            <div class="model-tool-panel">
               @if (profileSelection(); as target) {
-                <div class="perf-selectors">
-                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
-                    <mat-label>Model</mat-label>
-                    <mat-select
-                      [value]="target.name"
-                      (selectionChange)="selectProfile($event.value)"
-                    >
-                      @for (name of profileModels().keys(); track name) {
-                        <mat-option [value]="name">{{ name }}</mat-option>
-                      }
-                    </mat-select>
-                  </mat-form-field>
-                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
-                    <mat-label>Version</mat-label>
-                    <mat-select
-                      [value]="target.version"
-                      (selectionChange)="selectProfile(target.name, $event.value)"
-                    >
-                      @for (version of profileModels().get(target.name); track version) {
-                        <mat-option [value]="version">v{{ version }}</mat-option>
-                      }
-                    </mat-select>
-                  </mat-form-field>
-                </div>
+                <ng-container
+                  [ngTemplateOutlet]="picker"
+                  [ngTemplateOutletContext]="{ $implicit: 'perf', target, models: profileModels() }"
+                />
                 <app-instance-model-profile-page [target]="target" />
               } @else {
                 <div class="panel-hint">No model versions available for Perf Analyzer.</div>

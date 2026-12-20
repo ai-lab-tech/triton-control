@@ -123,3 +123,16 @@ strong {
     padding: 1rem;
   }
 }
+
+.actions {
+  text-align: right;
+  width: 1%;
+}
+.expand {
+  border: none;
+  background: none;
+  color: #00766a;
+  cursor: pointer;
+  font: inherit;
+  padding: 0.8rem 0 0;
+}
