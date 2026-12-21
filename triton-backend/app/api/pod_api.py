@@ -89,6 +89,16 @@ def restore_instance_model_state(
     return model_state.change(session, claims, instance_id, action="restore")
 
 
+@router.post("/{instance_id}/model-state/restart", response_model=ModelState, status_code=202)
+@translate_app_errors
+def restart_instance_model_state(
+    instance_id: int,
+    session: Session = Depends(get_session),
+    claims: dict[str, Any] = Depends(get_claims),
+) -> ModelState:
+    return model_state.change(session, claims, instance_id, action="restart")
+
+
 @router.put("/{instance_id}/model-state/replicas", response_model=ModelState, status_code=202)
 @translate_app_errors
 def scale_instance_model_state(

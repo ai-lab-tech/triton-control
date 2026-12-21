@@ -28,6 +28,7 @@ import {
 } from "../../../state/instances-detail/instances-detail.selectors";
 import {
   instanceDetailPageOpened,
+  instanceDetailRefreshRequested,
   s3ConfigSaveRequested,
   s3ConfigDisableRequested,
 } from "../../../state/instances-detail/instances-detail.actions";
@@ -115,6 +116,7 @@ describe("InstanceDetailPageComponent", () => {
     podsApiMock = jasmine.createSpyObj<PodsService>("PodsService", [
       "instanceModelStateApiInstancesInstanceIdModelStateGet",
       "scaleInstanceModelStateApiInstancesInstanceIdModelStateReplicasPut",
+      "restartInstanceModelStateApiInstancesInstanceIdModelStateRestartPost",
     ]);
     podsApiMock.instanceModelStateApiInstancesInstanceIdModelStateGet.and.returnValue(
       of(DECLARED_STATE) as any,
@@ -218,10 +220,8 @@ describe("InstanceDetailPageComponent", () => {
     expect(page.querySelector(".page-title")?.textContent).toContain("node-7");
     expect(page.querySelector(".detail-stats")).toBeNull();
     expect(page.querySelector('[role="tablist"]')?.textContent).toContain("Metrics");
-    const inference = page.querySelector<HTMLButtonElement>(
-      ".hero-actions button.hero-secondary-btn",
-    );
-    expect(inference?.textContent).toContain("Test inference · iris (v2)");
+    expect(page.textContent).not.toContain("Test inference");
+    const inference = page.querySelector<HTMLButtonElement>(".model-actions .infer-btn");
     inference!.click();
     expect(fixture.componentInstance.inferenceSelection()).toEqual({ name: "iris", version: "2" });
     expect(fixture.componentInstance.selectedDetailTabIndex()).toBe(1);
@@ -293,6 +293,20 @@ describe("InstanceDetailPageComponent", () => {
       fixture.destroy();
     }));
   }
+
+  it("pauses model state polling while viewing settings", fakeAsync(() => {
+    const fixture = renderStepper(1, 3);
+    const component = fixture.componentInstance;
+    component.selectedDetailTabIndex.set(component.settingsIndex());
+    const read = podsApiMock.instanceModelStateApiInstancesInstanceIdModelStateGet;
+    read.calls.reset();
+    tick(10000);
+    expect(read).not.toHaveBeenCalled();
+    component.selectedDetailTabIndex.set(component.tabs.overview);
+    tick(10000);
+    expect(read).toHaveBeenCalledTimes(1);
+    fixture.destroy();
+  }));
 
   it("clears the replica edit when polling confirms its value", fakeAsync(() => {
     // Arrange
@@ -388,10 +402,14 @@ describe("InstanceDetailPageComponent", () => {
     tick(600);
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector(".networking-card")).toBeTruthy();
-    expect(fixture.nativeElement.textContent).toContain("S3 Connection");
+    expect(fixture.nativeElement.textContent).toContain("Model repository");
+    expect(fixture.nativeElement.querySelector(".networking-card").textContent).toContain(
+      "Edit connection",
+    );
+    expect(fixture.nativeElement.querySelector(".advanced-settings").open).toBeFalse();
     fixture.destroy();
   }));
-  it("summarizes models on Overview and keeps full statistics in Metrics", fakeAsync(() => {
+  it("summarizes resources and models on Overview and keeps full statistics in Metrics", fakeAsync(() => {
     // Arrange
     mockStore.overrideSelector(selectDetailInstance, {
       ...MOCK_INSTANCE,
@@ -405,12 +423,19 @@ describe("InstanceDetailPageComponent", () => {
     // Act
     fixture.detectChanges();
     const overview = fixture.nativeElement.querySelector("app-instance-overview");
-    expect(overview.textContent).not.toContain("23 mCPU");
+    expect(overview.textContent).toContain("23 mCPU");
     expect(overview.querySelectorAll("tbody tr").length).toBe(2);
     expect(fixture.nativeElement.querySelector(".detail-stats")).toBeNull();
     const tabs = Array.from(
       fixture.nativeElement.querySelectorAll('[role="tab"]'),
     ) as HTMLElement[];
+    expect(tabs.slice(0, 5).map((tab) => tab.textContent.trim())).toEqual([
+      "Overview",
+      "Inference",
+      "Perf Analyzer",
+      "Pods and Logs",
+      "Metrics",
+    ]);
     tabs.find((tab) => tab.textContent.trim() === "Metrics")!.click();
     fixture.detectChanges();
     tick(600);
@@ -503,9 +528,9 @@ describe("InstanceDetailPageComponent", () => {
     flushMicrotasks();
     fixture.detectChanges();
     // Assert
-    expect(
-      fixture.nativeElement.querySelector(".deployment-card [role=status]").textContent,
-    ).toContain("Copied");
+    expect(fixture.nativeElement.querySelector(".spec-list [role=status]").textContent).toContain(
+      "Copied",
+    );
     expect(fixture.componentInstance.overviewCopy()?.field).toBe("image");
     fixture.destroy();
   }));
@@ -547,31 +572,51 @@ describe("InstanceDetailPageComponent", () => {
     fixture.destroy();
   }));
 
-  for (const { version, canProfile, expected } of [
-    { version: "", canProfile: true, expected: false },
-    { version: "1", canProfile: false, expected: false },
-    { version: "1", canProfile: true, expected: true },
-  ]) {
-    it(`determines the S3 entry point for version "${version}" and Perf access ${canProfile}`, () => {
-      // Arrange
-      TestBed.inject(InstallationService).snapshot.set({
-        mode: "development",
-        explanation: "Development",
-        capabilities: { development_jobs: canProfile },
-      });
-      mockStore.overrideSelector(selectDetailInstance, {
-        ...MOCK_INSTANCE,
-        repositoryModels: [{ name: "iris", version, state: "READY", reason: "" }],
-      });
-      const fixture = TestBed.createComponent(InstanceDetailPageComponent);
-
-      // Act
-      const hasTarget = fixture.componentInstance.hasProfileTarget();
-
-      // Assert
-      expect(hasTarget).toBe(expected);
+  it("keeps the managed connection read-only and links to S3 even with a ready model", fakeAsync(() => {
+    mockStore.overrideSelector(selectDetailInstance, {
+      ...MOCK_INSTANCE,
+      isSelfDeployed: true,
+      deploymentRuntime: "kubernetes",
+      repositoryModels: [{ name: "iris", version: "1", state: "READY", reason: "" }],
     });
-  }
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+    component.selectedDetailTabIndex.set(component.settingsIndex());
+    fixture.detectChanges();
+    tick(600);
+    fixture.detectChanges();
+
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.querySelector("app-deployment-access")).not.toBeNull();
+    expect(page.querySelector(".networking-card")).toBeNull();
+    expect(page.querySelector(".advanced-settings")?.textContent).toContain("Cluster URL");
+    expect(page.querySelector(".repository-settings a")?.getAttribute("href")).toContain(
+      "/instances/7/s3",
+    );
+    expect(page.querySelector(".repository-settings")?.textContent).toContain("s3://b/p/");
+    expect(page.querySelector(".s3-tree")).toBeNull();
+    component.openTritonDialog();
+    expect(component.showTritonDialog()).toBeFalse();
+    fixture.destroy();
+  }));
+
+  it("shows a matching profile only for an unambiguous repository", () => {
+    mockStore.overrideSelector(selectDetailInstance, MOCK_INSTANCE);
+    const component = TestBed.createComponent(InstanceDetailPageComponent).componentInstance;
+    const profile = {
+      id: 1,
+      name: "test",
+      access_key: "ak",
+      bucket: "b",
+      endpoint: "e",
+      region: "r",
+    };
+    component.s3Profiles.set([profile]);
+    expect(component.matchingS3Profile()?.name).toBe("test");
+    component.s3Profiles.set([profile, { ...profile, id: 2 }]);
+    expect(component.matchingS3Profile()).toBeNull();
+  });
 
   it("summarizes repeated pod states without losing readiness information", () => {
     // Arrange
@@ -734,7 +779,7 @@ describe("InstanceDetailPageComponent", () => {
     const fixture = TestBed.createComponent(InstanceDetailPageComponent);
     fixture.componentInstance.openPodLogs("pod-uid-123");
     expect(fixture.componentInstance.selectedPodUid()).toBe("pod-uid-123");
-    expect(fixture.componentInstance.selectedDetailTabIndex()).toBe(2);
+    expect(fixture.componentInstance.selectedDetailTabIndex()).toBe(3);
     expect(
       deploymentsApiMock.getDeploymentLogsApiDeploymentsInstanceIdLogsGet,
     ).not.toHaveBeenCalled();
@@ -761,7 +806,7 @@ describe("InstanceDetailPageComponent", () => {
     tick();
 
     // Assert
-    expect(component.selectedDetailTabIndex()).toBe(2);
+    expect(component.selectedDetailTabIndex()).toBe(3);
     expect(window.history.state.openLogsOnce).toBeUndefined();
     expect(
       deploymentsApiMock.getDeploymentLogsApiDeploymentsInstanceIdLogsGet,
@@ -1053,6 +1098,9 @@ describe("InstanceDetailPageComponent", () => {
     spyOn(mockStore, "dispatch");
 
     // Act
+    spyOn(window, "confirm").and.returnValues(false, true);
+    component.disableS3Config();
+    expect(mockStore.dispatch).not.toHaveBeenCalled();
     component.disableS3Config();
 
     // Assert
@@ -1120,8 +1168,18 @@ describe("InstanceDetailPageComponent", () => {
 
   it("LoadModel_ApiSucceeds_SetsSuccessActionMessage", async () => {
     // Arrange
+    mockStore.overrideSelector(selectDetailInstance, {
+      ...MOCK_INSTANCE,
+      isSelfDeployed: true,
+      deploymentRuntime: "kubernetes",
+    } as any);
     const fixture = TestBed.createComponent(InstanceDetailPageComponent);
     const component = fixture.componentInstance;
+    component.deploymentModelState.set({
+      ...DECLARED_STATE,
+      mode: "interactive",
+      interactive_allowed: true,
+    });
     instancesApiMock.loadInstanceModelApiInstancesInstanceIdModelsModelNameLoadPost.and.returnValue(
       of({} as any),
     );
@@ -1132,6 +1190,22 @@ describe("InstanceDetailPageComponent", () => {
     // Assert
     expect(component.getModelActionMessage("resnet", "1")).toContain("load requested");
   });
+
+  it("reconnects from Settings without replacing the last known instance", fakeAsync(() => {
+    mockStore.overrideSelector(selectDetailInstance, MOCK_INSTANCE);
+    mockStore.overrideSelector(selectDetailError, "Backend unavailable");
+    mockStore.overrideSelector(selectDetailErrorStatus, 503);
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    const dispatch = spyOn(mockStore, "dispatch");
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+    component.selectedDetailTabIndex.set(component.settingsIndex());
+    expect(fixture.nativeElement.querySelector(".connection-notice")).toBeTruthy();
+    expect(fixture.nativeElement.textContent).not.toContain("Back to list");
+    tick(10000);
+    expect(dispatch).toHaveBeenCalledWith(instanceDetailRefreshRequested({ instanceId: "7" }));
+    fixture.destroy();
+  }));
 
   it("blocks model commands on a managed deployment in declared mode", async () => {
     // Arrange
@@ -1151,6 +1225,25 @@ describe("InstanceDetailPageComponent", () => {
       instancesApiMock.loadInstanceModelApiInstancesInstanceIdModelsModelNameLoadPost,
     ).not.toHaveBeenCalled();
     expect(component.canControlModels()).toBeFalse();
+  });
+
+  it("only requests a restart after confirmation", async () => {
+    mockStore.overrideSelector(selectDetailInstance, {
+      ...MOCK_INSTANCE,
+      isSelfDeployed: true,
+      deploymentRuntime: "kubernetes",
+    } as any);
+    const component = TestBed.createComponent(InstanceDetailPageComponent).componentInstance;
+    const restart =
+      podsApiMock.restartInstanceModelStateApiInstancesInstanceIdModelStateRestartPost;
+    restart.and.returnValue(of(DECLARED_STATE) as any);
+    component.deploymentModelState.set(DECLARED_STATE);
+    spyOn(window, "confirm").and.returnValues(false, true);
+
+    await component.updateModelState("restart");
+    expect(restart).not.toHaveBeenCalled();
+    await component.updateModelState("restart");
+    expect(restart).toHaveBeenCalledOnceWith("7");
   });
 
   it("sends the requested count through the generated replica endpoint", async () => {
@@ -1181,8 +1274,18 @@ describe("InstanceDetailPageComponent", () => {
 
   it("UnloadModel_ApiFails_SetsMappedActionError", async () => {
     // Arrange
+    mockStore.overrideSelector(selectDetailInstance, {
+      ...MOCK_INSTANCE,
+      isSelfDeployed: true,
+      deploymentRuntime: "kubernetes",
+    } as any);
     const fixture = TestBed.createComponent(InstanceDetailPageComponent);
     const component = fixture.componentInstance;
+    component.deploymentModelState.set({
+      ...DECLARED_STATE,
+      mode: "interactive",
+      interactive_allowed: true,
+    });
     instancesApiMock.unloadInstanceModelApiInstancesInstanceIdModelsModelNameUnloadPost.and.returnValue(
       throwError(() => new HttpErrorResponse({ status: 400, error: { detail: "cannot unload" } })),
     );

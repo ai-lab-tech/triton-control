@@ -1167,3 +1167,170 @@ summary:focus-visible {
   border-top: 1px solid var(--mist-200);
   scroll-margin-top: 80px;
 }
+.pod-title,
+.compact-logs,
+.inline-search {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.pod-title {
+  justify-content: space-between;
+}
+.pod-title h3,
+.compact-logs h3 {
+  margin: 0;
+}
+.pod-table {
+  border: 1px solid #dbe4ed;
+  border-radius: 10px;
+  overflow: auto;
+}
+.pod-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(140px, 25%) 84px 60px;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  text-align: left;
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+}
+.column-names {
+  background: #f6f8fb;
+  color: #52637a;
+  font-weight: 600;
+}
+.pod-row {
+  border: 0;
+  border-top: 1px solid #e4eaf0;
+  background: white;
+  cursor: pointer;
+}
+.pod-row:hover {
+  background: #f3f8fa;
+}
+.pod-row[aria-pressed="true"] {
+  background: #ecf9f6;
+  box-shadow: inset 3px 0 #008577;
+}
+.pod-row:focus-visible {
+  outline: 2px solid teal;
+  outline-offset: -2px;
+}
+.pod-name,
+.pod-status {
+  overflow-wrap: anywhere;
+}
+.pod-name {
+  font-weight: 600;
+}
+.pod-status {
+  color: #915510;
+}
+.pod-status:before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  margin-right: 7px;
+}
+.pod-status.healthy {
+  color: #077052;
+}
+.problem .pod-status {
+  color: #b42318;
+}
+.history {
+  margin-top: 8px;
+  font-size: 13px;
+}
+.history summary {
+  cursor: pointer;
+}
+.compact-logs {
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.compact-logs h3 {
+  margin-right: 8px;
+}
+.compact-logs select,
+.inline-search {
+  box-sizing: border-box;
+  border: 1px solid #ccd7e4;
+  background: white;
+  border-radius: 8px;
+  height: 36px;
+  font-size: 14px;
+  color: #31465a;
+  padding: 0 10px;
+  max-width: 100%;
+}
+.compact-logs select {
+  max-width: min(100%, 230px);
+}
+.inline-search {
+  flex: 1;
+  min-width: 135px;
+  margin: 0 8px;
+  gap: 5px;
+}
+.inline-search input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  font: inherit;
+}
+.inline-search:focus-within {
+  outline: 2px solid #008577;
+}
+.compact .workbench {
+  display: block;
+}
+.compact .log-options:not([open]),
+.compact .log-options summary,
+.compact.single-stream .stream-heading {
+  display: none;
+}
+.compact .log-detail {
+  padding: 0;
+  gap: 0;
+}
+.compact .log-viewport {
+  min-height: 180px;
+  height: clamp(210px, 32vh, 420px);
+}
+.compact .log-stream {
+  margin: 0;
+  border: 0;
+}
+.compact .log-console {
+  border-radius: 0;
+}
+.compact .console-status {
+  padding: 6px 12px;
+}
+.compact:focus {
+  outline: 0;
+}
+@container (max-width:600px) {
+  .pod-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 55px 36px;
+    font-size: 12px;
+    gap: 5px;
+    padding: 9px 6px;
+  }
+  .inline-search {
+    order: 4;
+    flex-basis: 100%;
+    margin: 0;
+  }
+}

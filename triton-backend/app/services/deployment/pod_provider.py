@@ -1,5 +1,6 @@
 """Read Kubernetes evidence; never trust labels as an ownership boundary."""
 
+import json
 from datetime import datetime, timezone
 from math import ceil
 from typing import Any, Literal
@@ -113,27 +114,41 @@ class PodProvider:
         result: dict[str, Any] = self.api.sanitize_for_serialization(obj)
         return result
 
+    @staticmethod
+    def read_json(response: Any) -> dict[str, Any]:
+        # Avoid constructing Kubernetes SDK objects just to serialize them back to JSON.
+        if isinstance(response, dict):
+            return response
+        result: dict[str, Any] = json.loads(response.data)
+        return result
+
     def deployment(self, namespace: str, name: str) -> dict[str, Any]:
-        return self.data(self.apps.read_namespaced_deployment(name, namespace, _request_timeout=TIMEOUT))
+        return self.read_json(self.apps.read_namespaced_deployment(
+            name, namespace, _request_timeout=TIMEOUT, _preload_content=False,
+        ))
 
     def items(self, method: Any, namespace: str) -> list[dict[str, Any]]:
         result: list[dict[str, Any]] = []
         token = None
         while True:
-            page = self.data(method(namespace, limit=500, _continue=token, _request_timeout=TIMEOUT))
+            page = self.read_json(method(
+                namespace, limit=500, _continue=token, _request_timeout=TIMEOUT, _preload_content=False,
+            ))
             result.extend(page.get("items", []))
             token = page.get("metadata", {}).get("continue")
             if not token:
                 return result
 
-    def snapshot(self, namespace: str, name: str) -> tuple[DeploymentState, list[PodState]]:
-        deployment, pods, _ = self.workload_snapshot(namespace, name)
+    def snapshot(
+        self, namespace: str, name: str, *, initial: dict[str, Any] | None = None,
+    ) -> tuple[DeploymentState, list[PodState]]:
+        deployment, pods, _ = self.workload_snapshot(namespace, name, initial=initial)
         return deployment, pods
 
     def workload_snapshot(
-        self, namespace: str, name: str,
+        self, namespace: str, name: str, *, initial: dict[str, Any] | None = None,
     ) -> tuple[DeploymentState, list[PodState], dict[str, dict[str, str]]]:
-        deployment = self.deployment(namespace, name)
+        deployment = initial if initial is not None else self.deployment(namespace, name)
         meta, status = deployment["metadata"], deployment.get("status", {})
         sets = {
             r["metadata"]["uid"]: r

@@ -91,9 +91,11 @@ describe("DeploymentOperationComponent", () => {
       .expectOne("/api/deployments/7/operation")
       .flush({ id: "op", state: "succeeded", cancel_requested: false });
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain("Completed");
+    expect(fixture.nativeElement.querySelector(".operation")).toBeNull();
     expect(fixture.nativeElement.textContent).not.toContain("Last known state");
     expect(fixture.componentInstance.error()).toBe("");
+    tick(6000);
+    http.expectNone("/api/deployments/7/operation");
     fixture.destroy();
     http.verify();
   }));

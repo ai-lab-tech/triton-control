@@ -3,6 +3,7 @@
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from ipaddress import ip_address
 from typing import Any, Literal
 
@@ -43,7 +44,7 @@ def converged(deployment: DeploymentState, pods: list[PodState], release: str | 
 
 
 def observe(
-    session: Session, instance: TritonInstanceEntity, provider: ModelStateProvider,
+    session: Session, instance: TritonInstanceEntity, provider: ModelStateProvider, *, persist: bool = True,
 ) -> tuple[dict[str, Any], ModelState, list[PodState]]:
     namespace, name = instance.deployment_namespace, instance.deployment_name
     if not namespace or not name or instance.id is None:
@@ -54,7 +55,7 @@ def observe(
         if intent.delete_requested or operation.state != "succeeded":
             raise ConflictError("Deployment creation or removal is in progress")
     raw = provider.deployment(namespace, name)
-    deployment, owned_pods = provider.snapshot(namespace, name)
+    deployment, owned_pods = provider.snapshot(namespace, name, initial=raw)
     pods = [pod for pod in owned_pods if pod.terminating or pod.phase not in {"Failed", "Succeeded"}]
     meta = raw["metadata"]
     previous = instance.model_state or {}
@@ -104,7 +105,7 @@ def observe(
     persisted = {
         "deployment_uid": meta["uid"], "capacity_owner": owner, "mode": state.mode, "replicas": state.replicas,
     }
-    if persisted != previous:
+    if persist and persisted != previous:
         instance.model_state = persisted
         session.add(instance)
     return raw, state, pods
@@ -186,7 +187,7 @@ def get_state(session: Session, claims: dict[str, Any], instance_id: int) -> Mod
 
 def change(
     session: Session, claims: dict[str, Any], instance_id: int, *,
-    action: Literal["read", "declare", "restore", "scale"], release_digest: str = "", replicas: int = 1,
+    action: Literal["read", "declare", "restore", "scale", "restart"], release_digest: str = "", replicas: int = 1,
 ) -> ModelState:
     if action != "read":
         installation_policy.require("direct_deployment")
@@ -195,6 +196,12 @@ def change(
         instance = get_instance_or_404(session, instance_id, claims)
         if not managed(instance):
             raise BadRequestError("Model state and replica controls require a managed Kubernetes deployment")
+        # Only the first observation needs to pin the deployment UID. Polling an
+        # initialized instance must not compete with user commands for the lock.
+        if action == "read" and (instance.model_state or {}).get("deployment_uid"):
+            with api_client() as api:
+                _, state, _ = observe(session, instance, ModelStateProvider(api), persist=False)
+                return state
         with locked(session, instance_id):
             session.refresh(instance)
             with api_client() as api:
@@ -218,6 +225,12 @@ def change(
                             "Wait for one stable declared pod or a failed single-replica rollout before restoring"
                         )
                     provider.restore(raw, raw["spec"]["template"]["metadata"]["annotations"][ROLLBACK_KEY])
+                elif action == "restart":
+                    if not state.rollout_complete or state.pending_replicas:
+                        raise ConflictError("Wait for the current rollout to finish before restarting")
+                    annotations = dict(raw["spec"]["template"]["metadata"].get("annotations") or {})
+                    annotations["kubectl.kubernetes.io/restartedAt"] = datetime.now(timezone.utc).isoformat()
+                    provider.patch(raw, "/spec/template/metadata/annotations", annotations)
                 elif action == "scale":
                     if state.pending_replicas:
                         if replicas == state.pending_replicas:

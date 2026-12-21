@@ -2,7 +2,7 @@ import { Component, DestroyRef, inject, input, OnInit, signal } from "@angular/c
 import { HttpClient } from "@angular/common/http";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { MatButtonModule } from "@angular/material/button";
-import { catchError, EMPTY, exhaustMap, firstValueFrom, timer } from "rxjs";
+import { catchError, EMPTY, exhaustMap, firstValueFrom, takeWhile, timer } from "rxjs";
 import { BASE_PATH } from "../api/generated";
 import { AuthStore } from "./auth/auth.store";
 import { mapApiErrorMessage } from "./api-error-message";
@@ -20,7 +20,7 @@ export interface DeploymentOperation {
   standalone: true,
   imports: [MatButtonModule],
   template: `
-    @if (operation(); as op) {
+    @if (operation()?.state !== "succeeded" && operation(); as op) {
       <section class="operation" aria-label="Deployment creation" aria-live="polite">
         <strong>Deployment creation: {{ label(op) }}</strong>
         <p>{{ op.message }}</p>
@@ -37,7 +37,7 @@ export interface DeploymentOperation {
               Retry creation
             </button>
           }
-          @if (op.state !== "succeeded" && op.state !== "cancelled" && !op.cancel_requested) {
+          @if (op.state !== "cancelled" && !op.cancel_requested) {
             <button
               mat-stroked-button
               [disabled]="busy() || !!error() || connectionUnavailable()"
@@ -95,6 +95,7 @@ export class DeploymentOperationComponent implements OnInit {
               }),
             ),
         ),
+        takeWhile((op) => op?.state !== "succeeded", true),
         takeUntilDestroyed(this.destroy),
       )
       .subscribe((op) => {
@@ -111,7 +112,6 @@ export class DeploymentOperationComponent implements OnInit {
         {
           pending: "Queued",
           running: "In progress",
-          succeeded: "Completed",
           failed: "Failed",
           cancelled: "Cancelled",
         } as Record<string, string>

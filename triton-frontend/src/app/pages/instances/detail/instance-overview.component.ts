@@ -55,12 +55,36 @@ export class InstanceOverviewComponent {
       ).pipe(map((entries) => Object.fromEntries(entries) as Record<string, string>));
     },
   });
-  readonly replicas = computed(() => {
+  readonly resources = computed(() => {
     const i = this.instance(),
       usage = i.usage;
     const desired = usage?.desired_replicas;
     const ready =
       desired == null ? null : i.podStatuses.filter((p) => p.endsWith("(Ready)")).length;
-    return ready == null ? null : ready + " / " + desired + " ready";
+    const bar = (label: string, value: string, current?: number | null, limit?: number | null) => ({
+      label,
+      value,
+      percent: current == null || !limit ? null : Math.min(100, (100 * current) / limit),
+    });
+    return [
+      bar(
+        "Replicas",
+        ready == null ? "Unavailable" : ready + " / " + desired + " ready",
+        ready,
+        desired,
+      ),
+      bar(
+        "CPU",
+        i.resourceMetrics?.find((r) => r.label === "CPU")?.value ?? "Unavailable",
+        usage?.cpu_millicores,
+        usage?.cpu_limit_millicores,
+      ),
+      bar(
+        "Memory",
+        i.resourceMetrics?.find((r) => r.label === "RAM")?.value ?? "Unavailable",
+        usage?.memory_bytes,
+        usage?.memory_limit_bytes,
+      ),
+    ];
   });
 }

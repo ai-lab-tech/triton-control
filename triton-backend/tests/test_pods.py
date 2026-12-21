@@ -1,6 +1,7 @@
 """Ownership, rollout evidence, bounded log reads and HTTP authorization contracts."""
 
 import copy
+import json
 import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
@@ -82,6 +83,15 @@ class PodTests(unittest.TestCase):
         self.apps.read_namespaced_replica_set.return_value = self.rs
         self.core.list_namespaced_pod.return_value = {"items": [self.pod]}
         self.core.read_namespaced_pod.return_value = self.pod
+
+    def test_snapshot_reuses_initial_read_and_checks_generation_after_raw_lists(self):
+        self.core.list_namespaced_pod.return_value = SimpleNamespace(
+            data=json.dumps({"items": [self.pod]}).encode(),
+        )
+        _, items = self.reader.snapshot("ns", "serving", initial=self.dep)
+        self.assertEqual(items[0].uid, self.pod["metadata"]["uid"])
+        self.assertFalse(self.core.list_namespaced_pod.call_args.kwargs["_preload_content"])
+        self.apps.read_namespaced_deployment.assert_called_once()
 
     def test_counts_and_running_not_ready_with_init_and_sidecar(self):
         dep, items = self.reader.snapshot("ns", "serving")

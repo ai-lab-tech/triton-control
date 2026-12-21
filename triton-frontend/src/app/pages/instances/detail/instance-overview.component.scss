@@ -12,7 +12,8 @@ section {
   border-radius: 11px;
   padding: 18px 20px;
 }
-h2 {
+h2,
+h3 {
   margin: 0;
 }
 h2 {
@@ -20,10 +21,14 @@ h2 {
   font-weight: 700;
   letter-spacing: -0.02em;
 }
+h3,
 small,
 th {
   font-size: 0.875rem;
   color: #475569;
+}
+h3 {
+  font-weight: 600;
 }
 .table-scroll {
   overflow: auto;
@@ -59,10 +64,61 @@ tbody th {
 .ready {
   background: #008b46;
 }
-.replicas {
-  float: right;
+.columns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 1.3rem;
+}
+.column {
+  padding: 0 1.65rem;
+  min-width: 0;
+}
+.column:first-child {
+  padding-left: 0;
+}
+.column:last-child {
+  padding-right: 0;
+}
+.column + .column {
+  border-left: 1px solid #dbe3ee;
+}
+strong {
+  display: block;
+  font-size: 1.15rem;
+  margin: 0.25rem 0 0.65rem;
+}
+.track {
+  height: 10px;
+  background: #e8eef5;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.track div {
+  height: 100%;
+  background: #009780;
+  border-radius: inherit;
+}
+.nonzero {
+  min-width: 3px;
+}
+@media (max-width: 1150px) {
+  .column {
+    padding: 0 1rem;
+  }
 }
 @media (max-width: 850px) {
+  .columns {
+    grid-template-columns: 1fr;
+    gap: 1rem;
+  }
+  .column {
+    padding: 0;
+  }
+  .column + .column {
+    border-left: none;
+    border-top: 1px solid #dbe3ee;
+    padding-top: 1rem;
+  }
   section {
     padding: 1rem;
   }

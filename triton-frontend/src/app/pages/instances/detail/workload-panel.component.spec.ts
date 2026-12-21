@@ -76,6 +76,14 @@ describe("WorkloadPanelComponent", () => {
     fixture.detectChanges();
   }
 
+  it("reuses fresh pods when returning to the same workload", async () => {
+    await refresh();
+    fixture.componentRef.setInput("active", true);
+    fixture.detectChanges();
+    http.expectNone("/api/instances/47/pods");
+    expect(component.state()?.pods[0].uid).toBe(pod.uid);
+  });
+
   function healthySnapshot(count: number): InstancePods {
     return {
       ...snapshot,
@@ -170,10 +178,31 @@ describe("WorkloadPanelComponent", () => {
     await refresh({ ...snapshot, deployment });
 
     const page = fixture.nativeElement as HTMLElement;
-    expect(page.querySelector(".pod-card")).not.toBeNull();
+    expect(page.querySelector(".pod-row")).not.toBeNull();
+    expect(page.querySelector(".resource-browser")).toBeNull();
+    expect(component.selectedContainer()).toBe("download");
     expect(page.querySelector(".log-workspace")).not.toBeNull();
     expect(page.querySelector(".rollout-details")?.textContent).toContain(
       "ProgressDeadlineExceeded",
+    );
+  });
+
+  it("selects a failing container first and switches logs by pod row", async () => {
+    fixture.componentRef.setInput("view", "infrastructure");
+    fixture.detectChanges();
+    await refresh({
+      ...snapshot,
+      pods: [{ ...pod, uid: "healthy", reason: null, ready: true }, pod],
+    });
+    expect(component.selectedUid()).toBe(pod.uid);
+    expect(component.selectedContainer()).toBe("download");
+
+    fixture.nativeElement.querySelector(".pod-row").click();
+    fixture.detectChanges();
+    expect(component.selectedUid()).toBe("healthy");
+    expect(component.selectedContainer()).toBe("triton");
+    expect(fixture.nativeElement.querySelector(".pod-row").getAttribute("aria-pressed")).toBe(
+      "true",
     );
   });
 
