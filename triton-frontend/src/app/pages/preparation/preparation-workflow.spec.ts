@@ -506,6 +506,14 @@ describe("Engineering preparation workflow", () => {
     fixture.componentInstance.editTests();
     expect(show).not.toHaveBeenCalled();
     dialog.close();
+    // Closing a native dialog can trigger the task's window-focus refresh in Chrome.
+    const refreshes = http.match("/api/preparation-tasks/task-1/overview");
+    expect(refreshes.length).toBeLessThanOrEqual(1);
+    for (const refresh of refreshes) {
+      expect(refresh.request.method).toBe("GET");
+      refresh.flush(fixture.componentInstance.entry());
+    }
+    fixture.destroy();
   });
   it("keeps stale releases active and filters current releases by submitter and source", async () => {
     const fixture = TestBed.createComponent(EngineeringQueueComponent);
