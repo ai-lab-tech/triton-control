@@ -76,7 +76,7 @@ import {
   selectDetailS3Saving,
   selectDetailTritonSaving,
 } from "../../../state/instances-detail/instances-detail.selectors";
-import { isSelfDeployedStarting } from "../../../state/instances.utils";
+import { formatResourceMetrics, isSelfDeployedStarting } from "../../../state/instances.utils";
 
 interface RepositoryProfile {
   id: number;
@@ -247,18 +247,32 @@ export class InstanceDetailPageComponent implements OnInit {
     const target = serving?.target();
     if (!serving || !target) return null;
     const sample = this.overviewPods.error() ? undefined : this.overviewPods.value();
-    const format = (value: number | null | undefined, unit: string, divisor = 1) =>
-      value == null
-        ? undefined
-        : (value / divisor).toLocaleString("en-US", { maximumFractionDigits: 1 }) + " " + unit;
+    const usage = sample?.resource_usage ?? {
+      cpu_millicores: sample?.cpu_millicores,
+      memory_bytes: sample?.memory_bytes,
+    };
+    const metrics = formatResourceMetrics({ resource_usage: usage, is_self_deployed: true });
     return {
       repositoryModels: serving.modelRows(),
       emptyMessage: serving.message(),
       desired: target.replicas,
       ready: serving.isActive() ? target.ready : target.preparing,
-      cpu: format(sample?.cpu_millicores, "m"),
-      memory: format(sample?.memory_bytes, "MiB", 1048576),
+      usage,
+      cpu: metrics.find((r) => r.label === "CPU")?.value,
+      memory: metrics.find((r) => r.label === "RAM")?.value,
     };
+  });
+  readonly overviewInferenceUrls = computed(() => {
+    const models = this.production
+      ? this.production.inferenceModels()
+      : (this.instance()?.repositoryModels ?? [])
+          .filter((model) => model.version && model.state.toUpperCase() === "READY")
+          .map((model) => ({ name: model.name, versions: [model.version] }));
+    return models.flatMap((model) =>
+      model.versions.map(
+        (version) => `/v2/models/${encodeURIComponent(model.name)}/versions/${version}/infer`,
+      ),
+    );
   });
   readonly settingsIndex = computed(() => this.tabs.metrics + 1);
   readonly endpointResource = rxResource({

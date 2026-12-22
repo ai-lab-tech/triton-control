@@ -42,11 +42,6 @@
   gap: 1rem 1.5rem;
   width: 100%;
   box-sizing: border-box;
-  padding: 1.1rem 1.35rem;
-  border-radius: 16px;
-  background: #ffffff;
-  border: 1px solid #dbe4ed;
-  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
 }
 
 .hero-main {
@@ -65,31 +60,15 @@
 
 .hero-title-row .page-title {
   margin: 0;
-  font-size: 1.35rem;
+  font-size: clamp(1.7rem, 3vw, 2.1rem);
+  font-weight: 700;
   line-height: 1.25;
   letter-spacing: -0.02em;
 }
 
-.hero-status-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  background: #10b981;
-  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.16);
-}
-
-.hero-status-dot[data-tone="warn"] {
-  background: #f59e0b;
-  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.18);
-}
-
-.hero-status-dot[data-tone="down"] {
-  background: #ef4444;
-  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.18);
-}
-
 .hero-status-chip {
+  font-size: 0.875rem;
+  padding: 0.24rem 0.7rem;
   text-transform: capitalize;
 }
 
@@ -104,27 +83,9 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.45rem 0.65rem;
-  color: #475569;
-  font-size: 0.85rem;
-}
-
-.hero-meta-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.32rem;
-  font-weight: 500;
-}
-
-.hero-meta-item mat-icon {
-  font-size: 16px;
-  width: 16px;
-  height: 16px;
-  color: #64748b;
-}
-
-.hero-meta-sep {
-  color: #cbd5e1;
-  font-weight: 700;
+  color: #52637a;
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
 }
 
 .hero-actions {
@@ -1093,27 +1054,6 @@
   .overview-panel .kv {
     grid-template-columns: minmax(0, 1fr);
     gap: 4px;
-  }
-}
-.detail-hero.compact-hero {
-  padding: 0;
-  background: transparent;
-  box-shadow: none;
-  border: 0;
-  .page-title {
-    font-size: clamp(1.7rem, 3vw, 2.1rem);
-    font-weight: 700;
-  }
-  .hero-status-dot {
-    display: none;
-  }
-  .hero-status-chip {
-    font-size: 0.875rem;
-    padding: 0.24rem 0.7rem;
-  }
-  .hero-meta {
-    color: #52637a;
-    font-size: 0.95rem;
   }
 }
 app-instance-overview .endpoint-summary {

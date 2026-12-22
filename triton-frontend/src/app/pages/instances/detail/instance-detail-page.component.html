@@ -22,10 +22,9 @@
         <span aria-current="page">{{ heading.name }}</span>
       </nav>
     </div>
-    <header class="detail-hero" [class.compact-hero]="!production">
+    <header class="detail-hero">
       <div class="hero-main">
         <div class="hero-title-row">
-          <span class="hero-status-dot" [attr.data-tone]="heading.tone" aria-hidden="true"></span>
           <h1 class="page-title">{{ heading.name }}</h1>
           <span class="chip hero-status-chip" [attr.data-tone]="heading.tone">
             {{ heading.status }}
@@ -33,8 +32,7 @@
         </div>
         <div class="hero-meta">
           @if (target) {
-            <span class="hero-meta-item"><mat-icon>dns</mat-icon>{{ target.namespace }}</span>
-            <span class="hero-meta-item"><mat-icon>layers</mat-icon>{{ target.catalog }}</span>
+            Kubernetes · {{ target.namespace }} · Catalog {{ target.catalog }}
           } @else if (instance(); as instance) {
             Triton {{ instance.version || "Unavailable" }} ·
             @if (instance.isSelfDeployed) {
@@ -551,15 +549,15 @@
               @let endpoint = endpointAccess();
               <div class="card-head-row">
                 <h2>Serving endpoint</h2>
-                @if (endpoint) {
+                @if (endpoint || target?.endpoint) {
                   <div class="chip-row">
                     <span class="chip endpoint-badge">
                       <mat-icon aria-hidden="true">{{
-                        endpoint.access_mode === "ingress" ? "public" : "lock"
+                        endpoint?.access_mode === "ingress" ? "public" : "lock"
                       }}</mat-icon>
-                      {{ endpoint.access_mode === "ingress" ? "External access" : "Cluster only" }}
+                      {{ endpoint?.access_mode === "ingress" ? "External access" : "Cluster only" }}
                     </span>
-                    @if (endpoint.basic_auth_enabled) {
+                    @if (endpoint?.basic_auth_enabled) {
                       <span class="chip endpoint-badge">
                         <mat-icon aria-hidden="true">lock</mat-icon>
                         Basic authentication
@@ -616,33 +614,19 @@
                   }}
                 </p>
               }
+              @let inferenceUrls = overviewInferenceUrls();
+              @if (url && inferenceUrls.length) {
+                <details>
+                  <summary>Inference URLs</summary>
+                  @for (path of inferenceUrls; track path) {
+                    <div>
+                      POST
+                      <app-copy-value [value]="url + path" label="inference URL" />
+                    </div>
+                  }
+                </details>
+              }
               @if (target && production) {
-                @if (target.release_id) {
-                  <p class="panel-hint">Active release · {{ target.release_id }}</p>
-                }
-                @if (target.endpoint && production.inferenceModels().length) {
-                  <details>
-                    <summary>Inference URLs</summary>
-                    @for (model of production.inferenceModels(); track model.name) {
-                      @for (version of model.versions; track version) {
-                        <div>
-                          POST
-                          <app-copy-value
-                            [value]="
-                              target.endpoint +
-                              '/v2/models/' +
-                              model.name +
-                              '/versions/' +
-                              version +
-                              '/infer'
-                            "
-                            label="inference URL"
-                          />
-                        </div>
-                      }
-                    }
-                  </details>
-                }
                 @if (production.detail(); as detail) {
                   <p class="panel-hint" role="status">{{ detail }}</p>
                 }

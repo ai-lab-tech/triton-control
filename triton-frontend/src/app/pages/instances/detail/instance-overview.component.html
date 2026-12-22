@@ -7,10 +7,8 @@
         <tr>
           <th>Model</th>
           <th>Version</th>
-          @if (instance().configInstanceId) {
-            <th>Backend</th>
-          }
-          <th>{{ instance().configInstanceId ? "Status" : "Release" }}</th>
+          <th>Backend</th>
+          <th>Status</th>
           @if (actions()) {
             <th class="actions">Actions</th>
           }
@@ -21,13 +19,12 @@
           <tr>
             <th scope="row">{{ model.name }}</th>
             <td>{{ model.version ? "v" + model.version : "—" }}</td>
-            @if (instance().configInstanceId) {
-              <td>{{ backends.value()?.[model.name + "|" + model.version] || "—" }}</td>
-            }
+            <td>{{ backends.value()?.[model.name + "|" + model.version] || "—" }}</td>
             <td [title]="model.reason">
-              @if (instance().configInstanceId) {
-                <span class="dot" [class.ready]="model.state.toUpperCase() === 'READY'"></span>
-              }
+              <span
+                class="dot"
+                [class.ready]="model.state.toUpperCase() === 'READY' || model.state === 'Active'"
+              ></span>
               {{ model.state === "READY" ? "Ready" : model.state || "Unknown" }}
               @if (model.reason) {
                 <div>
@@ -46,7 +43,7 @@
           </tr>
         } @empty {
           <tr>
-            <td [attr.colspan]="instance().configInstanceId ? (actions() ? 5 : 4) : 3">
+            <td [attr.colspan]="actions() ? 5 : 4">
               {{ instance().emptyMessage || "No models detected." }}
             </td>
           </tr>

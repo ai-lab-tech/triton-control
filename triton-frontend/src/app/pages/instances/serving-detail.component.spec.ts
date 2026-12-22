@@ -147,16 +147,29 @@ describe("Serving target details", () => {
     const fixture = TestBed.createComponent(InstanceDetailPageComponent);
     fixture.detectChanges();
     const http = TestBed.inject(HttpTestingController);
-    http
-      .expectOne(base + "0/pods")
-      .flush({ managed: true, pods: [], cpu_millicores: 0, memory_bytes: 1048576 });
+    http.expectOne(base + "0/pods").flush({
+      managed: true,
+      pods: [],
+      resource_usage: {
+        cpu_millicores: 0,
+        memory_bytes: 1048576,
+        cpu_limit_millicores: 500,
+        memory_limit_bytes: 1073741824,
+      },
+    });
     await Promise.resolve();
     fixture.detectChanges();
     const overview = fixture.nativeElement.querySelector("app-instance-overview");
     expect(overview.querySelectorAll("tbody tr").length).toBe(3);
+    expect(
+      Array.from<Element>(overview.querySelectorAll("thead th")).map((cell) =>
+        cell.textContent?.trim(),
+      ),
+    ).toEqual(["Model", "Version", "Backend", "Status"]);
+    expect(overview.querySelectorAll(".dot.ready").length).toBe(3);
     expect(overview.textContent).toContain("v2");
-    expect(overview.textContent).toContain("0 m");
-    expect(overview.textContent).toContain("1 MiB");
+    expect(overview.textContent).toContain("0 mCPU / 500 mCPU");
+    expect(overview.textContent).toContain("1 MiB / 1 GiB");
     expect(overview.textContent).not.toMatch(/Reload|Unload|Perf Analyzer|Test inference/);
     fixture.componentInstance.selectedDetailTabIndex.set(fixture.componentInstance.settingsIndex());
     fixture.detectChanges();
@@ -311,6 +324,7 @@ describe("Serving target details", () => {
       .flush({ managed: true, pods: [] });
     await Promise.resolve();
     fixture.detectChanges();
+    expect(page.querySelector(".endpoint-badge")?.textContent).toContain("Cluster only");
     expect(page.textContent).toContain("http://iris.svc:8000/v2/models/iris/versions/2/infer");
     expect(page.textContent).not.toContain("Manage endpoint");
     TestBed.inject(AuthStore).setAuthenticatedUser({ name: "Admin", role: "admin" });
