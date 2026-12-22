@@ -2,14 +2,20 @@ import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
   testDir: ".",
-  testMatch: ["plugins.spec.ts", "workspace-status.spec.ts"],
+  projects: [
+    { name: "bootstrap", testMatch: "workspace.setup.ts" },
+    { name: "personal", testMatch: "plugins.spec.ts", dependencies: ["bootstrap"] },
+    { name: "engineering", testMatch: "engineering.spec.ts", dependencies: ["bootstrap"] },
+    { name: "status", testMatch: "workspace-status.spec.ts" },
+  ],
   timeout: 180_000,
   expect: { timeout: 30_000 },
-  workers: 1,
+  workers: 2,
   retries: 0,
   outputDir: `../../test-results/code-server/${process.env.PLUGIN_SMOKE_PHASE || "baseline"}`,
   reporter: [
     ["list"],
+    ["./timing-reporter.ts"],
     [
       "html",
       {

@@ -33,9 +33,23 @@ chmod 700 "$RUNTIME"
 export KUBECONFIG="$RUNTIME/kubeconfig"
 PIDS=()
 CLUSTER_CREATED=false
+stage=""
+stage_start=$SECONDS
+timings="$ARTIFACTS/timings.md"
+printf '### Workspace smoke · %s\n\n| Phase | Seconds |\n| --- | ---: |\n' "$PLUGIN_SMOKE_PHASE" > "$timings"
+stage() {
+  if [[ -n "$stage" ]]; then
+    printf '| %s | %s |\n' "$stage" "$((SECONDS - stage_start))" | tee -a "$timings"
+  fi
+  stage=$1
+  stage_start=$SECONDS
+  if [[ -n "$stage" ]]; then echo "==> $stage"; fi
+}
+stage "Prepare and export images"
 cleanup() {
   status=$?
   trap - EXIT
+  stage "Diagnostics and cleanup"
   if $CLUSTER_CREATED; then
     kubectl -n plugin-smoke get pods -o wide > "$ARTIFACTS/pods.txt" 2>&1 || true
     kubectl -n plugin-smoke get events --sort-by=.metadata.creationTimestamp > "$ARTIFACTS/events.txt" 2>&1 || true
@@ -50,6 +64,8 @@ cleanup() {
   fi
   for pid in "${PIDS[@]}"; do kill "$pid" 2>/dev/null || true; done
   rm -rf "$RUNTIME"
+  stage ""
+  if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then cat "$timings" >> "$GITHUB_STEP_SUMMARY"; fi
   exit "$status"
 }
 trap cleanup EXIT
@@ -70,11 +86,14 @@ docker tag "$SEAWEEDFS_IMAGE" plugin-smoke-seaweedfs:local
 # absent from Docker's local store and make Kind's --all-platforms import fail.
 docker image save --platform "$IMAGE_PLATFORM" --output "$RUNTIME/images.tar" \
   triton-control:plugin-smoke plugin-smoke-workspace:local plugin-smoke-seaweedfs:local
+stage "Create Kind cluster"
 CLUSTER_CREATED=true
 # Match the default node image of Kind v0.27.0 in code-server-smoke.yml.
 "$KIND" create cluster --name "$CLUSTER" --wait 120s \
   --image mirror.gcr.io/kindest/node:v1.32.2@sha256:f226345927d7e348497136874b6d207e0b32cc52154ad8323129352923a3142f
+stage "Load images"
 "$KIND" load image-archive --name "$CLUSTER" "$RUNTIME/images.tar"
+stage "SeaweedFS and chart dependencies"
 kubectl create namespace plugin-smoke
 # Use a temporary manifest so credentials never become shell command arguments.
 "$PLUGIN_SMOKE_PYTHON" - "$RUNTIME" <<'PY'
@@ -107,8 +126,10 @@ kubectl -n plugin-smoke apply -f "$RUNTIME/seaweedfs-secret.json" -f "$SCRIPT_DI
 cp -R "$REPO_ROOT/charts/triton-control" "$RUNTIME/chart"
 helm repo add argo https://argoproj.github.io/argo-helm --repository-config "$RUNTIME/repositories.yaml" --repository-cache "$RUNTIME/helm-cache"
 helm dependency build "$RUNTIME/chart" --repository-config "$RUNTIME/repositories.yaml" --repository-cache "$RUNTIME/helm-cache"
+stage "Install and wait for services"
 helm upgrade --install triton-control "$RUNTIME/chart" -n plugin-smoke -f "$RUNTIME/values.json" --wait --timeout 5m
 kubectl -n plugin-smoke rollout status deployment/seaweedfs --timeout=180s
+stage "Port forwarding and S3 setup"
 kubectl -n plugin-smoke port-forward service/triton-control 18080:8080 > "$ARTIFACTS/control-forward.log" 2>&1 &
 PIDS+=("$!")
 kubectl -n plugin-smoke port-forward service/seaweedfs 19000:9000 > "$ARTIFACTS/seaweedfs-forward.log" 2>&1 &
@@ -128,8 +149,10 @@ pathlib.Path(sys.argv[1]).write_text(json.dumps({
 }))
 PY
 cd "$REPO_ROOT/triton-frontend"
+stage "Playwright ($PLUGIN_SMOKE_PHASE)"
 npm run test:smoke:plugins
 if [[ -n ${PLUGIN_SMOKE_CANDIDATE_VERSION:-} ]]; then
+  stage "Upgrade workspace"
   # Change the real startup install version in place; preserve the PVC and all settings.
   kubectl -n plugin-smoke get statefulsets -o json > "$RUNTIME/statefulsets.json"
   "$PLUGIN_SMOKE_PYTHON" - "$RUNTIME" <<'PY'
@@ -152,5 +175,6 @@ PY
   kubectl -n plugin-smoke rollout status "statefulset/$workspace" --timeout=600s
   export PLUGIN_SMOKE_VERSION=$PLUGIN_SMOKE_CANDIDATE_VERSION
   export PLUGIN_SMOKE_PHASE=upgrade
+  stage "Playwright (upgrade)"
   npm run test:smoke:plugins
 fi
