@@ -83,6 +83,7 @@ const MOCK_INSTANCE: Instance = {
 const DECLARED_STATE: ModelState = {
   mode: "declared",
   capacity_owner: "manual",
+  generation: 4,
   replicas: 1,
   release_digest: "sha256:" + "a".repeat(64),
   rollout_complete: true,
@@ -1267,7 +1268,7 @@ describe("InstanceDetailPageComponent", () => {
     await component.updateModelState("replicas");
 
     // Assert
-    expect(scale).toHaveBeenCalledOnceWith({ replicas: 3 }, "7");
+    expect(scale).toHaveBeenCalledOnceWith({ replicas: 3, expected_generation: 4 }, "7");
     expect(component.deploymentModelState()).toEqual(accepted);
     expect(component.desiredReplicas).toBeNull();
   });

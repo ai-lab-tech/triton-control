@@ -6,6 +6,7 @@ import os
 import tempfile
 import unittest
 from dataclasses import asdict
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
@@ -43,7 +44,7 @@ class ModelStateTests(unittest.TestCase):
                 deployment_runtime="kubernetes", deployment_name="test", deployment_namespace="test",
             ))
             session.commit()
-        self.raw = {
+        self.raw: dict[str, Any] = {
             "metadata": {"uid": "uid", "generation": 1, "namespace": "test", "name": "test"},
             "spec": {"template": {
                 "metadata": {"annotations": {}},
@@ -78,6 +79,9 @@ class ModelStateTests(unittest.TestCase):
             RELEASE_KEY: RELEASE, ROLLBACK_KEY: "backup",
         }
         self.pods[0].release = RELEASE
+        self.raw["spec"]["template"]["spec"]["containers"][0]["args"] = [
+            "exec tritonserver --model-control-mode=explicit --load-model=iris"
+        ]
 
     def test_legacy_migration_uses_observed_capacity_and_does_not_patch(self):
         # Arrange
@@ -186,20 +190,83 @@ class ModelStateTests(unittest.TestCase):
 
                 # Act
                 with self.assertRaises(ConflictError):
-                    self.invoke("scale", replicas=3)
+                    self.invoke("scale", expected_generation=1, replicas=3)
 
                 # Assert
                 self.provider.patch.assert_not_called()
+                self.provider.scale.assert_not_called()
+
+    def test_wildcard_startup_cannot_scale_even_with_release_annotations(self):
+        # Arrange
+        self.set_declared_rollout()
+        self.raw["spec"]["template"]["spec"]["containers"][0]["args"] = [
+            "exec tritonserver --model-control-mode=explicit --load-model='*'"
+        ]
+
+        # Act
+        with self.assertRaises(ConflictError):
+            self.invoke("scale", replicas=3, expected_generation=1)
+
+        # Assert
+        self.provider.scale.assert_not_called()
+
+    def test_stale_generation_cannot_change_a_declared_deployment(self):
+        # Arrange
+        self.set_declared_rollout()
+
+        # Act
+        with self.assertRaises(ConflictError):
+            self.invoke("scale", replicas=3, expected_generation=2)
+
+        # Assert
+        self.provider.scale.assert_not_called()
+        self.provider.patch.assert_not_called()
+
+    def test_reconcile_cleans_pending_marker_after_ambiguous_scale_without_repeating_write(self):
+        # Arrange
+        self.set_declared_rollout()
+        self.raw["metadata"]["annotations"] = {service.SCALE_TARGET: "3"}
+        self.deployment.desired = 3
+        with Session(self.engine) as session:
+            row = session.get(TritonInstanceEntity, 1)
+
+            # Act
+            service.reconcile_scale(session, row)
+
+        # Assert
+        self.provider.clear_pending.assert_called_once_with(self.raw)
+        self.provider.scale.assert_not_called()
+
+    def test_scale_subresource_tests_identity_and_resource_version_before_changing_only_replicas(self):
+        # Arrange
+        provider = ModelStateProvider(MagicMock())
+        provider.apps = MagicMock()
+        self.raw["metadata"]["resourceVersion"] = "42"
+
+        # Act
+        provider.scale(self.raw, 3)
+
+        # Assert
+        provider.apps.patch_namespaced_deployment_scale.assert_called_once_with(
+            "test", "test",
+            [
+                {"op": "test", "path": "/metadata/uid", "value": "uid"},
+                {"op": "test", "path": "/metadata/resourceVersion", "value": "42"},
+                {"op": "replace", "path": "/spec/replicas", "value": 3},
+            ],
+            _request_timeout=(3, 10),
+        )
+        provider.apps.patch_namespaced_deployment.assert_not_called()
 
     def test_scale_above_one_patches_only_replica_count_after_convergence(self):
         # Arrange
         self.set_declared_rollout()
 
         # Act
-        self.invoke("scale", replicas=3)
+        self.invoke("scale", expected_generation=1, replicas=3)
 
         # Assert
-        self.provider.patch.assert_called_once_with(self.raw, "/spec/replicas", 3)
+        self.provider.scale.assert_called_once_with(self.raw, 3)
 
     def test_null_container_args_leave_interactive_control_disabled(self):
         # Arrange
@@ -222,7 +289,7 @@ class ModelStateTests(unittest.TestCase):
         selection = (StartupModel(name="iris", versions=("1",)),)
         with patch.object(service.replica_startup, "ready_models", return_value=selection) as read:
             # Act
-            self.invoke("scale", replicas=2)
+            self.invoke("scale", expected_generation=1, replicas=2)
 
         # Assert
         self.assertEqual(read.call_count, 2)
@@ -247,6 +314,11 @@ class ModelStateTests(unittest.TestCase):
         # Arrange
         self.set_declared_rollout()
         self.raw["metadata"]["annotations"] = {service.SCALE_TARGET: "2"}
+        fresh = {
+            "metadata": {**self.raw["metadata"], "resourceVersion": "new"},
+            "spec": {"replicas": 2},
+        }
+        self.provider.deployment.side_effect = [self.raw, self.raw, fresh]
         with Session(self.engine) as session:
             row = session.get(TritonInstanceEntity, 1)
 
@@ -254,7 +326,24 @@ class ModelStateTests(unittest.TestCase):
             service.reconcile_scale(session, row)
 
         # Assert
-        self.provider.patch.assert_called_once_with(self.raw, "/spec/replicas", 2, clear_target=True)
+        self.provider.scale.assert_called_once_with(self.raw, 2)
+        self.provider.clear_pending.assert_called_once_with(fresh)
+
+    def test_reconcile_leaves_replaced_deployment_marker_untouched(self):
+        # Arrange
+        self.set_declared_rollout()
+        self.raw["metadata"]["annotations"] = {service.SCALE_TARGET: "2"}
+        replacement = {"metadata": {**self.raw["metadata"], "uid": "other"}, "spec": {"replicas": 2}}
+        self.provider.deployment.side_effect = [self.raw, self.raw, replacement]
+        with Session(self.engine) as session:
+            row = session.get(TritonInstanceEntity, 1)
+
+            # Act
+            service.reconcile_scale(session, row)
+
+        # Assert
+        self.provider.scale.assert_called_once_with(self.raw, 2)
+        self.provider.clear_pending.assert_not_called()
 
     def test_load_is_blocked_in_declared_mode(self):
         # Arrange
@@ -343,7 +432,7 @@ class ModelStateTests(unittest.TestCase):
         with patch.object(service.installation_policy, "mode", return_value="production"):
             # Act
             with self.assertRaises(ForbiddenError):
-                self.invoke("scale", replicas=3)
+                self.invoke("scale", expected_generation=1, replicas=3)
 
         # Assert
         self.provider.patch.assert_not_called()

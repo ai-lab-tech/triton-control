@@ -414,6 +414,8 @@ export class InstanceDetailPageComponent implements OnInit {
         this.podsApi.instanceModelStateApiInstancesInstanceIdModelStateGet(instanceId),
       );
       if (revision === this.modelStateRevision) {
+        if (this.deploymentModelState()?.generation !== state.generation)
+          this.desiredReplicas = null;
         this.deploymentModelState.set(state);
         if (state.replicas === this.desiredReplicas) this.desiredReplicas = null;
         this.modelStateReadError.set("");
@@ -535,7 +537,7 @@ export class InstanceDetailPageComponent implements OnInit {
       case "replicas":
         if (!this.validReplicaChange(state)) return;
         return this.podsApi.scaleInstanceModelStateApiInstancesInstanceIdModelStateReplicasPut(
-          { replicas: this.desiredReplicas },
+          { replicas: this.desiredReplicas, expected_generation: state.generation },
           instanceId,
         );
     }
@@ -575,6 +577,18 @@ export class InstanceDetailPageComponent implements OnInit {
     return !!instance && isSelfDeployedStarting(instance);
   });
 
+  readonly canScaleEndpoint = computed(() => {
+    const target = this.production?.target();
+    return (
+      !!target?.token &&
+      target.writable &&
+      !target.governed &&
+      !!target.applied &&
+      ["Ready", "Degraded", "Failed"].includes(target.phase) &&
+      this.auth.canWriteInstances() &&
+      !this.loadError()
+    );
+  });
   readonly canManageEndpoint = computed(() => {
     const target = this.production?.target();
     return !!target?.token && !target.governed && this.auth.isAdmin() && !this.loadError();

@@ -47,6 +47,7 @@ class TargetStatus(Strict):
     models: list[str] = Field(default_factory=list)
     release_id: str | None = None
     limits: str | None = None
+    memory_floor: str | None = None
     name: str
     namespace: str
     catalog: str

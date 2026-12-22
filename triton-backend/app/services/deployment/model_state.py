@@ -58,6 +58,8 @@ def observe(
     deployment, owned_pods = provider.snapshot(namespace, name, initial=raw)
     pods = [pod for pod in owned_pods if pod.terminating or pod.phase not in {"Failed", "Succeeded"}]
     meta = raw["metadata"]
+    if meta["name"] != name or meta["namespace"] != namespace:
+        raise ConflictError("Deployment does not match the selected instance")
     previous = instance.model_state or {}
     expected_uid = intent.resource_uids.get(f"Deployment/{name}") if intent else previous.get("deployment_uid")
     if (intent and not expected_uid) or (expected_uid and expected_uid != meta["uid"]) or meta["uid"] != deployment.uid:
@@ -69,7 +71,9 @@ def observe(
     release = deployment.release
     release_digest = release if release and re.fullmatch(DIGEST_PATTERN, release) else None
     backup = annotations.get(ROLLBACK_KEY)
-    production = installation_policy.mode() == "production"
+    production = installation_policy.mode() == "production" or (
+        "triton-control/production-target" in (meta.get("annotations") or {})
+    )
     owner: Literal["manual", "source", "autoscaler"] = "source" if production else "manual"
     if not production and provider.has_autoscaler(namespace, name):
         owner = "autoscaler"
@@ -83,8 +87,10 @@ def observe(
     pending = (meta.get("annotations") or {}).get(SCALE_TARGET)
     if pending is not None and (not re.fullmatch(r"[1-9][0-9]{0,2}", pending) or not 2 <= int(pending) <= 100):
         raise ConflictError("Invalid pending replica target")
-    interactive = single and not declared and supports_interactive_control(template)
+    arguments = triton_arguments(template)
+    interactive = single and not declared and "--model-control-mode=explicit" in arguments
     state = ModelState(
+        generation=deployment.generation,
         pending_replicas=int(pending) if pending else None,
         capacity_owner=owner, mode="declared" if declared else "interactive",
         replicas=deployment.desired, release_digest=release_digest,
@@ -96,7 +102,7 @@ def observe(
             and (pending is not None or single or (failed and not deployment.stale and len(pods) <= 1))
         ),
         can_scale_above_one=pending is None and (
-            (owner == "manual" and stable and bool(release_digest and backup))
+            (owner == "manual" and stable and bool(release_digest and backup) and startup_selected(arguments))
             or (interactive and bool(instance.s3_enabled and instance.s3_bucket))
         ),
     )
@@ -111,13 +117,22 @@ def observe(
     return raw, state, pods
 
 
-def supports_interactive_control(template: dict[str, Any]) -> bool:
+def triton_arguments(template: dict[str, Any]) -> list[str]:
     for container in template.get("spec", {}).get("containers", []):
         if container["name"] != "triton":
             continue
         _, arguments = replica_startup.launch_arguments(container)
-        return "--model-control-mode=explicit" in arguments
-    return False
+        return arguments
+    return []
+
+
+def startup_selected(arguments: list[str]) -> bool:
+    # Prepared repositories contain exactly the declared versions. Explicit
+    # deployments must name the models captured from the ready pod.
+    if "--model-control-mode=none" in arguments:
+        return "--model-repository=/models" in arguments
+    models = [arg.removeprefix("--load-model=") for arg in arguments if arg.startswith("--load-model=")]
+    return "--model-control-mode=explicit" in arguments and bool(models) and all(m and m != "*" for m in models)
 
 
 @contextmanager
@@ -176,9 +191,21 @@ def reconcile_scale(session: Session, instance: TritonInstanceEntity) -> None:
             return
         with locked(session, instance.id):
             raw, state, _ = observe(session, instance, provider)
-            if (state.pending_replicas and state.capacity_owner == "manual" and state.rollout_complete
-                    and state.release_digest and state.replicas == 1 and state.can_restore):
-                provider.patch(raw, "/spec/replicas", state.pending_replicas, clear_target=True)
+            if not state.pending_replicas or state.capacity_owner != "manual" or not state.release_digest:
+                return
+            # A previous scale may have succeeded before annotation cleanup.
+            if state.replicas == state.pending_replicas:
+                provider.clear_pending(raw)
+            elif (state.rollout_complete and state.replicas == 1 and state.can_restore
+                  and startup_selected(triton_arguments(raw["spec"]["template"]))):
+                provider.scale(raw, state.pending_replicas)
+                # The scale write changed resourceVersion. Only clear our own request.
+                fresh = provider.deployment(namespace, name)
+                meta = fresh["metadata"]
+                if (meta["uid"] == raw["metadata"]["uid"]
+                        and fresh["spec"]["replicas"] == state.pending_replicas
+                        and (meta.get("annotations") or {}).get(SCALE_TARGET) == str(state.pending_replicas)):
+                    provider.clear_pending(fresh)
 
 
 def get_state(session: Session, claims: dict[str, Any], instance_id: int) -> ModelState:
@@ -188,6 +215,7 @@ def get_state(session: Session, claims: dict[str, Any], instance_id: int) -> Mod
 def change(
     session: Session, claims: dict[str, Any], instance_id: int, *,
     action: Literal["read", "declare", "restore", "scale", "restart"], release_digest: str = "", replicas: int = 1,
+    expected_generation: int | None = None,
 ) -> ModelState:
     if action != "read":
         installation_policy.require("direct_deployment")
@@ -232,6 +260,8 @@ def change(
                     annotations["kubectl.kubernetes.io/restartedAt"] = datetime.now(timezone.utc).isoformat()
                     provider.patch(raw, "/spec/template/metadata/annotations", annotations)
                 elif action == "scale":
+                    if state.generation != expected_generation:
+                        raise ConflictError("Deployment changed. Refresh and review the current replica count.")
                     if state.pending_replicas:
                         if replicas == state.pending_replicas:
                             return state
@@ -251,7 +281,7 @@ def change(
                             raise ConflictError("The serving pod or its loaded models changed during capture")
                         provider.scale_serving(current, models, replicas)
                     else:
-                        provider.patch(raw, "/spec/replicas", replicas)
+                        provider.scale(raw, replicas)
                 _, accepted, _ = observe(session, instance, provider)
                 return accepted
     except ApiException as error:

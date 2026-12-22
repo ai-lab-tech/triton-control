@@ -18182,6 +18182,10 @@
       },
       "ModelState": {
         "properties": {
+          "generation": {
+            "type": "integer",
+            "title": "Generation"
+          },
           "capacity_owner": {
             "type": "string",
             "enum": [
@@ -18249,6 +18253,7 @@
         },
         "type": "object",
         "required": [
+          "generation",
           "capacity_owner",
           "mode",
           "replicas",
@@ -21455,6 +21460,11 @@
       },
       "ScaleModelState": {
         "properties": {
+          "expected_generation": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Generation"
+          },
           "replicas": {
             "type": "integer",
             "maximum": 100.0,
@@ -21462,8 +21472,10 @@
             "title": "Replicas"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
+          "expected_generation",
           "replicas"
         ],
         "title": "ScaleModelState"
@@ -22619,6 +22631,17 @@
               }
             ],
             "title": "Limits"
+          },
+          "memory_floor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Floor"
           },
           "name": {
             "type": "string",
