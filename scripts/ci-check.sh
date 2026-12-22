@@ -18,9 +18,16 @@ case "$task" in
       echo 'python scripts/export_openapi.py && cp openapi.json ../triton-frontend/openapi/triton-backend/openapi.json' >&2
       exit 1
     fi ;;
+  backend-added-tests)
+    cd triton-backend
+    python -m unittest -v --durations 10 "$@" ;;
   backend-tests)
     cd triton-backend
-    coverage run -m unittest discover -s tests -p "test_*.py" -v --durations 10
+    if [[ ${1:-1} == 1 ]]; then
+      coverage run -m unittest discover -s tests -p "test_*.py" -v --durations 10
+    else
+      python ../scripts/backend_workers.py "$1"
+    fi
     coverage report --fail-under=75
     python scripts/coverage_summary.py ;;
   backend-types) cd triton-backend; mypy app/ tests/ scripts/ main.py ;;

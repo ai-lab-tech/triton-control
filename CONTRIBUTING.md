@@ -60,13 +60,33 @@ also runs infrastructure, browser integration and additional dependency audit jo
 Local hooks are optional for other clones and require no agent.
 
 After the initial checks, frontend and backend run in parallel. Pushes and
-`make check-push` reuse successful results for each group for up to 24 hours
+`make check-push` reuse successful individual lint, format, type, import, test and build
+checks for up to 24 hours
 in `.git/local-ci/cache/`. Keys include the group's Git tree, shared files,
 the API contract, tool and dependency metadata and the environment. Secret
 scanning, dependency auditing and Bandit still run whenever selected.
+Frontend retries regenerate API sources whenever a downstream check needs them.
+
+Hook-only changes run the hook suite. When a push exclusively adds top-level
+backend test modules and the exact remote base has a fresh full backend test
+result, only the new modules run locally. Partial results never count as a
+full coverage baseline. Edits, deletions, mixed changes and cache misses run
+the full affected suite. GitHub keeps its full suites and coverage gates.
+Newer feature branch pushes and PR updates supersede older runs of the same
+workflow and event on that branch or PR. Main pushes and manual runs are independent.
 `make check` always runs the full staged tree without reading or writing this
 result cache. Use it after manually changing installed dependencies.
 The log includes check durations and the ten slowest backend tests.
+Git hooks and Make use the same tool search order. Agent call and session IDs
+do not affect the cache. Other environment changes can still cause a fresh run.
+
+Local backend checks use two test processes by default. Each module runs in
+one process. Both processes must succeed and agree on the discovered suite
+before coverage is combined and the 75% threshold is applied. Set
+`LOCAL_CI_WORKERS=1 make check` to reproduce sequential execution, or set
+`LOCAL_CI_WORKERS` to 2, 3 or 4 to tune parallelism. Export the variable
+before pushing to use the same setting as your preview. Changing this setting
+invalidates backend results only. GitHub Actions keeps its sequential run.
 
 ## Repository Structure
 

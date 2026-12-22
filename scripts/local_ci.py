@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -83,7 +84,7 @@ def cache_file(group, tip, env):
     digest.update(git("ls-tree", "-z", tip, "--", contract))
     # Do not persist environment values. Ignore shell bookkeeping and Git transport details.
     for key, value in sorted(env.items()):
-        if group == BE and key == "CHROME_BIN":
+        if (group == BE and key == "CHROME_BIN") or (group == FE and key == "LOCAL_CI_WORKERS"):
             continue
         if key not in {"_", "SHLVL", "OLDPWD", "PWD", "MAKEFLAGS", "MAKELEVEL", "MFLAGS"} and not key.startswith("GIT_"):
             digest.update(os.fsencode(f"{key}={value}\0"))
@@ -110,21 +111,22 @@ def cache_file(group, tip, env):
     return directory / f"{group}-{digest.hexdigest()}"
 
 
-def cached_group(group, tip, env, enabled, run):
-    if not enabled:
-        run()
-        return
-    marker = cache_file(group, tip, env)
+def fresh(marker):
+    if marker is None:
+        return False
     try:
-        age = time.time() - marker.stat().st_mtime
+        return 0 <= time.time() - marker.stat().st_mtime < CACHE_SECONDS
     except FileNotFoundError:
-        age = CACHE_SECONDS
-    if 0 <= age < CACHE_SECONDS:
-        print(f"==> {group} (cached)", flush=True)
+        return False
+
+
+def record_success(marker):
+    if marker is None:
         return
-    run()
     marker.parent.mkdir(parents=True, exist_ok=True)
-    for old in marker.parent.glob(f"{group}-*"):
+    for old in marker.parent.glob("*"):
+        if not old.is_file():
+            continue
         try:
             if time.time() - old.stat().st_mtime >= CACHE_SECONDS:
                 old.unlink()
@@ -133,15 +135,28 @@ def cached_group(group, tip, env, enabled, run):
     marker.touch()
 
 
+def added_test_modules(base, names):
+    # A previous full coverage result remains applicable only for pure additions.
+    if not base or not names or not all(
+        re.fullmatch(r"triton-backend/tests/test_[a-zA-Z0-9_]+[.]py", name) for name in names
+    ):
+        return []
+    if git("ls-tree", "-z", base, "--", *names):
+        return []
+    return ["tests." + Path(name).stem for name in names]
+
+
 def check(base, tip, *, staged=False, full=False, cache=False):
     names = paths(base, tip)
     if not names and not full:
         return
+    # Hook-only changes have their own integration suite. Unknown scripts stay shared.
+    hook_files = {"scripts/local_ci.py", "scripts/test_local_ci.py", "scripts/setup-hooks.sh"}
+    hooks = any(p in hook_files or p.startswith(".githooks/") for p in names)
     common = full or any(
-        p.startswith(
+        p not in hook_files and p.startswith(
             (
                 "scripts/",
-                ".githooks/",
                 ".github/workflows/",
                 ".github/scripts/",
                 "Dockerfile",
@@ -164,6 +179,10 @@ def check(base, tip, *, staged=False, full=False, cache=False):
         env = os.environ.copy()
         for key in git("rev-parse", "--local-env-vars").decode().splitlines():
             env.pop(key, None)
+        # Session bookkeeping changes between preview, retry and actual push.
+        for key in ("CODEX_TOOL_CALL_ID", "CODEX_SESSION_ID", "CODEX_THREAD_ID",
+                    "MAKE_TERMOUT", "MAKE_TERMERR", "MAKEOVERRIDES"):
+            env.pop(key, None)
         env.pop("PYTHONPATH", None)
         env.pop("OPENAPI_SPEC", None)
         for key in list(env):
@@ -175,6 +194,10 @@ def check(base, tip, *, staged=False, full=False, cache=False):
                 env.pop(key)
         env["S3_SECRET_ENCRYPTION_KEY"] = "disposable-ci-test-key"
         env["CI"] = "true"
+        if backend and not staged:
+            workers = env.setdefault("LOCAL_CI_WORKERS", "2")
+            if workers not in {"1", "2", "3", "4"}:
+                raise SystemExit("Set LOCAL_CI_WORKERS to 1, 2, 3 or 4.")
 
         timings = {}
         started = time.monotonic()
@@ -210,7 +233,7 @@ def check(base, tip, *, staged=False, full=False, cache=False):
         timings["gitleaks"] = time.monotonic() - scan_start
         if frontend and not staged:
             task("frontend-audit")
-        if common and (dest / "scripts/test_local_ci.py").is_file():
+        if (common or hooks) and (dest / "scripts/test_local_ci.py").is_file():
             task("hook-tests")
         if chart:
             task("helm")
@@ -282,21 +305,48 @@ def check(base, tip, *, staged=False, full=False, cache=False):
         if staged:
             apply_formatting(dest, before, tip)
         else:
+            def marker(key, name):
+                return key.with_name(f"{name}-{key.name}") if key else None
+
+            def checked(key, name, *args):
+                result = marker(key, name)
+                if fresh(result):
+                    print(f"==> {name} (cached)", flush=True)
+                    return
+                task(name, *args)
+                record_success(result)
+
             def frontend_checks():
-                for name in ("generate", "frontend-lint", "format", "frontend-types", "frontend-tests", "frontend-build"):
-                    task(name)
+                key = cache_file(FE, tip, env) if cache else None
+                checks = ("frontend-lint", "format", "frontend-types", "frontend-tests", "frontend-build")
+                # Generated sources live only in this snapshot. Recreate them on partial retries.
+                if any(not fresh(marker(key, name)) for name in checks):
+                    task("generate")
+                for name in checks:
+                    checked(key, name)
 
             def backend_checks():
-                for name in ("backend-types", "backend-imports", "backend-tests"):
-                    task(name)
+                key = cache_file(BE, tip, env) if cache else None
+                checked(key, "backend-types")
+                checked(key, "backend-imports")
+                modules = added_test_modules(base, names) if cache and not full else []
+                if modules and not fresh(marker(key, "backend-tests")):
+                    baseline = marker(cache_file(BE, base, env), "backend-tests")
+                    if fresh(baseline):
+                        print("Full baseline cached. Testing additions:", *modules, flush=True)
+                        # The same tip can be pushed against different remote bases.
+                        selection = hashlib.sha256("\0".join(modules).encode()).hexdigest()
+                        checked(marker(key, selection), "backend-added-tests", *modules)
+                        return
+                checked(key, "backend-tests", env["LOCAL_CI_WORKERS"])
 
             if backend:
                 task("backend-security")
             with ThreadPoolExecutor(max_workers=2) as pool:
                 jobs = []
-                for group, selected, checks in ((FE, frontend, frontend_checks), (BE, backend, backend_checks)):
+                for selected, checks in ((frontend, frontend_checks), (backend, backend_checks)):
                     if selected:
-                        jobs.append(pool.submit(cached_group, group, tip, env, cache, checks))
+                        jobs.append(pool.submit(checks))
                 for job in jobs:
                     job.result()
             print(f"Local CI summary ({time.monotonic() - started:.1f}s elapsed)")
@@ -307,7 +357,10 @@ def check(base, tip, *, staged=False, full=False, cache=False):
 
 def main(mode):
     tools = Path(git("rev-parse", "--absolute-git-dir").decode().strip()) / "local-ci/bin"
-    os.environ["PATH"] = os.pathsep.join([str(tools), str(ROOT / BE / ".venv/bin"), os.environ["PATH"]])
+    # Git prepends its exec directory for hooks. Give Make the same search order.
+    git_tools = os.fsdecode(git("--exec-path")).strip()
+    paths = [str(tools), str(ROOT / BE / ".venv/bin"), git_tools, *os.environ["PATH"].split(os.pathsep)]
+    os.environ["PATH"] = os.pathsep.join(dict.fromkeys(paths))
     os.environ.setdefault("MYPY_CACHE_DIR", str(tools.parent / "mypy"))
     if mode == "push":
         for line in sys.stdin:
