@@ -8267,6 +8267,53 @@
         }
       }
     },
+    "/api/instances/{instance_id}/model-state/restart": {
+      "post": {
+        "tags": [
+          "pods"
+        ],
+        "summary": "Restart Instance Model State",
+        "operationId": "restart_instance_model_state_api_instances__instance_id__model_state_restart_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "instance_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Instance Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelState"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/instances/{instance_id}/model-state/replicas": {
       "put": {
         "tags": [
