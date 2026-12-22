@@ -20,7 +20,7 @@ case "$task" in
     fi ;;
   backend-tests)
     cd triton-backend
-    coverage run -m unittest discover -s tests -p "test_*.py" -v
+    coverage run -m unittest discover -s tests -p "test_*.py" -v --durations 10
     coverage report --fail-under=75
     python scripts/coverage_summary.py ;;
   backend-types) cd triton-backend; mypy app/ tests/ scripts/ main.py ;;
@@ -29,6 +29,7 @@ case "$task" in
   backend-security) cd triton-backend; bandit -r app/ main.py ;;
   extension-tests) cd code-server-extensions/triton-deploy; npm test ;;
   generate) cd triton-frontend; npm run generate:api ;;
+  frontend-audit) cd triton-frontend; npm audit --audit-level=moderate --omit=dev ;;
   frontend-lint)
     cd triton-frontend
     if (( $# )); then node_modules/.bin/eslint -- "$@"; else npm run lint; fi ;;

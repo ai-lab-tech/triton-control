@@ -32,6 +32,7 @@ from app.services.builds.contexts_archive import prepare, sha
 from app.services.builds.contexts_storage import DockerfileStore
 from app.services.builds.contexts_storage import storage as context_storage
 from app.services.operations import OperationService, OperationWorker
+from tests.sqlite_fixture import initialize_sqlite
 
 IMAGE = "example.invalid/base@sha256:" + hashlib.sha256(b"synthetic base").hexdigest()
 
@@ -228,7 +229,7 @@ class FakeStore:
 class ContextTests(unittest.TestCase):
     def setUp(self):
         self.engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-        SQLModel.metadata.create_all(self.engine)
+        initialize_sqlite(self.engine, __name__, SQLModel.metadata.create_all)
         self.addCleanup(self.engine.dispose)
         clock = patch("app.repositories.operations.now", side_effect=lambda _: datetime.utcnow())
         clock.start()

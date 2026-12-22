@@ -54,9 +54,19 @@ Pushes validate each outgoing tip against its remote ref, even when pushing a
 different branch. New refs and unavailable bases trigger all local checks.
 Depending on changed paths these include API generation, TypeScript, Angular
 build and tests with coverage, mypy, import boundaries, Bandit, backend tests
-with coverage, extension tests and both Helm configurations. GitHub Actions
-also runs infrastructure, browser integration and dependency audit jobs.
+with coverage, extension tests and both Helm configurations. Frontend push checks
+run npm audit before the build and require registry access. GitHub Actions
+also runs infrastructure, browser integration and additional dependency audit jobs.
 Local hooks are optional for other clones and require no agent.
+
+After the initial checks, frontend and backend run in parallel. Pushes and
+`make check-push` reuse successful results for each group for up to 24 hours
+in `.git/local-ci/cache/`. Keys include the group's Git tree, shared files,
+the API contract, tool and dependency metadata and the environment. Secret
+scanning, dependency auditing and Bandit still run whenever selected.
+`make check` always runs the full staged tree without reading or writing this
+result cache. Use it after manually changing installed dependencies.
+The log includes check durations and the ten slowest backend tests.
 
 ## Repository Structure
 

@@ -1,10 +1,13 @@
 """Run CI on immutable Git trees. Only the staged task can apply formatting."""
 
+import hashlib
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -66,7 +69,71 @@ def apply_formatting(dest, before, tree):
         print("Formatted and staged", p)
 
 
-def check(base, tip, *, staged=False, full=False):
+CACHE_SECONDS = 24 * 60 * 60
+
+
+def cache_file(group, tip, env):
+    """Fingerprint the entire group, shared inputs and installed tools, not just the diff."""
+    directory = Path(git("rev-parse", "--absolute-git-dir").decode().strip()) / "local-ci/cache"
+    opposite, contract = (BE, BE + "/openapi.json") if group == FE else (FE, SPEC)
+    digest = hashlib.sha256(Path(__file__).read_bytes())
+    for entry in git("ls-tree", "-z", tip).split(b"\0"):
+        if entry and entry.split(b"\t", 1)[1] != opposite.encode():
+            digest.update(entry + b"\0")
+    digest.update(git("ls-tree", "-z", tip, "--", contract))
+    # Do not persist environment values. Ignore shell bookkeeping and Git transport details.
+    for key, value in sorted(env.items()):
+        if group == BE and key == "CHROME_BIN":
+            continue
+        if key not in {"_", "SHLVL", "OLDPWD", "PWD", "MAKEFLAGS", "MAKELEVEL", "MFLAGS"} and not key.startswith("GIT_"):
+            digest.update(os.fsencode(f"{key}={value}\0"))
+    if group == FE:
+        modules = ROOT / FE / "node_modules"
+        inputs = [modules, modules / ".package-lock.json", Path(env["CHROME_BIN"])]
+        inputs.extend(sorted((ROOT / FE / "tools").glob("*.jar")))
+        binaries = ["node", "npm", "java", "headless-shell"]
+    else:
+        inputs = list((ROOT / BE / ".venv/lib").glob("python*/site-packages"))
+        binaries = ["python", "python3", "coverage", "mypy", "lint-imports"]
+        digest.update(subprocess.check_output(
+            ["python3", "-c", "import importlib.metadata as m; print(sorted((d.name,d.version) for d in m.distributions()))"],
+            env=env, cwd=ROOT,
+        ))
+    for tool in binaries:
+        path = shutil.which(tool, path=env["PATH"])
+        if path:
+            inputs.append(Path(path))
+    for path in inputs:
+        if path.exists():
+            stat = path.stat()
+            digest.update(os.fsencode(f"{path.resolve()}:{stat.st_size}:{stat.st_mtime_ns}\0"))
+    return directory / f"{group}-{digest.hexdigest()}"
+
+
+def cached_group(group, tip, env, enabled, run):
+    if not enabled:
+        run()
+        return
+    marker = cache_file(group, tip, env)
+    try:
+        age = time.time() - marker.stat().st_mtime
+    except FileNotFoundError:
+        age = CACHE_SECONDS
+    if 0 <= age < CACHE_SECONDS:
+        print(f"==> {group} (cached)", flush=True)
+        return
+    run()
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    for old in marker.parent.glob(f"{group}-*"):
+        try:
+            if time.time() - old.stat().st_mtime >= CACHE_SECONDS:
+                old.unlink()
+        except FileNotFoundError:
+            pass  # Another push cleaned this entry.
+    marker.touch()
+
+
+def check(base, tip, *, staged=False, full=False, cache=False):
     names = paths(base, tip)
     if not names and not full:
         return
@@ -109,10 +176,21 @@ def check(base, tip, *, staged=False, full=False):
         env["S3_SECRET_ENCRYPTION_KEY"] = "disposable-ci-test-key"
         env["CI"] = "true"
 
+        timings = {}
+        started = time.monotonic()
+
         def run(*cmd):
             subprocess.run(cmd, cwd=dest, env=env, check=True, stdin=subprocess.DEVNULL)
 
         def task(name, *args):
+            start = time.monotonic()
+            try:
+                execute(name, *args)
+            finally:
+                timings[name] = time.monotonic() - start
+                print(f"==> {name} took {timings[name]:.1f}s", flush=True)
+
+        def execute(name, *args):
             script = dest / "scripts/ci-check.sh"
             if script.is_file():
                 run("bash", str(script), name, *args)
@@ -127,7 +205,11 @@ def check(base, tip, *, staged=False, full=False):
             for p in files:
                 (scan / p).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(dest / p, scan / p)
+        scan_start = time.monotonic()
         run("gitleaks", "dir", "--redact", "--no-banner", str(scan))
+        timings["gitleaks"] = time.monotonic() - scan_start
+        if frontend and not staged:
+            task("frontend-audit")
         if common and (dest / "scripts/test_local_ci.py").is_file():
             task("hook-tests")
         if chart:
@@ -196,20 +278,30 @@ def check(base, tip, *, staged=False, full=False):
                             text=True,
                         ).strip()
                     )
-                for name in (
-                    "generate",
-                    "frontend-lint",
-                    "format",
-                    "frontend-types",
-                    "frontend-tests",
-                    "frontend-build",
-                ):
-                    task(name)
+
         if staged:
             apply_formatting(dest, before, tip)
-        elif backend:
-            for name in ("backend-types", "backend-imports", "backend-security", "backend-tests"):
-                task(name)
+        else:
+            def frontend_checks():
+                for name in ("generate", "frontend-lint", "format", "frontend-types", "frontend-tests", "frontend-build"):
+                    task(name)
+
+            def backend_checks():
+                for name in ("backend-types", "backend-imports", "backend-tests"):
+                    task(name)
+
+            if backend:
+                task("backend-security")
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                jobs = []
+                for group, selected, checks in ((FE, frontend, frontend_checks), (BE, backend, backend_checks)):
+                    if selected:
+                        jobs.append(pool.submit(cached_group, group, tip, env, cache, checks))
+                for job in jobs:
+                    job.result()
+            print(f"Local CI summary ({time.monotonic() - started:.1f}s elapsed)")
+            for name, duration in sorted(timings.items(), key=lambda item: -item[1]):
+                print(f"  {name:24} {duration:7.1f}s")
         print("Local CI passed", flush=True)
 
 
@@ -222,13 +314,13 @@ def main(mode):
             _, tip, _, base = line.split()
             if tip.strip("0"):
                 previous = revision(base) if base.strip("0") else None
-                check(previous, tip, full=not previous)
+                check(previous, tip, full=not previous, cache=True)
     elif mode == "upstream":
         head = revision("HEAD")
         if not head:
             raise SystemExit("Commit changes before checking the push.")
         base = revision("@{upstream}")
-        check(base, head, full=not base)
+        check(base, head, full=not base, cache=True)
     elif mode in ("all", "staged"):
         tree = git("write-tree").decode().strip()
         check(revision("HEAD"), tree, staged=mode == "staged", full=mode == "all")

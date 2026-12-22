@@ -46,7 +46,7 @@ class HookTests(unittest.TestCase):
         scanner.write_text('#!/bin/sh\n! grep -rqs BLOCKED "$4"\n')
         scanner.chmod(0o755)
         (self.repo / "scripts/ci-check.sh").write_text(
-            'set -eu\ncase "$1" in\n'
+            f'set -eu\necho "$1" >> "{self.repo}/checks"\ncase "$1" in\n'
             'format) [ "$#" -lt 2 ] || sed -i.bak "s/UGLY/CLEAN/g" "triton-frontend/$2" ;;\n'
             'frontend-tests) if grep -q FAIL "triton-frontend/example file.ts"; then exit 1; fi ;;\n'
             "esac\n"
@@ -88,6 +88,46 @@ class HookTests(unittest.TestCase):
         self.file.write_text("clean\n")
         self.git("commit", "-qm", "staged secret", success=False)
         self.assertEqual(self.git("log", "-1", "--format=%s"), "base")
+
+    def test_push_cache_reuses_only_successful_unchanged_groups(self):
+        self.git("init", "--bare", "-q", "remote.git")
+        log = self.repo / "checks"
+
+        def push(branch, success=True):
+            log.write_text("")
+            self.git("push", "./remote.git", f"HEAD:refs/heads/{branch}", success=success)
+            return log.read_text().splitlines()
+
+        first = push("first")
+        self.assertIn("frontend-tests", first)
+        self.assertIn("backend-tests", first)
+        repeat = push("repeat")
+        self.assertNotIn("frontend-tests", repeat)
+        self.assertNotIn("backend-tests", repeat)
+        self.assertIn("frontend-audit", repeat)
+        self.assertIn("backend-security", repeat)
+
+        self.file.write_text("FAIL")
+        self.git("commit", "-am", "frontend fails")
+        for _ in range(2):
+            failed = push("failed", success=False)
+            self.assertIn("frontend-tests", failed)
+            self.assertNotIn("backend-tests", failed)
+
+        self.file.write_text("fixed")
+        spec = self.repo / "triton-frontend/openapi/triton-backend/openapi.json"
+        spec.parent.mkdir(parents=True)
+        spec.write_text("{}")
+        self.git("add", str(spec))
+        self.git("commit", "-am", "shared contract")
+        changed = push("changed")
+        self.assertIn("frontend-tests", changed)
+        self.assertIn("backend-tests", changed)
+        for marker in (self.repo / ".git/local-ci/cache").iterdir():
+            os.utime(marker, (0, 0))
+        expired = push("expired")
+        self.assertIn("frontend-tests", expired)
+        self.assertIn("backend-tests", expired)
 
     def test_push_checks_outgoing_tip_and_skips_deletions(self):
         self.git("init", "--bare", "-q", "remote.git")

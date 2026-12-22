@@ -39,6 +39,9 @@ class MainAppTests(unittest.IsolatedAsyncioTestCase):
         # Arrange
         with patch("app.main.init_db") as init_db, patch.object(main.instance_health_refresher, "start") as start, \
                 patch.object(main.mlflow_migration, "start") as migrate, \
+                patch.object(main.operation_worker, "start") as operations, \
+                patch.object(main.capture_worker, "start") as capture, \
+                patch.object(main.build_context_retention, "start") as retention, \
                 patch.object(main, "sync_release_sources") as sync, \
                 patch.object(main.perf_job_reconciler, "start") as start_perf:
             # Act
@@ -50,6 +53,9 @@ class MainAppTests(unittest.IsolatedAsyncioTestCase):
         start.assert_called_once()
         migrate.assert_called_once()
         start_perf.assert_called_once()
+        operations.assert_called_once()
+        capture.assert_called_once()
+        retention.assert_called_once()
 
     async def test_Shutdown_StopsBackgroundWorkersAndClients(self) -> None:
         with (
