@@ -41,11 +41,17 @@ RUN mkdir -p /tmp/nginx \
 
 WORKDIR /opt/triton-backend
 
-COPY triton-backend/ /opt/triton-backend/
-COPY code-server-extensions/ /opt/code-server-extensions/
-RUN ln -s /opt/triton-backend/protobuff /opt/triton-backend/app/protobuff
+# Keep runtime dependencies reusable across application and extension edits.
+COPY triton-backend/pyproject.toml ./
 RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir /opt/triton-backend
+    && python -c 'import tomllib; print(*tomllib.load(open("pyproject.toml", "rb"))["project"]["dependencies"], sep="\n")' > /tmp/runtime-requirements.txt \
+    && pip install --no-cache-dir -r /tmp/runtime-requirements.txt \
+    && rm /tmp/runtime-requirements.txt
+
+COPY triton-backend/ /opt/triton-backend/
+RUN ln -s /opt/triton-backend/protobuff /opt/triton-backend/app/protobuff
+RUN pip install --no-cache-dir /opt/triton-backend
+COPY code-server-extensions/ /opt/code-server-extensions/
 
 COPY --from=frontend-build /src/frontend/dist/triton-admin/browser/ /usr/share/nginx/html/
 COPY docker/nginx.conf /etc/nginx/nginx.conf

@@ -281,6 +281,14 @@ extension, workspace integration, chart, image, or test harness. Manual runs
 accept `candidate_version` and test both a persisted-workspace upgrade and a
 fresh candidate installation. The suite runs serially with no automatic retries.
 
+CI builds the control and workspace images in separate Buildx steps with
+independent GitHub Actions layer caches. Both steps load the images locally
+for Kind. Both smoke phases reuse these images with `PLUGIN_SMOKE_SKIP_BUILD`
+and `PLUGIN_SMOKE_SKIP_WORKSPACE_BUILD` set to `true`. Leave both unset for
+normal local builds. To verify reuse, compare the two image build steps on
+successive runs of the same PR and look for `CACHED` in the BuildKit logs.
+A cache export failure does not invalidate a successful image build.
+
 Traces, videos, failure screenshots, pod logs, and Kubernetes events are saved
 under `triton-frontend/test-results/`. HTML reports are under
 `triton-frontend/playwright-report/`. CI uploads diagnostics on failure too.

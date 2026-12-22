@@ -130,8 +130,30 @@ jobs:
       - name: Extension unit tests
         working-directory: code-server-extensions/triton-deploy
         run: npm test
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Load both images into Docker for run.sh to export to the isolated Kind cluster.
+      - name: Build Triton Control smoke image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          tags: triton-control:plugin-smoke
+          build-args: BASE_IMAGE_REGISTRY=mirror.gcr.io/library
+          load: true
+          cache-from: type=gha,scope=code-server-smoke-control
+          cache-to: type=gha,scope=code-server-smoke-control,mode=max,ignore-error=true
+      - name: Build workspace smoke image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: triton-frontend/e2e/code-server
+          file: triton-frontend/e2e/code-server/workspace.Dockerfile
+          tags: plugin-smoke-workspace:local
+          load: true
+          cache-from: type=gha,scope=code-server-smoke-workspace
+          cache-to: type=gha,scope=code-server-smoke-workspace,mode=max,ignore-error=true
       - name: Test real workspace workflows
         env:
+          PLUGIN_SMOKE_SKIP_BUILD: "true"
+          PLUGIN_SMOKE_SKIP_WORKSPACE_BUILD: "true"
           PLUGIN_SMOKE_CANDIDATE_VERSION: ${{ inputs.candidate_version }}
           PLUGIN_SMOKE_HF_BUILDER_VERSION: ${{ inputs.hf_builder_version }}
         run: bash triton-frontend/e2e/code-server/run.sh
@@ -141,6 +163,7 @@ jobs:
           PLUGIN_SMOKE_VERSION: ${{ inputs.candidate_version }}
           PLUGIN_SMOKE_PHASE: fresh-candidate
           PLUGIN_SMOKE_SKIP_BUILD: "true"
+          PLUGIN_SMOKE_SKIP_WORKSPACE_BUILD: "true"
           PLUGIN_SMOKE_HF_BUILDER_VERSION: ${{ inputs.hf_builder_version }}
         run: bash triton-frontend/e2e/code-server/run.sh
       - name: Upload browser traces and runtime logs

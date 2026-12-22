@@ -59,7 +59,9 @@ if [[ ${PLUGIN_SMOKE_SKIP_BUILD:-false} != true ]]; then
   docker build --build-arg BASE_IMAGE_REGISTRY=mirror.gcr.io/library \
     -t triton-control:plugin-smoke "$REPO_ROOT"
 fi
-docker build -t plugin-smoke-workspace:local -f "$SCRIPT_DIR/workspace.Dockerfile" "$SCRIPT_DIR"
+if [[ ${PLUGIN_SMOKE_SKIP_WORKSPACE_BUILD:-false} != true ]]; then
+  docker build -t plugin-smoke-workspace:local -f "$SCRIPT_DIR/workspace.Dockerfile" "$SCRIPT_DIR"
+fi
 SEAWEEDFS_IMAGE=$(cat "$REPO_ROOT/triton-backend/scripts/seaweedfs-image.txt")
 IMAGE_PLATFORM=$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')
 docker pull --platform "$IMAGE_PLATFORM" "$SEAWEEDFS_IMAGE"
