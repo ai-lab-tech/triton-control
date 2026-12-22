@@ -19,6 +19,11 @@ on:
       - "charts/triton-control/**"
       - ".github/workflows/backend-ci.yml"
       - ".github/scripts/scan-secrets.sh"
+      - "scripts/ci-check.sh"
+      - "scripts/local_ci.py"
+      - "scripts/test_local_ci.py"
+      - "scripts/setup-hooks.sh"
+      - ".githooks/**"
   pull_request:
     branches: ["main"]
     paths:
@@ -37,6 +42,11 @@ on:
       - "charts/triton-control/**"
       - ".github/workflows/backend-ci.yml"
       - ".github/scripts/scan-secrets.sh"
+      - "scripts/ci-check.sh"
+      - "scripts/local_ci.py"
+      - "scripts/test_local_ci.py"
+      - "scripts/setup-hooks.sh"
+      - ".githooks/**"
 
 permissions:
   contents: read
@@ -346,6 +356,8 @@ jobs:
         with:
           python-version: "3.12"
       - uses: azure/setup-helm@v4.3.0
+      - name: Lint both Helm configurations
+        run: bash scripts/ci-check.sh helm
       - uses: helm/kind-action@v1.15.2
         with:
           install_only: true
@@ -378,7 +390,7 @@ jobs:
           node-version: "22"
       - name: Test code-server extension
         working-directory: code-server-extensions/triton-deploy
-        run: npm test
+        run: bash ../../scripts/ci-check.sh extension-tests
 
   secrets-scan:
     runs-on: ubuntu-latest
@@ -433,45 +445,23 @@ jobs:
             sleep "$((attempt * 10))"
           done
 
+      - name: Test local Git hooks
+        run: bash ../scripts/ci-check.sh hook-tests
+
       - name: Check OpenAPI specs are current
-        run: |
-          python scripts/export_openapi.py
-
-          FRONTEND_SPEC="../triton-frontend/openapi/triton-backend/openapi.json"
-
-          python - <<'PY'
-          import json
-          from pathlib import Path
-
-          backend = json.loads(Path("openapi.json").read_text(encoding="utf-8"))
-          frontend = json.loads(Path("../triton-frontend/openapi/triton-backend/openapi.json").read_text(encoding="utf-8"))
-          if backend != frontend:
-              raise SystemExit(
-                  "Frontend OpenAPI spec copy is stale. Run python scripts/export_openapi.py, "
-                  "copy triton-backend/openapi.json to triton-frontend/openapi/triton-backend/openapi.json, "
-                  "then regenerate the frontend client."
-              )
-          PY
-
-          git diff --exit-code -- openapi.json "$FRONTEND_SPEC" || {
-            echo "::error::Checked-in OpenAPI spec is stale. Run python scripts/export_openapi.py and commit the result."
-            exit 1
-          }
+        run: bash ../scripts/ci-check.sh openapi
 
       - name: Run unit tests
-        run: |
-          coverage run -m unittest discover -s tests -p "test_*.py" -v
-          coverage report --fail-under=75
-          python scripts/coverage_summary.py
+        run: bash ../scripts/ci-check.sh backend-tests
 
       - name: Run mypy
-        run: mypy app/ tests/ scripts/ main.py
+        run: bash ../scripts/ci-check.sh backend-types
 
       - name: Run ruff
-        run: ruff check app/ main.py
+        run: bash ../scripts/ci-check.sh backend-lint
 
       - name: Run import-linter
-        run: lint-imports
+        run: bash ../scripts/ci-check.sh backend-imports
 
       - name: Run bandit
-        run: bandit -r app/ main.py
+        run: bash ../scripts/ci-check.sh backend-security

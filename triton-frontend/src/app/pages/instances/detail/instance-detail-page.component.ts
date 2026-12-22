@@ -1,7 +1,7 @@
 import { MatMenuModule } from "@angular/material/menu";
 import { InstanceModelInferPageComponent } from "../infer/instance-model-infer-page.component";
 import { InstanceModelProfilePageComponent } from "../profile/instance-model-profile-page.component";
-import { InstanceOverviewComponent } from "./instance-overview.component";
+import { InstanceOverviewComponent, type OverviewData } from "./instance-overview.component";
 import { TargetAdminComponent } from "../../models/target-admin.component";
 import { CopyValueComponent } from "../../../shared/copy-value.component";
 import { ServingDetail } from "../serving-detail";
@@ -10,6 +10,7 @@ import { ExperimentPreparationComponent } from "../../preparation/experiment-pre
 import { InstallationService } from "../../../shared/installation/installation.service";
 import { DeploymentOperationComponent } from "../../../shared/deployment-operation.component";
 import { S3ProfileLabelComponent } from "../../../shared/s3-profile-label.component";
+import type { InstancePods } from "./workload.types";
 import { HttpClient } from "@angular/common/http";
 import { MatSelectModule } from "@angular/material/select";
 import { BASE_PATH, ModelState, PodsService } from "../../../api/generated";
@@ -168,14 +169,14 @@ export class InstanceDetailPageComponent implements OnInit {
   readonly modelActionMessage = signal<Record<string, string>>({});
   readonly modelActionError = signal<Record<string, string>>({});
   private readonly tabIndices = computed(() => {
-    const infrastructure = this.showPerf() ? 3 : 2;
+    const infrastructure = this.production ? 1 : this.showPerf() ? 3 : 2;
     return {
       overview: 0,
       inference: 1,
       perf: 2,
       infrastructure,
-      metrics: this.production ? 2 : infrastructure + 1,
-      logs: this.production ? 3 : infrastructure,
+      metrics: infrastructure + 1,
+      logs: infrastructure,
     } as const;
   });
   get tabs() {
@@ -220,6 +221,45 @@ export class InstanceDetailPageComponent implements OnInit {
   readonly instance = this.production
     ? signal<Instance | null>(null)
     : toSignal(this.store.select(selectDetailInstance), { initialValue: null });
+  readonly overviewPods = rxResource({
+    params: () => {
+      const serving = this.production;
+      const target = serving?.target();
+      if (!target || !serving?.monitor() || this.selectedDetailTabIndex() !== this.tabs.overview)
+        return undefined;
+      return `${this.apiBase}/api/models/targets/${encodeURIComponent(target.name)}/${serving.revision()}/pods`;
+    },
+    stream: ({ params }) => this.http.get<InstancePods>(params),
+  });
+  readonly overviewData = computed<OverviewData | null>(() => {
+    const instance = this.instance();
+    if (instance)
+      return {
+        configInstanceId: instance.id,
+        repositoryModels: instance.repositoryModels,
+        usage: instance.usage,
+        desired: instance.usage?.desired_replicas,
+        ready: instance.podStatuses.filter((p) => p.endsWith("(Ready)")).length,
+        cpu: instance.resourceMetrics?.find((r) => r.label === "CPU")?.value,
+        memory: instance.resourceMetrics?.find((r) => r.label === "RAM")?.value,
+      };
+    const serving = this.production;
+    const target = serving?.target();
+    if (!serving || !target) return null;
+    const sample = this.overviewPods.error() ? undefined : this.overviewPods.value();
+    const format = (value: number | null | undefined, unit: string, divisor = 1) =>
+      value == null
+        ? undefined
+        : (value / divisor).toLocaleString("en-US", { maximumFractionDigits: 1 }) + " " + unit;
+    return {
+      repositoryModels: serving.modelRows(),
+      emptyMessage: serving.message(),
+      desired: target.replicas,
+      ready: serving.isActive() ? target.ready : target.preparing,
+      cpu: format(sample?.cpu_millicores, "m"),
+      memory: format(sample?.memory_bytes, "MiB", 1048576),
+    };
+  });
   readonly settingsIndex = computed(() => this.tabs.metrics + 1);
   readonly endpointResource = rxResource({
     params: () => {
@@ -614,6 +654,16 @@ export class InstanceDetailPageComponent implements OnInit {
     this.destroyRef.onDestroy(() => clearTimeout(this.copyTimer));
     if (this.production) {
       const production = this.production;
+      interval(this.pollingIntervalMs)
+        .pipe(takeUntilDestroyed())
+        .subscribe(() => {
+          if (
+            !document.hidden &&
+            this.selectedDetailTabIndex() === this.tabs.overview &&
+            production.monitor()
+          )
+            this.overviewPods.reload();
+        });
       effect(() => {
         if (!production.monitor() && this.selectedDetailTabIndex() === this.tabs.logs) {
           this.selectedDetailTabIndex.set(this.tabs.overview);

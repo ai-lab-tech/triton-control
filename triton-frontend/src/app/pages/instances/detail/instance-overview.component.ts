@@ -5,6 +5,17 @@ import { catchError, forkJoin, map, of } from "rxjs";
 import { InstancesService } from "../../../api/generated";
 import type { Instance } from "../instances.data";
 
+export interface OverviewData {
+  configInstanceId?: string;
+  repositoryModels: Instance["repositoryModels"];
+  emptyMessage?: string;
+  ready?: number;
+  desired?: number;
+  cpu?: string;
+  memory?: string;
+  usage?: Instance["usage"];
+}
+
 @Component({
   imports: [NgTemplateOutlet],
   selector: "app-instance-overview",
@@ -12,7 +23,7 @@ import type { Instance } from "../instances.data";
   styleUrl: "./instance-overview.component.scss",
 })
 export class InstanceOverviewComponent {
-  readonly instance = input.required<Instance>();
+  readonly instance = input.required<OverviewData>();
   readonly actions = input<TemplateRef<{ $implicit: Instance["repositoryModels"][number] }> | null>(
     null,
   );
@@ -28,11 +39,11 @@ export class InstanceOverviewComponent {
     JSON.stringify(
       this.models()
         .filter((m) => m.version && m.state.toUpperCase() === "READY")
-        .map((m) => [this.instance().id, m.name, m.version]),
+        .map((m) => [this.instance().configInstanceId, m.name, m.version]),
     ),
   );
   readonly backends = rxResource({
-    params: () => this.configKeys(),
+    params: () => (this.instance().configInstanceId ? this.configKeys() : undefined),
     stream: ({ params }) => {
       const keys = JSON.parse(params) as string[][];
       if (!keys.length) return of<Record<string, string>>({});
@@ -58,9 +69,7 @@ export class InstanceOverviewComponent {
   readonly resources = computed(() => {
     const i = this.instance(),
       usage = i.usage;
-    const desired = usage?.desired_replicas;
-    const ready =
-      desired == null ? null : i.podStatuses.filter((p) => p.endsWith("(Ready)")).length;
+    const { desired, ready } = i;
     const bar = (label: string, value: string, current?: number | null, limit?: number | null) => ({
       label,
       value,
@@ -69,22 +78,12 @@ export class InstanceOverviewComponent {
     return [
       bar(
         "Replicas",
-        ready == null ? "Unavailable" : ready + " / " + desired + " ready",
+        ready == null || desired == null ? "Unavailable" : ready + " / " + desired + " ready",
         ready,
         desired,
       ),
-      bar(
-        "CPU",
-        i.resourceMetrics?.find((r) => r.label === "CPU")?.value ?? "Unavailable",
-        usage?.cpu_millicores,
-        usage?.cpu_limit_millicores,
-      ),
-      bar(
-        "Memory",
-        i.resourceMetrics?.find((r) => r.label === "RAM")?.value ?? "Unavailable",
-        usage?.memory_bytes,
-        usage?.memory_limit_bytes,
-      ),
+      bar("CPU", i.cpu ?? "Unavailable", usage?.cpu_millicores, usage?.cpu_limit_millicores),
+      bar("Memory", i.memory ?? "Unavailable", usage?.memory_bytes, usage?.memory_limit_bytes),
     ];
   });
 }

@@ -15,6 +15,7 @@ one open-source UI for NVIDIA Triton on Kubernetes.
 [Documentation](https://ai-lab-tech.github.io/triton-control/) ·
 [Quickstart](https://ai-lab-tech.github.io/triton-control/getting-started/) ·
 [Examples](examples) ·
+[Local CI and Git hooks](CONTRIBUTING.md#local-ci-and-git-hooks) ·
 [Roadmap](https://ai-lab-tech.github.io/triton-control/roadmap/)
 
 <p>

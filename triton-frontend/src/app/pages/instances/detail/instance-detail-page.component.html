@@ -1,12 +1,9 @@
 @let target = production?.target();
-@if (loadError() && instance() && !production && !showNotFound()) {
+@if (loadError() && (instance() || target) && !showNotFound()) {
   <div class="connection-notice" role="status">Showing saved data. Reconnecting…</div>
 } @else if (loadError() && !showNotFound()) {
   <div class="empty" role="alert">
     <div>{{ loadError() }}</div>
-    @if (instance() || target) {
-      <div>Last known state. Updates and actions are temporarily unavailable.</div>
-    }
     <a mat-stroked-button routerLink="/instances"
       ><span class="material-icons action-glyph" aria-hidden="true">chevron_left</span> Back to
       list</a
@@ -131,7 +128,7 @@
       </div>
     }
     <ng-template #infrastructure>
-      <div class="tab-panel overview-panel" [class.infrastructure-layout]="!production">
+      <div class="tab-panel overview-panel infrastructure-layout">
         <div class="overview-primary">
           <section class="panel-card workload-capacity-card">
             @if (target && production) {
@@ -140,7 +137,8 @@
                   <h2 class="panel-title">Workload &amp; capacity</h2>
                   @if (target.applied) {
                     <p class="panel-hint">
-                      {{ target.ready }} / {{ target.replicas }} replicas ready
+                      {{ production.isActive() ? target.ready : (target.preparing ?? "—") }} /
+                      {{ target.replicas }} replicas ready
                     </p>
                   }
                   @if (production.detail(); as detail) {
@@ -163,24 +161,6 @@
                     </p>
                   }
                 </div>
-                @if (target.applied && target.applied !== target.revision) {
-                  <div class="capacity-controls">
-                    <button
-                      mat-stroked-button
-                      [disabled]="production.isActive()"
-                      (click)="production.select(target.applied)"
-                    >
-                      Active · {{ target.applied }}
-                    </button>
-                    <button
-                      mat-stroked-button
-                      [disabled]="!production.isActive()"
-                      (click)="production.select(target.revision)"
-                    >
-                      Latest · {{ target.revision }}
-                    </button>
-                  </div>
-                }
               </div>
             } @else if (managedModelState()) {
               <div class="capacity-toolbar">
@@ -302,17 +282,15 @@
             @if (!production || production.monitor()) {
               <app-workload-panel
                 #workload
-                [view]="!production && instance()?.isSelfDeployed ? 'infrastructure' : 'pods'"
-                [initialPodUid]="production ? '' : selectedPodUid()"
+                [view]="production || instance()?.isSelfDeployed ? 'infrastructure' : 'pods'"
+                [initialPodUid]="selectedPodUid()"
                 [initialContainer]="selectedLogContainer()"
                 [initialPrevious]="selectedPreviousRun()"
-                [selectionRevision]="production ? 0 : podLogSelectionRevision()"
+                [selectionRevision]="podLogSelectionRevision()"
                 [instanceId]="target?.name ?? instance()?.id"
                 [servingRevision]="production ? production.revision() : undefined"
                 [embedded]="true"
-                [active]="
-                  selectedDetailTabIndex() === (production ? tabs.overview : tabs.infrastructure)
-                "
+                [active]="selectedDetailTabIndex() === tabs.infrastructure"
                 (viewLogs)="openPodLogs($event)"
                 (viewContainerLogs)="openPodLogs($event.uid, $event.container, $event.previous)"
               />
@@ -329,74 +307,8 @@
             }
           </section>
         </div>
-        <div class="overview-secondary">
-          @if (target && production) {
-            <div class="panel-card endpoint-summary">
-              <div class="panel-title">Serving endpoint</div>
-              @if (target.endpoint) {
-                <div class="endpoint-url-box">
-                  <code class="network-url">{{ target.endpoint }}</code>
-                  <button
-                    mat-icon-button
-                    class="inline-copy-btn"
-                    aria-label="Copy endpoint URL"
-                    (click)="copyOverviewText(target.endpoint, 'endpoint')"
-                  >
-                    <mat-icon>content_copy</mat-icon>
-                  </button>
-                </div>
-                @if (target.release_id) {
-                  <p class="panel-hint">Active release · {{ target.release_id }}</p>
-                }
-                @for (model of production.inferenceModels(); track model.name) {
-                  @for (version of model.versions; track version) {
-                    <div>
-                      POST
-                      <app-copy-value
-                        [value]="
-                          target.endpoint +
-                          '/v2/models/' +
-                          model.name +
-                          '/versions/' +
-                          version +
-                          '/infer'
-                        "
-                        label="inference URL"
-                      />
-                    </div>
-                  }
-                }
-                @if (overviewCopy(); as feedback) {
-                  <p role="status">{{ feedback.message }}</p>
-                }
-              } @else if (target.governed) {
-                <p class="panel-hint">The Kubernetes Service manages the serving address.</p>
-              } @else {
-                <p class="panel-hint">No active serving endpoint.</p>
-              }
-            </div>
-            <div class="panel-card deployment-card">
-              <div class="panel-title">Deployment details</div>
-              @if (production.revision()) {
-                <div class="kv">
-                  <span class="kv-label">Revision</span
-                  ><span class="kv-value">{{ production.revision() }}</span>
-                </div>
-              }
-              <div class="kv">
-                <span class="kv-label">Models</span
-                ><span class="kv-value">{{
-                  production.models().join(", ") || production.message()
-                }}</span>
-              </div>
-              @if (production.limits(); as limits) {
-                <div class="kv">
-                  <span class="kv-label">Limits per replica</span
-                  ><span class="kv-value">{{ limits }}</span>
-                </div>
-              }
-            </div>
-          } @else if (instance(); as instance) {
+        @if (instance(); as instance) {
+          <div class="overview-secondary">
             <div class="panel-card secondary-disclosures-card">
               <details class="clean-disclosure">
                 <summary class="overview-disclosure">
@@ -511,8 +423,8 @@
                 </div>
               </details>
             </div>
-          }
-        </div>
+          </div>
+        }
       </div>
     </ng-template>
     <ng-template #modelActions let-model>
@@ -596,6 +508,26 @@
         </mat-form-field>
       </div>
     </ng-template>
+    @if (target && production) {
+      @if (target.applied && target.applied !== target.revision) {
+        <div class="capacity-controls" role="group" aria-label="Deployment revision">
+          <button
+            mat-stroked-button
+            [disabled]="production.isActive()"
+            (click)="production.select(target.applied)"
+          >
+            Active · {{ target.applied }}
+          </button>
+          <button
+            mat-stroked-button
+            [disabled]="!production.isActive()"
+            (click)="production.select(target.revision)"
+          >
+            Latest · {{ target.revision }}
+          </button>
+        </div>
+      }
+    }
     <mat-tab-group
       class="detail-tabs"
       animationDuration="0ms"
@@ -604,18 +536,18 @@
       (selectedTabChange)="onDetailTabChanged($event)"
     >
       <mat-tab label="Overview">
-        @if (production) {
-          <ng-container [ngTemplateOutlet]="infrastructure" />
-        } @else if (instance(); as instance) {
+        @if (overviewData(); as data) {
           <app-instance-overview
-            [instance]="instance"
+            [instance]="data"
             [actions]="
-              installation.allows('interactive_inference') || showPerf() || canControlModels()
+              !production &&
+              (installation.allows('interactive_inference') || showPerf() || canControlModels())
                 ? modelActions
                 : null
             "
           >
             <div class="panel-card endpoint-summary">
+              @let instance = this.instance();
               @let endpoint = endpointAccess();
               <div class="card-head-row">
                 <h2>Serving endpoint</h2>
@@ -642,11 +574,12 @@
                   class="compact-card-btn"
                   (click)="selectedDetailTabIndex.set(settingsIndex())"
                 >
-                  {{ canWriteInstances() ? "Manage endpoint" : "View endpoint" }}
+                  {{ !production && canWriteInstances() ? "Manage endpoint" : "View endpoint" }}
                 </button>
               </div>
 
-              @let url = instance.isSelfDeployed ? endpoint?.url : instance.url;
+              @let url =
+                target ? target.endpoint : instance?.isSelfDeployed ? endpoint?.url : instance?.url;
               @if (url) {
                 <div class="endpoint-url-box">
                   <code class="network-url" [title]="url">{{ url }}</code>
@@ -666,7 +599,15 @@
                     <span role="status">{{ feedback.message }}</span>
                   }
                 }
-              } @else if (instance.isSelfDeployed) {
+              } @else if (target) {
+                <p class="panel-hint">
+                  {{
+                    target.governed
+                      ? "The Kubernetes Service manages the serving address."
+                      : "No active serving endpoint."
+                  }}
+                </p>
+              } @else if (instance?.isSelfDeployed) {
                 <p class="panel-hint" role="status">
                   {{
                     endpoint === null
@@ -675,33 +616,47 @@
                   }}
                 </p>
               }
+              @if (target && production) {
+                @if (target.release_id) {
+                  <p class="panel-hint">Active release · {{ target.release_id }}</p>
+                }
+                @if (target.endpoint && production.inferenceModels().length) {
+                  <details>
+                    <summary>Inference URLs</summary>
+                    @for (model of production.inferenceModels(); track model.name) {
+                      @for (version of model.versions; track version) {
+                        <div>
+                          POST
+                          <app-copy-value
+                            [value]="
+                              target.endpoint +
+                              '/v2/models/' +
+                              model.name +
+                              '/versions/' +
+                              version +
+                              '/infer'
+                            "
+                            label="inference URL"
+                          />
+                        </div>
+                      }
+                    }
+                  </details>
+                }
+                @if (production.detail(); as detail) {
+                  <p class="panel-hint" role="status">{{ detail }}</p>
+                }
+                @if (overviewPods.error()) {
+                  <p class="panel-hint" role="status">Resource samples unavailable.</p>
+                } @else if (overviewPods.value()?.message; as message) {
+                  <p class="panel-hint">{{ message }}</p>
+                }
+              }
             </div></app-instance-overview
           >
         }
       </mat-tab>
-      @if (production) {
-        <mat-tab [label]="'Model versions (' + production.models().length + ')'"
-          ><div class="tab-panel">
-            <div class="panel-card">
-              <div class="panel-title">
-                Release models ·
-                {{
-                  target && target.governed
-                    ? target.release_id || "Enrolled deployment"
-                    : "Revision " + production.revision()
-                }}
-              </div>
-              @for (model of production.models(); track model) {
-                <div class="kv">
-                  <span class="kv-value">{{ model }}</span>
-                </div>
-              } @empty {
-                <p class="panel-hint">{{ production.message() }}</p>
-              }
-            </div>
-          </div></mat-tab
-        >
-      } @else if (instance(); as instance) {
+      @if (instance()) {
         <mat-tab label="Inference" [disabled]="!installation.allows('interactive_inference')">
           <ng-template matTabContent>
             <div class="model-tool-panel">
@@ -742,10 +697,10 @@
             </ng-template>
           </mat-tab>
         }
-        <mat-tab label="Pods and Logs"
-          ><ng-container [ngTemplateOutlet]="infrastructure"
-        /></mat-tab>
       }
+      <mat-tab label="Pods and Logs">
+        <ng-container [ngTemplateOutlet]="infrastructure" />
+      </mat-tab>
       <mat-tab label="Metrics">
         <ng-template matTabContent>
           @if (selectedDetailTabIndex() === tabs.metrics) {
@@ -893,30 +848,53 @@
           }
         </ng-template>
       </mat-tab>
-      @if (production?.monitor()) {
-        <mat-tab label="Logs">
-          <div class="tab-panel logs-panel">
-            @if (target?.phase === "Failed" && production?.detail(); as failure) {
-              <div class="panel-card">
-                <h2 class="panel-title">Startup failure</h2>
-                <p class="panel-hint health-error" role="status">{{ failure }}</p>
+      <mat-tab label="Settings">
+        @if (target && production) {
+          <div class="settings-stack">
+            <section class="settings-card">
+              <header><h2>Endpoint &amp; access</h2></header>
+              <div class="setting-row">
+                <span>Endpoint</span>
+                @if (target.endpoint) {
+                  <app-copy-value [value]="target.endpoint" label="endpoint URL" />
+                } @else {
+                  <span>{{
+                    target.governed ? "Kubernetes Service" : "No active serving endpoint"
+                  }}</span>
+                }
               </div>
-            }
-            <app-workload-panel
-              [instanceId]="target?.name ?? instance()?.id"
-              [servingRevision]="production ? production.revision() : undefined"
-              view="logs"
-              [active]="selectedDetailTabIndex() === tabs.logs"
-              [initialPodUid]="selectedPodUid()"
-              [initialContainer]="selectedLogContainer()"
-              [initialPrevious]="selectedPreviousRun()"
-              [selectionRevision]="podLogSelectionRevision()"
-            />
+              @if (target.governed) {
+                <p class="panel-hint">Deployment changes require independent approval in Models.</p>
+              } @else if (canManageEndpoint() && production.managing() !== target.name) {
+                <button mat-stroked-button (click)="production.managing.set(target.name)">
+                  Manage endpoint
+                </button>
+              }
+            </section>
+            <div class="settings-card">
+              <header><h2>Deployment details</h2></header>
+              @if (target.release_id) {
+                <div class="setting-row">
+                  <span>Release</span><span>{{ target.release_id }}</span>
+                </div>
+              }
+              @if (production.revision()) {
+                <div class="setting-row">
+                  <span>Revision</span><span>{{ production.revision() }}</span>
+                </div>
+              }
+              <div class="setting-row">
+                <span>Models</span
+                ><span>{{ production.models().join(", ") || production.message() }}</span>
+              </div>
+              @if (production.limits(); as limits) {
+                <div class="setting-row">
+                  <span>Limits per replica</span><span>{{ limits }}</span>
+                </div>
+              }
+            </div>
           </div>
-        </mat-tab>
-      }
-      @if (instance(); as instance) {
-        <mat-tab label="Settings">
+        } @else if (instance(); as instance) {
           <div class="settings-stack">
             <ng-template #connectionUrl>
               <div class="setting-row">
@@ -1075,8 +1053,8 @@
               </div>
             </details>
           </div>
-        </mat-tab>
-      }
+        }
+      </mat-tab>
     </mat-tab-group>
   </div>
 

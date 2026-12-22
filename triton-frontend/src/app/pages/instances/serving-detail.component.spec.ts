@@ -111,6 +111,14 @@ describe("Serving target details", () => {
     await Promise.resolve();
     fixture.detectChanges();
     const page = fixture.nativeElement;
+    expect(page.querySelector("app-instance-overview")).toBeTruthy();
+    expect(page.querySelector("app-instance-overview").textContent).toContain("2 / 2 ready");
+    expect(
+      Array.from(page.querySelectorAll('[role="tab"]'), (tab) =>
+        (tab as HTMLElement).textContent.trim(),
+      ),
+    ).toEqual(["Overview", "Pods and Logs", "Metrics", "Settings"]);
+    expect(page.querySelector(".model-actions")).toBeNull();
     expect(fixture.nativeElement.querySelector(".detail-stats")).toBeNull();
     fixture.componentInstance.selectedDetailTabIndex.set(fixture.componentInstance.tabs.metrics);
     fixture.detectChanges();
@@ -124,12 +132,39 @@ describe("Serving target details", () => {
     expect(page.textContent).not.toMatch(
       /No active revision|Unavailable|No active serving endpoint|Latest revision/,
     );
-    fixture.componentInstance.selectedDetailTabIndex.set(1);
+    fixture.componentInstance.selectedDetailTabIndex.set(fixture.componentInstance.settingsIndex());
     fixture.detectChanges();
     await Promise.resolve();
     fixture.detectChanges();
-    expect(page.textContent).toContain("Release models · iris-release");
+    expect(page.textContent).toContain("Deployment details");
+    expect(page.textContent).toContain("iris-release");
     expect(page.textContent).not.toContain("Revision 0");
+    http.verify();
+  });
+
+  it("shows grouped versions without calling development model APIs or exposing controls", async () => {
+    list.and.returnValue(of([{ ...governed, models: ["iris v1, 2", "other v7"] }]));
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    fixture.detectChanges();
+    const http = TestBed.inject(HttpTestingController);
+    http
+      .expectOne(base + "0/pods")
+      .flush({ managed: true, pods: [], cpu_millicores: 0, memory_bytes: 1048576 });
+    await Promise.resolve();
+    fixture.detectChanges();
+    const overview = fixture.nativeElement.querySelector("app-instance-overview");
+    expect(overview.querySelectorAll("tbody tr").length).toBe(3);
+    expect(overview.textContent).toContain("v2");
+    expect(overview.textContent).toContain("0 m");
+    expect(overview.textContent).toContain("1 MiB");
+    expect(overview.textContent).not.toMatch(/Reload|Unload|Perf Analyzer|Test inference/);
+    fixture.componentInstance.selectedDetailTabIndex.set(fixture.componentInstance.settingsIndex());
+    fixture.detectChanges();
+    await Promise.resolve();
+    fixture.detectChanges();
+    const settings = fixture.nativeElement.querySelector(".settings-stack");
+    expect(settings.textContent).toContain("independent approval");
+    expect(settings.textContent).not.toMatch(/Manage endpoint|Edit endpoint|S3 connection/);
     http.verify();
   });
 
@@ -320,17 +355,30 @@ describe("Serving target details", () => {
     expect(fixture.nativeElement.textContent).toContain("No startup diagnostic was saved");
     expect(fixture.nativeElement.textContent).not.toContain("Manage release in Models");
     expect(fixture.nativeElement.querySelector(".detail-hero").textContent).toContain("Failed");
-    expect(fixture.nativeElement.textContent).toContain("iris v2");
+    expect(fixture.nativeElement.querySelector("tbody").textContent).toContain("v2");
     expect(fixture.nativeElement.textContent).not.toContain("S3 Connection");
     fixture.nativeElement.querySelector(".capacity-controls button").click();
     fixture.detectChanges();
-    const live = { managed: true, pods: [], cpu_millicores: 123, memory_bytes: 1048576 };
+    const live = {
+      managed: true,
+      pods: [
+        {
+          uid: "live",
+          name: "iris",
+          ready: true,
+          current_revision: true,
+          containers: [{ name: "triton", kind: "regular" }],
+        },
+      ],
+      cpu_millicores: 123,
+      memory_bytes: 1048576,
+    };
     http.expectOne(base + "1/pods").flush(live);
     await Promise.resolve();
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).not.toContain("triton repeatedly failed.");
-    expect(fixture.nativeElement.textContent).toContain("iris v1");
-    expect(fixture.nativeElement.textContent).not.toContain("123 m");
+    expect(fixture.nativeElement.querySelector("tbody").textContent).toContain("v1");
+    expect(fixture.nativeElement.textContent).toContain("123 m");
     expect(fixture.nativeElement.querySelector(".detail-stats")).toBeNull();
     fixture.componentInstance.selectedDetailTabIndex.set(fixture.componentInstance.tabs.metrics);
     fixture.detectChanges();
@@ -378,21 +426,21 @@ describe("Serving target details", () => {
     http.expectOne(base + "1/pods").flush(removed);
     await Promise.resolve();
     fixture.detectChanges();
-    const panel = page.querySelector(".logs-panel app-workload-panel");
+    const panel = page.querySelector(".infrastructure-layout app-workload-panel");
     expect(panel).toBeTruthy();
-    expect(page.querySelector(".logs-panel").textContent).toContain(target.detail);
+    expect(page.querySelector(".infrastructure-layout").textContent).toContain(target.detail);
     component.production!.serving.refresh();
     fixture.detectChanges();
-    expect(page.textContent).toContain("Last known state");
-    expect(page.querySelector(".logs-panel app-workload-panel")).toBe(panel);
+    expect(page.textContent).toContain("Reconnecting");
+    expect(page.querySelector(".infrastructure-layout app-workload-panel")).toBe(panel);
     expect(component.selectedPodUid()).toBe("selected-pod");
     component.production!.serving.refresh();
     fixture.detectChanges();
     await Promise.resolve();
     fixture.detectChanges();
-    expect(page.textContent).not.toContain("Last known state");
+    expect(page.textContent).not.toContain("Reconnecting");
     expect(component.selectedDetailTabIndex()).toBe(0);
-    expect(page.querySelector(".logs-panel")).toBeNull();
+    expect(page.querySelector("app-instance-overview")).toBeTruthy();
     http.verify();
   });
 });

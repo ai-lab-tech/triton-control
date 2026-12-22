@@ -26,6 +26,38 @@ All code changes must be submitted through a pull request.
 - Node.js 22 + npm
 - Docker (or Podman)
 
+## Local CI and Git hooks
+
+Run `make setup` once per clone from the repository root. Use Bash, Make, Git,
+Python 3.12 with venv and pip, Node 22 with npm, Java 17 and Helm. On Linux x86-64
+setup downloads the pinned Gitleaks binary if missing. On other platforms install
+Gitleaks 8.30.1 first. Provide Chrome via `CHROME_BIN` or install Chromium.
+Setup falls back to Playwright Chromium when neither is available.
+
+Setup creates or updates `triton-backend/.venv`, installs locked npm dependencies,
+generates the API client and sets the clone's `core.hooksPath` to `.githooks`.
+It stops if another hook manager would be displaced. Rerun after dependency
+changes. Set up your GUI's PATH too if it differs from the terminal.
+
+| Command | What it checks |
+| --- | --- |
+| `make check-commit` | Staged files. Scans for secrets, formats supported frontend files, runs ESLint and checks relevant backend and Helm changes. |
+| `make check-push` | Committed HEAD against the upstream, or all checks without an upstream. |
+| `make check` | Full local suite against the index. Stage intended changes first. |
+
+Prettier updates fully staged files in the index and working tree after successful
+checks. If a partly staged file needs formatting, review and stage the intended
+hunks yourself. The hooks leave the working tree alone during tests and OpenAPI
+generation. A stale OpenAPI file blocks the commit with regeneration instructions.
+
+Pushes validate each outgoing tip against its remote ref, even when pushing a
+different branch. New refs and unavailable bases trigger all local checks.
+Depending on changed paths these include API generation, TypeScript, Angular
+build and tests with coverage, mypy, import boundaries, Bandit, backend tests
+with coverage, extension tests and both Helm configurations. GitHub Actions
+also runs infrastructure, browser integration and dependency audit jobs.
+Local hooks are optional for other clones and require no agent.
+
 ## Repository Structure
 
 - `triton-frontend/` - Angular frontend

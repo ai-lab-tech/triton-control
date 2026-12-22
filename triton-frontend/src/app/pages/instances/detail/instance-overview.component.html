@@ -7,8 +7,10 @@
         <tr>
           <th>Model</th>
           <th>Version</th>
-          <th>Backend</th>
-          <th>Status</th>
+          @if (instance().configInstanceId) {
+            <th>Backend</th>
+          }
+          <th>{{ instance().configInstanceId ? "Status" : "Release" }}</th>
           @if (actions()) {
             <th class="actions">Actions</th>
           }
@@ -19,10 +21,14 @@
           <tr>
             <th scope="row">{{ model.name }}</th>
             <td>{{ model.version ? "v" + model.version : "—" }}</td>
-            <td>{{ backends.value()?.[model.name + "|" + model.version] || "—" }}</td>
+            @if (instance().configInstanceId) {
+              <td>{{ backends.value()?.[model.name + "|" + model.version] || "—" }}</td>
+            }
             <td [title]="model.reason">
-              <span class="dot" [class.ready]="model.state.toUpperCase() === 'READY'"></span
-              >{{ model.state === "READY" ? "Ready" : model.state || "Unknown" }}
+              @if (instance().configInstanceId) {
+                <span class="dot" [class.ready]="model.state.toUpperCase() === 'READY'"></span>
+              }
+              {{ model.state === "READY" ? "Ready" : model.state || "Unknown" }}
               @if (model.reason) {
                 <div>
                   <small>{{ model.reason }}</small>
@@ -40,7 +46,9 @@
           </tr>
         } @empty {
           <tr>
-            <td [attr.colspan]="actions() ? 5 : 4">No models detected.</td>
+            <td [attr.colspan]="instance().configInstanceId ? (actions() ? 5 : 4) : 3">
+              {{ instance().emptyMessage || "No models detected." }}
+            </td>
           </tr>
         }
       </tbody>
@@ -66,9 +74,11 @@
       <div class="column">
         <h3>{{ item.label }}</h3>
         <strong>{{ item.value }}</strong>
-        <div class="track" aria-hidden="true">
-          <div [style.width.%]="item.percent ?? 0" [class.nonzero]="item.percent"></div>
-        </div>
+        @if (item.percent !== null) {
+          <div class="track" aria-hidden="true">
+            <div [style.width.%]="item.percent ?? 0" [class.nonzero]="item.percent"></div>
+          </div>
+        }
       </div>
     }
   </div>

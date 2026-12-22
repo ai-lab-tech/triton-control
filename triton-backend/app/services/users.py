@@ -80,7 +80,7 @@ def delete_user(session: Session, claims: dict[str, Any], user_id: int) -> None:
             "s3_profiles": "S3 profiles",
             "workflow_s3_credentials": "workflow S3 credentials",
             "code_servers": "workspaces",
-        }.get(table, "other resources")
+        }.get(table or "", "other resources")
         raise ConflictError(
             f"This account is still referenced by {dependency}. Resolve those dependencies before retrying."
         ) from exc

@@ -4,7 +4,10 @@ site/
 openspec/
 /values.yaml
 /.env
-.agents/
+.agents/*
+!/.agents/skills/
+/.agents/skills/*
+!/.agents/skills/local-ci/
 skills-lock.json
 agent/
 /mlruns/

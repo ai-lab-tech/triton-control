@@ -90,6 +90,19 @@ export class ServingDetail {
         ) ?? []
     );
   });
+  // TargetStatus groups versions as "name v1, 2". Keep each version in its own row.
+  readonly modelRows = computed(() =>
+    this.models().flatMap((label) => {
+      const match = /^(.+) v([0-9]+(?:, *[0-9]+)*)$/.exec(label);
+      const versions = match ? match[2].split(/, */) : [""];
+      return versions.map((version) => ({
+        name: match?.[1] ?? label,
+        version,
+        state: this.isActive() ? "Active" : this.target()?.phase || "Requested",
+        reason: "",
+      }));
+    }),
+  );
   readonly limits = computed(() => {
     if (this.isActive()) return this.target()?.limits;
     const r = !this.release.error() && this.release.value()?.resourcesPerReplica;

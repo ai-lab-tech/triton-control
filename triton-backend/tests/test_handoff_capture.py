@@ -120,7 +120,16 @@ class CaptureTests(HandoffFixture, unittest.TestCase):
 
     def test_blocking_provider_read_keeps_lease_across_multiple_renewals(self):
         from datetime import timedelta
+        from queue import Queue
         from threading import Event
+        from unittest.mock import Mock
+
+        # Advance the worker's timer with the fake clock. An independent wall-clock
+        # timer could use the fixture's single SQLite connection during publication.
+        ticks: Queue[bool] = Queue()
+        stop = Mock()
+        stop.wait.side_effect = lambda _timeout: ticks.get(timeout=5)
+        stop.set.side_effect = lambda: ticks.put(True)
         queued = self.capture()
         stamp = [datetime.utcnow()]
         renewed = Event()
@@ -135,13 +144,14 @@ class CaptureTests(HandoffFixture, unittest.TestCase):
             for _ in range(3):
                 renewed.clear()
                 stamp[0] += timedelta(seconds=20)
+                ticks.put(False)
                 self.assertTrue(renewed.wait(2), "Lease was not renewed during the blocked read")
             options["checkpoint"](5)
             return self.resolved(session, source)
 
         with patch.object(operations, "now", lambda _: stamp[0]), \
                 patch.object(operations, "heartbeat", side_effect=heartbeat), \
-                patch.object(handoff_capture, "HEARTBEAT_SECONDS", 0.01), \
+                patch.object(handoff_capture, "Event", return_value=stop), \
                 patch.object(handoff_sources, "resolve", side_effect=slow_resolve):
             self.worker.run_once()
         result = self.service.read(self.session, self.submitter, queued.id)
