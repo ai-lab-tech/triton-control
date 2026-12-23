@@ -279,7 +279,31 @@ tools outside PATH. `PLUGIN_SMOKE_SKIP_BUILD=true` reuses the local
 `.github/workflows/code-server-smoke.yml` runs on pull requests touching the
 extension, workspace integration, chart, image, or test harness. Manual runs
 accept `candidate_version` and test both a persisted-workspace upgrade and a
-fresh candidate installation. The suite runs serially with no automatic retries.
+fresh candidate installation. After creating the personal workspace, Playwright
+runs the personal and engineering flows in two workers with independent browser
+sessions, explicit workspace IDs and distinct S3 keys. Tests in each flow stay
+serial, without automatic retries. The upgrade starts after both flows finish.
+
+See the Actions job summary for phase times, including Kind setup, image loading,
+Helm, Playwright and cleanup. The browser test timings overlap. Local phase
+times are also saved in `test-results/code-server-runtime-*/timings.md`.
+
+On same-repository PRs the browser job can reuse a successful run of this
+workflow from the same PR within 24 hours. The artifact name identifies the
+base commit and the merged tree except for documentation, backend tests and
+Angular unit specs. Instance details are included because the deployment test
+opens that page. Changes to other files, a new base, unavailable history,
+forks, manual runs, upgrades and explicit reruns require the full test.
+A reuse reports the original run and does not renew its lifetime.
+The Python compatibility matrix still runs.
+
+CI builds the control and workspace images in separate Buildx steps with
+independent GitHub Actions layer caches. Both steps load the images locally
+for Kind. Both smoke phases reuse these images with `PLUGIN_SMOKE_SKIP_BUILD`
+and `PLUGIN_SMOKE_SKIP_WORKSPACE_BUILD` set to `true`. Leave both unset for
+normal local builds. To verify reuse, compare the two image build steps on
+successive runs of the same PR and look for `CACHED` in the BuildKit logs.
+A cache export failure does not invalidate a successful image build.
 
 Traces, videos, failure screenshots, pod logs, and Kubernetes events are saved
 under `triton-frontend/test-results/`. HTML reports are under

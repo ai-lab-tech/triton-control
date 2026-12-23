@@ -11,4 +11,8 @@ curl --fail --silent --show-error --location --retry 4 --retry-all-errors --conn
   --output "$tmp/gitleaks.tar.gz"
 printf '%s  %s\n' "$sha256" "$tmp/gitleaks.tar.gz" | sha256sum --check --status
 tar -xzf "$tmp/gitleaks.tar.gz" -C "$tmp" gitleaks
+if [[ ${1:-} == --install ]]; then
+  install -m 755 "$tmp/gitleaks" "$2"
+  exit 0
+fi
 "$tmp/gitleaks" dir --redact --verbose .

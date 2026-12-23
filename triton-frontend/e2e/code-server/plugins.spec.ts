@@ -1,34 +1,18 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import {
-  test,
-  expect,
-  BrowserContext,
-  Page,
-  FrameLocator,
-  Frame,
-  APIResponse,
-} from "@playwright/test";
+import { test, expect, BrowserContext, Page, FrameLocator, Frame } from "@playwright/test";
 import { workspaceStatus } from "./workspace-status";
 
+import { command, login, phase, prefix, required, s3, workspaceImage } from "./smoke-helpers";
+
 const namespace = "plugin-smoke";
-const phase = process.env.PLUGIN_SMOKE_PHASE || "baseline";
 const repository = `smoke-repository-${phase}`;
 const model = "smoke_model";
-const prefix = "smoke";
-const s3Script = resolve(__dirname, "s3.py");
-const workspaceImage = "plugin-smoke-workspace:local";
 const hfTests = resolve(__dirname, "../../../code-server-extensions/triton-deploy/test");
 const hfSource = `hf-checkpoint-${phase}`;
 const hfRepository = `hf-repository-${phase}`;
 const hfModel = "hf_smoke_model";
-
-function required(name: string): string {
-  const value = process.env[name];
-  if (!value) throw new Error(`${name} is required. Use e2e/code-server/run.sh.`);
-  return value;
-}
 
 function kubectl(...args: string[]): string {
   return execFileSync(
@@ -38,18 +22,6 @@ function kubectl(...args: string[]): string {
       encoding: "utf8",
       stdio: "pipe",
       timeout: 60_000,
-    },
-  );
-}
-
-function s3(operation: string, ...args: string[]): string {
-  return execFileSync(
-    process.env.PLUGIN_SMOKE_PYTHON || "python3",
-    [s3Script, operation, ...args],
-    {
-      encoding: "utf8",
-      stdio: "pipe",
-      timeout: 30_000,
     },
   );
 }
@@ -69,8 +41,6 @@ test.describe.serial("code-server plugin workflows", () => {
   let workbench: FrameLocator;
   let pod: string;
   let workspaceId: number;
-  let taskWorkspaceId: number | undefined;
-  let buildTaskId: string;
 
   function readFile(path: string): string {
     return kubectl("exec", pod, "--", "cat", path);
@@ -98,7 +68,7 @@ test.describe.serial("code-server plugin workflows", () => {
 
   async function buildHfRepository(target: string): Promise<Frame> {
     // A restored workbench can render Explorer before extension commands are ready.
-    await command("Triton Control: Refresh Repositories");
+    await command(workbench, "Triton Control: Refresh Repositories");
     await explorer();
     const localRoot = workspaceRow();
     if ((await localRoot.getAttribute("aria-expanded")) !== "true") {
@@ -152,19 +122,6 @@ test.describe.serial("code-server plugin workflows", () => {
     return form!;
   }
 
-  async function command(title: string): Promise<void> {
-    // Workspace restoration can dismiss the palette during extension activation.
-    // Retry opening the palette if it closes before the command can be clicked.
-    const palette = workbench.locator(".quick-input-widget:visible");
-    const choice = palette.getByRole("option").filter({ hasText: title }).first();
-    await expect(async () => {
-      await workbench.locator(".part.editor").click({ position: { x: 50, y: 100 } });
-      await workbench.locator("body").press("F1");
-      await palette.locator("input").fill(`>${title}`, { timeout: 2000 });
-      await choice.click({ timeout: 2000 });
-    }).toPass({ timeout: 30_000 });
-  }
-
   async function input(value: string, prompt: string): Promise<void> {
     const widget = workbench.locator(".quick-input-widget");
     await expect(widget).toContainText(prompt);
@@ -173,7 +130,7 @@ test.describe.serial("code-server plugin workflows", () => {
   }
 
   async function explorer(): Promise<void> {
-    await command("View: Show Explorer");
+    await command(workbench, "View: Show Explorer");
   }
 
   async function expectS3WorkspaceReady(): Promise<void> {
@@ -211,55 +168,13 @@ test.describe.serial("code-server plugin workflows", () => {
       viewport: { width: 1600, height: 1100 },
       recordVideo: { dir: "test-results/code-server/videos" },
     });
-    const credentials = {
-      email: "plugins@example.com",
-      password: required("PLUGIN_SMOKE_PASSWORD"),
-    };
-    const bootstrap = await context.request.get("/api/auth/bootstrap-status");
-    expect(bootstrap.ok()).toBeTruthy();
-    if ((await bootstrap.json()).needs_setup) {
-      expect(
-        (await context.request.post("/api/auth/bootstrap/register", { data: credentials })).ok(),
-      ).toBeTruthy();
-    }
-    expect(
-      (await context.request.post("/api/auth/login", { data: credentials })).ok(),
-    ).toBeTruthy();
-    const profiles = await context.request.get("/api/s3-profiles");
-    expect(profiles.ok()).toBeTruthy();
-    if (!(await profiles.json()).some((p: { name: string }) => p.name === "Smoke S3")) {
-      const created = await context.request.post("/api/s3-profiles", {
-        data: {
-          name: "Smoke S3",
-          endpoint: "http://seaweedfs:9000",
-          bucket: "plugin-smoke",
-          prefix,
-          access_key: required("PLUGIN_SMOKE_S3_KEY"),
-          secret_key: required("PLUGIN_SMOKE_S3_SECRET"),
-          region: "us-east-1",
-          force_path_style: true,
-        },
-      });
-      expect(created.ok()).toBeTruthy();
-    }
+    await login(context.request);
     const workspaces = await context.request.get("/api/development");
     expect(workspaces.ok()).toBeTruthy();
-    let workspace = (await workspaces.json())[0];
-    if (!workspace) {
-      const response = await context.request.post("/api/development", {
-        data: {
-          name: "plugin-smoke",
-          theme: "Default Dark+",
-          image: workspaceImage,
-          storage_size: "1Gi",
-          memory: "1Gi",
-          cpu: "250m",
-          install_hf_builder: true,
-        },
-      });
-      expect(response.ok(), await response.text()).toBeTruthy();
-      workspace = await response.json();
-    }
+    const workspace = (await workspaces.json()).find(
+      (item: { name: string }) => item.name === "plugin-smoke",
+    );
+    expect(workspace).toBeDefined();
     workspaceId = workspace.id;
     pod = `${workspace.statefulset_name}-0`;
     await expect
@@ -281,7 +196,7 @@ test.describe.serial("code-server plugin workflows", () => {
     s3("put", `${prefix}/remote-${phase}.txt`, "original smoke content");
     page = await context.newPage();
     // Angular rehydrates authentication from the real backend session cookie.
-    await page.goto("/workspaces");
+    await page.goto(`/workspaces?workspace=${workspaceId}`);
     workbench = page.frameLocator('iframe[title="Workspace"]');
     await expectS3WorkspaceReady();
   });
@@ -297,22 +212,8 @@ test.describe.serial("code-server plugin workflows", () => {
   });
 
   test.afterAll(async () => {
-    if (context) {
-      try {
-        if (taskWorkspaceId !== undefined) {
-          await jsonResponse(await context.request.delete(`/api/development/${taskWorkspaceId}`));
-        }
-      } finally {
-        await context.close();
-      }
-    }
+    await context?.close();
   });
-
-  async function jsonResponse(response: APIResponse) {
-    if (!response.ok())
-      throw new Error(`Smoke setup failed: ${response.status()} ${await response.text()}`);
-    return response.json();
-  }
 
   for (const title of ["Build serving image", "Inspect serving builds"]) {
     test(`${title} directs personal workspaces to an assigned task`, async () => {
@@ -323,7 +224,7 @@ test.describe.serial("code-server plugin workflows", () => {
       const notification = workbench.locator(".notifications-toasts");
 
       // Act
-      await command(`Triton Control: ${title}`);
+      await command(workbench, `Triton Control: ${title}`);
 
       // Assert
       await expect(notification).toContainText(
@@ -334,7 +235,7 @@ test.describe.serial("code-server plugin workflows", () => {
   }
 
   test("repository creator writes a Python model through the real wizard", async () => {
-    await command("Triton Control: New Model Repository");
+    await command(workbench, "Triton Control: New Model Repository");
     await workbench.getByText("Single model", { exact: true }).click();
     await input(repository, "Repository target folder name");
     await input(model, "Model name");
@@ -343,14 +244,14 @@ test.describe.serial("code-server plugin workflows", () => {
       .poll(() => probe(() => readFile(`/workspace/${repository}/${model}/config.pbtxt`)))
       .toContain('backend: "python"');
     expect(readFile(`/workspace/${repository}/${model}/1/model.py`)).toContain("TritonPythonModel");
-    await command("View: Show Triton Control");
+    await command(workbench, "View: Show Triton Control");
     await expect(workbench.getByText(repository, { exact: true })).toBeVisible();
   });
 
   test("S3 Explorer edits objects and copies a local folder using drag and drop", async () => {
     const filename = `remote-${phase}.txt`;
     expect(s3("get", `${prefix}/${filename}`)).toBe("original smoke content");
-    await command("S3: Choose Profile…");
+    await command(workbench, "S3: Choose Profile…");
     await workbench.getByText("Smoke S3", { exact: true }).click();
     const root = row("S3 · Smoke S3 · plugin-smoke");
     await expect(root).toBeVisible();
@@ -493,7 +394,7 @@ test.describe.serial("code-server plugin workflows", () => {
 
   test("HF wizard uses the published builder and passes serving metadata to deployment", async () => {
     // Arrange
-    await page.goto("/workspaces");
+    await page.goto(`/workspaces?workspace=${workspaceId}`);
     await expect(workbench.locator(".monaco-workbench.vs-dark")).toBeVisible({ timeout: 90_000 });
     await expect(page.locator(".frame-loading")).toBeHidden({ timeout: 30_000 });
 
@@ -553,11 +454,11 @@ test.describe.serial("code-server plugin workflows", () => {
         { timeout: 540_000, intervals: [3000] },
       )
       .toBe("ready");
-    await page.goto("/workspaces");
+    await page.goto(`/workspaces?workspace=${workspaceId}`);
     expect(readFile(`/workspace/${repository}/${model}/1/model.py`)).toContain("TritonPythonModel");
     expect(readFile(`/workspace/remote-${phase}.txt`)).toBe("edited smoke content");
     await expectS3WorkspaceReady();
-    await command("Triton Control: Refresh Repositories");
+    await command(workbench, "Triton Control: Refresh Repositories");
     await explorer();
     // Quick Open can still be indexing after restart. Open the persisted file
     // through its local Explorer path, even when the uploaded S3 copy is visible.
@@ -583,102 +484,5 @@ test.describe.serial("code-server plugin workflows", () => {
         ),
       ).notebook,
     ).toBe(true);
-  });
-
-  test("task build history uses the managed workspace credential", async () => {
-    test.setTimeout(600_000);
-    // Arrange: a real version-pinned handoff and claimed task using the default development builder.
-    const profiles = await jsonResponse(await context.request.get("/api/s3-profiles"));
-    const profileId = profiles.find((profile: { name: string }) => profile.name === "Smoke S3").id;
-    const users = await jsonResponse(await context.request.get("/api/auth/users"));
-    const userId = users.find((user: { email: string }) => user.email === "plugins@example.com").id;
-    const team = await jsonResponse(await context.request.put("/api/teams/engineering"));
-    await jsonResponse(await context.request.put(`/api/teams/${team.id}/members/${userId}`));
-    const artifact = (role: string) => ({
-      profile_id: profileId,
-      path: `build-${phase}-${role}.txt`,
-    });
-    for (const role of ["source", "dataset", "baseline"]) {
-      s3("put", `${prefix}/${artifact(role).path}`, `Serving build smoke ${role}`);
-    }
-    const receipt = await jsonResponse(
-      await context.request.post("/api/preparation/handoffs", {
-        data: {
-          origin: { installation_id: "plugin-smoke", record_id: `serving-build-${phase}` },
-          revision: "1",
-          title: "Serving build smoke",
-          source: artifact("source"),
-          dataset: artifact("dataset"),
-          baseline: artifact("baseline"),
-          expected_behavior: "Read task build history using managed workspace credentials.",
-          acceptance_criteria: "accuracy >= 0.95",
-        },
-      }),
-    );
-    await jsonResponse(
-      await context.request.post(`/api/preparation-tasks/${receipt.task.id}/claim`, {
-        data: { expected_revision: receipt.task.revision },
-      }),
-    );
-    const opened = await jsonResponse(
-      await context.request.post(`/api/preparation/tasks/${receipt.task.id}/workspace`, {
-        data: {
-          workspace: {
-            name: `build-smoke-${phase}`,
-            image: workspaceImage,
-            theme: "Default Dark+",
-            // Omit storage_size so task inputs determine the required capacity.
-            memory: "1Gi",
-            cpu: "250m",
-          },
-        },
-      }),
-    );
-    taskWorkspaceId = opened.workspace.id;
-    buildTaskId = receipt.task.id;
-    await expect
-      .poll(
-        async () => {
-          const workspace = await jsonResponse(
-            await context.request.get(`/api/development/${taskWorkspaceId}`),
-          );
-          return workspace.status;
-        },
-        { timeout: 480_000, intervals: [3000] },
-      )
-      .toBe("ready");
-    await page.goto(`/workspaces?workspace=${taskWorkspaceId}`);
-    await expect(workbench.locator(".monaco-workbench.vs-dark")).toBeVisible({ timeout: 90_000 });
-    await expect(page.locator(".frame-loading")).toBeHidden();
-    const notification = workbench.locator(".notifications-toasts");
-
-    // Act
-    await command("Triton Control: Inspect serving builds");
-
-    // Assert: the installed extension host authenticated against the real backend.
-    await expect(notification).toContainText("No serving builds for this task yet.");
-    await expect(workbench.locator(".quick-input-widget")).toBeHidden();
-  });
-
-  test("an assigned task can select a Dockerfile and cancel before submitting a build", async () => {
-    // Arrange
-    const options = await jsonResponse(
-      await context.request.get(`/api/builds/options?task_id=${buildTaskId}`),
-    );
-    expect(options.local_archive).toBe(true);
-    const picker = workbench
-      .locator(".quick-input-widget")
-      .filter({ hasText: "Select Dockerfile" });
-
-    // Act
-    await command("Triton Control: Build serving image");
-    await expect(picker).toBeVisible();
-    await picker.locator("input:visible").press("Escape");
-
-    // Assert
-    await expect(picker).toBeHidden();
-    expect(
-      await jsonResponse(await context.request.get(`/api/builds?task_id=${buildTaskId}`)),
-    ).toEqual([]);
   });
 });

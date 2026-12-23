@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, OnInit, signal } from "@angular/core";
+import { Component, computed, effect, inject, input, OnInit, signal } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { firstValueFrom, of } from "rxjs";
 
@@ -56,9 +56,14 @@ export class InstanceModelInferPageComponent implements OnInit {
       initialValue: this.route.snapshot.paramMap,
     },
   );
+  readonly target = input<{ name: string; version: string }>();
   readonly instanceId = computed(() => this.routeParamMap().get("id") ?? "");
-  readonly modelName = computed(() => this.routeParamMap().get("modelName") ?? "");
-  readonly version = computed(() => this.routeParamMap().get("version") ?? "");
+  readonly modelName = computed(
+    () => this.target()?.name ?? this.routeParamMap().get("modelName") ?? "",
+  );
+  readonly version = computed(
+    () => this.target()?.version ?? this.routeParamMap().get("version") ?? "",
+  );
   readonly hasValidRoute = computed(() => {
     const id = this.instanceId().trim();
     return (
@@ -205,6 +210,8 @@ export class InstanceModelInferPageComponent implements OnInit {
   private loadRouteState(): void {
     this.bodyRevision++;
     this.hasSavedBody = false;
+    this.resolveError.set("");
+    this.usesGenerateEndpoint.set(false);
     this.canPersistResult.set(false);
     this.clearInferResult();
 

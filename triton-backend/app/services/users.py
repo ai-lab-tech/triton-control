@@ -21,7 +21,7 @@ from app.core import installation_policy
 from app.core.access_control import require_admin
 from app.exceptions import ConflictError, NotFoundError
 from app.mappers import user_entity_to_dto
-from app.repositories import access_groups, account_lifecycle, users
+from app.repositories import access_groups, account_lifecycle, developments, users
 from app.schemas import UpdateUserInstancesRequest, UpdateUserRoleRequest, UserDTO
 
 
@@ -56,7 +56,15 @@ def _protect_last_admin(session: Session, user_id: int) -> None:
 def delete_user(session: Session, claims: dict[str, Any], user_id: int) -> None:
     require_admin(claims)
     _protect_last_admin(session, user_id)
-    users.delete(session, get_user_or_404(session, user_id))
+    user = get_user_or_404(session, user_id)
+    workspaces = developments.list_for_owner(session, user_id)
+    if workspaces:
+        names = ", ".join(workspace.name for workspace in workspaces)
+        raise ConflictError(
+            f"This account owns the following workspaces: {names}. "
+            "Have the owner back up any needed files and remove these workspaces before retrying."
+        )
+    users.delete(session, user)
 
 
 def update_user_instances(

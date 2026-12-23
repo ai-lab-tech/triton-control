@@ -134,5 +134,6 @@ class S3ProfileMigrationTests(unittest.TestCase):
         self.assertTrue(statements[0].startswith("LOCK TABLE"))
         self.assertTrue(statements[1].startswith("SELECT name"))
         self.assertTrue(statements[2].startswith("CREATE UNIQUE INDEX IF NOT EXISTS"))
-        self.assertEqual(statements[3],
+        self.assertEqual(statements[3], "ALTER TABLE s3_profiles ALTER COLUMN owner_user_id DROP NOT NULL")
+        self.assertEqual(statements[4],
                          "ALTER TABLE s3_profiles DROP CONSTRAINT IF EXISTS uq_s3_profile_owner_name")

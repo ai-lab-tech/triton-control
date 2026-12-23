@@ -156,6 +156,7 @@ export function dtoToInstance(dto: TritonInstanceDTO): Instance {
       : [],
     serverMetadata: metadata,
     qps: 0,
+    usage: dto.resource_usage,
     resourceMetrics: formatResourceMetrics(dto),
     assignedUsers: [],
     s3: {

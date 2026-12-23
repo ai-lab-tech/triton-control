@@ -1,6 +1,6 @@
 import { Injectable, inject } from "@angular/core";
 import { TimeoutError, of } from "rxjs";
-import { catchError, exhaustMap, map, mergeMap, timeout } from "rxjs/operators";
+import { catchError, exhaustMap, map, mergeMap, takeUntil, timeout } from "rxjs/operators";
 import { Actions, createEffect, ofType } from "@ngrx/effects";
 
 import { InstancesService } from "../../api/generated/index";
@@ -9,6 +9,7 @@ import { environment } from "../../../environments/environment";
 import { displayFailure } from "../shared/shared.actions";
 import {
   type InferenceMetrics,
+  inferResultHydrated,
   inferRequestFailed,
   inferRequestStarted,
   inferRequestSucceeded,
@@ -34,6 +35,8 @@ export class InstancesInferEffects {
             "response",
           )
           .pipe(
+            // A new model/version hydrates its own results. Ignore the previous response.
+            takeUntil(this.actions$.pipe(ofType(inferResultHydrated))),
             timeout(this.inferenceTimeoutMs),
             map((response) =>
               inferRequestSucceeded({

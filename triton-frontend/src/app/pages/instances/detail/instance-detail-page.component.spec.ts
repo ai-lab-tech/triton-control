@@ -1,3 +1,4 @@
+import { selectInferRequestLatencyMs } from "../../../state/instances-infer/instances-infer.selectors";
 import { InstallationService } from "../../../shared/installation/installation.service";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { HttpClient, HttpErrorResponse } from "@angular/common/http";
@@ -27,6 +28,7 @@ import {
 } from "../../../state/instances-detail/instances-detail.selectors";
 import {
   instanceDetailPageOpened,
+  instanceDetailRefreshRequested,
   s3ConfigSaveRequested,
   s3ConfigDisableRequested,
 } from "../../../state/instances-detail/instances-detail.actions";
@@ -115,6 +117,7 @@ describe("InstanceDetailPageComponent", () => {
     podsApiMock = jasmine.createSpyObj<PodsService>("PodsService", [
       "instanceModelStateApiInstancesInstanceIdModelStateGet",
       "scaleInstanceModelStateApiInstancesInstanceIdModelStateReplicasPut",
+      "restartInstanceModelStateApiInstancesInstanceIdModelStateRestartPost",
     ]);
     podsApiMock.instanceModelStateApiInstancesInstanceIdModelStateGet.and.returnValue(
       of(DECLARED_STATE) as any,
@@ -129,6 +132,9 @@ describe("InstanceDetailPageComponent", () => {
       "getModelPerfStatus",
     ]);
 
+    instancesApiMock.getInstanceModelConfigApiInstancesInstanceIdModelsModelNameVersionsVersionConfigGet.and.returnValue(
+      of({ backend: "onnxruntime" }) as any,
+    );
     instancesApiMock.getInstanceModelsApiInstancesInstanceIdModelsGet.and.returnValue(
       of([] as any),
     );
@@ -213,10 +219,13 @@ describe("InstanceDetailPageComponent", () => {
     // Assert
     const page = fixture.nativeElement as HTMLElement;
     expect(page.querySelector(".page-title")?.textContent).toContain("node-7");
-    expect(page.querySelector(".detail-stats")?.textContent).toContain("1 / 2");
-    const inference = page.querySelector<HTMLAnchorElement>(".hero-actions a.hero-secondary-btn");
-    expect(inference?.textContent).toContain("Test inference · iris (v2)");
-    expect(inference?.getAttribute("href")).toBe("/instances/7/models/iris/versions/2/infer");
+    expect(page.querySelector(".detail-stats")).toBeNull();
+    expect(page.querySelector('[role="tablist"]')?.textContent).toContain("Metrics");
+    expect(page.textContent).not.toContain("Test inference");
+    const inference = page.querySelector<HTMLButtonElement>(".model-actions .infer-btn");
+    inference!.click();
+    expect(fixture.componentInstance.inferenceSelection()).toEqual({ name: "iris", version: "2" });
+    expect(fixture.componentInstance.selectedDetailTabIndex()).toBe(1);
     const shortcut = Array.from(page.querySelectorAll("a")).find((link) =>
       link.textContent.includes("Prepare for production"),
     );
@@ -237,6 +246,11 @@ describe("InstanceDetailPageComponent", () => {
     const fixture = TestBed.createComponent(InstanceDetailPageComponent);
     fixture.detectChanges();
     flushMicrotasks();
+    fixture.componentInstance.selectedDetailTabIndex.set(
+      fixture.componentInstance.tabs.infrastructure,
+    );
+    fixture.detectChanges();
+    tick(600);
     fixture.componentInstance.desiredReplicas = pending;
     fixture.detectChanges();
     return fixture;
@@ -281,6 +295,20 @@ describe("InstanceDetailPageComponent", () => {
     }));
   }
 
+  it("pauses model state polling while viewing settings", fakeAsync(() => {
+    const fixture = renderStepper(1, 3);
+    const component = fixture.componentInstance;
+    component.selectedDetailTabIndex.set(component.settingsIndex());
+    const read = podsApiMock.instanceModelStateApiInstancesInstanceIdModelStateGet;
+    read.calls.reset();
+    tick(10000);
+    expect(read).not.toHaveBeenCalled();
+    component.selectedDetailTabIndex.set(component.tabs.overview);
+    tick(10000);
+    expect(read).toHaveBeenCalledTimes(1);
+    fixture.destroy();
+  }));
+
   it("clears the replica edit when polling confirms its value", fakeAsync(() => {
     // Arrange
     const fixture = renderStepper(1, 3);
@@ -320,10 +348,14 @@ describe("InstanceDetailPageComponent", () => {
       flushMicrotasks();
       fixture.detectChanges();
       // Assert
-      expect(fixture.nativeElement.querySelector(".detail-stats").textContent).toContain(summary);
       expect(fixture.nativeElement.querySelector(".endpoint-summary").textContent).toContain(
         endpoint,
       );
+      fixture.componentInstance.selectedDetailTabIndex.set(fixture.componentInstance.tabs.metrics);
+      fixture.detectChanges();
+      tick(600);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector(".detail-stats").textContent).toContain(summary);
       fixture.destroy();
     }));
   }
@@ -351,10 +383,38 @@ describe("InstanceDetailPageComponent", () => {
     fixture.destroy();
   }));
 
-  it("keeps a failed version visible in the readiness summary", () => {
+  it("shows replica readiness and model backend and routes endpoint changes to Settings", fakeAsync(() => {
+    mockStore.overrideSelector(selectDetailInstance, {
+      ...MOCK_INSTANCE,
+      usage: { desired_replicas: 2, cpu_millicores: 16, cpu_limit_millicores: 2000 },
+      podStatuses: ["pod-a: Running (Ready)", "pod-b: Running (Not Ready)"],
+      repositoryModels: [{ name: "iris", version: "1", state: "READY", reason: "" }],
+    });
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    fixture.detectChanges();
+    flushMicrotasks();
+    fixture.detectChanges();
+    const overview = fixture.nativeElement.querySelector("app-instance-overview");
+    expect(overview.textContent).toContain("1 / 2 ready");
+    expect(overview.textContent).toContain("onnxruntime");
+    expect(overview.textContent).not.toContain("Performance");
+    overview.querySelector(".compact-card-btn").click();
+    fixture.detectChanges();
+    tick(600);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector(".networking-card")).toBeTruthy();
+    expect(fixture.nativeElement.textContent).toContain("Model repository");
+    expect(fixture.nativeElement.querySelector(".networking-card").textContent).toContain(
+      "Edit connection",
+    );
+    expect(fixture.nativeElement.querySelector(".advanced-settings").open).toBeFalse();
+    fixture.destroy();
+  }));
+  it("summarizes resources and models on Overview and keeps full statistics in Metrics", fakeAsync(() => {
     // Arrange
     mockStore.overrideSelector(selectDetailInstance, {
       ...MOCK_INSTANCE,
+      resourceMetrics: [{ label: "CPU", value: "23 mCPU", description: "CPU usage" }],
       repositoryModels: [
         { name: "iris", version: "1", state: "READY", reason: "" },
         { name: "iris", version: "2", state: "UNAVAILABLE", reason: "" },
@@ -363,12 +423,31 @@ describe("InstanceDetailPageComponent", () => {
     const fixture = TestBed.createComponent(InstanceDetailPageComponent);
     // Act
     fixture.detectChanges();
-    // Assert
+    const overview = fixture.nativeElement.querySelector("app-instance-overview");
+    expect(overview.textContent).toContain("23 mCPU");
+    expect(overview.querySelectorAll("tbody tr").length).toBe(2);
+    expect(fixture.nativeElement.querySelector(".detail-stats")).toBeNull();
+    const tabs = Array.from(
+      fixture.nativeElement.querySelectorAll('[role="tab"]'),
+    ) as HTMLElement[];
+    expect(tabs.slice(0, 5).map((tab) => tab.textContent.trim())).toEqual([
+      "Overview",
+      "Inference",
+      "Perf Analyzer",
+      "Pods and Logs",
+      "Metrics",
+    ]);
+    tabs.find((tab) => tab.textContent.trim() === "Metrics")!.click();
+    fixture.detectChanges();
+    tick(600);
+    fixture.detectChanges();
     const summary = fixture.nativeElement.querySelector(".detail-stats").textContent;
+    expect(summary).toContain("23 mCPU");
     expect(summary).toContain("1 / 1");
     expect(summary).not.toContain("All ready");
-    expect(fixture.nativeElement.textContent).toContain("Model versions (2)");
-  });
+    expect(fixture.nativeElement.textContent).toContain("Inference");
+    fixture.destroy();
+  }));
   it("loads the current route's access and discards the previous endpoint request", fakeAsync(() => {
     // Arrange
     const selector = mockStore.overrideSelector(selectDetailInstance, {
@@ -401,7 +480,7 @@ describe("InstanceDetailPageComponent", () => {
     fixture.destroy();
   }));
 
-  it("opens the model versions tab when repository rows exist without an inference target", () => {
+  it("disables inference for unavailable rows and shows the empty state", () => {
     // Arrange
     mockStore.overrideSelector(selectDetailInstance, {
       ...MOCK_INSTANCE,
@@ -410,11 +489,8 @@ describe("InstanceDetailPageComponent", () => {
     const fixture = TestBed.createComponent(InstanceDetailPageComponent);
     fixture.detectChanges();
     // Act
-    fixture.nativeElement.querySelector(".hero-actions button").click();
-    // Assert
-    expect(fixture.componentInstance.selectedDetailTabIndex()).toBe(
-      fixture.componentInstance.tabs.models,
-    );
+    expect(fixture.nativeElement.querySelector(".model-action-btn").disabled).toBeTrue();
+    expect(fixture.componentInstance.inferenceSelection()).toBeNull();
   });
 
   it("omits the model shortcut when only a summary count is available", () => {
@@ -443,16 +519,20 @@ describe("InstanceDetailPageComponent", () => {
     const fixture = TestBed.createComponent(InstanceDetailPageComponent);
     fixture.detectChanges();
     // Act
+    fixture.componentInstance.selectedDetailTabIndex.set(
+      fixture.componentInstance.tabs.infrastructure,
+    );
+    fixture.detectChanges();
+    tick(600);
+    fixture.detectChanges();
     fixture.nativeElement.querySelector('[aria-label="Copy deployment image"]').click();
     flushMicrotasks();
     fixture.detectChanges();
     // Assert
-    expect(
-      fixture.nativeElement.querySelector(".deployment-card [role=status]").textContent,
-    ).toContain("Copied");
-    expect(fixture.nativeElement.querySelector(".endpoint-summary").textContent).not.toContain(
+    expect(fixture.nativeElement.querySelector(".spec-list [role=status]").textContent).toContain(
       "Copied",
     );
+    expect(fixture.componentInstance.overviewCopy()?.field).toBe("image");
     fixture.destroy();
   }));
 
@@ -493,31 +573,51 @@ describe("InstanceDetailPageComponent", () => {
     fixture.destroy();
   }));
 
-  for (const { version, canProfile, expected } of [
-    { version: "", canProfile: true, expected: false },
-    { version: "1", canProfile: false, expected: false },
-    { version: "1", canProfile: true, expected: true },
-  ]) {
-    it(`determines the S3 entry point for version "${version}" and Perf access ${canProfile}`, () => {
-      // Arrange
-      TestBed.inject(InstallationService).snapshot.set({
-        mode: "development",
-        explanation: "Development",
-        capabilities: { development_jobs: canProfile },
-      });
-      mockStore.overrideSelector(selectDetailInstance, {
-        ...MOCK_INSTANCE,
-        repositoryModels: [{ name: "iris", version, state: "READY", reason: "" }],
-      });
-      const fixture = TestBed.createComponent(InstanceDetailPageComponent);
-
-      // Act
-      const hasTarget = fixture.componentInstance.hasProfileTarget();
-
-      // Assert
-      expect(hasTarget).toBe(expected);
+  it("keeps the managed connection read-only and links to S3 even with a ready model", fakeAsync(() => {
+    mockStore.overrideSelector(selectDetailInstance, {
+      ...MOCK_INSTANCE,
+      isSelfDeployed: true,
+      deploymentRuntime: "kubernetes",
+      repositoryModels: [{ name: "iris", version: "1", state: "READY", reason: "" }],
     });
-  }
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+    component.selectedDetailTabIndex.set(component.settingsIndex());
+    fixture.detectChanges();
+    tick(600);
+    fixture.detectChanges();
+
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.querySelector("app-deployment-access")).not.toBeNull();
+    expect(page.querySelector(".networking-card")).toBeNull();
+    expect(page.querySelector(".advanced-settings")?.textContent).toContain("Cluster URL");
+    expect(page.querySelector(".repository-settings a")?.getAttribute("href")).toContain(
+      "/instances/7/s3",
+    );
+    expect(page.querySelector(".repository-settings")?.textContent).toContain("s3://b/p/");
+    expect(page.querySelector(".s3-tree")).toBeNull();
+    component.openTritonDialog();
+    expect(component.showTritonDialog()).toBeFalse();
+    fixture.destroy();
+  }));
+
+  it("shows a matching profile only for an unambiguous repository", () => {
+    mockStore.overrideSelector(selectDetailInstance, MOCK_INSTANCE);
+    const component = TestBed.createComponent(InstanceDetailPageComponent).componentInstance;
+    const profile = {
+      id: 1,
+      name: "test",
+      access_key: "ak",
+      bucket: "b",
+      endpoint: "e",
+      region: "r",
+    };
+    component.s3Profiles.set([profile]);
+    expect(component.matchingS3Profile()?.name).toBe("test");
+    component.s3Profiles.set([profile, { ...profile, id: 2 }]);
+    expect(component.matchingS3Profile()).toBeNull();
+  });
 
   it("summarizes repeated pod states without losing readiness information", () => {
     // Arrange
@@ -568,11 +668,145 @@ describe("InstanceDetailPageComponent", () => {
     expect(fixture.componentInstance.podStateSummary()).toEqual([]);
   });
 
+  it("opens the selected version from Overview and switches inference targets independently", fakeAsync(() => {
+    mockStore.overrideSelector(selectInferRequestLatencyMs, null);
+    mockStore.overrideSelector(selectDetailInstance, {
+      ...MOCK_INSTANCE,
+      repositoryModels: [
+        { name: "iris", version: "1", state: "READY", reason: "" },
+        { name: "iris", version: "2", state: "READY", reason: "" },
+        { name: "other", version: "3", state: "READY", reason: "" },
+      ],
+    });
+    instancesApiMock.getInstanceApiInstancesInstanceIdGet.and.returnValue(of(MOCK_INSTANCE as any));
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    const component = fixture.componentInstance;
+    const render = () => {
+      fixture.detectChanges();
+      tick(600);
+      fixture.detectChanges();
+      flushMicrotasks();
+      fixture.detectChanges();
+    };
+    render();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.querySelector('[role="tablist"]')?.textContent).not.toContain("Models");
+    page
+      .querySelectorAll<HTMLButtonElement>("tbody tr")[1]
+      .querySelector<HTMLButtonElement>(".model-action-btn")!
+      .click();
+    render();
+    expect(component.inferenceSelection()).toEqual({ name: "iris", version: "2" });
+    expect(page.querySelectorAll(".model-selectors mat-select").length).toBe(2);
+    expect(
+      page.querySelector("app-instance-model-infer-page .endpoint-url")?.textContent,
+    ).toContain("/iris/versions/2/infer");
+    component.selectTarget("inference", "other");
+    render();
+    expect(
+      page.querySelector("app-instance-model-infer-page .endpoint-url")?.textContent,
+    ).toContain("/other/versions/3/infer");
+    expect(component.profileSelection()).toEqual({ name: "iris", version: "1" });
+    fixture.destroy();
+  }));
+
+  it("keeps the inference result listener mounted while inspecting another tab", fakeAsync(() => {
+    mockStore.overrideSelector(selectInferRequestLatencyMs, null);
+    mockStore.overrideSelector(selectDetailInstance, {
+      ...MOCK_INSTANCE,
+      repositoryModels: [{ name: "iris", version: "1", state: "READY", reason: "" }],
+    });
+    instancesApiMock.getInstanceApiInstancesInstanceIdGet.and.returnValue(of(MOCK_INSTANCE as any));
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+    component.selectTarget("inference", "iris", "1");
+    fixture.detectChanges();
+    tick(600);
+    fixture.detectChanges();
+    const inference = fixture.nativeElement.querySelector("app-instance-model-infer-page");
+
+    component.selectedDetailTabIndex.set(component.tabs.overview);
+    fixture.detectChanges();
+    tick(600);
+    fixture.detectChanges();
+
+    expect(inference).toBeTruthy();
+    expect(fixture.nativeElement.querySelector("app-instance-model-infer-page")).toBe(inference);
+    fixture.destroy();
+  }));
+
+  it("opens Perf Analyzer from the selected model and keeps its version across refreshes", fakeAsync(() => {
+    const models = [
+      { name: "iris", version: "1", state: "READY", reason: "" },
+      { name: "other", version: "2", state: "READY", reason: "" },
+      { name: "other", version: "3", state: "READY", reason: "" },
+    ];
+    const selector = mockStore.overrideSelector(selectDetailInstance, {
+      ...MOCK_INSTANCE,
+      repositoryModels: models,
+    });
+    instancesApiMock.getInstanceApiInstancesInstanceIdGet.and.returnValue(of(MOCK_INSTANCE as any));
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    const component = fixture.componentInstance;
+    const render = () => {
+      fixture.detectChanges();
+      tick(600);
+      fixture.detectChanges();
+      flushMicrotasks();
+    };
+    render();
+    expect(component.profileSelection()).toEqual({ name: "iris", version: "1" });
+    expect(perfAnalyzersApiMock.getModelPerfStatus).not.toHaveBeenCalled();
+
+    const buttons = Array.from(
+      fixture.nativeElement.querySelectorAll(".model-action-btn"),
+    ) as HTMLButtonElement[];
+    buttons.filter((b) => b.textContent.includes("Perf Analyzer"))[2].click();
+    render();
+    expect(perfAnalyzersApiMock.getModelPerfStatus).toHaveBeenCalledWith(7, "other", "3");
+    expect(fixture.nativeElement.querySelectorAll(".model-selectors mat-select").length).toBe(2);
+    selector.setResult({ ...MOCK_INSTANCE, repositoryModels: [...models] });
+    mockStore.refreshState();
+    render();
+    expect(component.profileSelection()).toEqual({ name: "other", version: "3" });
+    expect(perfAnalyzersApiMock.getModelPerfStatus).toHaveBeenCalledTimes(1);
+    component.selectTarget("perf", "other", "2");
+    render();
+    expect(perfAnalyzersApiMock.getModelPerfStatus).toHaveBeenCalledWith(7, "other", "2");
+    component.selectTarget("perf", "iris");
+    render();
+    expect(perfAnalyzersApiMock.getModelPerfStatus).toHaveBeenCalledWith(7, "iris", "1");
+    fixture.destroy();
+  }));
+
+  it("shows a hint with no model versions and hides Perf Analyzer for viewers", fakeAsync(() => {
+    mockStore.overrideSelector(selectDetailInstance, MOCK_INSTANCE);
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    fixture.detectChanges();
+    const tabs = Array.from(
+      fixture.nativeElement.querySelectorAll('[role="tab"]'),
+    ) as HTMLElement[];
+    tabs.find((tab) => tab.textContent.trim() === "Perf Analyzer")!.click();
+    fixture.detectChanges();
+    tick(600);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain("No model versions available");
+    expect(perfAnalyzersApiMock.getModelPerfStatus).not.toHaveBeenCalled();
+    authState.setAuthenticatedUser({ name: "Viewer", role: "viewer", accessAllowed: true });
+    fixture.detectChanges();
+    tick(600);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain("Perf Analyzer");
+    expect(fixture.componentInstance.settingsIndex()).toBe(4);
+    fixture.destroy();
+  }));
+
   it("opens runtime logs for the exact selected pod UID", () => {
     const fixture = TestBed.createComponent(InstanceDetailPageComponent);
     fixture.componentInstance.openPodLogs("pod-uid-123");
     expect(fixture.componentInstance.selectedPodUid()).toBe("pod-uid-123");
-    expect(fixture.componentInstance.selectedDetailTabIndex()).toBe(4);
+    expect(fixture.componentInstance.selectedDetailTabIndex()).toBe(3);
     expect(
       deploymentsApiMock.getDeploymentLogsApiDeploymentsInstanceIdLogsGet,
     ).not.toHaveBeenCalled();
@@ -599,7 +833,7 @@ describe("InstanceDetailPageComponent", () => {
     tick();
 
     // Assert
-    expect(component.selectedDetailTabIndex()).toBe(4);
+    expect(component.selectedDetailTabIndex()).toBe(3);
     expect(window.history.state.openLogsOnce).toBeUndefined();
     expect(
       deploymentsApiMock.getDeploymentLogsApiDeploymentsInstanceIdLogsGet,
@@ -891,6 +1125,9 @@ describe("InstanceDetailPageComponent", () => {
     spyOn(mockStore, "dispatch");
 
     // Act
+    spyOn(window, "confirm").and.returnValues(false, true);
+    component.disableS3Config();
+    expect(mockStore.dispatch).not.toHaveBeenCalled();
     component.disableS3Config();
 
     // Assert
@@ -958,8 +1195,18 @@ describe("InstanceDetailPageComponent", () => {
 
   it("LoadModel_ApiSucceeds_SetsSuccessActionMessage", async () => {
     // Arrange
+    mockStore.overrideSelector(selectDetailInstance, {
+      ...MOCK_INSTANCE,
+      isSelfDeployed: true,
+      deploymentRuntime: "kubernetes",
+    } as any);
     const fixture = TestBed.createComponent(InstanceDetailPageComponent);
     const component = fixture.componentInstance;
+    component.deploymentModelState.set({
+      ...DECLARED_STATE,
+      mode: "interactive",
+      interactive_allowed: true,
+    });
     instancesApiMock.loadInstanceModelApiInstancesInstanceIdModelsModelNameLoadPost.and.returnValue(
       of({} as any),
     );
@@ -970,6 +1217,59 @@ describe("InstanceDetailPageComponent", () => {
     // Assert
     expect(component.getModelActionMessage("resnet", "1")).toContain("load requested");
   });
+
+  it("keeps the Settings tab selected during a transient polling failure", fakeAsync(() => {
+    mockStore.overrideSelector(selectDetailInstance, MOCK_INSTANCE);
+    const error = mockStore.overrideSelector(selectDetailError, "");
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+    const settings = component.settingsIndex();
+    component.selectedDetailTabIndex.set(settings);
+    fixture.detectChanges();
+    tick();
+
+    error.setResult("Backend unavailable");
+    mockStore.refreshState();
+    fixture.detectChanges();
+    tick();
+    fixture.detectChanges();
+
+    expect(component.settingsIndex()).toBe(settings);
+    expect(component.selectedDetailTabIndex()).toBe(settings);
+    expect(
+      fixture.nativeElement.querySelector('[role="tab"][aria-selected="true"]').textContent,
+    ).toContain("Settings");
+    expect(component.canWriteInstances()).toBeFalse();
+    fixture.destroy();
+  }));
+
+  it("shows the Triton endpoint even when S3 is configured", () => {
+    mockStore.overrideSelector(selectDetailInstance, MOCK_INSTANCE);
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    fixture.detectChanges();
+    fixture.componentInstance.showTritonDialog.set(true);
+    fixture.detectChanges();
+    const summary = fixture.nativeElement.querySelector(".triton-dialog .connection-summary");
+    expect(summary.querySelector("code").textContent).toBe(MOCK_INSTANCE.url);
+    expect(summary.textContent).toContain("HTTP");
+  });
+
+  it("reconnects from Settings without replacing the last known instance", fakeAsync(() => {
+    mockStore.overrideSelector(selectDetailInstance, MOCK_INSTANCE);
+    mockStore.overrideSelector(selectDetailError, "Backend unavailable");
+    mockStore.overrideSelector(selectDetailErrorStatus, 503);
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    const dispatch = spyOn(mockStore, "dispatch");
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+    component.selectedDetailTabIndex.set(component.settingsIndex());
+    expect(fixture.nativeElement.querySelector(".connection-notice")).toBeTruthy();
+    expect(fixture.nativeElement.textContent).not.toContain("Back to list");
+    tick(10000);
+    expect(dispatch).toHaveBeenCalledWith(instanceDetailRefreshRequested({ instanceId: "7" }));
+    fixture.destroy();
+  }));
 
   it("blocks model commands on a managed deployment in declared mode", async () => {
     // Arrange
@@ -989,6 +1289,25 @@ describe("InstanceDetailPageComponent", () => {
       instancesApiMock.loadInstanceModelApiInstancesInstanceIdModelsModelNameLoadPost,
     ).not.toHaveBeenCalled();
     expect(component.canControlModels()).toBeFalse();
+  });
+
+  it("only requests a restart after confirmation", async () => {
+    mockStore.overrideSelector(selectDetailInstance, {
+      ...MOCK_INSTANCE,
+      isSelfDeployed: true,
+      deploymentRuntime: "kubernetes",
+    } as any);
+    const component = TestBed.createComponent(InstanceDetailPageComponent).componentInstance;
+    const restart =
+      podsApiMock.restartInstanceModelStateApiInstancesInstanceIdModelStateRestartPost;
+    restart.and.returnValue(of(DECLARED_STATE) as any);
+    component.deploymentModelState.set(DECLARED_STATE);
+    spyOn(window, "confirm").and.returnValues(false, true);
+
+    await component.updateModelState("restart");
+    expect(restart).not.toHaveBeenCalled();
+    await component.updateModelState("restart");
+    expect(restart).toHaveBeenCalledOnceWith("7");
   });
 
   it("sends the requested count through the generated replica endpoint", async () => {
@@ -1019,8 +1338,18 @@ describe("InstanceDetailPageComponent", () => {
 
   it("UnloadModel_ApiFails_SetsMappedActionError", async () => {
     // Arrange
+    mockStore.overrideSelector(selectDetailInstance, {
+      ...MOCK_INSTANCE,
+      isSelfDeployed: true,
+      deploymentRuntime: "kubernetes",
+    } as any);
     const fixture = TestBed.createComponent(InstanceDetailPageComponent);
     const component = fixture.componentInstance;
+    component.deploymentModelState.set({
+      ...DECLARED_STATE,
+      mode: "interactive",
+      interactive_allowed: true,
+    });
     instancesApiMock.unloadInstanceModelApiInstancesInstanceIdModelsModelNameUnloadPost.and.returnValue(
       throwError(() => new HttpErrorResponse({ status: 400, error: { detail: "cannot unload" } })),
     );

@@ -36,6 +36,7 @@ export interface Pod {
   containers: Container[];
 }
 export interface InstancePods {
+  resource_usage?: import("../instances.data").Instance["usage"] | null;
   message?: string | null;
   cpu_millicores?: number | null;
   memory_bytes?: number | null;

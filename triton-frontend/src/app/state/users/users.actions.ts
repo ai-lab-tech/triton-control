@@ -47,7 +47,7 @@ export const deleteUserSucceeded = createAction(
 
 export const deleteUserFailed = createAction(
   "[Users] Delete User Failed",
-  props<{ message: string }>(),
+  props<{ userId: number; message: string }>(),
 );
 
 export const updateUserRoleRequested = createAction(

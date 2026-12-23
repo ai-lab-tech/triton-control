@@ -29,13 +29,14 @@ from app.schemas.preparation import (
     TaskRevision,
 )
 from app.services import preparation, teams
+from tests.sqlite_fixture import initialize_sqlite
 
 
 class PreparationFixture:
     def setUp(self):
         self.engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
         event.listen(self.engine, "connect", lambda connection, _: connection.execute("PRAGMA foreign_keys=ON"))
-        create_tables(self.engine)
+        initialize_sqlite(self.engine, __name__, create_tables)
         self.session = Session(self.engine)
         self.addCleanup(self.engine.dispose)
         self.addCleanup(self.session.close)

@@ -1,3 +1,7 @@
+import { MatMenuModule } from "@angular/material/menu";
+import { InstanceModelInferPageComponent } from "../infer/instance-model-infer-page.component";
+import { InstanceModelProfilePageComponent } from "../profile/instance-model-profile-page.component";
+import { InstanceOverviewComponent, type OverviewData } from "./instance-overview.component";
 import { TargetAdminComponent } from "../../models/target-admin.component";
 import { CopyValueComponent } from "../../../shared/copy-value.component";
 import { ServingDetail } from "../serving-detail";
@@ -6,14 +10,25 @@ import { ExperimentPreparationComponent } from "../../preparation/experiment-pre
 import { InstallationService } from "../../../shared/installation/installation.service";
 import { DeploymentOperationComponent } from "../../../shared/deployment-operation.component";
 import { S3ProfileLabelComponent } from "../../../shared/s3-profile-label.component";
+import type { InstancePods } from "./workload.types";
 import { HttpClient } from "@angular/common/http";
 import { MatSelectModule } from "@angular/material/select";
 import { BASE_PATH, ModelState, PodsService } from "../../../api/generated";
-import { Component, computed, DestroyRef, effect, inject, OnInit, signal } from "@angular/core";
+import {
+  Component,
+  computed,
+  DestroyRef,
+  effect,
+  inject,
+  linkedSignal,
+  OnInit,
+  signal,
+  viewChild,
+} from "@angular/core";
 import { rxResource, takeUntilDestroyed, toSignal } from "@angular/core/rxjs-interop";
 import { distinctUntilChanged, firstValueFrom, interval, map } from "rxjs";
 
-import { DatePipe, NgTemplateOutlet } from "@angular/common";
+import { NgTemplateOutlet } from "@angular/common";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { FormsModule } from "@angular/forms";
 import { MatCardModule } from "@angular/material/card";
@@ -61,13 +76,28 @@ import {
   selectDetailS3Saving,
   selectDetailTritonSaving,
 } from "../../../state/instances-detail/instances-detail.selectors";
-import { isSelfDeployedStarting } from "../../../state/instances.utils";
+import { formatResourceMetrics, isSelfDeployedStarting } from "../../../state/instances.utils";
+
+interface RepositoryProfile {
+  id: number;
+  name: string;
+  used_by_mlflow?: boolean;
+  endpoint?: string;
+  bucket?: string;
+  region?: string;
+  prefix?: string;
+  access_key?: string;
+}
 
 @Component({
   selector: "app-instance-detail-page",
   standalone: true,
   providers: [ServingTargets, ServingDetail],
   imports: [
+    InstanceOverviewComponent,
+    MatMenuModule,
+    InstanceModelInferPageComponent,
+    InstanceModelProfilePageComponent,
     TargetAdminComponent,
     CopyValueComponent,
     ExperimentPreparationComponent,
@@ -76,7 +106,6 @@ import { isSelfDeployedStarting } from "../../../state/instances.utils";
     DeploymentAccessComponent,
     WorkloadPanelComponent,
     MatSelectModule,
-    DatePipe,
     NgTemplateOutlet,
     FormsModule,
     RouterLink,
@@ -97,18 +126,14 @@ export class InstanceDetailPageComponent implements OnInit {
   readonly installation = inject(InstallationService);
   private readonly http = inject(HttpClient);
   private readonly apiBase = `${inject(BASE_PATH, { optional: true }) ?? ""}`.replace(/\/$/, "");
-  readonly s3Profiles = signal<{ id: number; name: string; used_by_mlflow?: boolean }[]>([]);
+  readonly s3Profiles = signal<RepositoryProfile[]>([]);
   readonly s3ProfilesError = signal("");
   selectedS3ProfileId = "";
   private async loadS3Profiles(): Promise<void> {
     this.s3ProfilesError.set("");
     try {
       this.s3Profiles.set(
-        await firstValueFrom(
-          this.http.get<{ id: number; name: string; used_by_mlflow?: boolean }[]>(
-            `${this.apiBase}/api/s3-profiles`,
-          ),
-        ),
+        await firstValueFrom(this.http.get<RepositoryProfile[]>(`${this.apiBase}/api/s3-profiles`)),
       );
     } catch {
       this.s3ProfilesError.set("Unable to load S3 profiles.");
@@ -143,8 +168,21 @@ export class InstanceDetailPageComponent implements OnInit {
   readonly modelActionLoading = signal<Record<string, boolean>>({});
   readonly modelActionMessage = signal<Record<string, string>>({});
   readonly modelActionError = signal<Record<string, string>>({});
-  readonly tabs = { overview: 0, models: 1, endpoints: 2, logs: this.production ? 2 : 4 } as const;
-  readonly selectedDetailTabIndex = signal<number>(this.tabs.overview);
+  private readonly tabIndices = computed(() => {
+    const infrastructure = this.production ? 1 : this.showPerf() ? 3 : 2;
+    return {
+      overview: 0,
+      inference: 1,
+      perf: 2,
+      infrastructure,
+      metrics: infrastructure + 1,
+      logs: infrastructure,
+    } as const;
+  });
+  get tabs() {
+    return this.tabIndices();
+  }
+  readonly selectedDetailTabIndex = signal(0);
   readonly selectedPodUid = signal("");
   readonly selectedLogContainer = signal("");
   readonly selectedPreviousRun = signal(false);
@@ -183,6 +221,60 @@ export class InstanceDetailPageComponent implements OnInit {
   readonly instance = this.production
     ? signal<Instance | null>(null)
     : toSignal(this.store.select(selectDetailInstance), { initialValue: null });
+  readonly overviewPods = rxResource({
+    params: () => {
+      const serving = this.production;
+      const target = serving?.target();
+      if (!target || !serving?.monitor() || this.selectedDetailTabIndex() !== this.tabs.overview)
+        return undefined;
+      return `${this.apiBase}/api/models/targets/${encodeURIComponent(target.name)}/${serving.revision()}/pods`;
+    },
+    stream: ({ params }) => this.http.get<InstancePods>(params),
+  });
+  readonly overviewData = computed<OverviewData | null>(() => {
+    const instance = this.instance();
+    if (instance)
+      return {
+        configInstanceId: instance.id,
+        repositoryModels: instance.repositoryModels,
+        usage: instance.usage,
+        desired: instance.usage?.desired_replicas,
+        ready: instance.podStatuses.filter((p) => p.endsWith("(Ready)")).length,
+        cpu: instance.resourceMetrics?.find((r) => r.label === "CPU")?.value,
+        memory: instance.resourceMetrics?.find((r) => r.label === "RAM")?.value,
+      };
+    const serving = this.production;
+    const target = serving?.target();
+    if (!serving || !target) return null;
+    const sample = this.overviewPods.error() ? undefined : this.overviewPods.value();
+    const usage = sample?.resource_usage ?? {
+      cpu_millicores: sample?.cpu_millicores,
+      memory_bytes: sample?.memory_bytes,
+    };
+    const metrics = formatResourceMetrics({ resource_usage: usage, is_self_deployed: true });
+    return {
+      repositoryModels: serving.modelRows(),
+      emptyMessage: serving.message(),
+      desired: target.replicas,
+      ready: serving.isActive() ? target.ready : target.preparing,
+      usage,
+      cpu: metrics.find((r) => r.label === "CPU")?.value,
+      memory: metrics.find((r) => r.label === "RAM")?.value,
+    };
+  });
+  readonly overviewInferenceUrls = computed(() => {
+    const models = this.production
+      ? this.production.inferenceModels()
+      : (this.instance()?.repositoryModels ?? [])
+          .filter((model) => model.version && model.state.toUpperCase() === "READY")
+          .map((model) => ({ name: model.name, versions: [model.version] }));
+    return models.flatMap((model) =>
+      model.versions.map(
+        (version) => `/v2/models/${encodeURIComponent(model.name)}/versions/${version}/infer`,
+      ),
+    );
+  });
+  readonly settingsIndex = computed(() => this.tabs.metrics + 1);
   readonly endpointResource = rxResource({
     params: () => {
       const instance = this.instance();
@@ -209,17 +301,80 @@ export class InstanceDetailPageComponent implements OnInit {
     }
     return { allReady, ready: ready.size, total: names.size || instance?.models || 0 };
   });
-  readonly firstInferableModel = computed(() =>
-    (this.instance()?.repositoryModels ?? []).find((model) =>
-      this.canInferModel(model.state, model.version),
-    ),
+  readonly showPerf = computed(
+    () =>
+      !this.production &&
+      this.auth.canWriteInstances() &&
+      this.installation.allows("direct_deployment") &&
+      this.installation.allows("development_jobs"),
   );
+  readonly profileModels = computed(() => this.modelVersions("perf"));
+  readonly inferenceModels = computed(() => this.modelVersions("inference"));
 
-  readonly hasProfileTarget = computed(() =>
-    this.instance()?.repositoryModels.some((model) =>
-      this.canOpenProfile(model.name, model.state, model.version),
-    ),
-  );
+  private modelVersions(mode: "perf" | "inference") {
+    const models = new Map<string, string[]>();
+    const instance = this.instance();
+    if (instance?.id !== this.instanceId()) return models;
+    for (const model of instance?.repositoryModels ?? []) {
+      const allowed =
+        mode === "perf"
+          ? this.canOpenProfile(model.name, model.state, model.version)
+          : this.canInferModel(model.state, model.version);
+      if (!allowed) continue;
+      const versions = models.get(model.name) ?? [];
+      if (!versions.includes(model.version)) versions.push(model.version);
+      models.set(model.name, versions);
+    }
+    return models;
+  }
+  readonly repositoryPath = computed(() => {
+    const s3 = this.instance()?.s3;
+    if (!s3?.bucket) return "";
+    const path = s3.prefix?.replace(/^\/+|\/+$/g, "");
+    return "s3://" + s3.bucket + "/" + (path ? path + "/" : "");
+  });
+
+  // Instance settings are a snapshot. Only suggest a unique matching profile.
+  readonly matchingS3Profile = computed(() => {
+    const s3 = this.instance()?.s3;
+    if (!this.canEditInstanceS3() || !s3?.accessKey || !s3.bucket || !s3.endpoint) return null;
+    const matches = this.s3Profiles().filter((profile) => {
+      const prefix = profile.prefix?.replace(/^\/+|\/+$/g, "");
+      return (
+        profile.bucket === s3.bucket &&
+        profile.endpoint === s3.endpoint &&
+        profile.region === s3.region &&
+        profile.access_key === s3.accessKey &&
+        (!prefix || s3.prefix === prefix || s3.prefix?.startsWith(prefix + "/"))
+      );
+    });
+    return matches.length === 1 ? matches[0] : null;
+  });
+  readonly profileSelection = this.modelSelection(this.profileModels);
+  readonly inferenceSelection = this.modelSelection(this.inferenceModels);
+  private modelSelection(choices: () => Map<string, string[]>) {
+    return linkedSignal({
+      source: () => ({ id: this.instanceId(), models: choices() }),
+      computation: ({ id, models }, previous): { name: string; version: string } | null => {
+        const prior = previous?.source.id === id ? previous?.value : null;
+        const name = prior && models.has(prior.name) ? prior.name : models.keys().next().value;
+        if (!name) return null;
+        const versions = models.get(name)!;
+        if (prior?.name === name && versions.includes(prior.version)) return prior;
+        return { name, version: versions[0] };
+      },
+    });
+  }
+  selectTarget(mode: "perf" | "inference", name: string, version?: string): void {
+    const versions = (mode === "perf" ? this.profileModels() : this.inferenceModels()).get(name);
+    const selected = version ?? versions?.[0];
+    if (!selected || !versions?.includes(selected)) return;
+    const selection = mode === "perf" ? this.profileSelection : this.inferenceSelection;
+    selection.set({ name, version: selected });
+    this.selectedDetailTabIndex.set(this.tabs[mode]);
+  }
+
+  readonly workloadPanel = viewChild<WorkloadPanelComponent>("workload");
   readonly currentPodStates = computed(() =>
     this.podStateSummary().filter((state) => !/^(Failed|Succeeded)(?:\s|$)/.test(state.label)),
   );
@@ -292,8 +447,9 @@ export class InstanceDetailPageComponent implements OnInit {
   readonly canControlModels = computed(
     () =>
       this.canWriteInstances() &&
-      (!this.managedModelState() ||
-        (!!this.deploymentModelState()?.interactive_allowed && !this.modelStateSaving())),
+      !!this.managedModelState() &&
+      !!this.deploymentModelState()?.interactive_allowed &&
+      !this.modelStateSaving(),
   );
   desiredReplicas: number | null = null;
   private pendingModelReadRevision: number | null = null;
@@ -372,7 +528,7 @@ export class InstanceDetailPageComponent implements OnInit {
     }, 2000);
   }
 
-  async updateModelState(action: "interactive" | "replicas"): Promise<void> {
+  async updateModelState(action: "interactive" | "replicas" | "restart"): Promise<void> {
     const instanceId = this.instanceId();
     const current = this.deploymentModelState();
     if (
@@ -413,11 +569,23 @@ export class InstanceDetailPageComponent implements OnInit {
   }
 
   private modelStateRequest(
-    action: "interactive" | "replicas",
+    action: "interactive" | "replicas" | "restart",
     instanceId: string,
     state: ModelState,
   ) {
     switch (action) {
+      case "restart":
+        if (
+          !state.rollout_complete ||
+          state.pending_replicas ||
+          !window.confirm(
+            "Restart this Triton deployment? Inference may be interrupted and manually loaded models may change.",
+          )
+        )
+          return;
+        return this.podsApi.restartInstanceModelStateApiInstancesInstanceIdModelStateRestartPost(
+          instanceId,
+        );
       case "interactive":
         if (!state.can_restore) return;
         return this.podsApi.restoreInstanceModelStateApiInstancesInstanceIdModelStateInteractivePost(
@@ -503,6 +671,16 @@ export class InstanceDetailPageComponent implements OnInit {
     this.destroyRef.onDestroy(() => clearTimeout(this.copyTimer));
     if (this.production) {
       const production = this.production;
+      interval(this.pollingIntervalMs)
+        .pipe(takeUntilDestroyed())
+        .subscribe(() => {
+          if (
+            !document.hidden &&
+            this.selectedDetailTabIndex() === this.tabs.overview &&
+            production.monitor()
+          )
+            this.overviewPods.reload();
+        });
       effect(() => {
         if (!production.monitor() && this.selectedDetailTabIndex() === this.tabs.logs) {
           this.selectedDetailTabIndex.set(this.tabs.overview);
@@ -512,6 +690,11 @@ export class InstanceDetailPageComponent implements OnInit {
     }
     effect(() => {
       if (this.managedModelState()) void this.refreshModelState();
+    });
+    effect(() => {
+      if (this.selectedDetailTabIndex() === this.settingsIndex() && this.canEditInstanceS3()) {
+        void this.loadS3Profiles();
+      }
     });
     this.openLogsOnce =
       !!this.router.getCurrentNavigation()?.extras.state?.["openLogsOnce"] ||
@@ -557,8 +740,8 @@ export class InstanceDetailPageComponent implements OnInit {
         if (!id || !/^[0-9]+$/.test(id)) return;
         this.loadRequested.set(true);
         this.store.dispatch(instanceDetailPageOpened({ instanceId: id }));
-        if (this.openLogsOnce) {
-          this.selectedDetailTabIndex.set(this.tabs.logs);
+        if (this.openLogsOnce || this.route.snapshot.queryParamMap.get("tab") === "logs") {
+          this.openPodLogs("");
           this.openLogsOnce = false;
         }
       });
@@ -617,7 +800,7 @@ export class InstanceDetailPageComponent implements OnInit {
 
   openTritonDialog(): void {
     const instance = this.instance();
-    if (!instance || !this.canWriteInstances()) {
+    if (!instance || instance.isSelfDeployed || !this.canWriteInstances()) {
       return;
     }
     this.tritonEndpoint = instance.url;
@@ -639,7 +822,7 @@ export class InstanceDetailPageComponent implements OnInit {
 
   saveTritonConnection(): void {
     const instance = this.instance();
-    if (!instance || !this.canWriteInstances()) {
+    if (!instance || instance.isSelfDeployed || !this.canWriteInstances()) {
       return;
     }
 
@@ -671,6 +854,8 @@ export class InstanceDetailPageComponent implements OnInit {
     if (!instance || !this.canWriteInstances()) {
       return;
     }
+    if (!window.confirm("Remove this instance’s S3 connection? Files in the bucket will be kept."))
+      return;
     this.store.dispatch(
       s3ConfigDisableRequested({ instanceId: instance.id, currentS3: instance.s3 }),
     );
@@ -780,7 +965,7 @@ export class InstanceDetailPageComponent implements OnInit {
   loadModelLabel(modelName: string, version: string, state: string): string {
     return this.isModelActionLoading(modelName, version, "load")
       ? "Loading..."
-      : state === "READY"
+      : this.isReadyModel(state)
         ? "Reload"
         : "Load";
   }
@@ -836,7 +1021,16 @@ export class InstanceDetailPageComponent implements OnInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => {
         const instanceId = this.instanceId();
-        if (!this.hasValidInstanceId() || !instanceId) return;
+        const tab = this.selectedDetailTabIndex();
+        if (!this.hasValidInstanceId() || !instanceId || document.hidden) return;
+        if (this.loadError()) {
+          const status = this.loadErrorStatus();
+          if (status && status < 500 && status !== 408 && status !== 429) return;
+          if (!this.instance()) {
+            this.store.dispatch(instanceDetailPageOpened({ instanceId }));
+            return;
+          }
+        } else if (tab !== this.tabs.overview && tab !== this.tabs.infrastructure) return;
         this.store.dispatch(instanceDetailRefreshRequested({ instanceId }));
         if (this.endpointResource.status() === "error") this.endpointResource.reload();
         if (!this.modelStateSaving()) void this.refreshModelState();

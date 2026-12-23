@@ -1,6 +1,7 @@
-import { DatePipe, DecimalPipe } from "@angular/common";
+import { NgTemplateOutlet, DatePipe, DecimalPipe } from "@angular/common";
 import { HttpClient, HttpErrorResponse, HttpParams } from "@angular/common/http";
 import {
+  AfterViewChecked,
   Component,
   DestroyRef,
   ElementRef,
@@ -33,6 +34,7 @@ import { mapApiErrorMessage } from "../../../shared/api-error-message";
   selector: "app-workload-panel",
   standalone: true,
   imports: [
+    NgTemplateOutlet,
     DatePipe,
     DecimalPipe,
     FormsModule,
@@ -47,7 +49,7 @@ import { mapApiErrorMessage } from "../../../shared/api-error-message";
   templateUrl: "./workload-panel.component.html",
   styleUrl: "./workload-panel.component.scss",
 })
-export class WorkloadPanelComponent implements OnChanges {
+export class WorkloadPanelComponent implements OnChanges, AfterViewChecked {
   @Input({ required: true }) instanceId = "";
   @Input() servingRevision?: number;
   private get workloadUrl() {
@@ -56,7 +58,7 @@ export class WorkloadPanelComponent implements OnChanges {
       ? `${this.base}/api/instances/${id}`
       : `${this.base}/api/models/targets/${id}/${this.servingRevision}`;
   }
-  @Input() view: "pods" | "logs" = "pods";
+  @Input() view: "pods" | "metrics" | "logs" | "infrastructure" = "pods";
   @Input() active = true;
   readonly embedded = input(false);
   @Input() initialPodUid = "";
@@ -169,12 +171,21 @@ export class WorkloadPanelComponent implements OnChanges {
   readonly autoRefresh = signal(false);
   readonly now = signal(Date.now());
   readonly nextRead = signal(0);
-  readonly podSectionOverrides = new Map<string, boolean>();
+  readonly tritonImage = computed(() => {
+    const images = new Set(
+      this.state()
+        ?.pods.filter((pod) => !this.isHistoricalPod(pod) && !pod.terminating)
+        .map((pod) => pod.containers.find((container) => container.name === "triton")?.image)
+        .filter(Boolean),
+    );
+    return images.size === 1 ? [...images][0] : undefined;
+  });
   readonly collapsedStreams = new Set<string>();
   rememberStream(event: Event, key: string): void {
     if ((event.target as HTMLDetailsElement).open) this.collapsedStreams.delete(key);
     else this.collapsedStreams.add(key);
   }
+  logOptionsOpen = false;
   filter = "";
   sinceMinutes = 0;
   wrapLines = false;
@@ -238,6 +249,61 @@ export class WorkloadPanelComponent implements OnChanges {
       .join("\n\n"),
   );
 
+  get hasLogs(): boolean {
+    return this.view === "logs" || this.view === "infrastructure";
+  }
+
+  private readonly failureReason =
+    /BackOff|Error|Failed|ErrImagePull|InvalidImageName|Unschedulable|OOMKilled/;
+
+  problemContainer(pod: Pod) {
+    return pod.containers.find(
+      (c) => this.failureReason.test(c.reason ?? "") || (c.exit_code ?? 0) > 0,
+    );
+  }
+
+  podFailed(pod: Pod): boolean {
+    return (
+      !pod.ready &&
+      !pod.terminating &&
+      (pod.phase === "Failed" ||
+        !!this.problemContainer(pod) ||
+        this.failureReason.test(pod.reason ?? ""))
+    );
+  }
+
+  readonly rolloutFailure = computed(() => {
+    const snapshot = this.state();
+    if (!snapshot?.deployment) return false;
+    const { conditions, desired, available } = snapshot.deployment;
+    if (
+      conditions.some(
+        (c) =>
+          (c.type === "ReplicaFailure" && c.status === "True") ||
+          (c.type === "Progressing" && c.status === "False"),
+      )
+    )
+      return true;
+
+    // Pod failures can precede the deployment's progress deadline.
+    return snapshot.pods.some(
+      (pod) =>
+        pod.current_revision &&
+        this.podFailed(pod) &&
+        (!this.isHistoricalPod(pod) || available < desired),
+    );
+  });
+
+  private focusLogs = false;
+  private lastSnapshotAt = 0;
+
+  ngAfterViewChecked(): void {
+    if (this.focusLogs && this.workspace?.nativeElement.isConnected) {
+      this.focusLogs = false;
+      this.workspace.nativeElement.focus();
+    }
+  }
+
   constructor() {
     interval(1000)
       .pipe(takeUntilDestroyed())
@@ -248,14 +314,17 @@ export class WorkloadPanelComponent implements OnChanges {
     interval(10000)
       .pipe(takeUntilDestroyed())
       .subscribe(() => {
-        if (this.active) void this.refresh(true);
+        if (this.active && !document.hidden) void this.refresh(true);
       });
   }
 
   ngOnChanges(changes: SimpleChanges): void {
+    if (this.view === "infrastructure" && changes["selectionRevision"] && this.selectionRevision) {
+      this.focusLogs = true;
+    }
     if (this.identity !== this.workloadUrl) {
       this.identity = this.workloadUrl;
-      this.podSectionOverrides.clear();
+
       this.stateRequest++;
       this.logRequest++;
       this.state.set(null);
@@ -276,10 +345,16 @@ export class WorkloadPanelComponent implements OnChanges {
         this.initialPrevious,
       );
     }
-    if (this.active && this.instanceId) void this.refresh();
+    if (
+      this.active &&
+      this.instanceId &&
+      (!this.state() || Date.now() - this.lastSnapshotAt >= 10000)
+    ) {
+      void this.refresh();
+    }
   }
 
-  async refresh(includeLogs = false): Promise<void> {
+  async refresh(includeLogs = false, forceLogs = false): Promise<void> {
     if (this.loading()) return;
     const request = ++this.stateRequest;
     this.loading.set(true);
@@ -292,26 +367,34 @@ export class WorkloadPanelComponent implements OnChanges {
       );
       if (request !== this.stateRequest) return;
       const initialSelection = !this.selectionInitialized;
+      this.lastSnapshotAt = Date.now();
       this.state.set(state);
-      if (!this.selectionInitialized) {
+      if (initialSelection) {
         const pod = this.selectedUid()
           ? state.pods.find((p) => p.uid === this.selectedUid())
-          : (this.orderedPods().find((p) => p.ready && !p.terminating) ??
+          : ((this.view === "infrastructure"
+              ? this.orderedPods().find(
+                  (p) => p.current_revision && !this.isHistoricalPod(p) && this.podFailed(p),
+                )
+              : undefined) ??
+            this.orderedPods().find((p) => p.ready && !p.terminating) ??
             this.orderedPods().find((p) => p.current_revision && !p.terminating) ??
             this.orderedPods()[0]);
         if (pod) {
           this.selectedUid.set(pod.uid);
           this.selectedContainer.set(this.initialContainer || this.preferredContainer(pod));
         }
-        this.selectionInitialized = true;
+        this.selectionInitialized = !!pod || this.view !== "infrastructure";
       }
       if (
         !state.message &&
-        this.view === "logs" &&
-        this.active &&
-        (initialSelection || (includeLogs && this.autoRefresh()))
-      )
-        await this.readLogs();
+        this.hasLogs &&
+        (initialSelection || forceLogs || (includeLogs && this.autoRefresh())) &&
+        (this.view !== "infrastructure" || !!this.selectedUid())
+      ) {
+        if (this.active) await this.readLogs();
+        else this.pendingRead.set(true);
+      }
     } catch (error) {
       if (request !== this.stateRequest) return;
       this.state.set(null);
@@ -329,6 +412,10 @@ export class WorkloadPanelComponent implements OnChanges {
   }
 
   private preferredContainer(pod?: Pod): string {
+    if (this.view === "infrastructure" && pod && this.podFailed(pod)) {
+      const problem = this.problemContainer(pod);
+      if (problem) return problem.name;
+    }
     return (
       pod?.containers.find((c) => c.name === "triton" && c.kind === "regular")?.name ??
       pod?.containers.find((c) => c.kind === "regular")?.name ??
@@ -383,7 +470,7 @@ export class WorkloadPanelComponent implements OnChanges {
     this.logs.set(null);
     this.lastLoaded.set(null);
     this.logError.set("");
-    this.pendingRead.set(this.view === "logs" && this.active);
+    this.pendingRead.set(this.hasLogs && this.active);
     if (this.pendingRead() && this.canRead()) void this.readLogs();
   }
 

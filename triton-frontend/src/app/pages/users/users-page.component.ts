@@ -1,3 +1,8 @@
+import { HostListener } from "@angular/core";
+import { TitleCasePipe } from "@angular/common";
+import { MatSlideToggleModule } from "@angular/material/slide-toggle";
+import { MatSnackBar } from "@angular/material/snack-bar";
+import { InstancePickerComponent } from "./instance-picker.component";
 import { Injector, Component, computed, inject, signal, TemplateRef } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 
@@ -25,10 +30,11 @@ import { ModelImportService, UsersService } from "../../api/generated";
 import { NewUserDialogComponent } from "./new-user-dialog/new-user-dialog.component";
 import { type UserRow } from "../../state/users/users.reducer";
 import {
-  addInstanceToUserRequested,
+  addInstanceToUserSucceeded,
   createUserSucceeded,
   deleteUserRequested,
-  removeInstanceFromUserRequested,
+  deleteUserFailed,
+  deleteUserSucceeded,
   updateUserRoleFailed,
   updateUserRoleRequested,
   updateUserRoleSucceeded,
@@ -42,10 +48,19 @@ import {
   selectUsersLoading,
 } from "../../state/users/users.selectors";
 
+interface AccessDraft {
+  role?: string;
+  engineer?: boolean;
+  instances?: string[];
+  error?: string;
+}
 @Component({
   selector: "app-users-page",
   standalone: true,
   imports: [
+    TitleCasePipe,
+    InstancePickerComponent,
+    MatSlideToggleModule,
     FormsModule,
     MatCheckboxModule,
     MatCardModule,
@@ -99,22 +114,21 @@ export class UsersPageComponent {
   readonly engineeringBusy = signal(true);
   readonly engineeringError = signal("");
 
-  openDetails(template: TemplateRef<unknown>, user: UserRow): void {
-    this.detailsUserId = user.id;
-    this.clearRoleDraft();
-    const ref = this.dialog.open(template, {
-      position: { right: "0", top: "0" },
-      width: "min(28rem, 100vw)",
-      maxWidth: "100vw",
-      height: "100dvh",
-      ariaLabel: "Account details for " + user.name,
-    });
-    ref.afterClosed().subscribe(() => {
-      this.detailsUserId = null;
-      this.clearRoleDraft();
-    });
+  readonly deleting = signal(false);
+  readonly deleteError = signal<{ userId: number; message: string } | null>(null);
+  async confirmDelete(user: UserRow, template: TemplateRef<unknown>) {
+    const approved = await firstValueFrom(
+      this.dialog
+        .open(template, {
+          data: user,
+          width: "28rem",
+          ariaLabel: "Delete user?",
+          autoFocus: "first-tabbable",
+        })
+        .afterClosed(),
+    );
+    if (approved === true) this.deleteUser(user);
   }
-
   positionActions(event: MouseEvent, menu: HTMLElement): void {
     const trigger = (event.currentTarget as HTMLElement).getBoundingClientRect();
     menu.style.right = Math.max(8, window.innerWidth - trigger.right) + "px";
@@ -149,33 +163,163 @@ export class UsersPageComponent {
     }
   }
 
-  async setEngineer(user: UserRow, active: boolean): Promise<void> {
-    if (this.engineeringBusy() || !this.engineeringGroupId || this.engineeringError()) return;
-    this.engineeringBusy.set(true);
+  readonly roles = ["viewer", "member", "admin"];
+  readonly descriptions: Record<string, string> = {
+    viewer: "Read-only access to assigned instances",
+    member: "Use assigned instances and add new ones",
+    admin: "Manage users, settings and all instances",
+  };
+  readonly search = signal("");
+  readonly roleFilter = signal("");
+  readonly statusFilter = signal("");
+  readonly engineerOnly = signal(false);
+  readonly drafts = signal<Partial<Record<number, AccessDraft>>>({});
+  readonly busy = signal(false);
+  readonly snack = inject(MatSnackBar);
+  readonly visible = computed(() =>
+    this.users().filter((u) => {
+      const term = this.search().trim().toLowerCase();
+      return (
+        (!term || [u.name, u.email].some((s) => s.toLowerCase().includes(term))) &&
+        (!this.roleFilter() || u.role === this.roleFilter()) &&
+        (!this.engineerOnly() || this.isEngineer(u.id)) &&
+        (!this.statusFilter() || this.statusFilter() === this.status(u))
+      );
+    }),
+  );
+  readonly dirty = computed(() => Object.keys(this.drafts()).length > 0);
+  readonly savingRoleFor = signal<number | null>(null);
+  readonly blocked = computed(
+    () => this.busy() || this.deleting() || this.savingRoleFor() !== null,
+  );
+  readonly adminName = signal("");
+  status(user: UserRow) {
+    return user.accountStatus ?? (user.isActive ? "active" : "inactive");
+  }
+  stage(user: UserRow, patch: AccessDraft) {
+    if (this.blocked()) return;
+    const draft = { ...this.drafts()[user.id], ...patch };
+    delete draft.error;
+    if (draft.role === "admin") delete draft.instances;
+    if (draft.role === user.role || user.id === this.lastActiveAdminId()) delete draft.role;
+    if (draft.engineer === this.isEngineer(user.id)) delete draft.engineer;
+    if (
+      draft.instances &&
+      draft.instances.length === user.instances.length &&
+      draft.instances.every((i) => user.instances.includes(i))
+    )
+      delete draft.instances;
+    this.replace(user.id, draft);
+  }
+  private replace(id: number, draft: AccessDraft) {
+    this.drafts.update((all) => {
+      const next = { ...all };
+      if (Object.keys(draft).length) next[id] = draft;
+      else delete next[id];
+      return next;
+    });
+  }
+  discard(user: UserRow) {
+    if (!this.blocked()) this.replace(user.id, {});
+  }
+  difference(items: string[], others: string[]) {
+    return items.filter((i) => !others.includes(i)).join(", ");
+  }
+  canLeave() {
+    return !this.blocked() && (!this.dirty() || window.confirm("Discard unsaved user changes?"));
+  }
+  @HostListener("window:beforeunload", ["$event"])
+  onUnload(event: BeforeUnloadEvent) {
+    if (this.dirty() || this.busy()) event.preventDefault();
+  }
+
+  async save(user: UserRow, confirmation: TemplateRef<unknown>) {
+    const draft = this.drafts()[user.id];
+    if (this.blocked() || !draft) return;
+    if (draft.role && this.lastActiveAdminId() === user.id) {
+      this.snack.open("Keep at least one active admin. Save a promotion first.", "Close", {
+        duration: 6000,
+      });
+      return;
+    }
+    this.busy.set(true);
     try {
-      this.engineeringMembers.set(
-        await firstValueFrom(
-          this.engineeringApi.setMember(this.engineeringGroupId, user.id, active),
-        ),
-      );
-    } catch (error) {
-      this.engineeringError.set(
-        mapApiErrorMessage(error, "Could not update engineering responsibility."),
-      );
+      if (draft.role === "admin") {
+        this.adminName.set(user.name + " (" + user.role + " → admin)");
+        const approved = await firstValueFrom(
+          this.dialog
+            .open(confirmation, {
+              width: "30rem",
+              ariaLabel: "Grant admin access?",
+              autoFocus: "first-tabbable",
+            })
+            .afterClosed(),
+        );
+        if (approved !== true) return;
+      }
+      if (await this.persist(user, { ...draft })) {
+        this.snack.open("Changes saved for " + user.name, "Close", { duration: 4000 });
+      }
     } finally {
-      this.engineeringBusy.set(false);
+      this.busy.set(false);
     }
   }
 
-  readonly roles = ["admin", "member", "viewer"];
+  private async persist(user: UserRow, pending: AccessDraft) {
+    const userId = user.id;
+    delete pending.error;
+    let saved = false;
+    const complete = (field: keyof AccessDraft) => {
+      delete pending[field];
+      saved = true;
+      this.replace(userId, { ...pending });
+    };
+    const saveRole = async (role: string) => {
+      if (this.lastActiveAdminId() === userId)
+        throw new Error("Cannot change the last active admin.");
+      const updated = await firstValueFrom(
+        this.usersApi.updateUserRoleApiAuthUsersUserIdRolePut({ role }, userId),
+      );
+      this.store.dispatch(updateUserRoleSucceeded({ userId, role, isActive: updated.is_active }));
+      complete("role");
+    };
+    try {
+      // Reduce privileges before adding assignments. Apply elevations last.
+      if (pending.role && this.roles.indexOf(pending.role) < this.roles.indexOf(user.role))
+        await saveRole(pending.role);
+      if (pending.instances && !this.production()) {
+        const instances = pending.instances;
+        await firstValueFrom(
+          this.usersApi.updateUserInstancesApiAuthUsersUserIdInstancesPut(
+            { assigned_instances: instances },
+            userId,
+          ),
+        );
+        this.store.dispatch(addInstanceToUserSucceeded({ userId, instances }));
+        complete("instances");
+      }
+      if (pending.engineer !== undefined) {
+        if (!this.engineering() || !this.engineeringGroupId || this.engineeringError())
+          throw new Error("Engineering group unavailable.");
+        this.engineeringMembers.set(
+          await firstValueFrom(
+            this.engineeringApi.setMember(this.engineeringGroupId, userId, pending.engineer),
+          ),
+        );
+        complete("engineer");
+      }
+      if (pending.role) await saveRole(pending.role);
+      return true;
+    } catch (error) {
+      pending.error =
+        (saved ? "Some changes were saved. " : "") +
+        mapApiErrorMessage(error, "Could not save changes. Review and retry.");
+      this.replace(userId, pending);
+      return false;
+    }
+  }
 
-  // Local per-row form state ([(ngModel)] per row)
-  pendingInstanceByEmail: Record<string, string> = {};
   pendingRoleByUserId: Record<number, string> = {};
-  private detailsUserId: number | null = null;
-  readonly roleDraft = signal("");
-  readonly roleChangeError = signal("");
-  readonly savingRoleFor = signal<number | null>(null);
   readonly lifecycleMessage = signal("");
   readonly manualLink = signal("");
   readonly lifecycleActionRunning = signal(false);
@@ -187,6 +331,15 @@ export class UsersPageComponent {
 
   constructor() {
     const actions$ = inject(Actions);
+    actions$
+      .pipe(ofType(deleteUserFailed, deleteUserSucceeded), takeUntilDestroyed())
+      .subscribe((action) => {
+        this.deleting.set(false);
+        if ("message" in action) this.deleteError.set(action);
+        else {
+          this.snack.open("User deleted", "Close", { duration: 4000 });
+        }
+      });
 
     // Sync pendingRoleByUserId when data loads or a role update settles
     actions$.pipe(ofType(usersDataLoaded), takeUntilDestroyed()).subscribe(({ users }) => {
@@ -202,15 +355,13 @@ export class UsersPageComponent {
       .subscribe(({ userId, role }) => {
         this.pendingRoleByUserId = { ...this.pendingRoleByUserId, [userId]: role };
         this.savingRoleFor.set(null);
-        if (this.detailsUserId === userId) this.clearRoleDraft();
       });
 
     actions$
       .pipe(ofType(updateUserRoleFailed), takeUntilDestroyed())
-      .subscribe(({ userId, prevRole, message }) => {
+      .subscribe(({ userId, prevRole }) => {
         this.pendingRoleByUserId = { ...this.pendingRoleByUserId, [userId]: prevRole };
         this.savingRoleFor.set(null);
-        if (this.detailsUserId === userId) this.roleChangeError.set(message);
       });
 
     this.store.dispatch(usersPageOpened());
@@ -242,50 +393,22 @@ export class UsersPageComponent {
     });
   }
 
-  availableInstances(user: UserRow): string[] {
-    return this.instances().filter((i) => !user.instances.includes(i));
-  }
-
-  addInstanceToUser(user: UserRow): void {
-    const selected = this.pendingInstanceByEmail[user.email];
-    if (!selected || user.instances.includes(selected)) {
-      return;
-    }
-    const nextInstances = [...user.instances, selected];
-    this.pendingInstanceByEmail[user.email] = "";
-    this.store.dispatch(addInstanceToUserRequested({ userId: user.id, instances: nextInstances }));
-  }
-
-  removeInstanceFromUser(user: UserRow, instance: string): void {
-    const nextInstances = user.instances.filter((i) => i !== instance);
-    this.store.dispatch(
-      removeInstanceFromUserRequested({ userId: user.id, instances: nextInstances }),
-    );
-  }
-
   deleteUser(user: UserRow): void {
+    if (this.blocked() || this.drafts()[user.id] || this.lastActiveAdminId() === user.id) return;
+    this.deleting.set(true);
+    this.deleteError.set(null);
     this.store.dispatch(deleteUserRequested({ userId: user.id, email: user.email }));
   }
 
-  clearRoleDraft(): void {
-    this.roleDraft.set("");
-    this.roleChangeError.set("");
-  }
-
-  selectRole(user: UserRow, role: string): void {
-    this.roleDraft.set(role === user.role ? "" : role);
-    this.roleChangeError.set("");
-  }
-
   updateRole(user: UserRow, role: string): void {
-    if (!role || this.savingRoleFor() !== null || this.lastActiveAdminId() === user.id) {
+    if (!role || this.blocked() || this.lastActiveAdminId() === user.id) {
       return;
     }
     if (role === user.role && user.isActive) {
       return;
     }
     this.savingRoleFor.set(user.id);
-    this.roleChangeError.set("");
+
     this.store.dispatch(updateUserRoleRequested({ userId: user.id, role, prevRole: user.role }));
   }
 

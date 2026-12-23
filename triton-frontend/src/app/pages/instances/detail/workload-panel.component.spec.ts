@@ -76,6 +76,14 @@ describe("WorkloadPanelComponent", () => {
     fixture.detectChanges();
   }
 
+  it("reuses fresh pods when returning to the same workload", async () => {
+    await refresh();
+    fixture.componentRef.setInput("active", true);
+    fixture.detectChanges();
+    http.expectNone("/api/instances/47/pods");
+    expect(component.state()?.pods[0].uid).toBe(pod.uid);
+  });
+
   function healthySnapshot(count: number): InstancePods {
     return {
       ...snapshot,
@@ -90,35 +98,39 @@ describe("WorkloadPanelComponent", () => {
   }
 
   for (const count of [0, 1, 3, 4]) {
-    it(`sets the embedded disclosure default for ${count} current pods`, async () => {
-      // Arrange
+    it(`shows ${count} current pods without a section toggle or failure group`, async () => {
       fixture.componentRef.setInput("embedded", true);
-      // Act
       await refresh(healthySnapshot(count));
-      // Assert
-      expect(fixture.nativeElement.querySelector(".pod-section").open).toBe(
-        count > 0 && count <= 3,
-      );
+      const page = fixture.nativeElement as HTMLElement;
+      expect(page.querySelectorAll(".pod-details").length).toBe(count);
+      expect(page.querySelector(".pod-section, .pod-group-details, .pod-details[open]")).toBeNull();
+      expect(page.textContent).not.toContain("Not recorded");
     });
   }
+  it("keeps manual expansion across refresh and opens newly failing pods", async () => {
+    await refresh(healthySnapshot(2));
+    const rows = fixture.nativeElement.querySelectorAll(".pod-details");
+    rows[0].querySelector("summary").click();
+    const next = healthySnapshot(2);
+    next.pods[1].ready = false;
+    await refresh(next);
+    expect(rows[0].open).toBeTrue();
+    expect(rows[1].open).toBeTrue();
+    expect(rows[1].querySelector(".technical").open).toBeFalse();
+  });
 
-  for (const [initial, next, expected] of [
-    [4, 3, true],
-    [3, 4, false],
-  ] as const) {
-    it(`preserves a manually ${expected ? "opened" : "closed"} disclosure across refreshes`, async () => {
-      // Arrange
-      fixture.componentRef.setInput("embedded", true);
-      await refresh(healthySnapshot(initial));
-      const section = fixture.nativeElement.querySelector(".pod-section");
-      section.querySelector("summary").click();
-      // Act
-      await refresh(healthySnapshot(next));
-      await refresh(healthySnapshot(initial));
-      // Assert
-      expect(section.open).toBe(expected);
-    });
-  }
+  it("only reports a common serving image across live pods", async () => {
+    const current = healthySnapshot(2);
+    current.pods = current.pods.map((item) => ({
+      ...item,
+      containers: [{ ...pod.containers[1], image: "triton:v1" }],
+    }));
+    await refresh(current);
+    expect(component.tritonImage()).toBe("triton:v1");
+    current.pods[1].containers[0].image = "triton:v2";
+    await refresh({ ...current });
+    expect(component.tritonImage()).toBeUndefined();
+  });
 
   it("opens the previous run for the exact restarted container", async () => {
     // Arrange
@@ -155,6 +167,45 @@ describe("WorkloadPanelComponent", () => {
     expect(component.previous()).toBeFalse();
   });
 
+  it("shows pods and their logs together and exposes failed rollout diagnostics", async () => {
+    const deployment = {
+      ...snapshot.deployment!,
+      conditions: [{ type: "Progressing", status: "False", reason: "ProgressDeadlineExceeded" }],
+    };
+    fixture.componentRef.setInput("view", "infrastructure");
+    fixture.detectChanges();
+
+    await refresh({ ...snapshot, deployment });
+
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.querySelector(".pod-row")).not.toBeNull();
+    expect(page.querySelector(".resource-browser")).toBeNull();
+    expect(component.selectedContainer()).toBe("download");
+    expect(page.querySelector(".log-workspace")).not.toBeNull();
+    expect(page.querySelector(".rollout-details")?.textContent).toContain(
+      "ProgressDeadlineExceeded",
+    );
+  });
+
+  it("selects a failing container first and switches logs by pod row", async () => {
+    fixture.componentRef.setInput("view", "infrastructure");
+    fixture.detectChanges();
+    await refresh({
+      ...snapshot,
+      pods: [{ ...pod, uid: "healthy", reason: null, ready: true }, pod],
+    });
+    expect(component.selectedUid()).toBe(pod.uid);
+    expect(component.selectedContainer()).toBe("download");
+
+    fixture.nativeElement.querySelector(".pod-row").click();
+    fixture.detectChanges();
+    expect(component.selectedUid()).toBe("healthy");
+    expect(component.selectedContainer()).toBe("triton");
+    expect(fixture.nativeElement.querySelector(".pod-row").getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+  });
+
   it("shows readiness and keeps healthy pod diagnostics collapsed until requested", async () => {
     await refresh({
       ...snapshot,
@@ -170,8 +221,8 @@ describe("WorkloadPanelComponent", () => {
     });
     const page = fixture.nativeElement as HTMLElement;
     expect(page.textContent).toContain("1 of 1 replica ready");
-    expect(page.querySelector<HTMLDetailsElement>(".rollout-details")!.open).toBeFalse();
-    const pods = page.querySelector<HTMLDetailsElement>(".pod-section")!;
+    expect(page.querySelector(".rollout-details")).toBeNull();
+    const pods = page.querySelector<HTMLDetailsElement>(".pod-details")!;
     expect(pods.open).toBeFalse();
     pods.querySelector("summary")!.click();
     expect(pods.open).toBeTrue();
@@ -191,8 +242,9 @@ describe("WorkloadPanelComponent", () => {
     expect(sections.map((section) => section.count)).toEqual([1, 2]);
     expect(sections[0].groups[0].pods[0].uid).toBe("pending");
     const details = fixture.nativeElement.querySelectorAll(".pod-section");
-    expect(details[0].open).toBeTrue();
-    expect(details[1].open).toBeFalse();
+    expect(details.length).toBe(1);
+    expect(details[0].open).toBeFalse();
+    expect(fixture.nativeElement.querySelector(".pod-details").open).toBeTrue();
     expect(fixture.nativeElement.textContent).toContain("fewer ready replicas than requested");
   });
 
@@ -278,7 +330,7 @@ describe("WorkloadPanelComponent", () => {
     // Act
     details.querySelector("summary")!.click();
     const card = details.querySelector('[aria-label="pod-b"]')!;
-    (card.querySelector(".pod-heading button") as HTMLButtonElement).click();
+    (card.querySelector(".pod-logs") as HTMLButtonElement).click();
     // Assert
     expect(details.open).toBeTrue();
     expect(emit).toHaveBeenCalledOnceWith("uid-b");

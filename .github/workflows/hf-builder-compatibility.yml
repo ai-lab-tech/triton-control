@@ -54,6 +54,9 @@ jobs:
           echo "Tested default: $CURRENT; candidate: $CANDIDATE" >> "$GITHUB_STEP_SUMMARY"
 
   compatibility:
+    permissions:
+      contents: read
+      actions: read
     needs: candidate
     uses: ./.github/workflows/code-server-smoke.yml
     with:

@@ -1,0 +1,23 @@
+.setting-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 21%) minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  min-height: 40px;
+  padding: 3px 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  > :first-child {
+    color: #52637a;
+    font-weight: 500;
+  }
+  code {
+    font-size: 13px;
+    color: #213748;
+  }
+  @media (max-width: 600px) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    padding: 9px 0;
+  }
+}

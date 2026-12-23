@@ -19,6 +19,12 @@ on:
       - "charts/triton-control/**"
       - ".github/workflows/backend-ci.yml"
       - ".github/scripts/scan-secrets.sh"
+      - "scripts/ci-check.sh"
+      - "scripts/local_ci.py"
+      - "scripts/backend_workers.py"
+      - "scripts/test_local_ci.py"
+      - "scripts/setup-hooks.sh"
+      - ".githooks/**"
   pull_request:
     branches: ["main"]
     paths:
@@ -37,6 +43,17 @@ on:
       - "charts/triton-control/**"
       - ".github/workflows/backend-ci.yml"
       - ".github/scripts/scan-secrets.sh"
+      - "scripts/ci-check.sh"
+      - "scripts/local_ci.py"
+      - "scripts/backend_workers.py"
+      - "scripts/test_local_ci.py"
+      - "scripts/setup-hooks.sh"
+      - ".githooks/**"
+
+# Only supersede checks for the same PR or feature branch.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ (github.event_name == 'pull_request' && github.event.pull_request.number) || (github.event_name == 'push' && github.ref != 'refs/heads/main' && github.ref) || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -194,7 +211,16 @@ jobs:
           BUILD_TEST_DATABASE_URL: postgresql://teams_test:teams_test@localhost:5432/teams_test
         run: |
           export KUBERNETES_KUBECONFIG_PATH="$HOME/.kube/config"
-          python -m unittest tests.test_teams_postgres tests.test_model_state.ModelStatePostgresTests tests.test_preparation_postgres tests.test_candidate_validation_postgres tests.test_engineering_queue_postgres tests.test_handoffs_postgres tests.test_control_lineage_postgres tests.test_handoff_repositories_postgres tests.test_handoff_capture_postgres tests.test_operations_postgres tests.test_deployment_operations_postgres tests.test_deployment_operations_kubernetes tests.test_task_workspaces_postgres tests.test_task_workspaces_kubernetes tests.test_builds_postgres tests.test_build_ui_postgres tests.test_builds_kubernetes -v
+          # Isolated namespaces. Keep all users of the shared database serial.
+          python -m unittest tests.test_task_workspaces_kubernetes -v --durations 10 &
+          workspace_pid=$!
+          python -m unittest tests.test_builds_kubernetes -v --durations 10 &
+          build_pid=$!
+          status=0
+          python -m unittest tests.test_teams_postgres tests.test_model_state.ModelStatePostgresTests tests.test_preparation_postgres tests.test_candidate_validation_postgres tests.test_engineering_queue_postgres tests.test_handoffs_postgres tests.test_control_lineage_postgres tests.test_handoff_repositories_postgres tests.test_handoff_capture_postgres tests.test_operations_postgres tests.test_deployment_operations_postgres tests.test_deployment_operations_kubernetes tests.test_task_workspaces_postgres tests.test_builds_postgres tests.test_build_ui_postgres -v --durations 10 || status=1
+          wait "$workspace_pid" || status=1
+          wait "$build_pid" || status=1
+          exit "$status"
       - name: Verify conversion export, workspace replacement and retired claim reclamation
         working-directory: triton-backend
         env:
@@ -346,6 +372,8 @@ jobs:
         with:
           python-version: "3.12"
       - uses: azure/setup-helm@v4.3.0
+      - name: Lint both Helm configurations
+        run: bash scripts/ci-check.sh helm
       - uses: helm/kind-action@v1.15.2
         with:
           install_only: true
@@ -378,7 +406,7 @@ jobs:
           node-version: "22"
       - name: Test code-server extension
         working-directory: code-server-extensions/triton-deploy
-        run: npm test
+        run: bash ../../scripts/ci-check.sh extension-tests
 
   secrets-scan:
     runs-on: ubuntu-latest
@@ -433,45 +461,23 @@ jobs:
             sleep "$((attempt * 10))"
           done
 
+      - name: Test local Git hooks
+        run: bash ../scripts/ci-check.sh hook-tests
+
       - name: Check OpenAPI specs are current
-        run: |
-          python scripts/export_openapi.py
-
-          FRONTEND_SPEC="../triton-frontend/openapi/triton-backend/openapi.json"
-
-          python - <<'PY'
-          import json
-          from pathlib import Path
-
-          backend = json.loads(Path("openapi.json").read_text(encoding="utf-8"))
-          frontend = json.loads(Path("../triton-frontend/openapi/triton-backend/openapi.json").read_text(encoding="utf-8"))
-          if backend != frontend:
-              raise SystemExit(
-                  "Frontend OpenAPI spec copy is stale. Run python scripts/export_openapi.py, "
-                  "copy triton-backend/openapi.json to triton-frontend/openapi/triton-backend/openapi.json, "
-                  "then regenerate the frontend client."
-              )
-          PY
-
-          git diff --exit-code -- openapi.json "$FRONTEND_SPEC" || {
-            echo "::error::Checked-in OpenAPI spec is stale. Run python scripts/export_openapi.py and commit the result."
-            exit 1
-          }
+        run: bash ../scripts/ci-check.sh openapi
 
       - name: Run unit tests
-        run: |
-          coverage run -m unittest discover -s tests -p "test_*.py" -v
-          coverage report --fail-under=75
-          python scripts/coverage_summary.py
+        run: bash ../scripts/ci-check.sh backend-tests
 
       - name: Run mypy
-        run: mypy app/ tests/ scripts/ main.py
+        run: bash ../scripts/ci-check.sh backend-types
 
       - name: Run ruff
-        run: ruff check app/ main.py
+        run: bash ../scripts/ci-check.sh backend-lint
 
       - name: Run import-linter
-        run: lint-imports
+        run: bash ../scripts/ci-check.sh backend-imports
 
       - name: Run bandit
-        run: bandit -r app/ main.py
+        run: bash ../scripts/ci-check.sh backend-security

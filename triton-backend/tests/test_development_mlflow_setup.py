@@ -226,7 +226,11 @@ class MlflowSetupTests(unittest.TestCase):
         # Act
         for wheel in wheels:
             subprocess.run(
-                [python, "-m", "pip", "install", *USER_INSTALL_FLAGS, "--no-index", "--no-deps", str(wheel)],
+                # Use the test environment's pip, including on hosts with a pip-free system Python.
+                [
+                    sys.executable, "-m", "pip", "--python", python, "install",
+                    *USER_INSTALL_FLAGS, "--no-index", "--no-deps", str(wheel),
+                ],
                 env=env,
                 capture_output=True,
                 text=True,

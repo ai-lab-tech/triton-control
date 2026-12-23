@@ -21,6 +21,7 @@ from unittest.mock import AsyncMock, patch
 
 from authlib.integrations.base_client import OAuthError
 from fastapi import HTTPException
+from sqlalchemy import text
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from app.api.auth_api import (
@@ -41,7 +42,7 @@ from app.api.user_api import (
     update_user_role,
 )
 from app.core.access_control import require_admin, require_member_or_admin
-from app.db.entities import UserEntity
+from app.db.entities import CodeServerEntity, S3ProfileEntity, TritonInstanceEntity, UserEntity
 from app.exceptions import BadRequestError, ConflictError, ForbiddenError
 from app.schemas import (
     ROLE_ALIASES,
@@ -537,7 +538,7 @@ class UserApiRouteTests(unittest.IsolatedAsyncioTestCase):
         # Arrange / Act
         op_session = _FakeSession(
             get_map={1: admin},
-            exec_results=[_ExecResult(), _ExecResult()],
+            exec_results=[_ExecResult(all_rows=[]), *(_ExecResult() for _ in range(4))],
         )
         updated = update_user_instances(
             1, UpdateUserInstancesRequest(assigned_instances=["x"]), op_session, admin_claims
@@ -568,6 +569,56 @@ class LastActiveAdminTests(unittest.TestCase):
         self.session.add(user)
         self.session.commit()
         return user.id
+
+    def test_remaining_dependency_rolls_back_creator_cleanup(self):
+        self.session.execute(text("PRAGMA foreign_keys=ON"))
+        self.session.execute(text("CREATE TABLE dependency (creator INTEGER REFERENCES users(id))"))
+        target = self.add_admin("creator@example.test")
+        self.add_admin("remaining@example.test")
+        self.session.execute(text("INSERT INTO dependency VALUES (:target)"), {"target": target})
+        self.session.add(TritonInstanceEntity(name="shared", url="http://server", created_by_user_id=target))
+        self.session.commit()
+
+        with self.assertRaises(HTTPException) as raised:
+            delete_user(target, self.session, self.claims)
+
+        self.assertEqual(raised.exception.status_code, 409)
+        self.assertEqual(self.session.exec(select(TritonInstanceEntity)).one().created_by_user_id, target)
+
+    def test_delete_detaches_shared_resources(self):
+        target = self.add_admin("creator@example.test")
+        self.add_admin("remaining@example.test")
+        self.session.add(TritonInstanceEntity(name="shared", url="http://server", created_by_user_id=target))
+        self.session.add(S3ProfileEntity(
+            name="profile", endpoint="storage", bucket="bucket", access_key="key", owner_user_id=target,
+        ))
+        self.session.commit()
+
+        delete_user(target, self.session, self.claims)
+
+        self.assertIsNone(self.session.get(UserEntity, target))
+        self.assertIsNone(self.session.exec(select(TritonInstanceEntity)).one().created_by_user_id)
+        self.assertIsNone(self.session.exec(select(S3ProfileEntity)).one().owner_user_id)
+
+    def test_delete_preserves_owned_workspace_and_reports_its_name(self):
+        target = self.add_admin("owner@example.test")
+        self.add_admin("other@example.test")
+        workspace = CodeServerEntity(
+            owner_user_id=target, name="experiment", namespace="dev", statefulset_name="editor",
+            service_name="editor", secret_name="editor", image="editor",
+        )
+        self.session.add(workspace)
+        self.session.commit()
+        with self.assertRaises(HTTPException) as raised:
+            delete_user(target, self.session, self.claims)
+        self.assertEqual(raised.exception.status_code, 409)
+        self.assertIn("experiment", raised.exception.detail)
+        self.assertIsNotNone(self.session.get(UserEntity, target))
+        self.assertEqual(self.session.exec(select(CodeServerEntity)).one().owner_user_id, target)
+        self.session.delete(workspace)
+        self.session.commit()
+        delete_user(target, self.session, self.claims)
+        self.assertIsNone(self.session.get(UserEntity, target))
 
     def test_pending_admin_does_not_allow_removing_the_only_active_admin(self):
         # Arrange

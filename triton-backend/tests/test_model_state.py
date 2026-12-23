@@ -149,6 +149,37 @@ class ModelStateTests(unittest.TestCase):
         self.assertFalse(state.rollout_complete)
         self.assertFalse(state.can_scale_above_one)
 
+    def test_polling_after_initialization_does_not_lock_or_write(self):
+        self.invoke("read")
+        self.provider.has_autoscaler.return_value = True
+
+        with patch.object(service.instances, "lock_model_state") as lock:
+            state = self.invoke("read")
+
+        lock.assert_not_called()
+        self.assertEqual(state.capacity_owner, "autoscaler")
+        with Session(self.engine) as session:
+            self.assertEqual(session.get(TritonInstanceEntity, 1).model_state["capacity_owner"], "manual")
+
+    def test_restart_preserves_startup_annotations(self):
+        self.set_declared_rollout()
+
+        self.invoke("restart")
+
+        raw, path, annotations = self.provider.patch.call_args.args
+        self.assertIs(raw, self.raw)
+        self.assertEqual(path, "/spec/template/metadata/annotations")
+        self.assertEqual(annotations[RELEASE_KEY], RELEASE)
+        self.assertIn("kubectl.kubernetes.io/restartedAt", annotations)
+
+    def test_restart_rejects_unfinished_rollout(self):
+        self.deployment.stale = True
+
+        with self.assertRaises(ConflictError):
+            self.invoke("restart")
+
+        self.provider.patch.assert_not_called()
+
     def test_scale_above_one_is_rejected_until_declared_release_is_ready(self):
         for mode in ("interactive", "pending"):
             with self.subTest(mode=mode):

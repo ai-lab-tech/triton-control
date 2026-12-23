@@ -19,9 +19,11 @@ from typing import Any
 
 from sqlalchemy import delete as sa_delete
 from sqlalchemy import func, text, update
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, select
 
-from app.db.entities import AccountLifecycleTokenEntity, UserEntity
+from app.db.entities import AccountLifecycleTokenEntity, S3ProfileEntity, TritonInstanceEntity, UserEntity
+from app.exceptions import ConflictError
 
 
 def count(session: Session) -> int:
@@ -84,8 +86,39 @@ def save(session: Session, user: UserEntity, *, refresh: bool = True) -> UserEnt
 
 
 def delete(session: Session, user: UserEntity) -> None:
+    try:
+        _delete_with_references(session, user)
+    except IntegrityError as exc:
+        # Roll back token cleanup too if a dependency still prevents deletion.
+        session.rollback()
+        if getattr(exc.orig, "pgcode", None) != "23503" and getattr(
+            exc.orig, "sqlite_errorname", None
+        ) != "SQLITE_CONSTRAINT_FOREIGNKEY":
+            raise
+        table = getattr(getattr(exc.orig, "diag", None), "table_name", None)
+        dependency = {
+            "triton_instances": "Triton instances",
+            "s3_profiles": "S3 profiles",
+            "workflow_s3_credentials": "workflow S3 credentials",
+            "code_servers": "workspaces",
+        }.get(table or "", "other resources")
+        raise ConflictError(
+            f"This account is still referenced by {dependency}. Resolve those dependencies before retrying."
+        ) from exc
+
+
+def _delete_with_references(session: Session, user: UserEntity) -> None:
     user_id = user.id
     if user_id is not None:
+        # Shared resources outlive their creator.
+        session.exec(
+            update(TritonInstanceEntity)
+            .where(col(TritonInstanceEntity.created_by_user_id) == user_id)
+            .values(created_by_user_id=None)
+        )
+        session.exec(
+            update(S3ProfileEntity).where(col(S3ProfileEntity.owner_user_id) == user_id).values(owner_user_id=None)
+        )
         # Tokens issued for this account become meaningless once the account is
         # removed and otherwise prevent deletion through their foreign key.
         session.exec(sa_delete(AccountLifecycleTokenEntity).where(col(AccountLifecycleTokenEntity.user_id) == user_id))

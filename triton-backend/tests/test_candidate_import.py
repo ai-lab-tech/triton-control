@@ -34,6 +34,7 @@ from app.services.candidates.artifacts import CaptureLimits, DirectoryArtifactSt
 from app.services.candidates.importer import get_import, import_repository
 from app.services.lineage import inventory_digest
 from app.services.lineage_inventory import measure
+from tests.sqlite_fixture import initialize_sqlite
 
 CONFIG = b'name: "iris"\nbackend: "onnxruntime"\nmax_batch_size: 0\n'
 
@@ -73,7 +74,7 @@ class CandidateFixture:
         def begin(connection):
             connection.exec_driver_sql("BEGIN")
 
-        create_tables(self.engine)
+        initialize_sqlite(self.engine, __name__, create_tables)
         self.addCleanup(self.engine.dispose)
         self.session = Session(self.engine)
         self.addCleanup(self.session.close)

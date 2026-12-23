@@ -1,77 +1,46 @@
-@if (!ingressEnabled()) {
-  <p>
-    External access is unavailable. Existing endpoints keep working; you can switch to cluster-only
-    access.
-  </p>
-}
-@if (access(); as current) {
-  <div class="endpoint-header">
-    <div>
-      <span class="endpoint-eyebrow">Serving access</span>
-      <h2>
-        {{ current.access_mode === "ingress" ? "External endpoint" : "Cluster-only endpoint" }}
-      </h2>
-      <p class="hint">
-        {{
-          current.access_mode === "ingress"
-            ? "Use this URL to send inference requests."
-            : "This instance is reachable only inside the Kubernetes cluster."
-        }}
-      </p>
-    </div>
-    @if (!editing() && canWrite()) {
-      <button
-        mat-flat-button
-        class="endpoint-primary"
-        type="button"
-        (click)="edit()"
-        [disabled]="busy()"
-        color="primary"
-      >
-        <span class="material-icons" aria-hidden="true">edit</span>
-        Edit endpoint
-      </button>
-    }
-  </div>
-  <div class="endpoint-url">
-    <code>{{ current.url }}</code>
-    <button
-      mat-stroked-button
-      type="button"
-      [cdkCopyToClipboard]="current.url"
-      (cdkCopyToClipboardCopied)="copyMessage.set($event ? 'URL copied.' : 'Could not copy URL.')"
-    >
-      <span class="material-icons" aria-hidden="true">content_copy</span>
-      Copy URL
+<div class="endpoint-header">
+  <h2>Endpoint &amp; access</h2>
+  @if (access() && !editing() && canWrite()) {
+    <button mat-stroked-button type="button" (click)="edit()" [disabled]="busy()">
+      <span class="material-icons" aria-hidden="true">edit</span>Edit endpoint
     </button>
-  </div>
-  @if (copyMessage()) {
-    <p role="status">{{ copyMessage() }}</p>
   }
-  <div class="authentication">
-    <h3><span class="material-icons" aria-hidden="true">shield</span>Authentication</h3>
-    <p>
-      {{
-        current.basic_auth_enabled
-          ? "Basic authentication is required."
-          : "No endpoint authentication configured."
-      }}
-    </p>
-    @if (current.basic_auth_enabled && canWrite() && !editing() && ingressEnabled()) {
+</div>
+@if (access(); as current) {
+  <div class="setting-row">
+    <span>Access</span
+    ><span>{{ current.access_mode === "ingress" ? "External" : "Cluster only" }}</span>
+  </div>
+  <div class="setting-row">
+    <span>Endpoint</span>
+    <div class="endpoint-url">
+      <code>{{ current.url }}</code>
       <button
-        mat-stroked-button
+        mat-icon-button
         type="button"
-        (click)="edit(); changingCredentials.set(true)"
-        [disabled]="busy()"
+        aria-label="Copy endpoint URL"
+        title="Copy endpoint URL"
+        [cdkCopyToClipboard]="current.url"
+        (cdkCopyToClipboardCopied)="copyMessage.set($event ? 'URL copied.' : 'Could not copy URL.')"
       >
-        Change credentials
+        <span class="material-icons" aria-hidden="true">content_copy</span>
       </button>
-    }
+      @if (copyMessage()) {
+        <small role="status">{{ copyMessage() }}</small>
+      }
+    </div>
+  </div>
+  <div class="setting-row">
+    <span>Authentication</span
+    ><span>{{ current.basic_auth_enabled ? "Basic authentication" : "None" }}</span>
   </div>
 }
 @if (editing()) {
   <fieldset class="fields" [disabled]="busy()">
     <legend>Endpoint settings</legend>
+    @if (!ingressEnabled()) {
+      <p>External access is unavailable. Existing endpoints keep working.</p>
+    }
     <mat-form-field appearance="outline">
       <mat-label>Access mode</mat-label>
       <mat-select [(ngModel)]="mode" [disabled]="busy()">

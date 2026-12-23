@@ -26,6 +26,68 @@ All code changes must be submitted through a pull request.
 - Node.js 22 + npm
 - Docker (or Podman)
 
+## Local CI and Git hooks
+
+Run `make setup` once per clone from the repository root. Use Bash, Make, Git,
+Python 3.12 with venv and pip, Node 22 with npm, Java 17 and Helm. On Linux x86-64
+setup downloads the pinned Gitleaks binary if missing. On other platforms install
+Gitleaks 8.30.1 first. Provide Chrome via `CHROME_BIN` or install Chromium.
+Setup falls back to Playwright Chromium when neither is available.
+
+Setup creates or updates `triton-backend/.venv`, installs locked npm dependencies,
+generates the API client and sets the clone's `core.hooksPath` to `.githooks`.
+It stops if another hook manager would be displaced. Rerun after dependency
+changes. Set up your GUI's PATH too if it differs from the terminal.
+
+| Command | What it checks |
+| --- | --- |
+| `make check-commit` | Staged files. Scans for secrets, formats supported frontend files, runs ESLint and checks relevant backend and Helm changes. |
+| `make check-push` | Committed HEAD against the upstream, or all checks without an upstream. |
+| `make check` | Full local suite against the index. Stage intended changes first. |
+
+Prettier updates fully staged files in the index and working tree after successful
+checks. If a partly staged file needs formatting, review and stage the intended
+hunks yourself. The hooks leave the working tree alone during tests and OpenAPI
+generation. A stale OpenAPI file blocks the commit with regeneration instructions.
+
+Pushes validate each outgoing tip against its remote ref, even when pushing a
+different branch. New refs and unavailable bases trigger all local checks.
+Depending on changed paths these include API generation, TypeScript, Angular
+build and tests with coverage, mypy, import boundaries, Bandit, backend tests
+with coverage, extension tests and both Helm configurations. Frontend push checks
+run npm audit before the build and require registry access. GitHub Actions
+also runs infrastructure, browser integration and additional dependency audit jobs.
+Local hooks are optional for other clones and require no agent.
+
+After the initial checks, frontend and backend run in parallel. Pushes and
+`make check-push` reuse successful individual lint, format, type, import, test and build
+checks for up to 24 hours
+in `.git/local-ci/cache/`. Keys include the group's Git tree, shared files,
+the API contract, tool and dependency metadata and the environment. Secret
+scanning, dependency auditing and Bandit still run whenever selected.
+Frontend retries regenerate API sources whenever a downstream check needs them.
+
+Hook-only changes run the hook suite. When a push exclusively adds top-level
+backend test modules and the exact remote base has a fresh full backend test
+result, only the new modules run locally. Partial results never count as a
+full coverage baseline. Edits, deletions, mixed changes and cache misses run
+the full affected suite. GitHub keeps its full suites and coverage gates.
+Newer feature branch pushes and PR updates supersede older runs of the same
+workflow and event on that branch or PR. Main pushes and manual runs are independent.
+`make check` always runs the full staged tree without reading or writing this
+result cache. Use it after manually changing installed dependencies.
+The log includes check durations and the ten slowest backend tests.
+Git hooks and Make use the same tool search order. Agent call and session IDs
+do not affect the cache. Other environment changes can still cause a fresh run.
+
+Local backend checks use two test processes by default. Each module runs in
+one process. Both processes must succeed and agree on the discovered suite
+before coverage is combined and the 75% threshold is applied. Set
+`LOCAL_CI_WORKERS=1 make check` to reproduce sequential execution, or set
+`LOCAL_CI_WORKERS` to 2, 3 or 4 to tune parallelism. Export the variable
+before pushing to use the same setting as your preview. Changing this setting
+invalidates backend results only. GitHub Actions keeps its sequential run.
+
 ## Repository Structure
 
 - `triton-frontend/` - Angular frontend

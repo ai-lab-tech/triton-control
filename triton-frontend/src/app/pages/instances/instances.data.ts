@@ -1,3 +1,4 @@
+import type { InstanceResourceUsage } from "../../api/generated";
 export type InstanceAssignedUser = {
   name: string;
   role: string;
@@ -41,6 +42,7 @@ export type Instance = {
   podStatuses: string[];
   serverMetadata: Record<string, unknown> | null;
   qps: number;
+  usage?: InstanceResourceUsage;
   resourceMetrics?: { label: string; value: string; description: string; coverage?: string }[];
   assignedUsers: InstanceAssignedUser[];
   s3: {
