@@ -12,7 +12,7 @@ from app.exceptions import ConflictError
 from app.repositories import engineering_queue, handoffs, preparation
 from app.schemas.candidate_import import ImportedCandidate
 from app.schemas.handoffs import MANUAL_REVIEW, passing_criterion
-from app.schemas.materialization import MaterializerPolicy, StorageBinding
+from app.schemas.materialization import StorageBinding
 from app.schemas.serving_metadata import Image, Name, Reference, Resources
 from app.schemas.validation import Criterion, EvaluatorIdentity, HardwareRuntime, ValidationManifest
 from app.services.candidate_validation.workload import REVIEW_CRITERIA, Inputs, perf_evaluator
@@ -38,7 +38,7 @@ class SharedInputs(BaseModel):
     model_config = ConfigDict(extra="forbid")
     evaluator: EvaluatorIdentity = Field(default_factory=perf_evaluator)
     claim: Name | None = None
-    policy: MaterializerPolicy
+    test_secret: Name | None = None
     storage: StorageBinding
 
     def for_candidate(self, imported: ImportedCandidate) -> Inputs | None:
@@ -54,9 +54,9 @@ class SharedInputs(BaseModel):
         return Inputs(
             evaluator=self.evaluator,
             claim=self.claim,
-            policy=self.policy,
+            test_secret=self.test_secret,
             storage=storage,
-            plan=from_import(imported, self.policy.image),
+            plan=from_import(imported, None),
         )
 
 
@@ -94,7 +94,7 @@ def resolve(imported: ImportedCandidate, inputs: Inputs, evaluation: Evaluation)
     ref = imported.artifacts.reference
     if (ref["bucket"], repository_prefix(ref)) != (inputs.storage.bucket, inputs.storage.prefix):
         return None
-    captured = from_import(imported, inputs.policy.image)
+    captured = from_import(imported, None)
     if inventory_digest(captured.source_inventory) != inventory_digest(inputs.plan.source_inventory) or set(
         captured.objects
     ) != set(inputs.plan.objects):
@@ -110,7 +110,6 @@ def resolve(imported: ImportedCandidate, inputs: Inputs, evaluation: Evaluation)
                 "uri": f"s3://{inputs.storage.bucket}/{inputs.storage.prefix}",
                 "inventoryDigest": inventory_digest(inputs.plan.source_inventory),
                 "preparedInventoryDigest": inventory_digest(inputs.plan.prepared_inventory),
-                "materializerImage": inputs.policy.image,
             },
             "dataset": evaluation.dataset,
             "expectedOutputs": evaluation.expected,
@@ -212,6 +211,8 @@ def available(session: Session, task: UUID, binding: Any) -> tuple[dict[str, Opt
                 ):
                     stale_evaluation = True
                     continue
+                if not inputs.test_secret or inputs.test_secret == inputs.storage.secret_name:
+                    return {}, ["Ask an administrator to configure separate read access for the test data."]
                 current_evaluation = True
                 handoff_bytes = sum(payload[key]["file"]["size"] for key in keys)
                 if handoff_bytes > effective(session).max_input_gib * 1024**3:

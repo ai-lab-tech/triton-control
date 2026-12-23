@@ -55,6 +55,7 @@ docker build --build-arg "HELPER=$MATERIALIZER_TEST_IMAGE" -t localhost:5001/val
 docker push localhost:5001/validation-runtime:test
 VALIDATION_TEST_RUNTIME=$(docker image inspect localhost:5001/validation-runtime:test --format '{{index .RepoDigests 0}}')
 export VALIDATION_TEST_RUNTIME
+export TRITON_VALIDATION_BACKEND_IMAGE="$VALIDATION_TEST_RUNTIME"
 python -m unittest tests.test_candidate_validation_kubernetes -v
 
 

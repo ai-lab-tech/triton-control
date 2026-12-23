@@ -504,6 +504,8 @@ candidateValidation:
 
 # Production only. The worker runs beside the hub with a distinct service account.
 communityServing:
+  # Per-catalog verified runtime and capacity settings. See docs/shared-models.md.
+  sharedModels: {}
   enabled: true
   # Empty creates a dedicated namespace. A supplied namespace must already exist.
   namespace: ""

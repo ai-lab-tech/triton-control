@@ -949,5 +949,6 @@ class ServingOperationEntity(SQLModel, table=True):
     detail: str = ""
     workload_uid: str | None = None
     generation: int | None = None
+    model_set: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON))
     ready: int = 0
     created_at: datetime = Field(default_factory=datetime.utcnow)

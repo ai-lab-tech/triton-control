@@ -14,6 +14,7 @@
       "properties": {
         "enabled": {"type": "boolean"},
         "namespace": {"type": "string", "maxLength": 63, "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"},
+        "sharedModels": {"type": "object"},
         "enterpriseTargets": {
           "type": "array", "uniqueItems": true,
           "items": {"type": "string", "maxLength": 63, "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"}

@@ -1,0 +1,140 @@
+button[mat-flat-button]:enabled {
+  background: #00695c;
+  color: white;
+}
+button[mat-stroked-button] {
+  color: #00695c;
+  border: 1px solid #a9c8c4;
+}
+section {
+  overflow-wrap: anywhere;
+  background: var(--mat-sys-surface, #fff);
+  border: 1px solid #d6e1e9;
+  border-radius: 16px;
+  margin: 0 0 24px;
+  padding: 22px;
+  box-shadow: 0 3px 12px #142b4408;
+}
+fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+header,
+.status,
+.actions,
+footer,
+.check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+header {
+  justify-content: space-between;
+}
+h2 {
+  font-size: 20px;
+  margin: 0;
+}
+p {
+  margin: 8px 0;
+  color: #465870;
+}
+label {
+  display: block;
+  font-weight: 600;
+  margin: 12px 0;
+  max-width: 100%;
+}
+select {
+  display: block;
+  max-width: 100%;
+  min-width: min(235px, 100%);
+  margin-top: 5px;
+  border: 1px solid #96a9b9;
+  border-radius: 8px;
+  padding: 10px;
+  font: inherit;
+  font-weight: 400;
+  background: white;
+  color: #162338;
+}
+.status {
+  background: #f1f6fa;
+  padding: 12px 16px;
+  border-radius: 9px;
+  margin: 14px 0 0;
+}
+a {
+  color: #00695c;
+  font-weight: 600;
+}
+.model {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr);
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid #dce5eb;
+  padding: 15px 8px;
+}
+.actions {
+  justify-content: flex-end;
+}
+.actions label {
+  margin: 0;
+}
+.remove {
+  color: #a52c21;
+}
+.tag {
+  display: inline-block;
+  font-size: 13px;
+  border-radius: 15px;
+  padding: 3px 10px;
+  background: #d6f5ea;
+  color: #075446;
+  margin-left: 6px;
+}
+.tag[data-action="Keep"] {
+  background: #e8eef5;
+  color: #394b63;
+}
+.warning,
+.tag[data-action="Remove"] {
+  color: #8f310d;
+  background: #fff2df;
+}
+.warning {
+  padding: 12px;
+  border-radius: 8px;
+}
+summary {
+  cursor: pointer;
+  color: #00695c;
+}
+.check {
+  display: flex;
+  cursor: pointer;
+  margin: 16px 0 6px;
+}
+input {
+  width: 18px;
+  height: 18px;
+  accent-color: #00695c;
+}
+footer {
+  margin-top: 18px;
+}
+@media (max-width: 800px) {
+  .model {
+    grid-template-columns: 1fr;
+  }
+  .actions {
+    justify-content: flex-start;
+  }
+  section {
+    padding: 14px;
+  }
+}

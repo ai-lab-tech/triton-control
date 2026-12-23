@@ -44,7 +44,7 @@ cannot scale. Governed targets require their assigned approval workflow.
 ## Use an operator-prepared startup release
 
 A trusted cluster operator prepares a development startup release and a
-[versioned materialization plan](immutable-materialization.md). Use
+versioned materialization plan. Use
 `apiVersion: serving.triton-control/v1alpha1` and `kind: DevelopmentStartupRelease`.
 Its `spec` contains `image` pinned by digest, `repository`, `models`, and
 `resourcesPerReplica` in the same format as a [ServingRelease](serving-metadata-contracts.md).

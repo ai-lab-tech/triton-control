@@ -1,0 +1,34 @@
+# Change models on a shared production instance
+
+In **Production → Models**, choose an instance. Select **Update fraud** or choose a published version. Use **Add a model** to include another release in the same change. A release can bring several models with it. **Review changes** shows the entire result, including models that will keep their versions.
+
+For example, updating fraud v1 to v2 retains churn v3. Clients requesting fraud v1 explicitly will need to change versions. Requests for churn v3 continue on the same endpoint. To remove churn, select **Remove** and confirm the removal on the review screen. To remove every model, stop the instance instead.
+
+By default the worker starts a full replacement alongside the current replicas. All currently ready replicas can continue serving. Allow enough space for a second copy, including GPUs. If capacity is unavailable the update waits. On a single-replica instance you can instead select **Stop all models first**. This uses zero surge and permits one unavailable replica. It interrupts **every** model, even retained ones. A failed startup extends the outage while the previous deployment restarts.
+
+The page shows ready capacity and distinguishes requested versions from active versions. If startup fails, check the instance for details. To return to a previously served set, choose **Restore a previous model set**, review all versions, explicitly select any removals, then confirm. The worker creates a new revision. Restoring reruns the same checks, including validation expiry. If another person changes the instance, refresh and review again.
+
+## Enable a Community catalog
+
+Enable Community serving in the production chart and put one object per catalog under `communityServing.sharedModels`. The chart passes the same JSON map in `TRITON_SHARED_MODELS` to the API and worker. The default empty map leaves the existing direct S3 flow available. The keys of each catalog object are listed below.
+
+| Key | Required value |
+| --- | --- |
+| `runtime` | Exact validated `HardwareRuntime` with architecture, operatingSystem, cpuModel, gpuCount and tritonVersion. For GPU nodes include gpuModel, driverVersion and cudaVersion. |
+| `selector` | Nonempty Kubernetes node labels restricting placement to nodes matching that hardware. |
+| `capacity` | Per-replica CPU and memory ceiling, for example `{"cpu":"6","memory":"12Gi"}`. Allow the sum of the limits of distinct releases. Releases must agree on the shared runtime's GPU count. |
+| `validation` | Trusted `GatePolicy` with identity, issuers (public keys), evaluator, requiredCriteria and maxValiditySeconds. Use the policy for the Development environment that signed the evidence. |
+
+The opt-in fixture in [test_community_minikube.py](../triton-backend/tests/test_community_minikube.py) shows the object structure with disposable test evidence. Supply independently qualified production settings. Save read-only credentials in the production profiles. Keep secrets out of the chart values above.
+
+An administrator creates an endpoint from an imported release and grants users access. Members need access to the instance. All releases must share its read-only S3 profile, metadata source, image repository and registry. Community refuses governed instances and secured releases even when the Enterprise extension is unavailable. Use the independent approval process for governed deployments.
+
+## What runs on each replica
+
+Preview starts from the active revision. Confirmation checks the caller, revision, active deployment identity and generation, selected releases, profile revisions, runtime policy, resource settings and rollout choice again. Each release needs passing signed Development evidence for the same image digest and compatible hardware. An image change requires validated publications for all affected models.
+
+Shared production instances load complete releases directly from S3. Triton receives one repository location per release. The worker never creates a local model repository or writes to the production bucket. If the files need layout changes, republish them in Development for direct S3 loading. Publish models separately if you need to update or remove them independently.
+
+Grant read and list access to the published files. The worker checks the current object version, size and full SHA-256 from S3 before starting the deployment. If the full checksum is unavailable, it verifies the bytes. Keep the published prefixes immutable because Triton reads the current objects when a replica starts.
+
+Admission checks names, published configurations, version policies and ensemble dependencies. Every replacement replica must report all pinned model versions ready. Only then does the worker switch the existing Service. The previous revision stays in history for review and restore.

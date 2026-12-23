@@ -154,6 +154,14 @@
   @if (refreshError()) {
     <p role="alert" class="problem">{{ refreshError() }}</p>
   }
+  @if (catalog.role === "admin" || catalog.role === "member") {
+    <app-shared-models
+      [targets]="editableInstances"
+      [entries]="catalog.entries"
+      (changed)="updateTarget($event)"
+      (refresh)="refreshServing()"
+    />
+  }
   @if (imageCredentials.length) {
     <details>
       <summary>Container image access</summary>
@@ -265,7 +273,9 @@
       <ng-container [ngTemplateOutlet]="summary" [ngTemplateOutletContext]="{ $implicit: entry }" />
       @if (!requiresReview(entry) && (catalog.role === "member" || catalog.role === "admin")) {
         @if (entry.release.spec.repositoryAccess !== "direct-s3") {
-          <p>Republish this model with direct S3 access to start serving.</p>
+          <p>Republish this model in Development for direct S3 loading before serving it.</p>
+        } @else if (catalog.role !== "admin" && hasSharedInstance(entry)) {
+          <p>Choose an instance above to review this release alongside its other models.</p>
         } @else if (!entry.release.spec.resourcesPerReplica) {
           <p>Publish with CPU and memory settings to start serving.</p>
         } @else if (serving === entry) {
@@ -393,7 +403,7 @@
       {{
         entry.release.spec.repositoryAccess === "direct-s3"
           ? "Load directly from S3"
-          : "Local repository · catalog only"
+          : "Requires a new release for direct S3 loading"
       }}
       @for (model of entry.release.spec.models; track model.name) {
         <div>{{ model.name }} · versions {{ model.versions.join(", ") }}</div>

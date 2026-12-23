@@ -226,7 +226,7 @@ def evaluate(manifest: dict[str, Any], identity: str, directory: Path, work: Pat
             "image": manifest["image"].split("@")[1],
             "inventoryDigest": repo["inventoryDigest"],
             "preparedInventoryDigest": repo["preparedInventoryDigest"],
-            "materializerImage": repo["materializerImage"].split("@")[1],
+            "materializerImage": repo["materializerImage"].split("@")[1] if repo.get("materializerImage") else None,
             "validationInput": identity,
             "sourceCode": (manifest.get("sourceCode") or {}).get("digest"),
         },

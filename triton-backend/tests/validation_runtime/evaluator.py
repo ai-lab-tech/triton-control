@@ -57,7 +57,7 @@ def evaluate(manifest):
                 image=manifest.image.split("@")[1],
                 inventoryDigest=manifest.repository.inventory_digest,
                 preparedInventoryDigest=manifest.repository.prepared_inventory_digest,
-                materializerImage=manifest.repository.materializer_image.split("@")[1],
+                materializerImage=None,
                 validationInput=identity,
             ),
             measuredTarget=profile,

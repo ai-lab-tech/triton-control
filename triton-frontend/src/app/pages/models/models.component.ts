@@ -73,6 +73,8 @@ function values(entry: Entry) {
   };
 }
 
+import { SharedModelsComponent } from "./shared-models.component";
+
 @Component({
   selector: "app-models",
   imports: [
@@ -84,6 +86,7 @@ function values(entry: Entry) {
     MatAutocompleteModule,
     RouterLink,
     ServingPanelComponent,
+    SharedModelsComponent,
     NgTemplateOutlet,
     FormsModule,
     MatButtonModule,
@@ -126,7 +129,12 @@ export class ModelsComponent implements OnInit {
   isLive(e: Entry) {
     return (
       this.catalog.live[e.target]?.digest === e.digest ||
-      this.deployments().some((t) => t.catalog === e.target && t.active === e.digest)
+      this.deployments().some(
+        (t) =>
+          t.catalog === e.target &&
+          (t.active === e.digest ||
+            t.active_models?.some((m: { digest: string }) => m.digest === e.digest)),
+      )
     );
   }
   get groupNames() {
@@ -135,7 +143,12 @@ export class ModelsComponent implements OnInit {
   instancesFor(entry: Entry) {
     return this.deployments().filter(
       (t) =>
-        t.catalog === entry.target && (t.active === entry.digest || t.requested === entry.digest),
+        t.catalog === entry.target &&
+        (t.active === entry.digest ||
+          t.requested === entry.digest ||
+          [...(t.active_models ?? []), ...(t.requested_models ?? [])].some(
+            (m) => m.digest === entry.digest,
+          )),
     );
   }
   get groups() {
@@ -193,6 +206,27 @@ export class ModelsComponent implements OnInit {
       !!this.catalog.live[entry.target] || !!this.catalog.review_targets?.includes(entry.target)
     );
   }
+  get editableInstances() {
+    return this.deployments().filter(
+      (t) =>
+        this.catalog.shared_catalogs?.includes(t.catalog) &&
+        !this.catalog.review_targets?.includes(t.catalog) &&
+        !this.catalog.live[t.catalog] &&
+        (!this.groupFilter || this.groupFilter === t.catalog),
+    );
+  }
+  hasSharedInstance(entry: Entry) {
+    return this.editableInstances.some(
+      (t) =>
+        t.writable &&
+        t.catalog === entry.target &&
+        t.shared &&
+        t.storage === entry.storage &&
+        t.registry === entry.registry &&
+        t.source === entry.metadata &&
+        t.repository === entry.release.spec.image.split("@")[0],
+    );
+  }
   servingLabel(entry: Entry) {
     const options = this.deployments().filter((t) => t.writable && accepts(t, entry));
     return options.length === 1 ? actionFor(options[0], entry.digest) : "Start serving";
@@ -214,6 +248,13 @@ export class ModelsComponent implements OnInit {
       const next = await firstValueFrom(this.api.listServingTargets());
       if (!this.importing && before === this.deployments()) {
         this.deployments.set(next);
+        for (const t of next as TargetStatus[]) {
+          if (t.shared && this.notice === "Deployment requested for " + t.name) {
+            if (t.phase === "Ready") this.notice = t.name + " is serving the updated models.";
+            if (t.phase === "Failed")
+              this.notice = "The update failed. Check the models on " + t.name + ".";
+          }
+        }
         for (const t of next as TargetStatus[])
           if (t.governed && t.active)
             this.catalog.live[t.catalog] = { digest: t.active, status: t.phase.toLowerCase() };

@@ -141,6 +141,8 @@ spec:
             {{- end }}
             - name: TRITON_CONTROL_MODE
               value: production
+            - name: TRITON_SHARED_MODELS
+              value: {{ .Values.communityServing.sharedModels | toJson | quote }}
             - name: TRITON_SERVING_NAMESPACE
               value: {{ $ns | quote }}
             - name: TRITON_ENTERPRISE_TARGETS

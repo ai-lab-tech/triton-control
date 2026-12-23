@@ -973,7 +973,7 @@ describe("Engineering preparation workflow", () => {
         image: "runtime@digest",
         dataset: { uri: "inputs" },
         expectedOutputs: { uri: "expected" },
-        criteria: [],
+        criteria: [{ metric: "accuracy", unit: "ratio", operator: "gte", threshold: 0.95 }],
         startup: { models: [{ name: "iris", versions: ["7"] }] },
       },
     };
@@ -983,6 +983,9 @@ describe("Engineering preparation workflow", () => {
     await refresh;
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain("Triton versions 7");
+    expect(fixture.nativeElement.textContent).not.toContain("Choose a model and test");
+    expect(fixture.nativeElement.textContent).toContain("At least 95% of answers must match.");
+    expect(fixture.nativeElement.querySelector(".validation-summary details").open).toBeFalse();
     const buttons: HTMLButtonElement[] = Array.from(
       fixture.nativeElement.querySelectorAll("button"),
     );
@@ -1027,6 +1030,7 @@ describe("Engineering preparation workflow", () => {
       canReview: true,
       manifest: {
         image: "image",
+        dataset: { uri: "inputs" },
         expectedOutputs: { uri: "builtin/engineer-review" },
         startup: { models: [] },
       },

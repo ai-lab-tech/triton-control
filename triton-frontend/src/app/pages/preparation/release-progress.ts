@@ -116,7 +116,16 @@ export function releaseProgress(
         ? "Choose Publish model in the task workspace."
         : "Ready for the engineer to publish.";
     else if (!state && item.actions.read_validation) next = "";
+    else if (choice && item.actions.submit_validation)
+      next = "Choose Validate model to run the test.";
     else next = "The assigned engineer validates the model in the task workspace.";
   }
-  return { steps, waiting, completed: steps.filter((step) => step.done).length, skipped, next };
+  return {
+    steps,
+    waiting,
+    running,
+    completed: steps.filter((step) => step.done).length,
+    skipped,
+    next,
+  };
 }

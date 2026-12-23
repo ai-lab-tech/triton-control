@@ -54,6 +54,17 @@ def credentials(name: str, storage: ResolvedCredential, pull: ResolvedCredential
     return secrets
 
 
+def storage_binding(storage: ResolvedCredential, uri: str, name: str) -> StorageBinding:
+    return StorageBinding(
+        bucket=storage.scope["bucket"],
+        prefix=urlsplit(uri).path.strip("/"),
+        endpoint=storage.scope["endpoint"],
+        region=storage.scope["region"],
+        secret_name=name,
+        ca_secret_name=name if storage.scope.get("ca_certificate") else None,
+    )
+
+
 def prepare(db: Session, target: ServingTargetEntity, digest: str, name: str) -> Workload:
     entry = pinned(db, target.catalog, digest)
     check_scope(db, target, entry)
@@ -84,14 +95,7 @@ def prepare(db: Session, target: ServingTargetEntity, digest: str, name: str) ->
         model_import.verify_image(release.spec.image, pull)
     except (httpx.HTTPError, ValueError):
         raise ConflictError("Cannot verify the pinned image. Check the target's registry pull access.") from None
-    binding = StorageBinding(
-        bucket=storage.scope["bucket"],
-        prefix=urlsplit(release.spec.repository.uri).path.strip("/"),
-        endpoint=storage.scope["endpoint"],
-        region=storage.scope["region"],
-        secret_name=name,
-        ca_secret_name=name if storage.scope.get("ca_certificate") else None,
-    )
+    binding = storage_binding(storage, release.spec.repository.uri, name)
     # Community follows the published Dev validation decision. Never infer approval for governed releases.
     pod = direct_s3_pod(release, publication.plan, binding, name, target.namespace, CaptureLimits(), None)
     # The worker can list pods but cannot read pods/log. Capture the last

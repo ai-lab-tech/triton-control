@@ -22,7 +22,7 @@ from app.db.database import get_session
 from app.db.entities import OperationEntity, UserEntity
 from app.exceptions import ForbiddenError, UnprocessableEntityError
 from app.repositories.operations import VALIDATION_KIND, validation_attempts
-from app.schemas.materialization import StorageBinding
+from app.schemas.materialization import MaterializationPlan, StorageBinding
 from app.schemas.operations import OperationRequest
 from app.schemas.validation import ValidationManifest
 from app.services.candidate_validation import execution
@@ -30,7 +30,7 @@ from app.services.candidate_validation.workload import Inputs, perf_evaluator, r
 from app.services.operations import OperationService, OperationWorker
 from app.services.operations import service as registered_service
 from app.services.validation import artifact_subjects, document_digest
-from tests.materialization_fixtures import plan, policy
+from tests.materialization_fixtures import FILES, inventory
 from tests.test_preparation import PreparationFixture
 
 FIXTURES = Path(__file__).resolve().parents[2] / "contracts/validation/v1alpha1/fixtures"
@@ -40,9 +40,17 @@ def fixture(name):
     return json.loads((FIXTURES / (name + ".json")).read_bytes())
 
 
+def direct_plan():
+    files = inventory({"iris/" + key: body for key, body in FILES.items()})
+    return MaterializationPlan.model_validate({
+        "materializer_image": None, "source_inventory": files, "prepared_inventory": files,
+        "objects": [{"path": entry.path, "version_id": "v1"} for entry in files.files],
+    })
+
+
 def bound_manifest():
     manifest = ValidationManifest.model_validate(fixture("manifest"))
-    expected = plan()
+    expected = direct_plan()
     repo = manifest.repository.model_copy(
         update={
             "materializer_image": expected.materializer_image,
@@ -55,7 +63,7 @@ def bound_manifest():
         evaluator=manifest.evaluator,
         claim="verified-inputs",
         plan=expected,
-        policy=policy(),
+        test_secret="test-reader",
         storage=StorageBinding(bucket="synthetic-models", prefix="toy/r1", secret_name="read-only"),
     )
     return manifest, inputs
@@ -63,6 +71,7 @@ def bound_manifest():
 
 class ValidationTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.dict(os.environ, TRITON_VALIDATION_BACKEND_IMAGE="backend:test"))
         self.manifest, _ = bound_manifest()
         self.core = Mock()
         self.job = NS(metadata=NS(uid="job-uid"))
@@ -89,11 +98,8 @@ class ValidationTests(unittest.TestCase):
             ),
             spec=NS(
                 containers=[NS(image=self.manifest.evaluator.image)],
-                init_containers=[NS(name="triton", image=self.manifest.image)]
-                + [
-                    NS(name=name, image=self.manifest.repository.materializer_image)
-                    for name in ("materialize-models", "verify-inputs", "release-readiness")
-                ],
+                init_containers=[NS(name="triton", image=self.manifest.image),
+                                 NS(name="verify-inputs", image=execution.verifier_image())],
             ),
         )
         self.core.list_namespaced_pod.return_value = NS(items=[self.pod])
@@ -150,12 +156,12 @@ class ValidationTests(unittest.TestCase):
         manifest, inputs = bound_manifest()
         config, job = render(manifest, inputs, "candidate", "isolated")
         spec = job["spec"]["template"]["spec"]
-        init, verify, server, ready = spec["initContainers"]
-        self.assertEqual(
-            [init["name"], verify["name"], server["name"], ready["name"]],
-            ["materialize-models", "verify-inputs", "triton", "release-readiness"],
-        )
-        self.assertEqual(ready["startupProbe"]["exec"], ready["readinessProbe"]["exec"])
+        verify, server = spec["initContainers"]
+        self.assertEqual([verify["name"], server["name"]], ["verify-inputs", "triton"])
+        self.assertEqual(server["startupProbe"]["exec"], server["readinessProbe"]["exec"])
+        self.assertIn("--model-repository=s3://synthetic-models/toy/r1", server["args"])
+        self.assertNotIn("/models", json.dumps(spec["volumes"]))
+        self.assertIsNone(manifest.repository.materializer_image)
         self.assertTrue(config["immutable"])
         self.assertFalse(spec["automountServiceAccountToken"])
         runner = spec["containers"][0]
@@ -165,6 +171,29 @@ class ValidationTests(unittest.TestCase):
         changed = manifest.evaluator.model_copy(update={"version": "another"})
         with self.assertRaises(ValueError):
             render(manifest.model_copy(update={"evaluator": changed}), inputs, "candidate", "isolated")
+
+    def test_only_the_input_check_can_read_expected_answers(self):
+        manifest, inputs = bound_manifest()
+        inputs = inputs.model_copy(update={"evaluation_keys": {"expected": "handoff/expected"}})
+        _, job = render(manifest, inputs, "candidate", "isolated")
+        spec = job["spec"]["template"]["spec"]
+        verify, server = spec["initContainers"]
+        self.assertIn("test-reader", json.dumps(verify))
+        self.assertNotIn("test-reader", json.dumps(server))
+        self.assertNotIn("test-reader", json.dumps(spec["containers"]))
+        with self.assertRaisesRegex(ValueError, "separate"):
+            render(manifest, inputs.model_copy(update={"test_secret": inputs.storage.secret_name}),
+                   "candidate", "isolated")
+
+    def test_rejects_rewrites_or_missing_versions(self):
+        manifest, inputs = bound_manifest()
+        plan = inputs.plan
+        for invalid in (
+            plan.model_copy(update={"materializer_image": manifest.image}),
+            plan.model_copy(update={"objects": tuple(o.model_copy(update={"version_id": None}) for o in plan.objects)}),
+        ):
+            with self.assertRaises(ValueError):
+                render(manifest, inputs.model_copy(update={"plan": invalid}), "candidate", "isolated")
 
     def test_review_with_unmeasured_performance_criterion_is_rejected_before_job_creation(self):
         manifest, inputs = bound_manifest()
@@ -187,6 +216,7 @@ class ValidationTests(unittest.TestCase):
             self.assertEqual(set(measure["resources"][field]), {"cpu", "memory", "nvidia.com/gpu"})
             self.assertEqual(measure["resources"][field]["nvidia.com/gpu"], "1")
         self.pod.spec.containers[0].image = evaluator.image
+        self.pod.spec.init_containers[1].image = execution.verifier_image()
         raw = self.report("passed")
         raw["evaluator"] = evaluator.model_dump(mode="json", by_alias=True)
         for additions in ([], [NS(name="measure-gpu", image="wrong")],
@@ -219,7 +249,8 @@ class ValidationTests(unittest.TestCase):
         )
         core, batch, ctx = Mock(), Mock(), Mock()
         core.read_namespaced_config_map.return_value = NS(
-            immutable=True, metadata=NS(uid="binding", name="validation-inputs-" + row.target.replace("-", "")), data={"inputs.json": inputs.model_dump_json()}
+            immutable=True, metadata=NS(uid="binding", name="validation-inputs-" + row.target.replace("-", "")),
+            data={"inputs.json": inputs.model_dump_json()}
         )
         batch.read_namespaced_job.side_effect = ApiException(status=404)
         row.result = execution.reconcile(row, ctx, core, batch).result

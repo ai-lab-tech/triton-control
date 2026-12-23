@@ -229,20 +229,23 @@
               (state.validationRequired !== false || optionalTests)
             ) {
               @if (state.choices.length) {
-                <label>
-                  Model and evaluation
-                  <select
-                    [ngModel]="selectedValidation"
-                    (ngModelChange)="selectValidation($event)"
-                    [disabled]="validating()"
-                  >
-                    @for (choice of state.choices; track choice.identity) {
-                      <option [value]="choice.identity">
-                        {{ choice.label }} · {{ choice.candidateDigest.slice(7, 19) }}
-                      </option>
-                    }
-                  </select>
-                </label>
+                @if (state.choices.length > 1) {
+                  <label>
+                    Choose a model and test
+                    <select
+                      [ngModel]="selectedValidation"
+                      (ngModelChange)="selectValidation($event)"
+                      [disabled]="validating()"
+                    >
+                      @for (choice of state.choices; track choice.identity) {
+                        <option [value]="choice.identity">
+                          {{ choice.manifest.startup.models[0]?.name }} · {{ choice.label }} ·
+                          {{ $index + 1 }}
+                        </option>
+                      }
+                    </select>
+                  </label>
+                }
                 @for (choice of state.choices; track choice.identity) {
                   @if (choice.identity === selectedValidation) {
                     <div class="validation-summary">
@@ -252,9 +255,9 @@
                           {{ model.versions.join(", ") }}
                         </p>
                       }
-                      <p>
-                        Runtime image <code>{{ choice.manifest.image }}</code>
-                      </p>
+                      @if (state.choices.length === 1) {
+                        <strong>{{ choice.label }}</strong>
+                      }
                       @if (pendingReview(); as review) {
                         <h3>Review model answers</h3>
                         @for (example of review.examples; track $index) {
@@ -283,18 +286,49 @@
                         }
                       }
                       @if (choice.manifest.expectedOutputs.uri !== "builtin/engineer-review") {
-                        <p>
-                          Dataset <code>{{ choice.manifest.dataset.uri }}</code> · Expected outputs
-                          <code>{{ choice.manifest.expectedOutputs.uri }}</code>
-                        </p>
+                        <p>Compare the model’s answers with the expected results.</p>
                         @for (criterion of choice.manifest.criteria; track criterion.metric) {
                           <p class="criterion-line">
-                            {{ criterion.metric }} {{ criterion.operator }}
-                            {{ criterion.threshold }}
-                            {{ criterion.unit }}
+                            @if (
+                              criterion.metric === "accuracy" &&
+                              criterion.unit === "ratio" &&
+                              criterion.operator === "gte"
+                            ) {
+                              At least {{ criterion.threshold | percent: "1.0-10" }} of answers must
+                              match.
+                            } @else {
+                              {{ criterion.metric }}
+                              {{
+                                criterion.operator === "gte"
+                                  ? "≥"
+                                  : criterion.operator === "lte"
+                                    ? "≤"
+                                    : "="
+                              }}
+                              {{ criterion.threshold }} {{ criterion.unit }}
+                            }
                           </p>
                         }
+                      } @else if (!pendingReview()) {
+                        <p>Run the test, then review the model’s answers here.</p>
                       }
+                      <details>
+                        <summary class="app-disclosure">Test details</summary>
+                        <p>
+                          Runtime image <code>{{ choice.manifest.image }}</code>
+                        </p>
+                        <p>
+                          Dataset <code>{{ choice.manifest.dataset.uri }}</code>
+                        </p>
+                        @if (choice.manifest.expectedOutputs.uri !== "builtin/engineer-review") {
+                          <p>
+                            Expected results <code>{{ choice.manifest.expectedOutputs.uri }}</code>
+                          </p>
+                        }
+                        <p>
+                          Model ID <code>{{ choice.candidateDigest }}</code>
+                        </p>
+                      </details>
                       @if (choice.passingAttempt) {
                         <details>
                           <summary class="app-disclosure">Open passing report</summary>
@@ -314,10 +348,10 @@
                       mat-flat-button
                       color="primary"
                       type="button"
-                      [disabled]="validating()"
+                      [disabled]="validating() || progress.running"
                       (click)="checkValidation(true)"
                     >
-                      Validate model
+                      {{ progress.running ? "Testing model…" : "Validate model" }}
                     </button>
                   </div>
                 }
@@ -330,7 +364,6 @@
                         ? "Awaiting review"
                         : run.result["outcome"] || run.state
                     }}
-                    · {{ run.id }}
                     @if (run.message) {
                       · {{ run.message }}
                     }
@@ -341,6 +374,9 @@
                       · Different inputs
                     }
                   </summary>
+                  <p>
+                    Test ID <code>{{ run.id }}</code>
+                  </p>
                   @if (run.result["report"]; as report) {
                     <pre class="code-panel">{{ report | json }}</pre>
                   }

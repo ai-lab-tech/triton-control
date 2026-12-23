@@ -46,6 +46,8 @@ def tick(db: Session, api: Any, name: str) -> None:
         if change.phase == "Ready":
             target.ready = 0
         elif change.phase not in {"Stopping", "Scaling"}:
+            if change.phase == "Fetching files" and change.model_set and change.workload_uid:
+                target.retiring = change.revision
             change.phase = "Failed"
         if isinstance(error, AppError):
             change.detail = error.detail

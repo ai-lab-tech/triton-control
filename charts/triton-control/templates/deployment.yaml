@@ -120,6 +120,8 @@ spec:
             - name: TRITON_CONTROL_MODE
               value: {{ include "triton-control.installationMode" . | quote }}
             {{- if and (not $development) .Values.communityServing.enabled }}
+            - name: TRITON_SHARED_MODELS
+              value: {{ .Values.communityServing.sharedModels | toJson | quote }}
             - name: TRITON_SERVING_NAMESPACE
               value: {{ include "triton-control.servingNamespace" . | quote }}
             - name: TRITON_ENTERPRISE_TARGETS
@@ -155,6 +157,8 @@ spec:
             {{- with .Values.candidateValidation.namespace }}
             - name: TRITON_VALIDATION_SIGNING_KEY_FILE
               value: /var/run/triton-validation/seed
+            - name: TRITON_VALIDATION_BACKEND_IMAGE
+              value: "{{ $.Values.app.image.repository }}:{{ $.Values.app.image.tag }}"
             - name: TRITON_VALIDATION_NAMESPACE
               value: {{ . | quote }}
             {{- end }}

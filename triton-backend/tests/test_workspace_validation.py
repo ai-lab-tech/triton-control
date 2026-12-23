@@ -248,7 +248,7 @@ class WorkspaceValidationTests(CandidateFixture, unittest.TestCase):
             "inputs.json": json.dumps(
                 {
                     "claim": inputs.claim,
-                    "policy": inputs.policy.model_dump(),
+                    "test_secret": inputs.test_secret,
                     "storage": {"bucket": "training", "prefix": "candidate-imports", "secret_name": "readonly"},
                 }
             ),
