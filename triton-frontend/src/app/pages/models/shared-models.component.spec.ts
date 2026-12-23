@@ -60,6 +60,62 @@ describe("Managing models on an instance", () => {
     return { fixture, ui: fixture.componentInstance, previewTargetModels, applyTargetModels };
   }
 
+  it("explains how to enable sharing and where releases come from", () => {
+    const { fixture } = setup();
+    fixture.componentRef.setInput("enabledCatalogs", []);
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.textContent).toContain("enable shared models");
+    expect(root.querySelector('a[href*="import=true"]')?.getAttribute("href")).toContain(
+      "instance=primary",
+    );
+  });
+
+  it("explains missing validation for a stopped instance", () => {
+    const { fixture, ui } = setup();
+    fixture.componentRef.setInput("targets", [{ ...target, phase: "Stopped", active_models: [] }]);
+    fixture.componentRef.setInput("entries", [{ ...ui.entries()[0], validation: "not_tested" }]);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain("Test each model in Development");
+  });
+
+  it("adds a different model to the selected instance without removing the first", async () => {
+    const { fixture, ui, previewTargetModels } = setup();
+    fixture.componentRef.setInput("targets", [
+      { ...target, name: "other" },
+      { ...target, active_models: target.active_models.slice(0, 1) },
+    ]);
+    fixture.componentRef.setInput("selectedInstance", "primary");
+    const entry = ui.entries()[0];
+    fixture.componentRef.setInput("entries", [
+      entry,
+      {
+        ...entry,
+        digest: "second",
+        release: {
+          ...entry.release,
+          spec: { ...entry.release.spec, models: [target.active_models[1]] },
+        },
+      },
+    ]);
+    fixture.detectChanges();
+    const picker: HTMLSelectElement = fixture.nativeElement.querySelector(
+      'select[aria-label="Add a model"]',
+    );
+    expect(picker.options.length).toBe(2);
+    picker.value = "second";
+    picker.dispatchEvent(new Event("change"));
+    await ui.preview();
+    expect(previewTargetModels).toHaveBeenCalledWith(
+      jasmine.objectContaining({
+        name: "primary",
+        releases: ["second"],
+        remove: [],
+        strategy: "keep",
+      }),
+    );
+  });
+
   it("excludes releases that cannot load directly from the instance storage", () => {
     const { fixture, ui } = setup();
     const [entry] = ui.entries();

@@ -5,6 +5,7 @@ import os
 import subprocess
 import time
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -28,6 +29,7 @@ class CommunityMinikube(unittest.TestCase):
         self.core.create_namespace({"metadata": {"name": self.ns}})
         self.addCleanup(self.core.delete_namespace, self.ns)
         self.worker = self.worker_client()
+        self.enterContext(patch("app.services.serving.quota.api_client", return_value=nullcontext(self.kube)))
         directory = Path(self.enterContext(TemporaryDirectory()))
         self.enterContext(patch.dict(os.environ, TRITON_SERVING_NAMESPACE=self.ns))
         self.enterContext(
@@ -187,6 +189,31 @@ class CommunityMinikube(unittest.TestCase):
         self.change_models(2, restore=1)
         restored = self.wait_for_models()
         self.assertEqual(restored["endpoint"], initial["endpoint"])
+        self.assertEqual(self.infer(service, 1, "fraud"), 11)
+        self.assertEqual(self.infer(service, 3, "churn"), 13)
+
+    def test_add_second_model_to_existing_instance(self):
+        first, churn, _ = self.shared_fixture()
+        self.change_models(0, releases=[first])
+        initial = self.wait_for_models()
+        self.core.create_namespaced_resource_quota(
+            self.ns, {"metadata": {"name": "one-pod"}, "spec": {"hard": {"pods": "1"}}},
+        )
+        for _ in range(30):
+            status = self.core.read_namespaced_resource_quota("one-pod", self.ns).status
+            if status and status.used and status.used.get("pods") == "1":
+                break
+            time.sleep(1)
+        blocked = self.case.api.post("/api/models/targets/preview", json={
+            "name": "iris", "revision": 1, "releases": [churn],
+        })
+        self.assertEqual(blocked.status_code, 409, blocked.text)
+        self.assertIn("pod quota", blocked.text)
+        self.core.delete_namespaced_resource_quota("one-pod", self.ns)
+        self.change_models(1, releases=[churn])
+        updated = self.wait_for_models()
+        self.assertEqual(updated["endpoint"], initial["endpoint"])
+        service = updated["endpoint"].split("//")[1].split(".")[0]
         self.assertEqual(self.infer(service, 1, "fraud"), 11)
         self.assertEqual(self.infer(service, 3, "churn"), 13)
 

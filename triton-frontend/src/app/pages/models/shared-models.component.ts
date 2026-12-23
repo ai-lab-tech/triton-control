@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, output, signal } from "@angular/core";
+import { Component, Input, computed, inject, input, output, signal } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { MatButtonModule } from "@angular/material/button";
 import { RouterLink } from "@angular/router";
@@ -21,6 +21,7 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
   styleUrl: "./shared-models.component.scss",
 })
 export class SharedModelsComponent {
+  readonly enabledCatalogs = input<string[]>();
   readonly targets = input.required<TargetStatus[]>();
   readonly entries = input.required<CatalogEntry[]>();
   readonly changed = output<TargetStatus>();
@@ -30,6 +31,9 @@ export class SharedModelsComponent {
     this.targets().filter((t) => t.writable && !t.governed && t.phase !== "Externally managed"),
   );
   readonly instance = signal("");
+  @Input() set selectedInstance(name: string) {
+    this.select(name);
+  }
   readonly target = computed(
     () =>
       this.options().find((t) => t.name === this.instance()) ??
@@ -60,6 +64,34 @@ export class SharedModelsComponent {
       e.release.spec.models.some((m: ModelPin) => !this.active().some((a) => a.name === m.name)),
     ),
   );
+  readonly addHint = computed(() => {
+    const target = this.target();
+    if (!target) return "";
+    const entries = this.entries().filter((e) => e.target === target.catalog);
+    const untested = entries.filter((e) => e.validation !== "passed");
+    const required = this.active().filter((m) => untested.some((e) => e.digest === m.digest));
+    if (required.length)
+      return (
+        "Validate and republish " +
+        required.map((m) => m.name).join(", ") +
+        " in Development before adding another model."
+      );
+    if (this.additions().length) return "";
+    if (untested.length && untested.length === entries.length) {
+      return "No models in this catalog have passed validation. Test each model in Development, publish it, then import its release link here.";
+    }
+    const names = new Set(this.active().map((m) => m.name));
+    if (
+      names.size &&
+      entries.length &&
+      entries.every((e) => e.release.spec.models.every((m: ModelPin) => names.has(m.name)))
+    ) {
+      return "Import a model with a different name. Another version of the same model is an update.";
+    }
+    if (entries.length)
+      return "No other model matches this instance. Use a tested release with the same storage, source and Triton image.";
+    return "Publish a tested model in Development, then import its release link here.";
+  });
   readonly busy = signal(false);
   readonly error = signal("");
   readonly review = signal<ModelPreview | null>(null);

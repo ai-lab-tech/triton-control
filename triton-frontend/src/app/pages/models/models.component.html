@@ -157,6 +157,8 @@
   @if (catalog.role === "admin" || catalog.role === "member") {
     <app-shared-models
       [targets]="editableInstances"
+      [enabledCatalogs]="catalog.shared_catalogs ?? []"
+      [selectedInstance]="selectedInstance"
       [entries]="catalog.entries"
       (changed)="updateTarget($event)"
       (refresh)="refreshServing()"

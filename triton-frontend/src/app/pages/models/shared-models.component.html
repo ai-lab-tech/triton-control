@@ -8,7 +8,11 @@
             {{
               review()
                 ? "Check what changes for people using this instance."
-                : "Choose what to update. Other models stay on their current versions."
+                : !target()
+                  ? "Choose an instance to add a model or change a version."
+                  : active().length
+                    ? "Choose what to update. Other models stay on their current versions."
+                    : "Choose the models you want to serve together."
             }}
           </p>
         </div>
@@ -35,7 +39,22 @@
             <span>{{ t.detail }}</span>
           }
         </div>
-        @if (stale()) {
+        @if (enabledCatalogs()?.includes(t.catalog) === false) {
+          <h3>Add a model</h3>
+          <p>
+            Ask your administrator to enable shared models for {{ t.catalog }} and set the resource
+            limits.
+          </p>
+          <p>
+            Test both models in Development, publish each one and import their release links here.
+          </p>
+          <a
+            mat-stroked-button
+            routerLink="/models"
+            [queryParams]="{ import: true, target: t.catalog, instance: t.name }"
+            >Import model</a
+          >
+        } @else if (stale()) {
           <p role="alert" class="warning">
             This instance changed. Review the current models again before updating.
           </p>
@@ -81,9 +100,9 @@
           @for (warning of result.warnings; track warning) {
             <p [class.warning]="pause">{{ warning }}</p>
           }
+          <p>All models per replica · {{ result.resources }}</p>
           <details>
-            <summary>Resources and runtime</summary>
-            <p>Per replica · {{ result.resources }}</p>
+            <summary>Triton image</summary>
             <code>{{ result.image }}</code>
           </details>
           @if (removals.length) {
@@ -164,30 +183,45 @@
                 </div>
               </div>
             }
-            @if (additions().length) {
-              <label
-                >Add a model<select #picker (change)="add(picker)">
-                  <option value="">Choose a published model</option>
-                  @for (e of additions(); track e.digest) {
-                    <option [disabled]="added.includes(e.digest)" [value]="e.digest">
-                      {{ label(e.release.spec.models) }} ·
-                      {{ e.release.metadata.release.slice(-8) }}
-                    </option>
+            <div class="add-model">
+              <h3>Add a model</h3>
+              @if (addHint()) {
+                <p>{{ addHint() }}</p>
+              } @else {
+                <label
+                  >Choose from this catalog<select
+                    aria-label="Add a model"
+                    #picker
+                    (change)="add(picker)"
+                  >
+                    <option value="">Choose a published model</option>
+                    @for (e of additions(); track e.digest) {
+                      <option [disabled]="added.includes(e.digest)" [value]="e.digest">
+                        {{ label(e.release.spec.models) }} ·
+                        {{ e.release.metadata.release.slice(-8) }}
+                      </option>
+                    }
+                  </select></label
+                >
+                @for (e of additions(); track e.digest) {
+                  @if (added.includes(e.digest)) {
+                    <div class="model">
+                      <strong>{{ label(e.release.spec.models) }}</strong>
+                      <span>Adding</span>
+                      <button mat-button (click)="undoAdd(e.digest)">Undo</button>
+                    </div>
                   }
-                </select></label
-              >
-              @for (e of additions(); track e.digest) {
-                @if (added.includes(e.digest)) {
-                  <div class="model">
-                    <strong>{{ label(e.release.spec.models) }}</strong>
-                    <span>Adding</span>
-                    <button mat-button (click)="undoAdd(e.digest)">Undo</button>
-                  </div>
                 }
               }
-            } @else if (!active().length) {
-              <p>Import a tested release to get started.</p>
-            }
+              @if (!pending) {
+                <a
+                  mat-stroked-button
+                  routerLink="/models"
+                  [queryParams]="{ import: true, target: t.catalog, instance: t.name }"
+                  >Import model</a
+                >
+              }
+            </div>
           }
           @if (history().length && (!pending || restore)) {
             <label

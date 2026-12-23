@@ -209,7 +209,7 @@ def serving_catalog(db: Session, claims: Claims) -> dict[str, Any]:
                         **release.snapshot, "imported_by_self": release.actor_id == uid,
                     }
     reviewed = review_targets()
-    catalogs = {key[0] for key in entries}
+    catalogs = {key[0] for key in entries} | {t.catalog for t in targets if t.writable}
     review = catalogs if reviewed is None else reviewed if role == "admin" else catalogs & reviewed
     return {**result, "entries": list(entries.values()), "namespace": namespace(), "targets": targets,
             "shared_catalogs": sorted(c for c in catalogs - review if shared_enabled(c)),

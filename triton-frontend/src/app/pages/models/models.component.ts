@@ -123,6 +123,7 @@ export class ModelsComponent implements OnInit {
   readonly refreshError = signal("");
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  selectedInstance = "";
   groupFilter = this.route.snapshot.queryParamMap.get("target") ?? "";
   query = "";
   filter = "all";
@@ -209,7 +210,6 @@ export class ModelsComponent implements OnInit {
   get editableInstances() {
     return this.deployments().filter(
       (t) =>
-        this.catalog.shared_catalogs?.includes(t.catalog) &&
         !this.catalog.review_targets?.includes(t.catalog) &&
         !this.catalog.live[t.catalog] &&
         (!this.groupFilter || this.groupFilter === t.catalog),
@@ -328,9 +328,18 @@ export class ModelsComponent implements OnInit {
       await this.load();
       this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroy)).subscribe((params) => {
         this.groupFilter = params.get("target") ?? "";
+        this.selectedInstance = params.get("instance") ?? "";
         if (params.get("import") === "true" && ["admin", "member"].includes(this.catalog.role)) {
           this.notice = "";
           this.imageDraft = undefined;
+          if (this.groupFilter && this.targets.includes(this.groupFilter)) {
+            this.target = this.groupFilter;
+            this.switchTarget();
+            this.metadata =
+              this.deployments().find(
+                (t) => t.name === this.selectedInstance && t.catalog === this.target,
+              )?.source ?? "";
+          }
           this.importing = true;
         } else if (this.importing) {
           this.resetImport();

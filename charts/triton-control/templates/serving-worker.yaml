@@ -86,6 +86,9 @@ metadata:
   name: {{ $name }}-read
   namespace: {{ $ns }}
 rules:
+  - apiGroups: [""]
+    resources: ["resourcequotas"]
+    verbs: ["list"]
   - apiGroups: ["apps"]
     resources: ["deployments"]
     verbs: ["get"]

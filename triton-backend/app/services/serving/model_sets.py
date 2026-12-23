@@ -12,7 +12,7 @@ from app.repositories.release_sources import lock_registry
 from app.schemas.community_serving import ConfirmModels, ModelChange, ModelPin, ModelPreview, TargetStatus
 from app.schemas.serving_metadata import cpu_value, memory_value
 from app.services.import_bindings import Claims, actor
-from app.services.serving import admission, composition
+from app.services.serving import admission, composition, quota
 from app.services.serving.shared_inputs import resolve_inputs
 from app.services.serving.shared_workload import assemble, fingerprint
 
@@ -56,7 +56,7 @@ def runtime(db: Session, target: ServingTargetEntity, models: list[ModelPin], da
     if incompatible or untested:
         names = ", ".join(sorted(set(incompatible + untested)))
         raise ConflictError(f"Validate {names} in Development using the same runtime and publish again. "
-                            "All models on this instance must pass checks together on one runtime version.")
+                            "Each release must pass checks on the same runtime version.")
     return image, breaking
 
 
@@ -73,7 +73,7 @@ def review(
     image, breaking = runtime(db, target, proposed, data)
     inputs = resolve_inputs(db, target, proposed, image)
     # Check repository paths and the combined readiness probe before confirmation.
-    assemble(inputs, target.namespace, f"{admission.service_name(target)}-{target.revision + 1}")
+    workload = assemble(inputs, target.namespace, f"{admission.service_name(target)}-{target.revision + 1}")
     changes = composition.differences(active, proposed)
     pause = data.strategy == "pause"
     continuing = 0 if pause or not current else min(target.ready, target.replicas)
@@ -81,7 +81,9 @@ def review(
     gpu = inputs.resources.gpu_count
     limits = inputs.resources.limits
     resources = (f"{cpu_value(limits.cpu):g} CPU · {memory_value(limits.memory) / 1024**3:.2f} GiB RAM · {gpu} GPU")
-    warnings = []
+    warnings = [quota.check(target, workload.template["spec"], pause)]
+    if len(proposed) > 1:
+        warnings.append("Development checks cover each release. All models must load together before traffic switches.")
     if pause:
         changed = ", ".join(c.name for c in changes if c.action != "Keep")
         kept = ", ".join(c.name for c in changes if c.action == "Keep")

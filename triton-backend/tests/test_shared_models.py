@@ -67,7 +67,12 @@ class SharedModels(unittest.TestCase):
         q = {"cpu": "1", "memory": "1Gi"}
         resources = Resources.model_validate({"requests": q, "limits": q, "gpuCount": 0})
         self.enterContext(patch.object(model_sets, "resolve_inputs", return_value=SimpleNamespace(resources=resources)))
-        self.enterContext(patch.object(model_sets, "assemble"))
+        spec = {"containers": [{"resources": {"requests": q, "limits": q}}]}
+        self.enterContext(patch.object(model_sets, "assemble")).return_value.template = {"spec": spec}
+        self.enterContext(patch.object(model_sets.quota, "api_client"))
+        core = self.enterContext(patch.object(model_sets.quota.client, "CoreV1Api")).return_value
+        self.quotas = core.list_namespaced_resource_quota.return_value
+        self.quotas.items = []
         self.binding = self.enterContext(patch.object(model_sets, "fingerprint", return_value="verified"))
 
     def replace(self, key, models, runtime=community.FIRST):
@@ -87,6 +92,16 @@ class SharedModels(unittest.TestCase):
         self.assertEqual(result.status_code, 200, result.text)
         review = result.json()
         return review, {"change": change, "token": review["token"]}
+
+    def test_quota_rechecked_before_apply(self):
+        quota = SimpleNamespace(spec=SimpleNamespace(hard={"requests.cpu": "2"}, scopes=[], scope_selector=None),
+                                status=SimpleNamespace(used={"requests.cpu": "1"}))
+        self.quotas.items = [quota]
+        _, request = self.preview()
+        quota.status.used["requests.cpu"] = "1500m"
+        response = self.api.post(PATH + "apply", json=request)
+        self.assertEqual(response.status_code, 409, response.text)
+        self.assertIn("CPU quota", response.text)
 
     def test_keep_and_pause(self):
         review, request = self.preview()
