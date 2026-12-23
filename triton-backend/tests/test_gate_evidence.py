@@ -100,9 +100,13 @@ class GateEvidenceTests(unittest.TestCase):
         rollout, session, record, config, _ = self.arrange_rollout()
 
         # Act
-        pod = rollout.render(session, {}, record, config)
+        checker = "registry.example.invalid/control@sha256:" + "2" * 64
+        with patch.dict(os.environ, TRITON_VALIDATION_BACKEND_IMAGE=checker):
+            pod = rollout.render(session, {}, record, config)
 
         # Assert
+        check, = pod["spec"]["initContainers"]
+        self.assertEqual((check["name"], check["image"]), ("check-models", checker))
         self.assertEqual(pod["spec"]["containers"][0]["image"], self.release.spec.image)
         self.assertEqual(pod["metadata"]["annotations"][rollout.CURRENT], record.digest)
 
