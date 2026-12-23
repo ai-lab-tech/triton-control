@@ -444,7 +444,7 @@
             type="button"
             class="model-action-btn"
             (click)="selectTarget('perf', model.name, model.version)"
-            [disabled]="!canOpenProfile(model.name, model.state, model.version)"
+            [disabled]="!!loadError() || !canOpenProfile(model.name, model.state, model.version)"
           >
             <mat-icon>speed</mat-icon>Perf Analyzer
           </button>
@@ -528,6 +528,7 @@
     }
     <mat-tab-group
       class="detail-tabs"
+      [preserveContent]="!production"
       animationDuration="0ms"
       [mat-stretch-tabs]="false"
       [selectedIndex]="selectedDetailTabIndex()"
@@ -661,7 +662,7 @@
           </ng-template>
         </mat-tab>
         @if (showPerf()) {
-          <mat-tab label="Perf Analyzer">
+          <mat-tab label="Perf Analyzer" [disabled]="!!loadError()">
             <ng-template matTabContent>
               <div class="model-tool-panel">
                 @if (profileSelection(); as target) {
@@ -1152,22 +1153,17 @@
             <span class="material-icons">close</span>
           </button>
         </div>
-        @if (hasS3Connection(instance)) {
-          <div class="connection-summary">
-            <strong>Current connection</strong>
-            <code>{{ instance.s3.endpoint }}</code>
-            <span
-              >Region: {{ instance.s3.region || "Not configured" }} ·
-              {{
-                instance.s3.useHttps
-                  ? instance.s3.verifySsl
-                    ? "TLS verified"
-                    : "TLS verification disabled"
-                  : "HTTP"
-              }}</span
-            >
-          </div>
-        }
+        <div class="connection-summary">
+          <strong>Current connection</strong>
+          <code>{{ instance.url }}</code>
+          <span>{{
+            instance.url.startsWith("http://")
+              ? "HTTP"
+              : instance.tritonVerifySsl
+                ? "TLS verified"
+                : "TLS verification disabled"
+          }}</span>
+        </div>
         <div class="s3-grid">
           <div class="form-row triton-endpoint-row">
             <label class="field-label" for="triton-endpoint">Endpoint</label>

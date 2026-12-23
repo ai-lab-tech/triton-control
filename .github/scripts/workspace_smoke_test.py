@@ -44,23 +44,37 @@ class SmokeInputs(unittest.TestCase):
             "run_attempt": 1,
             "path": ".github/workflows/code-server-smoke.yml",
             "head_repository": {"id": 42},
-            "pull_requests": [{"number": 113}],
+            "id": 123,
+            "head_sha": "def",
+            "pull_requests": [{"number": 113, "base": {"sha": "abc"}, "head": {"sha": "def"}}],
             "html_url": "https://example.org/run",
         }
         self.artifact = {
-            "name": "match",
+            "name": "workspace-smoke-113-" + smoke.fingerprint("abc", b""),
             "expired": False,
             "workflow_run": {"id": 123},
             "created_at": dt.datetime.now(dt.UTC).isoformat(),
         }
 
-    def lookup(self, **overrides):
+    def lookup(self, tree=b"", result="success", **overrides):
+        jobs = {"jobs": [{
+            "name": "browser-smoke",
+            "conclusion": "success",
+            "steps": [{"name": "Test real workspace workflows", "conclusion": result}],
+        }]}
+        name = "workspace-smoke-113-" + smoke.fingerprint("abc", b"")
         with patch.object(
             smoke,
             "api",
-            side_effect=[{"artifacts": [self.artifact]}, self.run | overrides],
-        ):
-            return smoke.previous_run(self.pr, "match")
+            side_effect=[{"artifacts": [self.artifact]}, self.run | overrides, jobs],
+        ), patch.object(smoke.subprocess, "check_output", side_effect=[b"merged", tree]):
+            return smoke.previous_run(self.pr, name)
+
+    def test_artifact_name_cannot_substitute_for_matching_merge_inputs(self):
+        self.assertIsNone(self.lookup(tree=b"100644 blob 123\t.github/workflows/code-server-smoke.yml\0"))
+
+    def test_skipped_browser_step_cannot_be_reused(self):
+        self.assertIsNone(self.lookup(result="skipped"))
 
     def test_only_successful_original_run_on_same_pr(self):
         self.assertEqual(self.lookup(), self.run["html_url"])

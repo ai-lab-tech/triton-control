@@ -303,7 +303,10 @@ export class InstanceDetailPageComponent implements OnInit {
   });
   readonly showPerf = computed(
     () =>
-      !this.production && this.canWriteInstances() && this.installation.allows("development_jobs"),
+      !this.production &&
+      this.auth.canWriteInstances() &&
+      this.installation.allows("direct_deployment") &&
+      this.installation.allows("development_jobs"),
   );
   readonly profileModels = computed(() => this.modelVersions("perf"));
   readonly inferenceModels = computed(() => this.modelVersions("inference"));

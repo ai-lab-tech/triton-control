@@ -436,7 +436,7 @@ def _migrate_s3_profiles_table() -> None:
                 """
                 CREATE TABLE IF NOT EXISTS s3_profiles (
                     id SERIAL PRIMARY KEY,
-                    owner_user_id INTEGER NOT NULL REFERENCES users(id),
+                    owner_user_id INTEGER REFERENCES users(id),
                     name VARCHAR NOT NULL,
                     endpoint VARCHAR NOT NULL,
                     bucket VARCHAR NOT NULL,
@@ -474,6 +474,7 @@ def _migrate_s3_profile_name_uniqueness() -> None:
             )
         conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_s3_profile_name ON s3_profiles (name)"))
         if conn.dialect.name == "postgresql":
+            conn.execute(text("ALTER TABLE s3_profiles ALTER COLUMN owner_user_id DROP NOT NULL"))
             conn.execute(text("ALTER TABLE s3_profiles DROP CONSTRAINT IF EXISTS uq_s3_profile_owner_name"))
 
 

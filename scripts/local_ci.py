@@ -63,7 +63,7 @@ def apply_formatting(dest, before, tree):
     # Stage only formatter output, never a later editor save.
     for p in changed:
         data = (dest / p).read_bytes()
-        mode = git("ls-files", "-s", "--", p).split()[0].decode()
+        mode = git("--literal-pathspecs", "ls-files", "-s", "--", p).split()[0].decode()
         oid = git("hash-object", "-w", "--stdin", input=data).decode().strip()
         (ROOT / p).write_bytes(data)
         git("update-index", "--cacheinfo", mode, oid, p)
@@ -86,7 +86,9 @@ def cache_file(group, tip, env):
     for key, value in sorted(env.items()):
         if (group == BE and key == "CHROME_BIN") or (group == FE and key == "LOCAL_CI_WORKERS"):
             continue
-        if key not in {"_", "SHLVL", "OLDPWD", "PWD", "MAKEFLAGS", "MAKELEVEL", "MFLAGS"} and not key.startswith("GIT_"):
+        if key not in {"_", "SHLVL", "OLDPWD", "PWD", "MAKEFLAGS", "MAKELEVEL", "MFLAGS"} and not key.startswith(
+            "GIT_"
+        ):
             digest.update(os.fsencode(f"{key}={value}\0"))
     if group == FE:
         modules = ROOT / FE / "node_modules"
@@ -97,7 +99,8 @@ def cache_file(group, tip, env):
         inputs = list((ROOT / BE / ".venv/lib").glob("python*/site-packages"))
         binaries = ["python", "python3", "coverage", "mypy", "lint-imports"]
         digest.update(subprocess.check_output(
-            ["python3", "-c", "import importlib.metadata as m; print(sorted((d.name,d.version) for d in m.distributions()))"],
+            ["python3", "-c",
+             "import importlib.metadata as m; print(sorted((d.name,d.version) for d in m.distributions()))"],
             env=env, cwd=ROOT,
         ))
     for tool in binaries:
@@ -152,13 +155,15 @@ def check(base, tip, *, staged=False, full=False, cache=False):
         return
     # Hook-only changes have their own integration suite. Unknown scripts stay shared.
     hook_files = {"scripts/local_ci.py", "scripts/test_local_ci.py", "scripts/setup-hooks.sh"}
-    hooks = any(p in hook_files or p.startswith(".githooks/") for p in names)
+    hooks = any(p == "Makefile" or p in hook_files or p.startswith(".githooks/") for p in names)
     common = full or any(
         p not in hook_files and p.startswith(
             (
                 "scripts/",
                 ".github/workflows/",
                 ".github/scripts/",
+                "docker/",
+                ".dockerignore",
                 "Dockerfile",
                 "compose.",
                 "podman-compose.",

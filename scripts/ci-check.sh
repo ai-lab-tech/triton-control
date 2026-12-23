@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run from any directory. GitHub and local snapshots use these same commands.
 set -euo pipefail
+script_dir=$(cd "$(dirname "$0")" && pwd)
 if [[ ${1:-} == --snapshot ]]; then shift; else cd "$(dirname "$0")/.."; fi
 task=${1:?missing check name}
 shift
@@ -26,7 +27,7 @@ case "$task" in
     if [[ ${1:-1} == 1 ]]; then
       coverage run -m unittest discover -s tests -p "test_*.py" -v --durations 10
     else
-      python ../scripts/backend_workers.py "$1"
+      python "$script_dir/backend_workers.py" "$1"
     fi
     coverage report --fail-under=75
     python scripts/coverage_summary.py ;;

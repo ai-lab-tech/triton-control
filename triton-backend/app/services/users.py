@@ -15,7 +15,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
 from app.core import installation_policy
@@ -65,25 +64,7 @@ def delete_user(session: Session, claims: dict[str, Any], user_id: int) -> None:
             f"This account owns the following workspaces: {names}. "
             "Have the owner back up any needed files and remove these workspaces before retrying."
         )
-    try:
-        users.delete(session, user)
-    except IntegrityError as exc:
-        # Roll back token cleanup too if a dependency still prevents deletion.
-        session.rollback()
-        if getattr(exc.orig, "pgcode", None) != "23503" and getattr(
-            exc.orig, "sqlite_errorname", None
-        ) != "SQLITE_CONSTRAINT_FOREIGNKEY":
-            raise
-        table = getattr(getattr(exc.orig, "diag", None), "table_name", None)
-        dependency = {
-            "triton_instances": "Triton instances",
-            "s3_profiles": "S3 profiles",
-            "workflow_s3_credentials": "workflow S3 credentials",
-            "code_servers": "workspaces",
-        }.get(table or "", "other resources")
-        raise ConflictError(
-            f"This account is still referenced by {dependency}. Resolve those dependencies before retrying."
-        ) from exc
+    users.delete(session, user)
 
 
 def update_user_instances(

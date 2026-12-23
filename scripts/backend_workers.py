@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -60,7 +61,8 @@ def main(count):
         def run(index):
             cmd = [sys.executable, "-m", "coverage", "run", "--parallel-mode",
                    str(Path(__file__).resolve()), tmp, str(index)]
-            return subprocess.run(cmd, check=False).returncode
+            env = dict(os.environ, COVERAGE_FILE=str(directory / ".coverage"))
+            return subprocess.run(cmd, env=env, check=False).returncode
 
         print(f"Running backend tests with {count} workers", flush=True)
         with ThreadPoolExecutor(max_workers=count) as pool:
@@ -71,12 +73,14 @@ def main(count):
         claimed = sorted(n for r in reports for n in r["claimed"])
         if len({r["manifest"] for r in reports}) != 1 or claimed != list(range(reports[0]["modules"])):
             raise SystemExit("Inconsistent discovery or incomplete backend test run")
+        if not any(r["ran"] for r in reports):
+            raise SystemExit("No backend tests discovered")
         print("Slowest test durations")
         durations = [item for r in reports for item in r["durations"]]
         for name, seconds in sorted(durations, key=lambda x: -x[1])[:10]:
             print(f"{seconds:.3f}s  {name}")
         print(f"Ran {sum(r['ran'] for r in reports)} tests, skipped {sum(r['skipped'] for r in reports)}")
-        subprocess.run([sys.executable, "-m", "coverage", "combine"], check=True)
+        subprocess.run([sys.executable, "-m", "coverage", "combine", tmp], check=True)
 
 
 if __name__ == "__main__":

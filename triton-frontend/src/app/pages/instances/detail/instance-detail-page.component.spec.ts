@@ -710,6 +710,32 @@ describe("InstanceDetailPageComponent", () => {
     fixture.destroy();
   }));
 
+  it("keeps the inference result listener mounted while inspecting another tab", fakeAsync(() => {
+    mockStore.overrideSelector(selectInferRequestLatencyMs, null);
+    mockStore.overrideSelector(selectDetailInstance, {
+      ...MOCK_INSTANCE,
+      repositoryModels: [{ name: "iris", version: "1", state: "READY", reason: "" }],
+    });
+    instancesApiMock.getInstanceApiInstancesInstanceIdGet.and.returnValue(of(MOCK_INSTANCE as any));
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+    component.selectTarget("inference", "iris", "1");
+    fixture.detectChanges();
+    tick(600);
+    fixture.detectChanges();
+    const inference = fixture.nativeElement.querySelector("app-instance-model-infer-page");
+
+    component.selectedDetailTabIndex.set(component.tabs.overview);
+    fixture.detectChanges();
+    tick(600);
+    fixture.detectChanges();
+
+    expect(inference).toBeTruthy();
+    expect(fixture.nativeElement.querySelector("app-instance-model-infer-page")).toBe(inference);
+    fixture.destroy();
+  }));
+
   it("opens Perf Analyzer from the selected model and keeps its version across refreshes", fakeAsync(() => {
     const models = [
       { name: "iris", version: "1", state: "READY", reason: "" },
@@ -1190,6 +1216,43 @@ describe("InstanceDetailPageComponent", () => {
 
     // Assert
     expect(component.getModelActionMessage("resnet", "1")).toContain("load requested");
+  });
+
+  it("keeps the Settings tab selected during a transient polling failure", fakeAsync(() => {
+    mockStore.overrideSelector(selectDetailInstance, MOCK_INSTANCE);
+    const error = mockStore.overrideSelector(selectDetailError, "");
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+    const settings = component.settingsIndex();
+    component.selectedDetailTabIndex.set(settings);
+    fixture.detectChanges();
+    tick();
+
+    error.setResult("Backend unavailable");
+    mockStore.refreshState();
+    fixture.detectChanges();
+    tick();
+    fixture.detectChanges();
+
+    expect(component.settingsIndex()).toBe(settings);
+    expect(component.selectedDetailTabIndex()).toBe(settings);
+    expect(
+      fixture.nativeElement.querySelector('[role="tab"][aria-selected="true"]').textContent,
+    ).toContain("Settings");
+    expect(component.canWriteInstances()).toBeFalse();
+    fixture.destroy();
+  }));
+
+  it("shows the Triton endpoint even when S3 is configured", () => {
+    mockStore.overrideSelector(selectDetailInstance, MOCK_INSTANCE);
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    fixture.detectChanges();
+    fixture.componentInstance.showTritonDialog.set(true);
+    fixture.detectChanges();
+    const summary = fixture.nativeElement.querySelector(".triton-dialog .connection-summary");
+    expect(summary.querySelector("code").textContent).toBe(MOCK_INSTANCE.url);
+    expect(summary.textContent).toContain("HTTP");
   });
 
   it("reconnects from Settings without replacing the last known instance", fakeAsync(() => {

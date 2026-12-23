@@ -36,6 +36,37 @@ def api(path):
     )
 
 
+def verified_inputs(pr, run, name):
+    base = pr["base"]["sha"]
+    head = run.get("head_sha")
+    if not head or not any(
+        item["number"] == pr["number"]
+        and item.get("base", {}).get("sha") == base
+        and item.get("head", {}).get("sha") == head
+        for item in run["pull_requests"]
+    ):
+        return False
+
+    # Reconstruct the prior merged inputs independently of the artifact producer.
+    merged = subprocess.check_output(
+        ["git", "merge-tree", "--write-tree", base, head], timeout=15
+    ).decode().strip()
+    tree = subprocess.check_output(["git", "ls-tree", "-rz", merged], timeout=15)
+    if name != f"workspace-smoke-{pr['number']}-{fingerprint(base, tree)}":
+        return False
+    jobs = api(f"runs/{int(run['id'])}/attempts/1/jobs")["jobs"]
+    return any(
+        job["name"] == "browser-smoke"
+        and job["conclusion"] == "success"
+        and any(
+            step["name"] == "Test real workspace workflows"
+            and step["conclusion"] == "success"
+            for step in job["steps"]
+        )
+        for job in jobs
+    )
+
+
 def previous_run(pr, name):
     cutoff = dt.datetime.now(dt.UTC) - dt.timedelta(hours=24)
     artifacts = api(f"artifacts?name={name}&per_page=5")["artifacts"]
@@ -53,7 +84,7 @@ def previous_run(pr, name):
             and run["run_attempt"] == 1
             and run["path"] == ".github/workflows/code-server-smoke.yml"
             and run["head_repository"]["id"] == pr["base"]["repo"]["id"]
-            and any(p["number"] == pr["number"] for p in run["pull_requests"])
+            and verified_inputs(pr, run, name)
         ):
             return run["html_url"]
     return None

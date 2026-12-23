@@ -109,6 +109,8 @@ jobs:
             exit 1
           fi
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Test workspace smoke input selection
         run: python3 .github/scripts/workspace_smoke_test.py
       - name: Check for successful workspace smoke on this PR

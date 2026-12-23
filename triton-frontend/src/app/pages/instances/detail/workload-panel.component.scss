@@ -1228,10 +1228,10 @@ summary:focus-visible {
 .pod-name {
   font-weight: 600;
 }
-.pod-status {
+.pod-row .pod-status {
   color: #915510;
 }
-.pod-status:before {
+.pod-row .pod-status:before {
   content: "";
   display: inline-block;
   width: 7px;
@@ -1240,7 +1240,7 @@ summary:focus-visible {
   background: currentColor;
   margin-right: 7px;
 }
-.pod-status.healthy {
+.pod-row .pod-status.healthy {
   color: #077052;
 }
 .problem .pod-status {

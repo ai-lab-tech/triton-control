@@ -3,6 +3,7 @@
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -221,7 +222,7 @@ class WorkerTests(unittest.TestCase):
                     "    @unittest.skip('fixture')\n"
                     "    def test_skip(self): pass\n"
                 )
-            cmd = ["python3", str(ROOT / "scripts/backend_workers.py"), "2"]
+            cmd = [sys.executable, str(ROOT / "scripts/backend_workers.py"), "2"]
             run = subprocess.run(cmd, cwd=root, capture_output=True, text=True, check=False)
             self.assertEqual(run.returncode, 0, run.stderr)
             self.assertIn("Ran 12 tests, skipped 6", run.stdout)
@@ -236,6 +237,18 @@ class WorkerTests(unittest.TestCase):
             run = subprocess.run(cmd, cwd=root, capture_output=True, text=True, check=False)
             self.assertNotEqual(run.returncode, 0)
             self.assertIn("expected failure", run.stderr)
+            self.assertFalse(list(root.glob(".coverage.*")))
+
+    def test_snapshot_without_scripts_rejects_empty_discovery(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "triton-backend/tests").mkdir(parents=True)
+            env = dict(os.environ, PATH=str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"])
+            run = subprocess.run(
+                ["bash", str(ROOT / "scripts/ci-check.sh"), "--snapshot", "backend-tests", "2"],
+                cwd=tmp, env=env, capture_output=True, text=True, check=False,
+            )
+            self.assertNotEqual(run.returncode, 0)
+            self.assertIn("No backend tests discovered", run.stderr)
 
 
 if __name__ == "__main__":

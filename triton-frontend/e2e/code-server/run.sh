@@ -159,7 +159,8 @@ if [[ -n ${PLUGIN_SMOKE_CANDIDATE_VERSION:-} ]]; then
 import json, os, pathlib, sys
 root = pathlib.Path(sys.argv[1])
 items = json.loads((root / "statefulsets.json").read_text())["items"]
-workspaces = [s for s in items if s["spec"]["template"]["spec"]["containers"][0]["name"] == "code-server"]
+workspaces = [s for s in items if not s["metadata"].get("deletionTimestamp")
+              and s["spec"]["template"]["spec"]["containers"][0]["name"] == "code-server"]
 assert len(workspaces) == 1, "Expected exactly one smoke workspace"
 s = workspaces[0]
 args = s["spec"]["template"]["spec"]["containers"][0]["args"]
