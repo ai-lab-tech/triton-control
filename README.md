@@ -19,8 +19,12 @@ one open-source UI for NVIDIA Triton on Kubernetes.
 [Roadmap](https://ai-lab-tech.github.io/triton-control/roadmap/)
 
 <p>
-  <img src="assets/readme/triton-control-demo.gif" alt="Triton Control Add Deployment demo showing form entry, S3 repository settings, Deploy click, pod startup, ready model, and inference metrics" />
+  <a href="assets/readme/triton-control-demo.mp4">
+    <img src="assets/readme/triton-control-demo.gif" alt="From the dashboard, open a Qwen3 instance, inspect pod logs and resource metrics, then send an inference request and read the response" />
+  </a>
 </p>
+
+[Watch the 26-second demo (MP4)](assets/readme/triton-control-demo.mp4) · [Browse screenshots](#screenshots)
 
 The primary deployment target is Kubernetes through the Helm chart in
 `charts/triton-control`. The same application can also run with Docker Compose
@@ -296,17 +300,37 @@ npm run test:smoke
 
 ## Screenshots
 
-<p>
-  <img src="assets/readme/triton-control-dashboard-hero.png" alt="Triton Control dashboard showing healthy Triton instances" />
-</p>
+The demo and screenshots use sample data in the Triton Control UI.
 
-<p>
-  <img src="assets/readme/triton-control-instances-list.png" alt="Triton Control instances page showing three healthy Triton deployments" />
-</p>
+### Dashboard
 
-<p>
-  <img src="assets/readme/triton-control-instance-qwen3-models.png" alt="Triton Control Qwen3 instance page showing the deployed qwen3_4b_instruct model as ready" />
-</p>
+![Dashboard showing three healthy Triton instances and no active alerts](assets/readme/triton-control-dashboard-hero.png)
+
+### Instances
+
+![Instance cards comparing model counts, CPU, memory and GPU usage across three deployments](assets/readme/triton-control-instances-list.png)
+
+### Development overview
+
+![Qwen3 endpoint, ready model, inference and profiling actions, and replica resource usage](assets/readme/triton-control-instance-qwen3-models.png)
+
+<details>
+<summary>Pods and Logs</summary>
+
+![A running Triton pod and its container logs showing model loading and service startup](assets/readme/triton-control-pods-and-logs.png)
+
+</details>
+
+<details>
+<summary>Metrics</summary>
+
+![Model readiness, replica capacity, endpoint access, CPU, RAM and GPU metrics](assets/readme/triton-control-instance-metrics.png)
+
+</details>
+
+### Production overview
+
+![Production serving endpoint, active Qwen3 model, replica resources and release management link](assets/readme/triton-control-production-overview.png)
 
 ## Repository Layout
 
