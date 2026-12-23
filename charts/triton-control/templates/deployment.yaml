@@ -157,8 +157,6 @@ spec:
             {{- with .Values.candidateValidation.namespace }}
             - name: TRITON_VALIDATION_SIGNING_KEY_FILE
               value: /var/run/triton-validation/seed
-            - name: TRITON_VALIDATION_BACKEND_IMAGE
-              value: "{{ $.Values.app.image.repository }}:{{ $.Values.app.image.tag }}"
             - name: TRITON_VALIDATION_NAMESPACE
               value: {{ . | quote }}
             {{- end }}
@@ -236,6 +234,10 @@ spec:
             - name: DEVELOPMENT_MLFLOW_TRITON_CONTROL_VERSION
               value: {{ .Values.development.mlflow.tritonControlVersion | quote }}
             {{- end }}
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
             - name: POD_NAMESPACE
               valueFrom:
                 fieldRef:

@@ -71,7 +71,8 @@ def bound_manifest():
 
 class ValidationTests(unittest.TestCase):
     def setUp(self):
-        self.enterContext(patch.dict(os.environ, TRITON_VALIDATION_BACKEND_IMAGE="backend:test"))
+        image = "example.org/backend@sha256:" + "1" * 64
+        self.enterContext(patch.dict(os.environ, TRITON_VALIDATION_BACKEND_IMAGE=image))
         self.manifest, _ = bound_manifest()
         self.core = Mock()
         self.job = NS(metadata=NS(uid="job-uid"))
@@ -99,6 +100,7 @@ class ValidationTests(unittest.TestCase):
             spec=NS(
                 containers=[NS(image=self.manifest.evaluator.image)],
                 init_containers=[NS(name="triton", image=self.manifest.image),
+                                 NS(name="check-models", image=execution.verifier_image()),
                                  NS(name="verify-inputs", image=execution.verifier_image())],
             ),
         )
@@ -156,7 +158,8 @@ class ValidationTests(unittest.TestCase):
         manifest, inputs = bound_manifest()
         config, job = render(manifest, inputs, "candidate", "isolated")
         spec = job["spec"]["template"]["spec"]
-        verify, server = spec["initContainers"]
+        verify, server, check = spec["initContainers"]
+        self.assertEqual(check["name"], "check-models")
         self.assertEqual([verify["name"], server["name"]], ["verify-inputs", "triton"])
         self.assertEqual(server["startupProbe"]["exec"], server["readinessProbe"]["exec"])
         self.assertIn("--model-repository=s3://synthetic-models/toy/r1", server["args"])
@@ -177,13 +180,26 @@ class ValidationTests(unittest.TestCase):
         inputs = inputs.model_copy(update={"evaluation_keys": {"expected": "handoff/expected"}})
         _, job = render(manifest, inputs, "candidate", "isolated")
         spec = job["spec"]["template"]["spec"]
-        verify, server = spec["initContainers"]
+        verify, server, check = spec["initContainers"]
+        self.assertEqual(check["name"], "check-models")
         self.assertIn("test-reader", json.dumps(verify))
         self.assertNotIn("test-reader", json.dumps(server))
         self.assertNotIn("test-reader", json.dumps(spec["containers"]))
         with self.assertRaisesRegex(ValueError, "separate"):
             render(manifest, inputs.model_copy(update={"test_secret": inputs.storage.secret_name}),
                    "candidate", "isolated")
+
+    def test_existing_profile_ignores_obsolete_helper_without_mutating_the_binding(self):
+        manifest, inputs = bound_manifest()
+        profile = inputs.model_dump(mode="json")
+        profile["policy"] = {"image": manifest.image}
+        profile["plan"]["materializer_image"] = manifest.image
+        direct = Inputs.model_validate(profile)
+        _, job = render(manifest, direct, "candidate", "isolated")
+        self.assertIsNone(direct.plan.materializer_image)
+        self.assertNotIn("policy", direct.model_dump())
+        self.assertEqual(profile["plan"]["materializer_image"], manifest.image)
+        self.assertNotIn("materialize-models", json.dumps(job))
 
     def test_rejects_rewrites_or_missing_versions(self):
         manifest, inputs = bound_manifest()

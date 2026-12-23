@@ -190,6 +190,28 @@ class CommunityMinikube(unittest.TestCase):
         self.assertEqual(self.infer(service, 1, "fraud"), 11)
         self.assertEqual(self.infer(service, 3, "churn"), 13)
 
+    def test_new_replica_rejects_changed_model_files(self):
+        first, churn, _ = self.shared_fixture()
+        self.change_models(0, releases=[first, churn])
+        initial = self.wait_for_models()
+        service = initial["endpoint"].split("//")[1].split(".")[0]
+        store = self.producer.client
+        files = store.list_objects_v2(Bucket=self.ns, Prefix="prod/models/")["Contents"]
+        key = next(obj["Key"] for obj in files if obj["Key"].endswith("/churn/3/model.py"))
+        store.put_object(Bucket=self.ns, Key=key, Body=b"changed after admission")
+        apps = client.AppsV1Api(self.kube)
+        apps.patch_namespaced_deployment_scale(service + "-1", self.ns, {"spec": {"replicas": 2}})
+        for _ in range(60):
+            pods = self.core.list_namespaced_pod(self.ns).items
+            checks = [c for pod in pods for c in pod.status.init_container_statuses or [] if c.name == "check-models"]
+            if any(c.state.terminated and c.state.terminated.exit_code for c in checks):
+                break
+            time.sleep(1)
+        else:
+            self.fail("New replica did not reject the changed repository")
+        self.assertEqual(sum(p.status.phase == "Running" for p in pods), 1)
+        self.assertEqual(self.infer(service, 3, "churn"), 13)
+
     def test_shared_startup_failure_and_recovery(self):
         first, churn, second = self.shared_fixture()
         self.case.uid = 1

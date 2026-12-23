@@ -20,4 +20,4 @@ The validation job checks the current S3 object versions, sizes and checksums, t
 
 For administrators, the chart reuses the backend image for input checks. The `validation-defaults` ConfigMap in the validation namespace needs a read-only model connection in `storage`. Limit its `secret_name` to listing and reading the approved model files and their versions. Triton receives this credential. For handoffs, set `test_secret` to a separate read-only Secret for the dataset and expected outputs. Only the input check receives that credential. Both Secrets use `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`.
 
-When migrating an existing profile, replace its old `policy` field with the direct S3 settings above. Keep the existing evaluations and publish a new validation result for the selected folder. The task workspace needs no extra image or qualification record.
+The backend ignores the unused `policy` field in existing profiles. After Triton loads the model, a second check confirms that the S3 object versions still match before testing starts. The task workspace needs no extra image or qualification record.

@@ -2,12 +2,11 @@
 
 import hashlib
 import json
-import os
 import re
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.canonical import canonical_bytes, inventory_digest
 from app.schemas.materialization import MaterializationPlan, StorageBinding
@@ -19,6 +18,8 @@ from app.services.materialization.budgets import check_plan
 from app.services.materialization.kubernetes import s3_runtime
 from app.services.perf_analyzer.commands import inference_command
 from app.services.perf_analyzer.jobs_kubernetes import default_image
+from app.services.storage.repository_pod import add_check, verifier_image
+from app.services.storage.repository_pod import repository as repository_identity
 from app.services.validation import document_digest
 
 _PERF_TMP = "/tmp"  # nosec B108  # Pod-local emptyDir for the evaluator.
@@ -46,7 +47,15 @@ def perf_evaluator() -> EvaluatorIdentity:
     )
 
 
-class Inputs(BaseModel):
+class Profile(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    # Older immutable ConfigMaps may still contain this unused field.
+    policy: Any = Field(default=None, exclude=True, repr=False)
+    test_secret: Name | None = None
+    storage: StorageBinding
+
+
+class Inputs(Profile):
     """Operator-controlled, task-specific source bindings; never accepted in the operation payload."""
 
     model_config = ConfigDict(extra="forbid")
@@ -55,17 +64,13 @@ class Inputs(BaseModel):
     evaluator: EvaluatorIdentity = Field(default_factory=perf_evaluator)
     claim: Name | None = None
     plan: MaterializationPlan
-    test_secret: Name | None = None
     selected_objects: bool = False
-    storage: StorageBinding
 
-
-def verifier_image() -> str:
-    # Helm uses the running backend image, which already ships the S3 client.
-    image = os.environ.get("TRITON_VALIDATION_BACKEND_IMAGE")
-    if not image:
-        raise ValueError("Validation requires the installed backend image")
-    return image
+    @model_validator(mode="after")
+    def direct_profile(self) -> "Inputs":
+        if self.policy is not None and self.plan.normalization.version == "identity/v1":
+            self.plan = self.plan.model_copy(update={"materializer_image": None})
+        return self
 
 
 # Verify current S3 versions without building a second copy of the model repository.
@@ -166,7 +171,7 @@ def render(
     if manifest.evaluator != inputs.evaluator:
         raise ValueError("Evaluator differs from trusted task binding")
     plan, storage = inputs.plan, inputs.storage
-    check_plan(plan, CaptureLimits())
+    check_plan(plan, CaptureLimits.direct())
     repository = manifest.repository
     checksum = inventory_digest(plan.source_inventory)
     if (repository.uri.rstrip("/") != f"s3://{storage.bucket}/{storage.prefix}" or not storage.prefix
@@ -267,6 +272,10 @@ def render(
             }
         )
     spec["initContainers"].append(server)
+    # The native sidecar startup probe gates this check on completed model loading.
+    loaded = repository_identity(plan, storage)
+    loaded.update(metadata)
+    add_check(spec, server, [loaded], storage.endpoint)
     spec["volumes"].append({"name": "verified", "emptyDir": {"sizeLimit": str(verified_bytes)}})
     if mounts:
         if not inputs.claim:

@@ -22,21 +22,25 @@ from app.services.materialization.normalization import MaterializationError
 from app.services.publication.errors import PublicationError
 from app.services.serving.render import Workload, credentials, storage_binding
 from app.services.serving.shared_inputs import Inputs, resolve_inputs
+from app.services.storage.repository_pod import add_check, repository
 
 
 def direct_spec(inputs: Inputs, namespace: str, name: str) -> dict[str, Any]:
     first, *others = inputs.sources
     pub = first.publication
     binding = storage_binding(first.storage, pub.release.spec.repository.uri, name)
-    spec: dict[str, Any] = direct_s3_pod(pub.release, pub.plan, binding, name, namespace, CaptureLimits(),
+    spec: dict[str, Any] = direct_s3_pod(pub.release, pub.plan, binding, name, namespace, CaptureLimits.direct(),
                          inputs.settings.runtime.architecture, resources=inputs.resources)["spec"]
     server = spec["containers"][0]
+    repositories = [repository(pub.plan, binding)]
     for source in others:
         pub = source.publication
         binding = storage_binding(source.storage, pub.release.spec.repository.uri, name)
-        uri = direct_s3_uri(pub.release, pub.plan, binding, CaptureLimits())
+        uri = direct_s3_uri(pub.release, pub.plan, binding, CaptureLimits.direct())
+        repositories.append(repository(pub.plan, binding))
         server["args"].append("--model-repository=" + uri)
     configure_model_selection(server, tuple(m for s in inputs.sources for m in s.publication.release.spec.models))
+    add_check(spec, server, repositories, binding.endpoint)
     return spec
 
 

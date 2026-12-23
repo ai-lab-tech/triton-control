@@ -21,10 +21,11 @@ from app.schemas.serving_metadata import Name
 from app.schemas.validation import ValidationManifest, ValidationReport
 from app.services import gpu_capacity
 from app.services.candidate_validation.attestation import attest
-from app.services.candidate_validation.workload import Inputs, render, verifier_image
+from app.services.candidate_validation.workload import Inputs, render
 from app.services.contract_io import MetadataError
 from app.services.kubernetes_client import api_client
 from app.services.operations import Action, ExecutionContext
+from app.services.storage.repository_pod import verifier_image
 from app.services.validation import check_report, document_digest, load_validation
 
 TIMEOUT = 5
@@ -76,7 +77,7 @@ def read_result(
         raise ValueError("Unverified runner")
     spec = pod.spec
     images = {c.name: c.image for c in spec.init_containers or []}
-    expected_images = {"verify-inputs": verifier_image(), "triton": manifest.image}
+    expected_images = {"verify-inputs": verifier_image(), "check-models": verifier_image(), "triton": manifest.image}
     if "build-s3-ca-bundle" in images:
         expected_images["build-s3-ca-bundle"] = manifest.image
     if manifest.evaluator.code.uri == "builtin/perf_runner.py" and manifest.startup.resources_per_replica.gpu_count:

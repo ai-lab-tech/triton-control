@@ -10,6 +10,7 @@ from unittest.mock import Mock, patch
 from uuid import uuid4
 
 import boto3
+from botocore.exceptions import ClientError
 from kubernetes import client, config  # type: ignore[import-untyped]
 
 from app.core.canonical import canonical_bytes, inventory_digest
@@ -57,11 +58,24 @@ class PerfValidationTests(unittest.TestCase):
         for path, value in cls.handoff_files.items():
             store.put_object(Bucket=cls.ns, Key=path.removeprefix("/fixture/"), Body=value.encode())
         ca = os.getenv("AWS_CA_BUNDLE")
-        for secret in ("model-reader", "test-reader"):
+        for secret, prefix, denied in (("model-reader", "TEST", "handoff/data"),
+                                        ("test-reader", "HANDOFF", "test/check/config.pbtxt")):
             data = {
-                "AWS_ACCESS_KEY_ID": os.getenv("SERVING_TEST_READER") or os.environ["AWS_ACCESS_KEY_ID"],
-                "AWS_SECRET_ACCESS_KEY": os.getenv("SERVING_TEST_PASSWORD") or os.environ["AWS_SECRET_ACCESS_KEY"],
+                "AWS_ACCESS_KEY_ID": os.environ[prefix + "_KEY"],
+                "AWS_SECRET_ACCESS_KEY": os.environ[prefix + "_PASSWORD"],
             }
+            reader = boto3.client("s3", endpoint_url=os.environ["CANDIDATE_IMPORT_TEST_S3_ENDPOINT"],
+                                  aws_access_key_id=data["AWS_ACCESS_KEY_ID"],
+                                  aws_secret_access_key=data["AWS_SECRET_ACCESS_KEY"], region_name="us-east-1")
+            try:
+                reader.head_object(Bucket=cls.ns, Key=denied)
+            except ClientError as error:
+                if error.response["ResponseMetadata"]["HTTPStatusCode"] != 403:
+                    raise
+            else:
+                raise AssertionError("Reader can access files outside its approved prefix")
+            finally:
+                reader.close()
             if ca:
                 data["ca.crt"] = Path(ca).read_text()
             cls.core.create_namespaced_secret(cls.ns, {"metadata": {"name": secret}, "stringData": data})

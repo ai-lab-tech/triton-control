@@ -4,6 +4,8 @@ GET/list only; deliberately does not implement authentication. Real S3 IAM and
 version behavior are covered separately against MinIO.
 """
 
+import base64
+import hashlib
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -21,11 +23,14 @@ if handoff_file.exists():
 class Handler(BaseHTTPRequestHandler):
     def do_HEAD(self):
         _, bucket, case, path = unquote(urlsplit(self.path).path).split("/", 3)
-        if bucket != "fixture" or case != "validation" or path not in FILES:
+        if case == "declared":
+            path = path.removeprefix("iris/")
+        if bucket != "fixture" or case not in {"validation", "declared"} or path not in FILES:
             self.send_error(404)
             return
         self.send_response(200)
         self.send_header("x-amz-version-id", "v1")
+        self.send_header("x-amz-checksum-sha256", base64.b64encode(hashlib.sha256(FILES[path]).digest()).decode())
         self.send_header("Content-Length", str(len(FILES[path])))
         self.end_headers()
 
@@ -46,7 +51,7 @@ class Handler(BaseHTTPRequestHandler):
         if "list-type" in query:
             prefix = query["prefix"][0]
             case = prefix.split("/")[0]
-            paths = list(FILES)
+            paths = ["iris/" + key for key in FILES] if case == "declared" else list(FILES)
             if case == "missing":
                 paths.pop()
             if case == "extra":

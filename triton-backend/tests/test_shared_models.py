@@ -33,6 +33,8 @@ class DirectStorageTests(unittest.TestCase):
             client = opened.return_value
             head = {"VersionId": "v1", "ContentLength": 7,
                     "ChecksumSHA256": base64.b64encode(checksum.digest()).decode()}
+            pages = client.get_paginator.return_value.paginate
+            pages.return_value = [{"Contents": [{"Key": "prod/release/" + path}]}]
             client.head_object.return_value = head
             model_import.verify_files(storage, publication)
             client.head_object.assert_called_once_with(Bucket="models", Key="prod/release/" + path,
@@ -41,6 +43,13 @@ class DirectStorageTests(unittest.TestCase):
             with self.assertRaises(PublicationError):
                 model_import.verify_files(storage, publication)
             client.get_object.assert_not_called()
+            client.head_object.return_value = head
+            now = model_import.monotonic()
+            with patch.object(model_import, "monotonic", side_effect=[now, now + 301]), self.assertRaises(TimeoutError):
+                model_import.verify_files(storage, publication)
+            pages.return_value[0]["Contents"].append({"Key": "prod/release/fraud/2/unpublished.py"})
+            with self.assertRaises(PublicationError):
+                model_import.verify_files(storage, publication)
 
 
 class SharedModels(unittest.TestCase):

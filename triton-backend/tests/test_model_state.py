@@ -13,7 +13,7 @@ from uuid import uuid4
 from sqlalchemy import inspect, text
 from sqlmodel import Session, create_engine
 
-from app.core.canonical import digest
+from app.core.canonical import digest, inventory_digest
 from app.db.entities import TritonInstanceEntity
 from app.db.schema import create_tables
 from app.exceptions import ConflictError, ForbiddenError
@@ -26,7 +26,8 @@ from app.services.deployment.model_state_provider import ROLLBACK_KEY, ModelStat
 from app.services.deployment.pod_provider import RELEASE_KEY
 from app.services.gate_evidence import POLICY_FILE
 from app.services.triton import models
-from tests.materialization_fixtures import LIMITS, inventory, plan, policy, serving_release
+from tests.materialization_fixtures import IMAGE, LIMITS, inventory, serving_release
+from tests.test_candidate_validation import direct_plan
 
 RELEASE = "sha256:" + "a" * 64
 CLAIMS = {"role": "admin"}
@@ -453,7 +454,11 @@ class ModelStateTests(unittest.TestCase):
 
 class StartupProviderTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.dict(os.environ, TRITON_VALIDATION_BACKEND_IMAGE=IMAGE))
+        files = direct_plan()
         sample = serving_release().spec.model_dump(mode="json", by_alias=True)
+        checksum = inventory_digest(files.source_inventory)
+        sample["repository"].update(inventoryDigest=checksum, preparedInventoryDigest=checksum, materializerImage=None)
         self.release = DevelopmentStartupRelease.model_validate({
             "apiVersion": "serving.triton-control/v1alpha1", "kind": "DevelopmentStartupRelease",
             "spec": {
@@ -465,8 +470,7 @@ class StartupProviderTests(unittest.TestCase):
         self.target = digest(self.release.model_dump(mode="json", by_alias=True))
         self.binding = {
             "release": self.release.model_dump(mode="json", by_alias=True),
-            "plan": plan().model_dump(mode="json"),
-            "policy": policy().model_dump(mode="json"),
+            "plan": files.model_dump(mode="json"),
             "storage": {"bucket": "models", "prefix": "repository", "secret_name": "read-only-models"},
             "limits": asdict(LIMITS),
         }
@@ -496,11 +500,13 @@ class StartupProviderTests(unittest.TestCase):
         self.assertEqual(path, "/spec/template")
         self.assertEqual(template["metadata"]["labels"], {"app": "triton"})
         self.assertEqual(template["metadata"]["annotations"][RELEASE_KEY], self.target)
-        self.assertIn("--model-control-mode=none", template["spec"]["containers"][0]["args"])
-        self.assertEqual(template["spec"]["containers"][1]["name"], "release-readiness")
-        config = self.provider.ensure_config.call_args.args[1]
-        self.assertTrue(config["immutable"])
-        self.assertEqual(json.loads(config["data"]["readiness.json"])["models"], [{"name": "iris", "versions": ["1"]}])
+        server, = template["spec"]["containers"]
+        self.assertIn("--model-control-mode=explicit", server["args"])
+        self.assertIn("--model-repository=s3://models/repository", server["args"])
+        self.assertEqual(json.loads(server["readinessProbe"]["exec"]["command"][-1]), [["iris", "1"]])
+        check, = template["spec"]["initContainers"]
+        self.assertEqual(check["name"], "check-models")
+        self.assertNotIn("/models/iris", json.dumps(template["spec"]))
 
     def test_rejects_unapproved_serving_release_before_workload_mutation(self):
         release = serving_release().model_dump(mode="json", by_alias=True)

@@ -9,6 +9,14 @@ MODE = sys.argv[1]
 class Handler(BaseHTTPRequestHandler):
     attempts = 0
 
+    def do_POST(self):
+        if self.path != "/v2/repository/index":
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b'[{"name":"iris","version":"1","state":"READY"}]')
+
     def do_GET(self):
         ok = self.path in {"/v2/health/live", "/v2/health/ready", "/v2/models/iris/versions/1/ready"}
         if self.path == "/v2/models/iris/versions/2/ready":

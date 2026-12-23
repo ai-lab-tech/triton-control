@@ -113,6 +113,7 @@ def model_prefix(prefix: str, plan: MaterializationPlan) -> str:
 
 def check_object_metadata(client: Any, location: dict[str, str], head: dict[str, Any], entry: FileEntry,
                           version: str | None, deadline: float) -> None:
+    _check_deadline(deadline)
     if head.get("ContentLength") != entry.size:
         raise ConflictError(f"Stored file size differs: {entry.path}")
     checksum = head.get("ChecksumSHA256")

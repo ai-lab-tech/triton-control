@@ -24,6 +24,7 @@ from app.services.materialization.kubernetes import direct_s3_pod
 from app.services.publication.errors import PublicationError
 from app.services.release_reader.published import read_published
 from app.services.serving.admission import check_scope, pinned
+from app.services.storage.repository_pod import add_check, repository
 
 
 @dataclass
@@ -97,7 +98,8 @@ def prepare(db: Session, target: ServingTargetEntity, digest: str, name: str) ->
         raise ConflictError("Cannot verify the pinned image. Check the target's registry pull access.") from None
     binding = storage_binding(storage, release.spec.repository.uri, name)
     # Community follows the published Dev validation decision. Never infer approval for governed releases.
-    pod = direct_s3_pod(release, publication.plan, binding, name, target.namespace, CaptureLimits(), None)
+    pod = direct_s3_pod(release, publication.plan, binding, name, target.namespace, CaptureLimits.direct(), None)
+    add_check(pod["spec"], pod["spec"]["containers"][0], [repository(publication.plan, binding)], binding.endpoint)
     # The worker can list pods but cannot read pods/log. Capture the last
     # failed run in Kubernetes status before the candidate is retired.
     for container in pod["spec"]["containers"] + pod["spec"].get("initContainers", []):

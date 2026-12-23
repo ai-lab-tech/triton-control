@@ -12,10 +12,9 @@ from app.exceptions import ConflictError
 from app.repositories import engineering_queue, handoffs, preparation
 from app.schemas.candidate_import import ImportedCandidate
 from app.schemas.handoffs import MANUAL_REVIEW, passing_criterion
-from app.schemas.materialization import StorageBinding
 from app.schemas.serving_metadata import Image, Name, Reference, Resources
 from app.schemas.validation import Criterion, EvaluatorIdentity, HardwareRuntime, ValidationManifest
-from app.services.candidate_validation.workload import REVIEW_CRITERIA, Inputs, perf_evaluator
+from app.services.candidate_validation.workload import REVIEW_CRITERIA, Inputs, Profile, perf_evaluator
 from app.services.handoffs import evaluation_signature
 from app.services.materialization.imports import from_import, repository_prefix
 from app.services.preparation_settings import effective
@@ -34,12 +33,9 @@ class Evaluation(BaseModel):
     targets: tuple[HardwareRuntime, ...] = Field(min_length=1, max_length=100)
 
 
-class SharedInputs(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class SharedInputs(Profile):
     evaluator: EvaluatorIdentity = Field(default_factory=perf_evaluator)
     claim: Name | None = None
-    test_secret: Name | None = None
-    storage: StorageBinding
 
     def for_candidate(self, imported: ImportedCandidate) -> Inputs | None:
         if imported.artifacts.kind != "s3":
