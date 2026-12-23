@@ -97,6 +97,20 @@ export class HandoffPageComponent {
   servingInstance: Instance | null = null;
   readyVersions: string[] = [];
   selectedVersion = "";
+  additionalVersion = "";
+  get otherVersions() {
+    return this.readyVersions.filter((v) => v.split(":")[0] !== this.selectedVersion.split(":")[0]);
+  }
+  selectAdditional(value: string) {
+    this.additionalVersion = value;
+    this.title = (
+      "Prepare " +
+      [this.selectedVersion, value].filter(Boolean).join(" + ") +
+      " from " +
+      this.servingInstance?.name
+    ).slice(0, 200);
+    this.checkSource(0);
+  }
 
   private draftGeneration = 0;
   readonly capture = signal<CaptureOperation | null>(null);
@@ -352,7 +366,7 @@ export class HandoffPageComponent {
           this.servingInstance = null;
           this.showTestData.set(false);
           this.readyVersions = [];
-          this.selectedVersion = "";
+          this.selectedVersion = this.additionalVersion = "";
           this.original.set(null);
           this.title = this.sourcePath = this.datasetPath = this.baselinePath = "";
           this.engineerReview = false;
@@ -484,6 +498,7 @@ export class HandoffPageComponent {
 
   selectServingVersion(value: string): void {
     this.selectedVersion = value;
+    this.additionalVersion = "";
     void this.findPrevious();
     this.checkSource(0);
     this.title = value ? `Prepare ${value} from ${this.servingInstance?.name}`.slice(0, 200) : "";
@@ -577,8 +592,21 @@ export class HandoffPageComponent {
     const original = this.original();
     const previous = original?.request;
     const model = this.repositoryModel(profileId, path);
+    const [name, version] = this.additionalVersion.split(":");
+    const additional =
+      name && this.servingInstance
+        ? { name, versions: [version] }
+        : this.sameSource(profileId, path) && previous?.source.kind === "s3_repository"
+          ? previous.source.additional_model
+          : undefined;
     return this.sourceKind === "s3_repository"
-      ? { kind: "s3_repository", profile_id: profileId, path, ...(model ? { model } : {}) }
+      ? {
+          kind: "s3_repository",
+          profile_id: profileId,
+          path,
+          ...(model ? { model } : {}),
+          ...(additional ? { additional_model: additional } : {}),
+        }
       : this.objectInput(
           path,
           profileId,

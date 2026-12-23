@@ -64,11 +64,17 @@ export class SharedModelsComponent {
       e.release.spec.models.some((m: ModelPin) => !this.active().some((a) => a.name === m.name)),
     ),
   );
+  coversActive(entry: CatalogEntry) {
+    return this.active().every((a) =>
+      entry.release.spec.models.some((m: ModelPin) => m.name === a.name),
+    );
+  }
   readonly addHint = computed(() => {
     const target = this.target();
     if (!target) return "";
     const entries = this.entries().filter((e) => e.target === target.catalog);
     const untested = entries.filter((e) => e.validation !== "passed");
+    if (this.additions().some((e) => this.coversActive(e))) return "";
     const required = this.active().filter((m) => untested.some((e) => e.digest === m.digest));
     if (required.length)
       return (
@@ -78,7 +84,7 @@ export class SharedModelsComponent {
       );
     if (this.additions().length) return "";
     if (untested.length && untested.length === entries.length) {
-      return "No models in this catalog have passed validation. Test each model in Development, publish it, then import its release link here.";
+      return "No models in this catalog have passed validation. Test each model in Development as part of one release, then import the link here.";
     }
     const names = new Set(this.active().map((m) => m.name));
     if (
@@ -119,7 +125,9 @@ export class SharedModelsComponent {
   updates(m: ModelPin) {
     return this.candidates().filter(
       (e) =>
-        e.release.spec.models.some((n: ModelPin) => n.name === m.name) && e.digest !== m.digest,
+        e.release.spec.models.some((n: ModelPin) => n.name === m.name) &&
+        e.digest !== m.digest &&
+        !this.additions().includes(e),
     );
   }
   previouslyServed(digest: string) {

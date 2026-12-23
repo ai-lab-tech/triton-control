@@ -45,9 +45,7 @@
             Ask your administrator to enable shared models for {{ t.catalog }} and set the resource
             limits.
           </p>
-          <p>
-            Test both models in Development, publish each one and import their release links here.
-          </p>
+          <p>In Development, publish both models together. Import the release link here.</p>
           <a
             mat-stroked-button
             routerLink="/models"
@@ -197,6 +195,11 @@
                     <option value="">Choose a published model</option>
                     @for (e of additions(); track e.digest) {
                       <option [disabled]="added.includes(e.digest)" [value]="e.digest">
+                        {{
+                          e.release.spec.models.length > 1 && coversActive(e)
+                            ? "Tested together · "
+                            : ""
+                        }}
                         {{ label(e.release.spec.models) }} ·
                         {{ e.release.metadata.release.slice(-8) }}
                       </option>

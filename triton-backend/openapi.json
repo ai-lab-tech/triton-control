@@ -21788,6 +21788,16 @@
                 "type": "null"
               }
             ]
+          },
+          "additional_model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StartupModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,

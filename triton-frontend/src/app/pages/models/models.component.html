@@ -99,6 +99,13 @@
       @if (check; as result) {
         <section>
           <h3>{{ result.entry.release.metadata.name }}</h3>
+          @if (result.entry.validation === "not_tested") {
+            <span class="chip" data-state="review">Not tested</span>
+          } @else if (
+            result.entry.validation === "passed" && result.entry.release.spec.models.length > 1
+          ) {
+            <span class="chip" data-state="Ready">Tested together</span>
+          }
           @for (model of result.entry.release.spec.models; track model.name) {
             <p>{{ model.name }} · v{{ model.versions.join(", ") }}</p>
           }
@@ -245,6 +252,11 @@
   <mat-card class="panel"
     ><article>
       <h3>{{ entry.release.metadata.name }}</h3>
+      @if (entry.validation === "not_tested") {
+        <span class="chip" data-state="review">Not tested</span>
+      } @else if (entry.validation === "passed" && entry.release.spec.models.length > 1) {
+        <span class="chip" data-state="Ready">Tested together</span>
+      }
       @if (pending) {
         <span class="chip" data-state="review">Needs peer approval</span>
       }

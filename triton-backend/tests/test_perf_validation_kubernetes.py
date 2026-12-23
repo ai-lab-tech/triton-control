@@ -123,7 +123,9 @@ class PerfValidationTests(unittest.TestCase):
             preparedInventoryDigest=inventory_digest(files),
             inventoryDigest=inventory_digest(files),
         )
-        raw["startup"]["models"] = [{"name": "check", "versions": ["1"]}]
+        raw["startup"]["models"] = [
+            {"name": key.split("/")[0], "versions": ["1"]} for key in self.files if key.endswith("/config.pbtxt")
+        ]
         raw["startup"]["resourcesPerReplica"]["limits"]["memory"] = "2Gi"
         startup = {k: raw["startup"][k] for k in ("models", "resourcesPerReplica")}
         raw["startup"]["configuration"] = ref("candidates/" + "a" * 64 + "/startup.json", canonical_bytes(startup))
@@ -186,6 +188,22 @@ class PerfValidationTests(unittest.TestCase):
                 result = self.run_validation(expected)
                 self.assertEqual(result.state, state, result)
                 self.assertEqual(result.result["report"]["metrics"][0]["value"], score)
+
+
+class JointValidationTests(PerfValidationTests):
+    """Only the second model gives a wrong answer in the failing case."""
+
+    files = {
+        **PerfValidationTests.files,
+        "other/config.pbtxt": PerfValidationTests.files["check/config.pbtxt"].replace(b"check", b"other"),
+        "other/1/model.py": PerfValidationTests.files["check/1/model.py"].replace(b"*2", b"*3"),
+    }
+    handoff_files = {
+        **PerfValidationTests.handoff_files,
+        "/fixture/handoff/right": '{"models":{"check":{"validation_data":[{"Y":[6]}]},'
+                                  '"other":{"validation_data":[{"Y":[9]}]}}}',
+        "/fixture/handoff/wrong": '{"validation_data":[{"Y":[6]}]}',
+    }
 
 
 class ChangedModelTests(PerfValidationTests):

@@ -57,6 +57,7 @@ export interface SourceInput {
   expected_digest?: string;
 }
 export interface RepositoryInput {
+  additional_model?: { name: string; versions: string[] };
   model?: { name: string; versions: string[] };
   kind: "s3_repository";
   profile_id: number;

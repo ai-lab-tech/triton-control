@@ -83,7 +83,8 @@ def review(
     resources = (f"{cpu_value(limits.cpu):g} CPU · {memory_value(limits.memory) / 1024**3:.2f} GiB RAM · {gpu} GPU")
     warnings = [quota.check(target, workload.template["spec"], pause)]
     if len(proposed) > 1:
-        warnings.append("Development checks cover each release. All models must load together before traffic switches.")
+        warnings.append("These models passed together in Development." if len({m.digest for m in proposed}) == 1
+                        else "These releases were tested separately. All models must load before traffic switches.")
     if pause:
         changed = ", ".join(c.name for c in changes if c.action != "Keep")
         kept = ", ".join(c.name for c in changes if c.action == "Keep")

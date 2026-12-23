@@ -1,6 +1,18 @@
 # Change models on a shared production instance
 
-To add a second model, validate both releases in **Development** on the same runtime. Publish each release and use **Import model** in Production to import the release links into the same catalog. Choose a different model name. Another version of the same model updates it. If sharing is disabled, an administrator must configure the catalog below.
+## Test and publish two models together
+
+1. In **Development → Instances**, open the instance where both models are ready. Choose **Prepare for production**.
+2. Select the first model and use **Add a model** to select the second. Submit the task. Only the two selected versions are included.
+3. In the task workspace, save the folder containing both prepared models as one candidate. Choose a publish destination.
+4. Open the task and choose **Test together**. Both models run on the same Triton instance. Each must pass the test. Choose **Publish to** followed by the destination, then **Copy release link**.
+5. In **Production → Import model**, import that one link. Review both names and versions on the existing instance before applying the release.
+
+If ML made testing optional and the installation permits it, **Publish without testing** creates a release marked **Not tested**. Use the regular release workflow where allowed. Shared model changes require validated releases.
+
+The standard test uses the same examples for both models by default. If they need different examples, use a top-level `models` object keyed by model name in the input or expected results file. For example, `{"models":{"first":{"validation_data":[{"Y":[6]}]},"second":{"validation_data":[{"Y":[9]}]}}}` supplies separate expected answers. Select one version per model.
+
+## Change a production instance
 
 In **Production → Models**, choose an instance. Select **Update fraud** or choose a published version. Use **Add a model** to include another release in the same change. A release can bring several models with it. **Review changes** shows the entire result, including models that will keep their versions.
 
@@ -8,7 +20,7 @@ For example, updating fraud v1 to v2 retains churn v3. Clients requesting fraud 
 
 You do not need to edit release links or enter quotas. Each release already describes its resource needs. An administrator sets the catalog limits and can set a separate Kubernetes quota for the serving namespace.
 
-Review shows combined resources per replica. Review and Apply check available namespace quota for pods, CPU, memory and GPUs, including replacement replicas. Kubernetes evaluates quotas with scope selectors at admission. Kubernetes makes the final scheduling decision. Quota checks cannot guarantee free GPU memory. Each release needs signed validation. The exact combination may never have run together in Development. Production checks that all models load before routing traffic.
+Review shows combined resources per replica. Review and Apply check available namespace quota for pods, CPU, memory and GPUs, including replacement replicas. Kubernetes evaluates quotas with scope selectors at admission. Kubernetes makes the final scheduling decision. Quota checks cannot guarantee free GPU memory. Each release needs signed validation. A single validated release covers the entire group and counts its resource requirements once. Separate releases may never have run together in Development. Production checks that all models load before routing traffic.
 
 By default the worker starts a full replacement alongside the current replicas. All currently ready replicas can continue serving. Allow enough space for a second copy, including GPUs. If capacity is unavailable the update waits. On a single-replica instance you can instead select **Stop all models first**. This uses zero surge and permits one unavailable replica. It interrupts **every** model, even retained ones. A failed startup extends the outage while the previous deployment restarts.
 

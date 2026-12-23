@@ -79,6 +79,26 @@ describe("Managing models on an instance", () => {
     expect(fixture.nativeElement.textContent).toContain("Test each model in Development");
   });
 
+  it("offers a tested pair once when it includes the current model", () => {
+    const { fixture, ui } = setup();
+    const [first, second] = target.active_models;
+    const entry = ui.entries()[0];
+    fixture.componentRef.setInput("targets", [{ ...target, active_models: [first] }]);
+    fixture.componentRef.setInput("entries", [
+      { ...entry, digest: first.digest, validation: "not_tested" },
+      {
+        ...entry,
+        release: { ...entry.release, spec: { ...entry.release.spec, models: [first, second] } },
+      },
+    ]);
+    fixture.detectChanges();
+    const host: HTMLElement = fixture.nativeElement;
+    expect(host.querySelector('select[aria-label="Add a model"]')?.textContent).toContain(
+      "Tested together",
+    );
+    expect(host.textContent).not.toContain("Update fraud");
+  });
+
   it("adds a different model to the selected instance without removing the first", async () => {
     const { fixture, ui, previewTargetModels } = setup();
     fixture.componentRef.setInput("targets", [

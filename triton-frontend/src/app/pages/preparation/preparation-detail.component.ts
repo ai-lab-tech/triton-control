@@ -190,6 +190,57 @@ export class PreparationDetailComponent {
       if (generation === this.generation) this.validating.set(false);
     }
   }
+  get selectedChoice() {
+    return this.validation()?.choices.find((c) => c.identity === this.selectedValidation);
+  }
+  get untestedGroup() {
+    const state = this.validation();
+    const options = state?.untestedChoices;
+    if (state?.validationRequired !== false || this.optionalTests || options?.length !== 1) return;
+    if ((options[0].models?.length ?? 0) > 1) return options[0];
+    return;
+  }
+  async publishGroup(item: Overview) {
+    const generation = this.generation;
+    const choice = this.selectedChoice;
+    const untested = this.untestedGroup;
+    const identity = untested?.identity ?? choice?.identity;
+    const attempt = untested ? null : choice?.passingAttempt;
+    const progress = this.releaseProgress(item);
+    if (
+      this.busy() ||
+      this.validating() ||
+      progress.running ||
+      !identity ||
+      !item.actions.select_destination ||
+      !item.publish_destination ||
+      (!untested &&
+        (!attempt || !progress.passed || (choice?.manifest.startup.models.length ?? 0) < 2))
+    )
+      return;
+    this.busy.set(true);
+    this.validationError.set("");
+    try {
+      const receipt = await this.api.publishGroup(
+        this.id,
+        item.publish_destination,
+        identity,
+        attempt ?? null,
+      );
+      if (generation === this.generation)
+        this.entry.set({ ...item, published_release: receipt, release_current: true });
+    } catch (error) {
+      if (generation === this.generation)
+        this.validationError.set(
+          mapApiErrorMessage(
+            error,
+            "Could not publish both models. Check the destination and try again.",
+          ),
+        );
+    } finally {
+      if (generation === this.generation) this.busy.set(false);
+    }
+  }
   pendingReview() {
     const state = this.validation();
     const choice = state?.choices.find((c) => c.identity === this.selectedValidation);

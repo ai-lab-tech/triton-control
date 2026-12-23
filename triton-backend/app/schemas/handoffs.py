@@ -28,6 +28,14 @@ class S3RepositoryInput(Request):
 
     model: StartupModel | None = Field(default=None, exclude_if=lambda value: value is None)
 
+    additional_model: StartupModel | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def distinct_models(self) -> "S3RepositoryInput":
+        if self.additional_model and (not self.model or self.model.name == self.additional_model.name):
+            raise ValueError("Choose two different models.")
+        return self
+
     @field_validator("path")
     @classmethod
     def folder_path(cls, value: str) -> str:

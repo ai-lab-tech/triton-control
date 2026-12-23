@@ -144,16 +144,32 @@ def responses_match(trace: Path, outputs: dict[str, Any], streaming: bool) -> bo
 def accuracy(manifest: dict[str, Any], directory: Path, work: Path, review: list[Any] | None = None) -> Decimal:
     models = [(m["name"], v) for m in manifest["startup"]["models"] for v in m["versions"]]
     dataset = json.loads((directory / "dataset").read_bytes())
-    if len(models) != 1:
-        raise ValueError("The standard test requires one model version")
-    model, version = models[0]
+    expected = None if review is not None else json.loads((directory / "expected").read_bytes())
+    scores = []
+    for model, version in models:
+        inputs = dataset["models"][model] if "models" in dataset else dataset
+        outputs = expected["models"][model] if expected is not None and "models" in expected else expected
+        scores.append(model_accuracy(model, version, inputs, outputs, work, review, len(models) > 1))
+    if review is not None:
+        return Decimal(0)
+    # Report the least favorable result so no model can mask a failing one.
+    criterion = manifest["criteria"][0]
+    if criterion["operator"] == "lte":
+        return max(scores)
+    if criterion["operator"] == "eq":
+        return next((score for score in scores if score != Decimal(criterion["threshold"])), scores[0])
+    return min(scores)
+
+
+def model_accuracy(model: str, version: str, dataset: dict[str, Any], expected: Any,
+                   work: Path, review: list[Any] | None, together: bool) -> Decimal:
     route = "/v2/models/" + quote(model, safe="") + "/versions/" + quote(version, safe="")
     metadata = json.loads(local_get(route))
     required = {field["name"] for field in metadata["outputs"]}
     config = json.loads(local_get(route + "/config"))
     decoupled = config.get("model_transaction_policy", {}).get("decoupled") or config.get("backend") == "vllm"
     if review is None:
-        data = cases(dataset, json.loads((directory / "expected").read_bytes()))
+        data = cases(dataset, expected)
     else:
         rows = dataset["data"]
         if not isinstance(rows, list) or not 1 <= len(rows) <= 100:
@@ -180,6 +196,8 @@ def accuracy(manifest: dict[str, Any], directory: Path, work: Path, review: list
         metrics = work / "metrics.csv"
         metrics.unlink(missing_ok=True)
         cmd = json.loads(Path("/plan", "grpc.json" if decoupled else "http.json").read_bytes())
+        cmd[cmd.index("-m") + 1] = model
+        cmd[cmd.index("-x") + 1] = version
         cmd[cmd.index("--input-data") + 1] = str(input_file)
         cmd.extend(["--max-trials", "8", "--stability-percentage", "999", "-f", str(metrics)])
         trace = work / "responses.json"
@@ -207,7 +225,9 @@ def accuracy(manifest: dict[str, Any], directory: Path, work: Path, review: list
             for key in sorted(required):
                 parts = [frame[key] for frame in frames]
                 answer[key] = "".join(parts) if all(isinstance(part, str) for part in parts) else parts
-            review.append({"input": inputs, "answer": answer})
+            if len(review) >= 100:
+                raise ValueError("Supply at most 100 review examples across all models")
+            review.append({"input": {model + " v" + version: inputs} if together else inputs, "answer": answer})
             if len(json.dumps(review, ensure_ascii=False).encode()) > 8192:
                 raise ValueError("Answers are too large to review. Submit fewer or shorter examples.")
         elif not compare_trace or responses_match(trace, outputs, bool(decoupled)):

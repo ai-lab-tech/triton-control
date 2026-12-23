@@ -207,6 +207,8 @@ def _selection(source: S3Input | S3RepositoryInput, endpoint: str | None, bucket
         result.update(version_id=source.version_id, expected_digest=source.expected_digest)
     elif source.model:
         result["model"] = {"name": source.model.name, "versions": sorted(source.model.versions)}
+        if source.additional_model:
+            result["additional_model"] = source.additional_model.model_dump(mode="json")
     return result
 
 
@@ -337,6 +339,7 @@ def submit(session: Session, claims: dict[str, Any], request: HandoffRequest, *,
             "installation_id": request.origin.installation_id, "revision": request.revision,
             "kind": request.source.kind, "endpoint": source.endpoint, "bucket": source.bucket, "key": source.key,
             "version_id": source.version_id if isinstance(source, ResolvedInput) else None,
+            **({"additional_model": selected["additional_model"]} if "additional_model" in selected else {}),
             **({"model": selected.get("model")} if isinstance(request.source, S3RepositoryInput) else {}),
         })
         missing = missing_evaluation_inputs(dataset, baseline, request.acceptance_criteria)

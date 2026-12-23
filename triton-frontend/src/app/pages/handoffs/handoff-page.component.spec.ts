@@ -145,6 +145,50 @@ describe("HandoffPageComponent", () => {
     await submitted;
   });
 
+  it("submits both ready models together with the ML validation choice", async () => {
+    const fixture = await setup(null, "member", true, "", "16", false, true);
+    http
+      .expectOne((req) => req.url.endsWith("/api/instances/16"))
+      .flush({
+        id: 16,
+        name: "pair",
+        repository_models: [
+          { name: "iris", version: "1", state: "READY" },
+          { name: "other", version: "3", state: "READY" },
+          { name: "unavailable", version: "1", state: "UNAVAILABLE" },
+        ],
+        s3: { enabled: true, bucket: "models", endpoint: "https://s3.test", prefix: "models" },
+      });
+    http
+      .expectOne("/api/s3-profiles")
+      .flush([{ id: 1, name: "Team", bucket: "models", endpoint: "https://s3.test", prefix: "" }]);
+    await fixture.whenStable();
+    const page = fixture.componentInstance;
+    page.selectServingVersion("iris:1");
+    http.expectOne((req) => req.url.endsWith("/handoff-predecessors")).flush([]);
+    http
+      .expectOne("/api/preparation/handoff-source-check?require_s3_versioning=true")
+      .flush({ versioned: true, require_s3_versioning: true });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(page.otherVersions).toEqual(["other:3"]);
+    expect(fixture.nativeElement.textContent).toContain("Add a model");
+    page.selectAdditional("other:3");
+    http
+      .expectOne("/api/preparation/handoff-source-check?require_s3_versioning=true")
+      .flush({ versioned: true, require_s3_versioning: true });
+    page.validationRequired.set(false);
+    const sent = page.submit();
+    const capture = http.expectOne("/api/preparation/handoff-captures");
+    expect(capture.request.body.source.additional_model).toEqual({
+      name: "other",
+      versions: ["3"],
+    });
+    expect(capture.request.body.require_model_validation).toBeFalse();
+    capture.flush({ id: "capture", state: "failed", message: "fixture", result: {} });
+    await sent;
+  });
+
   async function servingDraft(matches: (typeof previous)[] = []) {
     const fixture = await setup(null, "member", false, "", "16");
     http

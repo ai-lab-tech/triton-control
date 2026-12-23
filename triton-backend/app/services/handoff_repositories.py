@@ -35,9 +35,10 @@ def _check_deadline(deadline: float) -> None:
 
 def _scan(client: Any, bucket: str, prefix: str, deadline: float, max_bytes: int,
           checkpoint: Callable[[int], None], *, require_versioning: bool,
-          model: StartupModel | None = None) -> dict[str, ListedObject]:
+          model: StartupModel | None = None, pair: tuple[StartupModel, ...] = ()) -> dict[str, ListedObject]:
     """List only descendants and record each current object's identity."""
     files: dict[str, ListedObject] = {}
+    selected = {m.name: m.versions for m in pair}
     entries, total = 0, 0
     pages = client.get_paginator("list_objects_v2").paginate(
         Bucket=bucket, Prefix=prefix, PaginationConfig={"PageSize": 100},
@@ -56,6 +57,11 @@ def _scan(client: Any, bucket: str, prefix: str, deadline: float, max_bytes: int
             relative = key[len(prefix):]
             if key.endswith("/") and item["Size"] == 0:
                 continue  # S3 folder markers have no filesystem bytes to restore.
+            if selected:
+                folder, _, tail = relative.partition("/")
+                version = tail.partition("/")[0]
+                if folder not in selected or (version.isdigit() and version not in selected[folder]):
+                    continue
             if not model and relative == "config.pbtxt":
                 raise BadRequestError("This is a model folder. Select its parent Triton repository folder.")
             if model:
@@ -84,6 +90,11 @@ def _scan(client: Any, bucket: str, prefix: str, deadline: float, max_bytes: int
         parts = name.split("/")
         if any("/".join(parts[:index]) in files for index in range(1, len(parts))):
             raise BadRequestError("Repository contains a file/directory path collision")
+    for folder, versions in selected.items():
+        if f"{folder}/config.pbtxt" not in files or any(
+            not any(path.startswith(f"{folder}/{v}/") for path in files) for v in versions
+        ):
+            raise BadRequestError(f"Check that {folder} and the selected version are available.")
     if model:
         if "config.pbtxt" not in files or any(
             not any(path.startswith(version + "/") for path in files) for version in model.versions
@@ -122,8 +133,10 @@ def _inventory(session: Session, source: S3RepositoryInput,
             connect_timeout=3, read_timeout=10, retries={"max_attempts": 1},
         ))
         root_prefix = key + "/" if key else ""
-        model_folder = source.model.name + "/" if source.model else ""
-        if source.model:
+        pair = (source.model, source.additional_model) if source.model and source.additional_model else ()
+        single = None if pair else source.model
+        model_folder = single.name + "/" if single else ""
+        if single:
             # Managed S3 sync also accepts a prefix rooted at config.pbtxt.
             root_config = root_prefix + "config.pbtxt"
             page = client.list_objects_v2(Bucket=bucket, Prefix=root_config, MaxKeys=1)
@@ -133,7 +146,7 @@ def _inventory(session: Session, source: S3RepositoryInput,
 
         def scan() -> dict[str, ListedObject]:
             return _scan(client, bucket, prefix, deadline, max_bytes, checkpoint,
-                         require_versioning=required, model=source.model)
+                         require_versioning=required, model=single, pair=pair)
 
         yield RepositoryInventory(config["s3_endpoint"] or "", bucket, key, model_folder, prefix, deadline, scan)
     except ValidationError:
@@ -180,7 +193,8 @@ def resolve(session: Session, source: S3RepositoryInput, *,
         selected = inventory.scan()
         captured = []
         for relative, (version, size, etag) in sorted(selected.items()):
-            local_path = f"{source.model.name}/{relative}" if source.model else relative
+            local_path = (f"{source.model.name}/{relative}"
+                          if source.model and not source.additional_model else relative)
             source_file = inventory.model_folder + relative
             path = source_file if source.path == "." else source.path + "/" + source_file
             _check_deadline(inventory.deadline)

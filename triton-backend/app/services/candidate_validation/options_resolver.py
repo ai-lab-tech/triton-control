@@ -156,8 +156,8 @@ def evaluation_problem(imported: ImportedCandidate, inputs: Inputs, evaluation: 
     if review and evaluation.criteria != REVIEW_CRITERIA:
         return "Engineer review requires a single human-review criterion."
     if inputs.evaluator.code.uri == "builtin/perf_runner.py":
-        if sum(len(model.versions) for model in imported.models) != 1:
-            return "Select one model version for the standard test."
+        if any(len(model.versions) != 1 for model in imported.models):
+            return "Select one version of each model for the standard test."
         if not review and any((c.metric, c.category, c.unit) != ("accuracy", "correctness", "ratio")
                               for c in evaluation.criteria):
             return "The standard test measures accuracy. Choose an accuracy threshold for this task."
