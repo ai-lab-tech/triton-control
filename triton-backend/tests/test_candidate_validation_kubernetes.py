@@ -27,13 +27,15 @@ RUNTIME = os.getenv("VALIDATION_TEST_RUNTIME", "")
 
 @unittest.skipUnless(RUNTIME and cluster.IMAGE and cluster.KUBECONFIG, "Requires the disposable qualification cluster")
 class ValidationJobTests(cluster.MaterializerKubernetesFixture):
+    # The validation runtime checks direct S3. The declared rollout covers local vLLM paths.
     files = {"iris/" + key: body for key, body in FILES.items()}
+    files["iris/config.pbtxt"] = b'name: "iris"\nbackend: "python"\n'
 
     def run_case(self, expected, *, supported=True, handoff=False):
         suffix = uuid4().hex[:8]
         claim = "inputs-" + suffix
         seed = "seed-" + suffix
-        desired = direct_plan()
+        desired = direct_plan(self.files)
         artifacts = {}
         raw = fixture("manifest")
 

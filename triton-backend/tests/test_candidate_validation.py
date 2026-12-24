@@ -40,8 +40,8 @@ def fixture(name):
     return json.loads((FIXTURES / (name + ".json")).read_bytes())
 
 
-def direct_plan():
-    files = inventory({"iris/" + key: body for key, body in FILES.items()})
+def direct_plan(objects=None):
+    files = inventory(objects if objects is not None else {"iris/" + key: body for key, body in FILES.items()})
     return MaterializationPlan.model_validate({
         "materializer_image": None, "source_inventory": files, "prepared_inventory": files,
         "objects": [{"path": entry.path, "version_id": "v1"} for entry in files.files],

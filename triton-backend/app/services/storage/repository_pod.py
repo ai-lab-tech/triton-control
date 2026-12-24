@@ -63,11 +63,12 @@ LAUNCH = """
 import os, sys
 args = sys.argv[1:]
 if os.listdir("/models"):
-    args = ["--model-repository=/models", *(arg for arg in args if not arg.startswith("--model-repository="))]
+    args = [arg for arg in args if not arg.startswith("--model-repository=")]
+    args.append("--model-repository=/models")
     for key in list(os.environ):
         if key.startswith("AWS_"):
             del os.environ[key]
-os.execvp("tritonserver", ["tritonserver", *args])
+os.execvp(args[0], args)
 """
 
 
@@ -78,7 +79,7 @@ def attach_repository(spec: dict[str, Any], server: dict[str, Any], stage: dict[
     spec["volumes"].append({"name": mount["name"], "emptyDir": {"sizeLimit": str(size)}})
     stage["volumeMounts"].append(mount)
     server["volumeMounts"].append({**mount, "readOnly": True})
-    server["command"] = ["python3", "-I", "-B", "-c", LAUNCH]
+    server["command"] = ["python3", "-I", "-B", "-c", LAUNCH, *server["command"]]
 
 
 def add_check(spec: dict[str, Any], server: dict[str, Any], repositories: list[dict[str, Any]],

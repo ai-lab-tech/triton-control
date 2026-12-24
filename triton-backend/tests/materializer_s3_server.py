@@ -69,6 +69,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/xml")
         else:
             _, bucket, case, path = unquote(url.path).split("/", 3)
+            if case == "declared":
+                path = path.removeprefix("iris/")
             direct = case == "validation" and not query
             if bucket != "fixture" or (not direct and query.get("versionId") != ["v1"]) or path not in FILES:
                 self.send_response(404)

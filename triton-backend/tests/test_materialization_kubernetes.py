@@ -486,7 +486,7 @@ print(Path('/var/run/triton-materialization/receipt.json').read_text())
                 spec = s3_runtime(*args, **kwargs)
                 script = Path(__file__).with_name("readiness_triton_server.py").read_text()
                 server = spec["containers"][0]
-                server.update(image=IMAGE, command=["python", "-c", script, "slow"])
+                server.update(image=IMAGE, command=["python", "-c", script, "declared"])
                 spec["terminationGracePeriodSeconds"] = 1
                 return spec
 
