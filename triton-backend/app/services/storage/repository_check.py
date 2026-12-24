@@ -105,7 +105,7 @@ def local_path(parent: Path, value: str, root: Path) -> str:
     path = (parent / value).resolve()
     if not path.is_relative_to(root.resolve()):
         raise ValueError("Path outside model repository")
-    return str(path)
+    return str(path) if path.exists() else value
 
 
 def prepare(storage: Any, repositories: list[dict[str, Any]], root: Path) -> None:
@@ -152,11 +152,13 @@ def prepare(storage: Any, repositories: list[dict[str, Any]], root: Path) -> Non
         dest = root / path
         dest.parent.mkdir(parents=True, exist_ok=True)
         if path in configs:
-            dest.write_text(PARAM.sub(lambda m: m[1] + local_path(dest.parent, m[2], root) + '"', configs[path]))
             continue
         with dest.open("xb") as out:
             download(storage, obj, out, deadline)
-    # Resolve relative vLLM paths only once every tokenizer and weight file exists.
+    # Resolve only files present in the complete download. Keep remote model IDs intact.
+    for path, config in configs.items():
+        dest = root / path
+        dest.write_text(PARAM.sub(lambda m: m[1] + local_path(dest.parent, m[2], root) + '"', config))
     for name in vllm:
         for dest in (root / name).glob("*/model.json"):
             if dest.stat().st_size > 4 * 1024**2:
@@ -164,7 +166,5 @@ def prepare(storage: Any, repositories: list[dict[str, Any]], root: Path) -> Non
             data = json.loads(dest.read_bytes())
             for key in ("model", "tokenizer"):
                 if isinstance(data, dict) and isinstance(data.get(key), str):
-                    resolved = local_path(dest.parent, data[key], root)
-                    if Path(resolved).is_relative_to(root) and Path(resolved).exists():
-                        data[key] = resolved
+                    data[key] = local_path(dest.parent, data[key], root)
             dest.write_text(json.dumps(data))

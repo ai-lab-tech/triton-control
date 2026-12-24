@@ -98,6 +98,9 @@ def status(db: Session, target: ServingTargetEntity, role: str) -> TargetStatus:
         phase, detail = current.phase, current.detail
     elif phase == "Failed" and current and current.detail:
         detail = f"{current.detail} {detail}".strip()
+    if (phase == "Failed" and current and not target.ready and latest
+            and (latest.model_set or {}).get("strategy") == "pause"):
+        detail = f"The previous models are unavailable. Check capacity and storage access. {detail}".strip()
     if phase == "Ready" and target.ready != target.replicas:
         phase = "Degraded"
         detail = detail or "Check pod readiness and available capacity."
@@ -301,7 +304,8 @@ def manage(db: Session, claims: Claims, data: ManageTarget) -> TargetStatus | No
         lock_registry(db)
     if data.revision != target.revision or data.token != management(db, target)["token"]:
         raise ConflictError("Target settings changed. Refresh and review them again.")
-    if target.retiring or (latest and latest.phase not in {"Ready", "Failed", "Stopped"}):
+    stopping_recovery = data.action == "stop" and latest and latest.phase == "Recovering"
+    if not stopping_recovery and (target.retiring or (latest and latest.phase not in {"Ready", "Failed", "Stopped"})):
         raise ConflictError("Wait for the current operation to finish.")
     if data.action == "access":
         if data.users is None or store.active_users(db, data.users) != set(data.users):

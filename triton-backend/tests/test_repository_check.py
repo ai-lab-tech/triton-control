@@ -53,6 +53,17 @@ class RepositoryChecks(unittest.TestCase):
         self.assertEqual(config, {"model": str(root / "text/1/weights"), "tokenizer": "org/tokenizer"})
         self.assertTrue(all(call.kwargs["VersionId"] == "v1" for call in self.client.get_object.call_args_list))
 
+    def test_config_preserves_remote_tokenizer_and_resolves_engine_after_download(self):
+        files = {
+            "text/config.pbtxt": (b'parameters { key: "tokenizer_dir" value: { string_value: "org/tokenizer" } }\n'
+                                  b'parameters { key: "engine_dir" value: { string_value: "1/engine" } }'),
+            "text/1/engine/rank0.engine": b"weights",
+        }
+        root = self.prepare_files(files)
+        config = (root / "text/config.pbtxt").read_text()
+        self.assertIn('string_value: "org/tokenizer"', config)
+        self.assertIn(f'string_value: "{root}/text/1/engine"', config)
+
     def test_plain_tensorrt_does_not_copy_weights(self):
         files = {"a/config.pbtxt": b'platform: "tensorrt_plan"', "a/1/model.plan": b"weights"}
         root = self.prepare_files(files)

@@ -12,7 +12,7 @@ from app.repositories import community_serving as store
 from app.schemas.serving_metadata import Resources
 from app.services import model_import
 from app.services.publication.errors import PublicationError
-from app.services.serving import executor, model_sets, shared_inputs, shared_workload
+from app.services.serving import executor, model_sets, shared_inputs, shared_workload, worker
 from tests import test_community_serving as community
 
 PATH = "/api/models/targets/"
@@ -167,6 +167,34 @@ class SharedModels(unittest.TestCase):
         self.assertEqual(response.status_code, 409)
         self.assertIn("registry digest", response.text)
 
+    def test_error_after_candidate_creation_allows_admin_stop_during_recovery(self):
+        # Arrange
+        _, request = self.preview(strategy="pause")
+        self.api.post(PATH + "apply", json={**request, "accept_interruption": True}).raise_for_status()
+        target = store.lock(self.db, "iris")
+        candidate = store.current_operation(self.db, target)
+        candidate.phase, candidate.workload_uid = "Pausing", "candidate"
+        store.save(self.db, target, candidate)
+
+        # Act
+        with patch.object(executor.Executor, "reconcile", side_effect=ConflictError("startup failed")):
+            worker.tick(self.db, Mock(), "iris")
+
+        # Assert
+        self.assertEqual((candidate.phase, target.retiring), ("Recovering", 2))
+        self.fixture.case.uid = 1
+        self.assertEqual(self.fixture.manage("rebind").status_code, 409)
+        self.fixture.manage("stop").raise_for_status()
+        stop = store.current_operation(self.db, target)
+        self.assertEqual(stop.phase, "Stopping")
+        control = executor.Executor(Mock(), target)
+        control.apps = Mock()
+        control.core.read_namespaced_service.return_value = None
+        with patch.object(control, "deployment", return_value=Mock()) as deployment:
+            control.reconcile(self.db, stop)
+        deployment.assert_called_once_with(self.live, allow_zero=True)
+        control.apps.delete_namespaced_deployment.assert_called_once()
+
     def test_pause_recovery_blocks_until_generation_is_current(self):
         # Arrange
         _, request = self.preview(strategy="pause")
@@ -189,12 +217,16 @@ class SharedModels(unittest.TestCase):
         self.assertEqual(change.detail.count("Restarting"), 1)
         store.save(self.db, target, change)
         self.assertEqual(self.api.post(PATH + "preview", json={**CHANGE, "revision": 2}).status_code, 409)
-        live.spec.replicas = live.status.ready_replicas = 1
-        live.metadata.generation = live.status.observed_generation = 3
+        live.spec.replicas = 1
+        live.metadata.generation = 3
+        control.reconcile(self.db, change)
+        self.assertEqual(change.phase, "Recovering")
+        live.status.observed_generation = 3
         control.reconcile(self.db, change)
         store.save(self.db, target, change)
         # Assert
-        _, retry = self.preview(revision=2)
+        preview, retry = self.preview(revision=2)
+        self.assertEqual(preview["continuing"], 0)
         response = self.api.post(PATH + "apply", json=retry)
         self.assertEqual(response.status_code, 202, response.text)
         self.assertEqual(store.operation(self.db, "iris", 3).model_set["base_generation"], 3)

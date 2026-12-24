@@ -164,7 +164,7 @@ class Executor:
         ]
         return self.core.patch_namespaced_service(self.name, self.ns, changes, _request_timeout=TIMEOUT)
 
-    def retire(self, change: ServingOperationEntity) -> None:
+    def retire(self, change: ServingOperationEntity) -> bool:
         if obj := self.deployment(change, allow_zero=True):
             self.apps.delete_namespaced_deployment(
                 obj.metadata.name,
@@ -172,6 +172,8 @@ class Executor:
                 body={"preconditions": {"uid": obj.metadata.uid}},
                 _request_timeout=TIMEOUT,
             )
+            return True
+        return False
 
     def resize(self, deployment: Any, replicas: int) -> None:
         meta = deployment.metadata
@@ -209,8 +211,7 @@ class Executor:
                 return
             for revision in (target.applied, target.retiring):
                 pending = store.operation(db, target.name, revision)
-                if pending and pending.workload_uid and self.deployment(pending):
-                    self.retire(pending)
+                if pending and pending.workload_uid and self.retire(pending):
                     return
             target.applied = target.retiring = target.ready = 0
             target.service_uid = None
@@ -235,13 +236,6 @@ class Executor:
             target.ready = obj.status.ready_replicas or 0
             change.phase = "Ready"
             return
-        if target.retiring:
-            pending = store.operation(db, target.name, target.retiring)
-            if pending:
-                self.retire(pending)
-            if change.phase == "Failed" and (change.model_set or {}).get("strategy") == "pause":
-                change.phase = "Recovering"
-            target.retiring = 0
         service = read(self.core.read_namespaced_service, self.name, self.ns)
         if service:
             require_owned(service, self.owner, target.service_uid)
@@ -252,6 +246,13 @@ class Executor:
                 raise ConflictError("Unexpected Service revision. Check target ownership.")
         elif target.service_uid:
             raise ConflictError("The managed Service is missing.")
+        if target.retiring:
+            pending = store.operation(db, target.name, target.retiring)
+            if pending:
+                self.retire(pending)
+            if change.phase == "Failed" and (change.model_set or {}).get("strategy") == "pause":
+                change.phase = "Recovering"
+            target.retiring = 0
         previous = store.operation(db, target.name, target.applied)
         pause = (change.model_set or {}).get("strategy") == "pause" and change.revision != target.applied
         live = self.deployment(previous, allow_zero=pause) if previous else None
@@ -272,8 +273,9 @@ class Executor:
                         change.detail += suffix
                     self.resize(live, 1)
                 elif change.phase == "Recovering":
-                    previous.generation = live.metadata.generation
-                    if live.status.observed_generation == previous.generation and target.ready == target.replicas:
+                    # An unschedulable pod must not prevent a corrective rollout.
+                    if live.status.observed_generation == live.metadata.generation:
+                        previous.generation = live.metadata.generation
                         change.phase = "Failed"
                         change.detail = change.detail.removesuffix(" Restarting the previous models.")
             return

@@ -156,7 +156,7 @@ class CommunityMinikube(unittest.TestCase):
         self.post("targets/apply", {"change": change, "token": review["token"],
                                     "accept_interruption": change.get("strategy") == "pause"})
 
-    def wait_for_models(self, expected="Ready"):
+    def wait_for_models(self, expected="Ready", *, require_ready=False):
         phase = ""
         for _ in range(120):
             tick(self.case.session, self.worker, "iris")
@@ -165,9 +165,11 @@ class CommunityMinikube(unittest.TestCase):
                 phase = item["phase"]
                 print(self.ns, item["revision"], phase, item["detail"], flush=True)
             if phase == expected:
-                tick(self.case.session, self.worker, "iris")
-                return item
-            self.assertNotEqual(phase, "Failed", item["detail"])
+                if not require_ready or item["ready"] == item["replicas"]:
+                    tick(self.case.session, self.worker, "iris")
+                    return item
+            else:
+                self.assertNotEqual(phase, "Failed", item["detail"])
             time.sleep(1)
         self.fail(f"Timed out in {phase}")
 
@@ -299,12 +301,39 @@ class CommunityMinikube(unittest.TestCase):
         initial = self.wait_for_models()
         service = initial["endpoint"].split("//")[1].split(".")[0]
         self.change_models(1, releases=[broken], strategy="pause")
-        failed = self.wait_for_models("Failed")
+        failed = self.wait_for_models("Failed", require_ready=True)
         self.assertEqual((failed["ready"], failed["applied"]), (1, 1))
         self.assertEqual(self.infer(service, 1, "fraud"), 11)
         self.assertEqual(self.infer(service, 3, "churn"), 13)
         self.change_models(2, releases=[second])
         self.wait_for_models()
+        self.assertEqual(self.infer(service, 2, "fraud"), 12)
+
+    def test_unavailable_previous_model_allows_repair(self):
+        # Arrange
+        first, _, second = self.shared_fixture()
+        self.case.uid = 1
+        broken = self.publish(4, name="fraud", broken=True)
+        self.change_models(0, releases=[first])
+        initial = self.wait_for_models()
+        self.change_models(1, releases=[broken], strategy="pause")
+        self.wait_for_models("Pausing")
+
+        # Act: the old replica can no longer load its published files.
+        storage = self.producer.client
+        files = storage.list_objects_v2(Bucket=self.ns, Prefix="prod/models/")["Contents"]
+        key = next(obj["Key"] for obj in files if obj["Key"].endswith("/fraud/1/model.py"))
+        storage.put_object(Bucket=self.ns, Key=key, Body=b"changed after admission")
+        failed = self.wait_for_models("Failed")
+
+        # Assert
+        self.assertEqual((failed["ready"], failed["applied"]), (0, 1))
+        self.assertIn("unavailable", failed["detail"])
+        self.post("targets/manage", {"name": "iris", "revision": 2, "token": failed["token"], "action": "rebind"})
+        self.change_models(2, releases=[second])
+        repaired = self.wait_for_models()
+        self.assertEqual(repaired["endpoint"], initial["endpoint"])
+        service = repaired["endpoint"].split("//")[1].split(".")[0]
         self.assertEqual(self.infer(service, 2, "fraud"), 12)
 
     def test_restore_keeps_the_endpoint(self):
