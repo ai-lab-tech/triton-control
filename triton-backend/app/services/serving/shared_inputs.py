@@ -29,7 +29,7 @@ from app.services.storage.s3_client import s3_prefix_contains
 from app.services.triton.config import parse_triton_config_pbtxt
 
 
-class Environment(BaseModel):
+class Environment(BaseModel, extra="forbid"):
     runtime: HardwareRuntime
     validation: GatePolicy
     capacity: Quantities
@@ -146,6 +146,8 @@ def resolve_inputs(
                 or not entry["storage"] or entry["storage"] != target.storage
                 or any(m not in pins(entry) for m in selected)):
             raise ForbiddenError(f"Choose a release of {names} approved for this instance.")
+        if len(selected) != len(pins(entry)):
+            raise ConflictError(f"Choose the complete release or publish {names} separately.")
         for name in (target.source, entry["storage"], target.registry):
             if not name:
                 continue

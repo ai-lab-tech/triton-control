@@ -239,12 +239,14 @@ class Executor:
             pending = store.operation(db, target.name, target.retiring)
             if pending:
                 self.retire(pending)
+            if change.phase == "Failed" and (change.model_set or {}).get("strategy") == "pause":
+                change.phase = "Recovering"
             target.retiring = 0
         service = read(self.core.read_namespaced_service, self.name, self.ns)
         if service:
             require_owned(service, self.owner, target.service_uid)
             expected = [self.selector(target.applied)] if target.applied else []
-            if change.workload_uid and change.phase != "Failed":
+            if change.workload_uid and change.phase not in {"Failed", "Recovering"}:
                 expected.append(self.selector(change.revision))
             if service.spec.selector not in expected:
                 raise ConflictError("Unexpected Service revision. Check target ownership.")
@@ -261,13 +263,19 @@ class Executor:
             if change.detail != SCALE_CONFLICT:
                 change.detail = "" if target.ready == target.replicas else "Check pod readiness and available capacity."
             return
-        if change.phase == "Failed":
+        if change.phase in {"Failed", "Recovering"}:
             if pause and previous and live:
                 if not live.spec.replicas:
+                    change.phase = "Recovering"
+                    suffix = " Restarting the previous models."
+                    if not change.detail.endswith(suffix):
+                        change.detail += suffix
                     self.resize(live, 1)
-                    change.detail += " Restarting the previous models."
-                else:
+                elif change.phase == "Recovering":
                     previous.generation = live.metadata.generation
+                    if live.status.observed_generation == previous.generation and target.ready == target.replicas:
+                        change.phase = "Failed"
+                        change.detail = change.detail.removesuffix(" Restarting the previous models.")
             return
         if change.model_set:
             if (change.model_set["base"] != target.applied or change.model_set["replicas"] != target.replicas
@@ -309,6 +317,8 @@ class Executor:
                 change.detail = change.detail or "Startup timed out. Check model versions and pod events."
             if change.phase == "Failed":
                 target.retiring = change.revision
+                if pause and previous:
+                    change.phase = "Recovering"
             return
         if not routed:
             service = self.route(service, change.revision)

@@ -173,13 +173,18 @@ describe("HandoffPageComponent", () => {
     fixture.detectChanges();
     expect(page.otherVersions).toEqual(["other:3"]);
     expect(fixture.nativeElement.textContent).toContain("Add a model");
+    page.title = "My comparison";
+    page.linkPrevious("single", "iris");
     page.selectAdditional("other:3");
+    expect(page.title).toBe("My comparison");
+    expect(page.previousHandoffId).toBe("");
     http
       .expectOne("/api/preparation/handoff-source-check?require_s3_versioning=true")
       .flush({ versioned: true, require_s3_versioning: true });
     page.validationRequired.set(false);
     const sent = page.submit();
     const capture = http.expectOne("/api/preparation/handoff-captures");
+    expect(capture.request.body.origin.record_id).toMatch(/^instance:16:pair:/);
     expect(capture.request.body.source.additional_model).toEqual({
       name: "other",
       versions: ["3"],

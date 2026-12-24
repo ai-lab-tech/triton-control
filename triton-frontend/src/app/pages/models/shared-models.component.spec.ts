@@ -60,6 +60,83 @@ describe("Managing models on an instance", () => {
     return { fixture, ui: fixture.componentInstance, previewTargetModels, applyTargetModels };
   }
 
+  it("clears pause when the instance scales up", async () => {
+    // Arrange
+    const { fixture, ui, previewTargetModels } = setup();
+    ui.pause = true;
+    ui.choices["fraud"] = "new";
+    // Act
+    fixture.componentRef.setInput("targets", [{ ...target, replicas: 2 }]);
+    fixture.detectChanges();
+    await ui.preview();
+    // Assert
+    expect(ui.pause).toBeFalse();
+    expect(previewTargetModels.calls.mostRecent().args[0].strategy).toBe("keep");
+  });
+
+  it("undoing the only addition keeps the last model", () => {
+    // Arrange
+    const { fixture, ui } = setup();
+    fixture.componentRef.setInput("targets", [
+      { ...target, active_models: target.active_models.slice(0, 1) },
+    ]);
+    fixture.detectChanges();
+    ui.added = ["second"];
+    ui.toggle("fraud");
+    // Act
+    ui.undoAdd("second");
+    // Assert
+    expect(ui.pending).toBeFalse();
+  });
+
+  it("clears drafts when the catalog changes the implicit instance", () => {
+    // Arrange
+    const { fixture, ui } = setup();
+    ui.toggle("fraud");
+    // Act
+    fixture.componentRef.setInput("targets", [{ ...target, name: "other" }]);
+    fixture.detectChanges();
+    // Assert
+    expect(ui.pending).toBeFalse();
+  });
+
+  it("keeps models from a single release together", () => {
+    // Arrange
+    const { fixture, ui } = setup();
+    // Act
+    fixture.componentRef.setInput("targets", [
+      { ...target, active_models: target.active_models.map((m) => ({ ...m, digest: "pair" })) },
+    ]);
+    fixture.detectChanges();
+    // Assert
+    expect(ui.groups().length).toBe(1);
+    expect(ui.candidates()).toEqual([]);
+    expect(fixture.nativeElement.querySelector(".remove")).toBeNull();
+  });
+
+  it("requires selecting models absent from a restored revision", async () => {
+    // Arrange
+    const { fixture, ui, previewTargetModels } = setup();
+    fixture.componentRef.setInput("targets", [
+      { ...target, retained: [{ revision: 1, models: target.active_models.slice(0, 1) }] },
+    ]);
+    ui.restore = 1;
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    const review = Array.from(root.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("Review changes"),
+    )!;
+    expect(review.disabled).toBeTrue();
+    // Act
+    root.querySelector<HTMLInputElement>("input[type=checkbox]")!.click();
+    fixture.detectChanges();
+    await ui.preview();
+    // Assert
+    expect(review.disabled).toBeFalse();
+    expect(previewTargetModels.calls.mostRecent().args[0].remove).toEqual(["churn"]);
+    expect(ui.allowed).toBeFalse();
+  });
+
   it("explains how to enable sharing and where releases come from", () => {
     const { fixture } = setup();
     fixture.componentRef.setInput("enabledCatalogs", []);

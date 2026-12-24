@@ -5,11 +5,14 @@ from typing import Any
 
 import httpx
 from botocore.exceptions import BotoCoreError, ClientError
+from kubernetes.client.rest import ApiException  # type: ignore[import-untyped]
+from kubernetes.config.config_exception import ConfigException  # type: ignore[import-untyped]
 from sqlmodel import Session
+from urllib3.exceptions import HTTPError
 
 from app.core.canonical import digest
 from app.db.entities import ServingOperationEntity, ServingTargetEntity
-from app.exceptions import ConflictError
+from app.exceptions import BadGatewayError, ConflictError
 from app.repositories import community_serving as store
 from app.schemas.community_serving import ModelPin
 from app.services import model_import
@@ -49,6 +52,10 @@ def assemble(inputs: Inputs, namespace: str, name: str, pull: ResolvedCredential
         spec = direct_spec(inputs, namespace, name)
     except MaterializationError as exc:
         raise ConflictError("Check the published S3 paths and model files.") from exc
+    except ValueError as exc:
+        raise ConflictError("Check the S3 inventory and pin the backend image by registry digest.") from exc
+    except (ApiException, ConfigException, HTTPError, OSError) as exc:
+        raise BadGatewayError("Cannot read the installed verifier image. Check Kubernetes access.") from exc
     secrets = credentials(name, inputs.sources[0].storage, pull)
     spec["nodeSelector"] = {**inputs.settings.selector, **spec["nodeSelector"]}
     if pull:

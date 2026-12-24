@@ -195,7 +195,8 @@ class JointValidationTests(PerfValidationTests):
 
     files = {
         **PerfValidationTests.files,
-        "other/config.pbtxt": PerfValidationTests.files["check/config.pbtxt"].replace(b"check", b"other"),
+        "other/config.pbtxt": (PerfValidationTests.files["check/config.pbtxt"].replace(b"check", b"other")
+                               + b'\nparameters { key: "engine_dir" value: { string_value: "1" } }'),
         "other/1/model.py": PerfValidationTests.files["check/1/model.py"].replace(b"*2", b"*3"),
     }
     handoff_files = {

@@ -130,15 +130,20 @@
           </footer>
         } @else {
           @if (!restore) {
-            @for (m of active(); track m.name) {
+            @for (group of groups(); track group[0].digest) {
+              @let m = group[0];
+              @let name = group.length > 1 ? label(group) : m.name;
               @let releases = updates(m);
               <div class="model">
-                <strong>{{ m.name }}</strong>
-                <span>{{ t.ready ? "Serving" : "Last active" }} {{ versions(m) }}</span>
+                <strong>{{ name }}</strong>
+                <span
+                  >{{ t.ready ? "Serving" : "Last active" }}
+                  {{ group.length > 1 ? "together" : versions(m) }}</span
+                >
                 <div class="actions">
                   @if (removals.includes(m.name)) {
                     <strong>Selected for removal</strong
-                    ><button mat-button (click)="toggle(m.name)">Undo</button>
+                    ><button mat-button (click)="toggleGroup(group)">Undo</button>
                   } @else {
                     @if (
                       releases.length === 1 &&
@@ -146,15 +151,17 @@
                       !choices[m.name]
                     ) {
                       <button mat-stroked-button (click)="choices[m.name] = releases[0].digest">
-                        Update {{ m.name }}
+                        Update {{ name }}
                       </button>
                     } @else if (releases.length) {
                       <label
                         >Version to serve<select
                           [(ngModel)]="choices[m.name]"
-                          [attr.aria-label]="'Update ' + m.name"
+                          [attr.aria-label]="'Update ' + name"
                         >
-                          <option [ngValue]="undefined">Keep {{ versions(m) }}</option>
+                          <option [ngValue]="undefined">
+                            Keep {{ group.length > 1 ? name : versions(m) }}
+                          </option>
                           @for (e of releases; track e.digest) {
                             <option [value]="e.digest">
                               {{ label(e.release.spec.models) }}
@@ -167,12 +174,12 @@
                     } @else {
                       <span>Up to date</span>
                     }
-                    @if (active().length > 1 || added.length) {
+                    @if (groups().length > 1 || added.length) {
                       <button
                         class="remove"
                         mat-button
-                        (click)="toggle(m.name)"
-                        [attr.aria-label]="'Remove ' + m.name"
+                        (click)="toggleGroup(group)"
+                        [attr.aria-label]="'Remove ' + name"
                       >
                         Remove
                       </button>

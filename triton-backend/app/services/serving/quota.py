@@ -51,7 +51,7 @@ def check(target: ServingTargetEntity, spec: dict[str, Any], pause: bool) -> str
         if quota.spec.scope_selector:
             continue
         used = quota.status.used if quota.status else None
-        for key, limit in quota.spec.hard.items():
+        for key, limit in (quota.spec.hard or {}).items():
             if key not in needed:
                 continue
             if not used or key not in used:

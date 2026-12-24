@@ -1,19 +1,19 @@
 button[mat-flat-button]:enabled {
-  background: #00695c;
-  color: white;
+  background: var(--mat-sys-primary);
+  color: var(--mat-sys-on-primary);
 }
 button[mat-stroked-button] {
-  color: #00695c;
-  border: 1px solid #a9c8c4;
+  color: var(--mat-sys-primary);
+  border: 1px solid var(--mat-sys-outline-variant);
 }
 section {
   overflow-wrap: anywhere;
-  background: var(--mat-sys-surface, #fff);
-  border: 1px solid #d6e1e9;
+  background: var(--mat-sys-surface);
+  border: 1px solid var(--mat-sys-outline-variant);
   border-radius: 16px;
   margin: 0 0 24px;
   padding: 22px;
-  box-shadow: 0 3px 12px #142b4408;
+  box-shadow: var(--mat-sys-level1);
 }
 fieldset {
   min-width: 0;
@@ -40,7 +40,7 @@ h2 {
 }
 p {
   margin: 8px 0;
-  color: #465870;
+  color: var(--mat-sys-on-surface-variant);
 }
 label {
   display: block;
@@ -53,18 +53,18 @@ select {
   max-width: 100%;
   min-width: min(235px, 100%);
   margin-top: 5px;
-  border: 1px solid #96a9b9;
+  border: 1px solid var(--mat-sys-outline);
   border-radius: 8px;
   padding: 10px;
   font: inherit;
   font-weight: 400;
-  background: white;
-  color: #162338;
+  background: var(--mat-sys-surface);
+  color: var(--mat-sys-on-surface);
 }
 .add-model {
   margin-top: 16px;
   padding: 16px;
-  border: 1px solid #d6e1e9;
+  border: 1px solid var(--mat-sys-outline-variant);
   border-radius: 10px;
   h3 {
     margin: 0;
@@ -75,13 +75,13 @@ select {
   }
 }
 .status {
-  background: #f1f6fa;
+  background: var(--mat-sys-surface-container-low);
   padding: 12px 16px;
   border-radius: 9px;
   margin: 14px 0 0;
 }
 a {
-  color: #00695c;
+  color: var(--mat-sys-primary);
   font-weight: 600;
 }
 .model {
@@ -89,7 +89,7 @@ a {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr);
   align-items: center;
   gap: 12px;
-  border-bottom: 1px solid #dce5eb;
+  border-bottom: 1px solid var(--mat-sys-outline-variant);
   padding: 15px 8px;
 }
 .actions {
@@ -99,25 +99,25 @@ a {
   margin: 0;
 }
 .remove {
-  color: #a52c21;
+  color: var(--mat-sys-error);
 }
 .tag {
   display: inline-block;
   font-size: 13px;
   border-radius: 15px;
   padding: 3px 10px;
-  background: #d6f5ea;
-  color: #075446;
+  background: var(--mat-sys-primary-container);
+  color: var(--mat-sys-on-primary-container);
   margin-left: 6px;
 }
 .tag[data-action="Keep"] {
-  background: #e8eef5;
-  color: #394b63;
+  background: var(--mat-sys-secondary-container);
+  color: var(--mat-sys-on-secondary-container);
 }
 .warning,
 .tag[data-action="Remove"] {
-  color: #8f310d;
-  background: #fff2df;
+  color: var(--mat-sys-on-error-container);
+  background: var(--mat-sys-error-container);
 }
 .warning {
   padding: 12px;
@@ -125,7 +125,7 @@ a {
 }
 summary {
   cursor: pointer;
-  color: #00695c;
+  color: var(--mat-sys-primary);
 }
 .check {
   display: flex;
@@ -135,7 +135,7 @@ summary {
 input {
   width: 18px;
   height: 18px;
-  accent-color: #00695c;
+  accent-color: var(--mat-sys-primary);
 }
 footer {
   margin-top: 18px;

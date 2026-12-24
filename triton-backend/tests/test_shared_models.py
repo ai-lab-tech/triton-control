@@ -12,7 +12,7 @@ from app.repositories import community_serving as store
 from app.schemas.serving_metadata import Resources
 from app.services import model_import
 from app.services.publication.errors import PublicationError
-from app.services.serving import model_sets, shared_inputs
+from app.services.serving import executor, model_sets, shared_inputs, shared_workload
 from tests import test_community_serving as community
 
 PATH = "/api/models/targets/"
@@ -20,7 +20,7 @@ CHANGE = {"name": "iris", "revision": 1, "releases": [community.SECOND]}
 
 
 class DirectStorageTests(unittest.TestCase):
-    def test_check_published_version_and_checksum_without_downloading_weights(self):
+    def setUp(self):
         storage = Mock(provider="s3", scope={"bucket": "models", "prefix": "prod"})
         publication = Mock()
         publication.release.spec.repository.uri = "s3://models/prod/release/"
@@ -29,27 +29,38 @@ class DirectStorageTests(unittest.TestCase):
         path = "fraud/2/weights"
         publication.plan.objects = [Mock(path=path, version_id="v1")]
         publication.plan.source_inventory.files = [Mock(path=path, size=7, digest="sha256:" + checksum.hexdigest())]
-        with patch.object(model_import, "open_client") as opened:
-            client = opened.return_value
-            head = {"VersionId": "v1", "ContentLength": 7,
-                    "ChecksumSHA256": base64.b64encode(checksum.digest()).decode()}
-            pages = client.get_paginator.return_value.paginate
-            pages.return_value = [{"Contents": [{"Key": "prod/release/" + path}]}]
-            client.head_object.return_value = head
-            model_import.verify_files(storage, publication)
-            client.head_object.assert_called_once_with(Bucket="models", Key="prod/release/" + path,
-                                                       ChecksumMode="ENABLED")
-            client.head_object.return_value = {**head, "VersionId": "v2"}
-            with self.assertRaises(PublicationError):
-                model_import.verify_files(storage, publication)
-            client.get_object.assert_not_called()
-            client.head_object.return_value = head
-            now = model_import.monotonic()
-            with patch.object(model_import, "monotonic", side_effect=[now, now + 301]), self.assertRaises(TimeoutError):
-                model_import.verify_files(storage, publication)
-            pages.return_value[0]["Contents"].append({"Key": "prod/release/fraud/2/unpublished.py"})
-            with self.assertRaises(PublicationError):
-                model_import.verify_files(storage, publication)
+        self.storage = storage
+        self.publication = publication
+        self.client = self.enterContext(patch.object(model_import, "open_client")).return_value
+        self.client.head_object.return_value = {
+            "VersionId": "v1", "ContentLength": 7, "ChecksumSHA256": base64.b64encode(checksum.digest()).decode(),
+        }
+        self.pages = self.client.get_paginator.return_value.paginate
+        self.pages.return_value = [{"Contents": [{"Key": "prod/release/" + path}]}]
+
+    def test_check_published_version_and_checksum_without_downloading_weights(self):
+        # Act
+        model_import.verify_files(self.storage, self.publication)
+        # Assert
+        self.client.head_object.assert_called_once_with(Bucket="models", Key="prod/release/fraud/2/weights",
+                                                        ChecksumMode="ENABLED")
+        self.client.get_object.assert_not_called()
+
+    def test_wrong_version(self):
+        self.client.head_object.return_value["VersionId"] = "v2"
+        with self.assertRaises(PublicationError):
+            model_import.verify_files(self.storage, self.publication)
+        self.client.get_object.assert_not_called()
+
+    def test_timeout(self):
+        now = model_import.monotonic()
+        with patch.object(model_import, "monotonic", side_effect=[now, now + 301]), self.assertRaises(TimeoutError):
+            model_import.verify_files(self.storage, self.publication)
+
+    def test_unpublished_file(self):
+        self.pages.return_value[0]["Contents"].append({"Key": "prod/release/fraud/2/unpublished.py"})
+        with self.assertRaises(PublicationError):
+            model_import.verify_files(self.storage, self.publication)
 
 
 class SharedModels(unittest.TestCase):
@@ -71,6 +82,7 @@ class SharedModels(unittest.TestCase):
         self.enterContext(patch.object(model_sets, "assemble")).return_value.template = {"spec": spec}
         self.enterContext(patch.object(model_sets.quota, "api_client"))
         core = self.enterContext(patch.object(model_sets.quota.client, "CoreV1Api")).return_value
+        self.core = core
         self.quotas = core.list_namespaced_resource_quota.return_value
         self.quotas.items = []
         self.binding = self.enterContext(patch.object(model_sets, "fingerprint", return_value="verified"))
@@ -92,6 +104,100 @@ class SharedModels(unittest.TestCase):
         self.assertEqual(result.status_code, 200, result.text)
         review = result.json()
         return review, {"change": change, "token": review["token"]}
+
+    def test_keep_does_not_repeat_breaking_warning(self):
+        # Arrange
+        old = store.release(self.db, self.target.catalog, community.FIRST)
+        old.snapshot = {**old.snapshot, "lineage": {"handoff": {"breaking_api_change": True}}}
+        self.db.add(old)
+        self.db.commit()
+        # Act
+        review, _ = self.preview()
+        # Assert
+        self.assertFalse(review["breaking"])
+
+    def test_partial_release_rejected_before_fetching_files(self):
+        # Arrange
+        models = model_sets.composition.models(self.db, self.target, self.live)
+        entry = store.release(self.db, self.target.catalog, community.FIRST).snapshot
+        image = entry["release"]["spec"]["image"]
+        # Act and assert
+        with patch.object(shared_inputs, "environment"), self.assertRaisesRegex(ConflictError, "complete release"):
+            shared_inputs.resolve_inputs(self.db, self.target, models[:1], image)
+
+    def test_wrong_version_policy(self):
+        # Arrange
+        model = model_sets.composition.models(self.db, self.target, self.live)[0]
+        name = model.name
+        config = f'name: "{name}" backend: "python" version_policy {{ specific {{ versions: 42 }} }}'.encode()
+        source = Mock()
+        source.publication.release.spec.repository.uri = "s3://models/published"
+        plan = source.publication.plan
+        path = name + "/config.pbtxt"
+        plan.objects = [Mock(path=path, version_id="v1")]
+        plan.source_inventory.files = [Mock(path=path, digest="config"), Mock(path=name + "/42/model.py")]
+        # Act and assert
+        with patch.object(shared_inputs, "read_object") as read:
+            read.return_value.data = config
+            read.return_value.identity.content_hash = "config"
+            with self.assertRaisesRegex(ConflictError, "version settings"):
+                shared_inputs.check_config(source, model, Mock(triton_version="2.70.0"), Mock())
+
+    def test_quota_without_hard_limits(self):
+        self.quotas.items = [SimpleNamespace(spec=SimpleNamespace(hard=None, scopes=[], scope_selector=None),
+                                             status=None)]
+        self.preview()
+
+    def test_pause_frees_one_running_pod(self):
+        # Arrange
+        self.quotas.items = [SimpleNamespace(spec=SimpleNamespace(hard={"pods": "1"}, scopes=[], scope_selector=None),
+                                             status=SimpleNamespace(used={"pods": "1"}))]
+        self.core.list_namespaced_pod.return_value.items = [Mock(status=Mock(phase="Running"))]
+        # Act
+        review, _ = self.preview(strategy="pause")
+        # Assert
+        self.assertEqual(review["continuing"], 0)
+        self.assertEqual(self.api.post(PATH + "preview", json=CHANGE).status_code, 409)
+
+    def test_missing_verifier_returns_conflict(self):
+        with patch.object(model_sets, "assemble", shared_workload.assemble), (
+            patch.object(shared_workload, "direct_spec", side_effect=ValueError("missing image"))
+        ):
+            response = self.api.post(PATH + "preview", json=CHANGE)
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("registry digest", response.text)
+
+    def test_pause_recovery_blocks_until_generation_is_current(self):
+        # Arrange
+        _, request = self.preview(strategy="pause")
+        self.api.post(PATH + "apply", json={**request, "accept_interruption": True})
+        target = store.lock(self.db, "iris")
+        change = store.current_operation(self.db, target)
+        change.phase = "Recovering"
+        live = SimpleNamespace(spec=SimpleNamespace(replicas=0), metadata=SimpleNamespace(generation=2),
+                               status=SimpleNamespace(ready_replicas=0, observed_generation=2))
+        control = executor.Executor(Mock(), target)
+        service = Mock()
+        service.spec.selector = control.selector(1)
+        self.enterContext(patch.object(executor, "read", return_value=service))
+        self.enterContext(patch.object(executor, "require_owned"))
+        self.enterContext(patch.object(control, "deployment", return_value=live))
+        self.enterContext(patch.object(control, "resize"))
+        # Act
+        control.reconcile(self.db, change)
+        control.reconcile(self.db, change)
+        self.assertEqual(change.detail.count("Restarting"), 1)
+        store.save(self.db, target, change)
+        self.assertEqual(self.api.post(PATH + "preview", json={**CHANGE, "revision": 2}).status_code, 409)
+        live.spec.replicas = live.status.ready_replicas = 1
+        live.metadata.generation = live.status.observed_generation = 3
+        control.reconcile(self.db, change)
+        store.save(self.db, target, change)
+        # Assert
+        _, retry = self.preview(revision=2)
+        response = self.api.post(PATH + "apply", json=retry)
+        self.assertEqual(response.status_code, 202, response.text)
+        self.assertEqual(store.operation(self.db, "iris", 3).model_set["base_generation"], 3)
 
     def test_quota_rechecked_before_apply(self):
         quota = SimpleNamespace(spec=SimpleNamespace(hard={"requests.cpu": "2"}, scopes=[], scope_selector=None),

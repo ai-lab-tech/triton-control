@@ -1,4 +1,14 @@
-import { Component, Input, computed, inject, input, output, signal } from "@angular/core";
+import {
+  Component,
+  Input,
+  computed,
+  effect,
+  untracked,
+  inject,
+  input,
+  output,
+  signal,
+} from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { MatButtonModule } from "@angular/material/button";
 import { RouterLink } from "@angular/router";
@@ -40,6 +50,30 @@ export class SharedModelsComponent {
       (this.options().length === 1 && !this.instance() ? this.options()[0] : undefined),
   );
   readonly active = computed<ModelPin[]>(() => this.target()?.active_models ?? []);
+  private lastInstance?: string;
+  constructor() {
+    effect(() => {
+      const current = this.target();
+      untracked(() => {
+        if (this.lastInstance !== current?.name) {
+          this.lastInstance = current?.name;
+          this.reset();
+        } else if (this.pause && (current?.replicas !== 1 || !current.applied)) {
+          this.pause = false;
+          this.edit();
+        }
+      });
+    });
+  }
+  readonly groups = computed(() => {
+    const groups = new Map<string, ModelPin[]>();
+    for (const model of this.active()) {
+      const group = groups.get(model.digest) ?? [];
+      group.push(model);
+      groups.set(model.digest, group);
+    }
+    return [...groups.values()];
+  });
   readonly history = computed<RevisionModels[]>(() => this.target()?.retained ?? []);
   readonly candidates = computed(() => {
     const t = this.target();
@@ -54,6 +88,12 @@ export class SharedModelsComponent {
         e.release.spec.image.split("@")[0] === t.repository &&
         !e.release.spec.security &&
         e.validation === "passed" &&
+        this.groups().every((group) => {
+          const covered = group.filter((a) =>
+            e.release.spec.models.some((m: ModelPin) => a.name === m.name),
+          );
+          return !covered.length || covered.length === group.length;
+        }) &&
         !e.release.spec.models.every((m: ModelPin) =>
           this.active().some((a) => a.name === m.name && a.digest === e.digest),
         ),
@@ -157,12 +197,17 @@ export class SharedModelsComponent {
       : [...this.removals, name];
     delete this.choices[name];
   }
+  toggleGroup(group: ModelPin[]) {
+    for (const model of group) this.toggle(model.name);
+  }
   add(select: HTMLSelectElement) {
     if (select.value) this.added = [...this.added, select.value];
     select.value = "";
   }
   undoAdd(key: string) {
     this.added = this.added.filter((value) => value !== key);
+    if (!this.added.length && this.removals.length === this.active().length) this.removals = [];
+    if (!this.pending) this.pause = false;
   }
   get releases() {
     return [...new Set([...Object.values(this.choices).filter(Boolean), ...this.added])];
@@ -195,13 +240,15 @@ export class SharedModelsComponent {
       releases: this.releases,
       remove: [...this.removals],
       restore: this.restore,
-      strategy: this.pause ? "pause" : "keep",
+      strategy: this.pause && t.replicas === 1 && t.applied ? "pause" : "keep",
     };
     this.request.set(request);
     this.busy.set(true);
     try {
-      this.review.set(await firstValueFrom(this.api.previewTargetModels(request)));
+      const result = await firstValueFrom(this.api.previewTargetModels(request));
+      if (this.request() === request) this.review.set(result);
     } catch (error) {
+      if (this.request() !== request) return;
       this.error.set(
         mapApiErrorMessage(
           error,

@@ -53,7 +53,7 @@ spec:
       {{- end }}
       containers:
         - name: app
-          image: "{{ .Values.app.image.repository }}:{{ .Values.app.image.tag }}"
+          image: {{ include "triton-control.appImage" . | quote }}
           imagePullPolicy: {{ .Values.app.image.pullPolicy }}
           {{- with .Values.app.command }}
           command:

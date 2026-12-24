@@ -46,7 +46,8 @@ cannot scale. Governed targets require their assigned approval workflow.
 Use a versioned, read-only S3 folder containing the exact model names and versions to load.
 A cluster operator can provide a `DevelopmentStartupRelease` or a direct S3
 [ServingRelease](serving-metadata-contracts.md). Pin the Triton image by digest.
-Each new replica checks the folder and then loads the selected models directly from S3.
+Each replica verifies the S3 folder before startup. Triton reads directly from S3 by default.
+Backends that need local engine or tokenizer paths use a [read-only local copy](shared-models.md#what-runs-on-each-replica).
 
 Create an **immutable** ConfigMap in the workload namespace named
 `<deployment-name>.startup.<first 32 hex characters of the release digest>`.

@@ -171,6 +171,36 @@ class CommunityMinikube(unittest.TestCase):
             time.sleep(1)
         self.fail(f"Timed out in {phase}")
 
+    def test_local_paths_for_two_model_repositories(self):
+        from tests.serving_publication import model
+
+        def local_model(version):
+            files = model(version)
+            files["iris/config.pbtxt"] += (
+                '\nparameters { key: "engine_dir" value: { string_value: "' + str(version) + '" } }'
+            ).encode()
+            files["iris/1/model.py"] = files["iris/1/model.py"].replace(
+                b"    def execute", b"""    def initialize(self, args):
+        import json, os
+        path = json.loads(args["model_config"])["parameters"]["engine_dir"]["string_value"]
+        if path != "/models/iris/" + args["model_version"] or not os.path.isfile(path + "/model.py"):
+            raise ValueError("Missing local model")
+    def execute""")
+            return files
+
+        # Arrange
+        with patch("tests.serving_publication.model", local_model):
+            first, churn, _ = self.shared_fixture()
+
+        # Act
+        self.change_models(0, releases=[first, churn])
+        initial = self.wait_for_models()
+        service = initial["endpoint"].split("//")[1].split(".")[0]
+
+        # Assert
+        self.assertEqual(self.infer(service, 1, "fraud"), 11)
+        self.assertEqual(self.infer(service, 3, "churn"), 13)
+
     def test_shared_rollout_and_restore(self):
         first, churn, second = self.shared_fixture()
         self.change_models(0, releases=[first, churn])
@@ -261,7 +291,7 @@ class CommunityMinikube(unittest.TestCase):
         self.assertEqual(self.infer(service, 3, "churn"), 13)
 
     def test_shared_pause_failure_restarts_previous_models(self):
-        first, churn, _ = self.shared_fixture()
+        first, churn, second = self.shared_fixture()
         self.case.uid = 1
         broken = self.publish(4, name="fraud", broken=True)
         self.case.uid = 2
@@ -270,16 +300,12 @@ class CommunityMinikube(unittest.TestCase):
         service = initial["endpoint"].split("//")[1].split(".")[0]
         self.change_models(1, releases=[broken], strategy="pause")
         failed = self.wait_for_models("Failed")
-        self.assertEqual((failed["ready"], failed["applied"]), (0, 1))
-        for _ in range(90):
-            tick(self.case.session, self.worker, "iris")
-            item = self.case.api.get("/api/models/targets").json()[0]
-            if item["ready"]:
-                break
-            time.sleep(1)
-        self.assertEqual((item["ready"], item["applied"]), (1, 1))
+        self.assertEqual((failed["ready"], failed["applied"]), (1, 1))
         self.assertEqual(self.infer(service, 1, "fraud"), 11)
         self.assertEqual(self.infer(service, 3, "churn"), 13)
+        self.change_models(2, releases=[second])
+        self.wait_for_models()
+        self.assertEqual(self.infer(service, 2, "fraud"), 12)
 
     def test_restore_keeps_the_endpoint(self):
         # Arrange

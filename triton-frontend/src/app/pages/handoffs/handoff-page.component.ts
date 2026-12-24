@@ -101,14 +101,19 @@ export class HandoffPageComponent {
   get otherVersions() {
     return this.readyVersions.filter((v) => v.split(":")[0] !== this.selectedVersion.split(":")[0]);
   }
-  selectAdditional(value: string) {
-    this.additionalVersion = value;
-    this.title = (
+  private selectionTitle() {
+    return (
       "Prepare " +
-      [this.selectedVersion, value].filter(Boolean).join(" + ") +
+      [this.selectedVersion, this.additionalVersion].filter(Boolean).join(" + ") +
       " from " +
       this.servingInstance?.name
     ).slice(0, 200);
+  }
+  selectAdditional(value: string) {
+    const automatic = !this.title.trim() || this.title === this.selectionTitle();
+    this.additionalVersion = value;
+    if (automatic) this.title = this.selectionTitle();
+    void this.findPrevious();
     this.checkSource(0);
   }
 
@@ -188,7 +193,7 @@ export class HandoffPageComponent {
     this.linkPrevious();
     this.candidates.set([]);
     const [model, version] = this.selectedVersion.split(":");
-    if (!version) return;
+    if (!version || this.additionalVersion) return;
     const generation = this.lookupGeneration;
     this.lookup.set("loading");
     try {
@@ -501,7 +506,7 @@ export class HandoffPageComponent {
     this.additionalVersion = "";
     void this.findPrevious();
     this.checkSource(0);
-    this.title = value ? `Prepare ${value} from ${this.servingInstance?.name}`.slice(0, 200) : "";
+    this.title = value ? this.selectionTitle() : "";
   }
 
   completingHandoff(): boolean {
@@ -684,6 +689,10 @@ export class HandoffPageComponent {
     const path = this.sourcePath.trim();
     const sameSource = this.sameSource(profileId, path);
     const source = this.modelSource(profileId, path);
+    const pair =
+      source.kind === "s3_repository" && source.model && source.additional_model
+        ? JSON.stringify([source.model.name, source.additional_model.name].sort())
+        : "";
     const draft: HandoffRequest = {
       ...(this.versioningOptional ? { require_s3_versioning: this.requireS3Versioning() } : {}),
       ...(this.validationOptional ? { require_model_validation: this.validationRequired() } : {}),
@@ -694,7 +703,9 @@ export class HandoffPageComponent {
           : {
               installation_id: previous?.origin.installation_id ?? this.document.location.origin,
               record_id: this.servingInstance
-                ? `instance:${this.servingInstance.id}:${source.kind === "s3_repository" ? source.model?.name : ""}`
+                ? pair
+                  ? `instance:${this.servingInstance.id}:pair:${bytesToHex(sha256(new TextEncoder().encode(pair)))}`
+                  : `instance:${this.servingInstance.id}:${source.kind === "s3_repository" ? source.model?.name : ""}`
                 : `s3-profile:${profileId}:${bytesToHex(sha256(new TextEncoder().encode(path)))}`,
             },
       // Resolve folder history against the captured files on the server.

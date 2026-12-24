@@ -18,7 +18,7 @@ from app.services.materialization.budgets import check_plan
 from app.services.materialization.kubernetes import s3_runtime
 from app.services.perf_analyzer.commands import inference_command
 from app.services.perf_analyzer.jobs_kubernetes import default_image
-from app.services.storage.repository_pod import add_check, verifier_image
+from app.services.storage.repository_pod import CHECK_SCRIPT, add_check, attach_repository, verifier_image
 from app.services.storage.repository_pod import repository as repository_identity
 from app.services.validation import document_digest
 
@@ -73,53 +73,11 @@ class Inputs(Profile):
         return self
 
 
-# Verify current S3 versions without building a second copy of the model repository.
-# Freeze test files separately so changes to a source PVC cannot affect evaluation.
-STAGE = """
-import base64, hashlib, json, sys, os
-from contextlib import closing
-from pathlib import Path
-import boto3
-from botocore.config import Config
-def client(**auth):
-    return boto3.client("s3", endpoint_url=os.environ.get("S3_ENDPOINT"),
-                        config=Config(connect_timeout=5, read_timeout=30, retries={"max_attempts": 2},
-                                      s3={"addressing_style": "path"}),
-                        verify=os.environ.get("AWS_CA_BUNDLE") or True, **auth)
-
+STAGE = CHECK_SCRIPT + """
+import sys
 storage = client()
 bucket = os.environ["BUCKET"]
-prefix = os.environ["PREFIX"] + "/"
-files = json.loads(Path("/plan/files.json").read_bytes())
-metadata = json.loads(os.environ["METADATA"])
-seen = set()
-for page in storage.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix):
-    for obj in page.get("Contents", []):
-        path = obj["Key"][len(prefix):]
-        if path in metadata["files"] or path.split("/", 1)[0] in metadata["directories"]:
-            continue
-        if path not in files:
-            sys.exit("unexpected model file")
-        seen.add(path)
-if seen != set(files):
-    sys.exit("missing model file")
-for path, (version, size, expected) in files.items():
-    loc = dict(Bucket=bucket, Key=prefix + path)
-    head = storage.head_object(**loc, ChecksumMode="ENABLED")
-    if head.get("VersionId") != version or head["ContentLength"] != size:
-        sys.exit("model version or size changed")
-    sha = head.get("ChecksumSHA256", "")
-    if sha and "-" not in sha and head.get("ChecksumType") != "COMPOSITE":
-        actual = base64.b64decode(sha, validate=True).hex()
-    else:
-        checksum = hashlib.sha256()
-        with closing(storage.get_object(**loc, VersionId=version)["Body"]) as src:
-            while chunk := src.read(1024 * 1024):
-                checksum.update(chunk)
-        actual = checksum.hexdigest()
-    if "sha256:" + actual != expected:
-        sys.exit("model checksum mismatch")
-
+prepare(storage, json.loads(os.environ["REPOSITORIES"]), Path("/models"))
 total = 0
 keys = json.loads(os.environ.get("HANDOFF_KEYS", "{}"))
 if keys:
@@ -182,12 +140,10 @@ def render(
     versions = {obj.path: obj.version_id for obj in plan.objects}
     if not all(versions.values()):
         raise ValueError("Validation requires versioned S3 objects")
-    files = {f.path: [versions[f.path], f.size, f.digest] for f in plan.source_inventory.files}
     config: dict[str, Any] = {
         "apiVersion": "v1", "kind": "ConfigMap", "immutable": True,
         "metadata": {"name": name, "namespace": namespace},
-        "data": {"files.json": canonical_bytes(files).decode(),
-                 "manifest.json": canonical_bytes(manifest.model_dump(mode="json", by_alias=True)).decode()},
+        "data": {"manifest.json": canonical_bytes(manifest.model_dump(mode="json", by_alias=True)).decode()},
     }
     spec = s3_runtime(storage, manifest.image, manifest.startup.resources_per_replica,
                       manifest.startup.models, manifest.supported_targets[0].architecture)
@@ -226,7 +182,7 @@ def render(
     stage: dict[str, Any] = {
         "name": "verify-inputs",
         "env": [*server["env"], {"name": "VERIFIED_BYTES", "value": str(verified_bytes)},
-                {"name": "BUCKET", "value": storage.bucket}, {"name": "PREFIX", "value": storage.prefix}],
+                {"name": "BUCKET", "value": storage.bucket}],
         "image": verifier_image(),
         "command": ["python3", "-I", "-B", "-c", STAGE],
         "args": [key + "=" + ref.digest.split(":")[1] for key, ref in artifacts.items()],
@@ -242,7 +198,9 @@ def render(
         "files": sorted(METADATA_FILES) if inputs.selected_objects else [],
         "directories": sorted(METADATA_DIRECTORIES) if inputs.selected_objects else [],
     }
-    stage["env"].append({"name": "METADATA", "value": json.dumps(metadata)})
+    verified = {**repository_identity(plan, storage, verify_bytes=True), **metadata}
+    stage["env"].append({"name": "REPOSITORIES", "value": json.dumps([verified])})
+    attach_repository(spec, server, stage, [verified])
     if storage.endpoint:
         stage["env"].append({"name": "S3_ENDPOINT", "value": storage.endpoint})
     if storage.ca_secret_name:
@@ -275,7 +233,7 @@ def render(
     # The native sidecar startup probe gates this check on completed model loading.
     loaded = repository_identity(plan, storage)
     loaded.update(metadata)
-    add_check(spec, server, [loaded], storage.endpoint)
+    add_check(spec, server, [loaded], storage.endpoint, prepare=False)
     spec["volumes"].append({"name": "verified", "emptyDir": {"sizeLimit": str(verified_bytes)}})
     if mounts:
         if not inputs.claim:

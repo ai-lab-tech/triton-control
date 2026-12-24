@@ -19,9 +19,10 @@ from app.services.serving.shared_workload import assemble, fingerprint
 STALE = "The instance changed. Refresh and review all models again before confirming."
 
 
-def authorized(db: Session, claims: Claims, data: ModelChange) -> tuple[ServingTargetEntity, int, str]:
+def authorized(db: Session, claims: Claims, data: ModelChange, *,
+               lock: bool = False) -> tuple[ServingTargetEntity, int, str]:
     uid, role = actor(db, claims)
-    target = store.lock(db, data.name)
+    target = store.lock(db, data.name) if lock else db.get(ServingTargetEntity, data.name, populate_existing=True)
     if not target or role == "viewer" or not admission.owned(target) or not admission.permitted(db, target, uid, role):
         raise ForbiddenError("Choose an instance you can manage. Governed instances require independent approval.")
     latest = store.current_operation(db, target)
@@ -32,10 +33,16 @@ def authorized(db: Session, claims: Claims, data: ModelChange) -> tuple[ServingT
     return target, uid, role
 
 
-def runtime(db: Session, target: ServingTargetEntity, models: list[ModelPin], data: ModelChange) -> tuple[str, bool]:
+def breaking_change(entry: dict[str, Any]) -> bool:
+    return bool(((entry.get("lineage") or {}).get("handoff") or {}).get("breaking_api_change"))
+
+
+def runtime(db: Session, target: ServingTargetEntity, models: list[ModelPin], data: ModelChange,
+            active: list[ModelPin]) -> tuple[str, bool]:
     images = {}
     untested = []
     breaking = False
+    previous = {m.name: m.digest for m in active}
     for model in models:
         row = store.release(db, target.catalog, model.digest)
         if not row:
@@ -49,8 +56,12 @@ def runtime(db: Session, target: ServingTargetEntity, models: list[ModelPin], da
         images[model.name] = spec["image"]
         if entry["validation"] != "passed" or not spec.get("resourcesPerReplica"):
             untested.append(model.name)
-        if ((entry.get("lineage") or {}).get("handoff") or {}).get("breaking_api_change"):
-            breaking = True
+        old = previous.get(model.name)
+        if old != model.digest:
+            breaking |= breaking_change(entry)
+            if old and data.restore is not None:
+                prior = store.release(db, target.catalog, old)
+                breaking |= not prior or breaking_change(prior.snapshot)
     image = next((images[m.name] for m in models if m.digest in data.releases), images[models[0].name])
     incompatible = [name for name, value in images.items() if value != image]
     if incompatible or untested:
@@ -70,7 +81,7 @@ def review(
     if data.strategy == "pause" and (target.replicas != 1 or not current):
         raise ConflictError("Pausing is available only for an active instance with one replica.")
     proposed = composition.propose(db, target, data, active)
-    image, breaking = runtime(db, target, proposed, data)
+    image, breaking = runtime(db, target, proposed, data, active)
     inputs = resolve_inputs(db, target, proposed, image)
     # Check repository paths and the combined readiness probe before confirmation.
     workload = assemble(inputs, target.namespace, f"{admission.service_name(target)}-{target.revision + 1}")
@@ -104,10 +115,21 @@ def review(
         "image": image, "models": [m.model_dump() for m in proposed], "inputs": fingerprint(inputs),
         "resources": resources, "strategy": data.strategy, "surge": surge, "unavailable": int(pause),
     }
-    token = digest({"plan": plan, "actor": uid, "settings": admission.management(db, target)["token"],
-                    "ready": continuing, "request": data.model_dump()})
+    token = confirmation_token(db, target, uid, data, plan, continuing)
     return ModelPreview(token=token, image=image, changes=changes, continuing=continuing, extra_replicas=surge,
                         resources=resources, warnings=warnings, breaking=breaking), plan
+
+
+def confirmation_token(db: Session, target: ServingTargetEntity, uid: int, data: ModelChange,
+                       plan: dict[str, Any], continuing: int) -> str:
+    snapshots = {}
+    for key in {model["digest"] for model in plan["models"]}:
+        release = store.release(db, target.catalog, key)
+        if not release:
+            raise ConflictError(STALE)
+        snapshots[key] = digest(release.snapshot)
+    return digest({"plan": plan, "actor": uid, "settings": admission.management(db, target)["token"],
+                   "ready": continuing, "request": data.model_dump(), "releases": snapshots})
 
 
 def preview(db: Session, claims: Claims, data: ModelChange) -> ModelPreview:
@@ -116,8 +138,8 @@ def preview(db: Session, claims: Claims, data: ModelChange) -> ModelPreview:
 
 
 def apply(db: Session, claims: Claims, data: ConfirmModels) -> TargetStatus:
-    target, uid, role = authorized(db, claims, data.change)
-    lock_registry(db)
+    # Do remote checks before acquiring the target and registry locks.
+    target, uid, _ = authorized(db, claims, data.change)
     checked, plan = review(db, target, uid, data.change)
     if data.token != checked.token:
         raise ConflictError(STALE)
@@ -127,6 +149,12 @@ def apply(db: Session, claims: Claims, data: ConfirmModels) -> TargetStatus:
         raise ConflictError("Confirm the interruption to every model on this instance.")
     if checked.breaking and not data.accept_breaking_change:
         raise ConflictError("Confirm that existing clients may need changes.")
+    db.expire_all()
+    target, uid, role = authorized(db, claims, data.change, lock=True)
+    lock_registry(db)
+    continuing = 0 if data.change.strategy == "pause" or not target.applied else min(target.ready, target.replicas)
+    if confirmation_token(db, target, uid, data.change, plan, continuing) != data.token:
+        raise ConflictError(STALE)
     target.revision += 1
     change = ServingOperationEntity(target=target.name, revision=target.revision, actor=uid,
                                     digest=digest(plan), model_set=plan)

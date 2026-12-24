@@ -1,4 +1,4 @@
-"""Pin the installed backend for S3 checks. No extra image or model volume."""
+"""Pin the installed backend for S3 checks. Prepare local paths only when required."""
 
 import json
 import os
@@ -56,19 +56,46 @@ def repository(plan: MaterializationPlan, binding: StorageBinding, *, verify_byt
         rows.extend((f.path, f.size, f.digest) for f in plan.source_inventory.files)
     return {"bucket": binding.bucket, "prefix": binding.prefix, "identity": repository_check.identity(rows),
             "versioned": versioned, "verify_bytes": verify_bytes, "count": len(versions),
-            "files": [], "directories": []}
+            "bytes": sum(f.size for f in plan.source_inventory.files), "files": [], "directories": []}
+
+
+LAUNCH = """
+import os, sys
+args = sys.argv[1:]
+if os.listdir("/models"):
+    args = ["--model-repository=/models", *(arg for arg in args if not arg.startswith("--model-repository="))]
+    for key in list(os.environ):
+        if key.startswith("AWS_"):
+            del os.environ[key]
+os.execvp("tritonserver", ["tritonserver", *args])
+"""
+
+
+def attach_repository(spec: dict[str, Any], server: dict[str, Any], stage: dict[str, Any],
+                      repositories: list[dict[str, Any]]) -> None:
+    size = sum(repo["bytes"] + repo["count"] * 4096 for repo in repositories) + 16 * 1024**2
+    mount = {"name": "local-repository", "mountPath": "/models"}
+    spec["volumes"].append({"name": mount["name"], "emptyDir": {"sizeLimit": str(size)}})
+    stage["volumeMounts"].append(mount)
+    server["volumeMounts"].append({**mount, "readOnly": True})
+    server["command"] = ["python3", "-I", "-B", "-c", LAUNCH]
 
 
 def add_check(spec: dict[str, Any], server: dict[str, Any], repositories: list[dict[str, Any]],
-              endpoint: str | None) -> None:
+              endpoint: str | None, *, prepare: bool = True) -> None:
+    script = ('prepare(client(), json.loads(os.environ["REPOSITORIES"]), Path("/models"))' if prepare else
+              'storage = client()\nend = time.monotonic() + 3600\n'
+              'for repo in json.loads(os.environ["REPOSITORIES"]):\n    verify(storage, repo, end)')
     env = [v for v in server["env"] if v["name"].startswith("AWS_")]
     if endpoint:
         env.append({"name": "S3_ENDPOINT", "value": endpoint})
     env.append({"name": "REPOSITORIES", "value": json.dumps(repositories)})
     spec.setdefault("initContainers", []).append({
         "name": "check-models", "image": verifier_image(),
-        "command": ["python3", "-I", "-B", "-c", CHECK_SCRIPT],
+        "command": ["python3", "-I", "-B", "-c", CHECK_SCRIPT + "\n" + script],
         "env": env, "securityContext": server["securityContext"],
         "resources": {"requests": {"cpu": "50m", "memory": "64Mi"}, "limits": {"cpu": "1", "memory": "256Mi"}},
         "volumeMounts": [m for m in server["volumeMounts"] if m["name"] == "s3-ca-bundle"],
     })
+    if prepare:
+        attach_repository(spec, server, spec["initContainers"][-1], repositories)
