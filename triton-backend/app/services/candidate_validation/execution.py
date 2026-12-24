@@ -25,6 +25,7 @@ from app.services.candidate_validation.workload import Inputs, render
 from app.services.contract_io import MetadataError
 from app.services.kubernetes_client import api_client
 from app.services.operations import Action, ExecutionContext
+from app.services.storage.repository_pod import verifier_image
 from app.services.validation import check_report, document_digest, load_validation
 
 TIMEOUT = 5
@@ -76,15 +77,14 @@ def read_result(
         raise ValueError("Unverified runner")
     spec = pod.spec
     images = {c.name: c.image for c in spec.init_containers or []}
-    materializer = manifest.repository.materializer_image
-    expected_images = {
-        "materialize-models": materializer, "verify-inputs": materializer,
-        "triton": manifest.image, "release-readiness": materializer,
-    }
+    expected_images = {"verify-inputs": verifier_image(), "check-models": verifier_image(), "triton": manifest.image}
+    if "build-s3-ca-bundle" in images:
+        expected_images["build-s3-ca-bundle"] = manifest.image
     if manifest.evaluator.code.uri == "builtin/perf_runner.py" and manifest.startup.resources_per_replica.gpu_count:
         expected_images["measure-gpu"] = manifest.evaluator.image
     if (
-        not materializer or images != expected_images
+        manifest.repository.materializer_image or images != expected_images
+        or len(spec.init_containers or []) != len(expected_images)
         or len(spec.containers) != 1
         or spec.containers[0].image != manifest.evaluator.image
     ):
@@ -210,7 +210,8 @@ def reconcile(operation: OperationEntity, context: ExecutionContext, core: Any, 
     if job and not job.spec.suspend:
         conditions = {c.type for c in job.status.conditions or [] if c.status == "True"}
         if "Failed" in conditions:
-            result.update(finishedState="failed", outcome="Validation Job failed or exceeded deadline")
+            result.update(finishedState="failed", outcome="The test could not finish. Check the selected model "
+                          "and test files, then try again.")
             return ReconcileResult(result=result, retry_after=1)
         if "Complete" in conditions:
             try:
@@ -285,7 +286,7 @@ def reconcile(operation: OperationEntity, context: ExecutionContext, core: Any, 
     if existing is None:
         core.create_namespaced_config_map(ns, config, _request_timeout=TIMEOUT)
     elif not existing.immutable or not owned(existing.metadata, uid, "Job") or existing.data != config["data"]:
-        raise ValueError("Materialization config identity conflict")
+        raise ValueError("Validation config identity conflict")
     context.checkpoint()
     batch.patch_namespaced_job(
         name,

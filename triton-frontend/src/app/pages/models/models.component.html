@@ -99,6 +99,13 @@
       @if (check; as result) {
         <section>
           <h3>{{ result.entry.release.metadata.name }}</h3>
+          @if (result.entry.validation === "not_tested") {
+            <span class="chip" data-state="review">Not tested</span>
+          } @else if (
+            result.entry.validation === "passed" && result.entry.release.spec.models.length > 1
+          ) {
+            <span class="chip" data-state="Ready">Tested together</span>
+          }
           @for (model of result.entry.release.spec.models; track model.name) {
             <p>{{ model.name }} · v{{ model.versions.join(", ") }}</p>
           }
@@ -153,6 +160,16 @@
 @if (!importing) {
   @if (refreshError()) {
     <p role="alert" class="problem">{{ refreshError() }}</p>
+  }
+  @if (catalog.role === "admin" || catalog.role === "member") {
+    <app-shared-models
+      [targets]="editableInstances"
+      [enabledCatalogs]="catalog.shared_catalogs ?? []"
+      [selectedInstance]="selectedInstance"
+      [entries]="catalog.entries"
+      (changed)="updateTarget($event)"
+      (refresh)="refreshServing()"
+    />
   }
   @if (imageCredentials.length) {
     <details>
@@ -235,6 +252,11 @@
   <mat-card class="panel"
     ><article>
       <h3>{{ entry.release.metadata.name }}</h3>
+      @if (entry.validation === "not_tested") {
+        <span class="chip" data-state="review">Not tested</span>
+      } @else if (entry.validation === "passed" && entry.release.spec.models.length > 1) {
+        <span class="chip" data-state="Ready">Tested together</span>
+      }
       @if (pending) {
         <span class="chip" data-state="review">Needs peer approval</span>
       }
@@ -265,7 +287,9 @@
       <ng-container [ngTemplateOutlet]="summary" [ngTemplateOutletContext]="{ $implicit: entry }" />
       @if (!requiresReview(entry) && (catalog.role === "member" || catalog.role === "admin")) {
         @if (entry.release.spec.repositoryAccess !== "direct-s3") {
-          <p>Republish this model with direct S3 access to start serving.</p>
+          <p>Republish this model in Development for direct S3 loading before serving it.</p>
+        } @else if (catalog.role !== "admin" && hasSharedInstance(entry)) {
+          <p>Choose an instance above to review this release alongside its other models.</p>
         } @else if (!entry.release.spec.resourcesPerReplica) {
           <p>Publish with CPU and memory settings to start serving.</p>
         } @else if (serving === entry) {
@@ -393,7 +417,7 @@
       {{
         entry.release.spec.repositoryAccess === "direct-s3"
           ? "Load directly from S3"
-          : "Local repository · catalog only"
+          : "Requires a new release for direct S3 loading"
       }}
       @for (model of entry.release.spec.models; track model.name) {
         <div>{{ model.name }} · versions {{ model.versions.join(", ") }}</div>

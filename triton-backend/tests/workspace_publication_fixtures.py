@@ -18,7 +18,6 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.api.publish_destinations_api import router
-from app.core.canonical import digest
 from app.core.crypto import encrypt_secret
 from app.core.security import get_claims
 from app.db.database import get_session
@@ -35,7 +34,6 @@ from app.services.candidates.artifacts import S3ArtifactStore
 from app.services.publication import workspace
 from app.services.publication.storage import run_git
 from app.services.validation import artifact_subjects, document_digest
-from tests.materialization_fixtures import policy
 from tests.test_candidate_import import request
 from tests.test_candidate_validation import bound_manifest, fixture
 
@@ -232,7 +230,8 @@ class PublicationFixtures:
         store = defaults.storage.model_copy(
             update={"bucket": bucket, "prefix": "", "endpoint": ENDPOINT, "allow_http": True}
         )
-        shared = SharedInputs(evaluator=defaults.evaluator, claim=defaults.claim, policy=defaults.policy, storage=store)
+        shared = SharedInputs(evaluator=defaults.evaluator, claim=defaults.claim,
+                              test_secret=defaults.test_secret, storage=store)
         evaluation = Evaluation(
             label="iris",
             image=reference.image,
@@ -270,8 +269,6 @@ class PublicationFixtures:
         return available(self.session, state.task.id, state.binding)
 
     def arrange_untested(self, reference, defaults, claims, task):
-        helper = "registry.example.invalid/synthetic/materializer@" + digest("qualified")
-        defaults = defaults.model_copy(update={"policy": policy(helper)})
         from app.schemas.preparation_settings import PreparationLimits
         from app.services import preparation_settings
         from app.services.candidate_validation.execution import ValidationAdapter
@@ -296,7 +293,7 @@ class PublicationFixtures:
         inputs = SharedInputs(
             evaluator=defaults.evaluator,
             claim=defaults.claim,
-            policy=defaults.policy,
+            test_secret=defaults.test_secret,
             storage=defaults.storage.model_copy(
                 update={"bucket": bucket, "prefix": "", "endpoint": ENDPOINT, "allow_http": True}
             ),

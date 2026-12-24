@@ -45,8 +45,12 @@ def tick(db: Session, api: Any, name: str) -> None:
     except (AppError, MetadataError, MaterializationError) as error:
         if change.phase == "Ready":
             target.ready = 0
-        elif change.phase not in {"Stopping", "Scaling"}:
+        elif change.phase not in {"Stopping", "Scaling", "Failed", "Recovering"}:
             change.phase = "Failed"
+            if change.workload_uid and change.revision != target.applied:
+                target.retiring = change.revision
+                if target.applied and (change.model_set or {}).get("strategy") == "pause":
+                    change.phase = "Recovering"
         if isinstance(error, AppError):
             change.detail = error.detail
         elif isinstance(error, MetadataError):

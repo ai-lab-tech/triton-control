@@ -108,8 +108,15 @@ def verify_release_evidence(
     now: datetime | None = None,
 ) -> str:
     """Verify retained evidence and return the binding for independent approval."""
+    return verify_with_policy(release, archive_bytes, target=target, policy=_load_policy(), now=now)
+
+
+def verify_with_policy(
+    release: ServingRelease, archive_bytes: bytes, *, target: HardwareRuntime, policy: GatePolicy,
+    now: datetime | None = None,
+) -> str:
+    """Verify against the administrator's policy for this serving environment."""
     now = now if now is not None else datetime.now(timezone.utc)
-    policy = _load_policy()
     if len(archive_bytes) > MAX_ARCHIVE_BYTES:
         raise MetadataError("evidence-archive-too-large")
     try:

@@ -268,6 +268,24 @@
                     }
                   </mat-select>
                 </mat-form-field>
+                @if (selectedVersion && otherVersions.length) {
+                  <mat-form-field appearance="outline">
+                    <mat-label>Add a model</mat-label>
+                    <mat-select
+                      name="additionalVersion"
+                      [ngModel]="additionalVersion"
+                      (ngModelChange)="selectAdditional($event)"
+                    >
+                      <mat-option value="">Just the first model</mat-option>
+                      @for (version of otherVersions; track version) {
+                        <mat-option [value]="version">{{ version }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
+                  @if (additionalVersion) {
+                    <p>Both models will be prepared for one release.</p>
+                  }
+                }
               }
               @if (!servingInstance) {
                 <mat-form-field appearance="outline">
@@ -532,13 +550,7 @@
                 }
               </section>
             }
-            @if (
-              versioningOptional ||
-              validationOptional ||
-              originalId ||
-              previousHandoffId ||
-              sourcePath
-            ) {
+            @if (versioningOptional || originalId || previousHandoffId || sourcePath) {
               <details class="options">
                 <summary>More options</summary>
                 @if (!originalId && (sourcePath || previousHandoffId) && lookup() !== "loading") {
@@ -578,14 +590,6 @@
                     <p>Keep unversioned files unchanged until preparation is complete.</p>
                   }
                 }
-                @if (validationOptional) {
-                  <mat-checkbox
-                    [checked]="validationRequired()"
-                    (change)="validationRequired.set($event.checked)"
-                  >
-                    Require validation before publishing
-                  </mat-checkbox>
-                }
                 @if (originalId || previousHandoffId) {
                   <mat-checkbox name="breakingApiChange" [(ngModel)]="breakingApiChange">
                     Breaking API change
@@ -602,6 +606,14 @@
         }
         <fieldset [disabled]="busy()" class="form-card tests">
           <legend>How should engineering verify it?</legend>
+          @if (validationOptional) {
+            <mat-checkbox
+              [checked]="validationRequired()"
+              (change)="validationRequired.set($event.checked)"
+            >
+              Require validation before publishing
+            </mat-checkbox>
+          }
           <div class="review-options" role="radiogroup" aria-label="Verification">
             @if (!originalId) {
               <label
@@ -610,7 +622,7 @@
                   type="radio"
                   [checked]="!includeTestData"
                   (change)="showTestData.set(false)"
-                />Add test data later</label
+                />{{ validationRequired() ? "Add test data later" : "No test data" }}</label
               >
             }
             <label

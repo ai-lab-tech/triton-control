@@ -19,19 +19,23 @@ from app.schemas.validation import ValidationManifest
 from app.services.candidate_validation.execution import reconcile
 from app.services.candidate_validation.workload import Inputs
 from tests import test_materialization_kubernetes as cluster
-from tests.materialization_fixtures import plan, policy
-from tests.test_candidate_validation import fixture
+from tests.materialization_fixtures import FILES
+from tests.test_candidate_validation import direct_plan, fixture
 
 RUNTIME = os.getenv("VALIDATION_TEST_RUNTIME", "")
 
 
 @unittest.skipUnless(RUNTIME and cluster.IMAGE and cluster.KUBECONFIG, "Requires the disposable qualification cluster")
 class ValidationJobTests(cluster.MaterializerKubernetesFixture):
+    # The validation runtime checks direct S3. The declared rollout covers local vLLM paths.
+    files = {"iris/" + key: body for key, body in FILES.items()}
+    files["iris/config.pbtxt"] = b'name: "iris"\nbackend: "python"\n'
+
     def run_case(self, expected, *, supported=True, handoff=False):
         suffix = uuid4().hex[:8]
         claim = "inputs-" + suffix
         seed = "seed-" + suffix
-        desired = plan(cluster.IMAGE)
+        desired = direct_plan(self.files)
         artifacts = {}
         raw = fixture("manifest")
 
@@ -54,7 +58,7 @@ class ValidationJobTests(cluster.MaterializerKubernetesFixture):
         )
         raw["repository"].update(
             uri="s3://fixture/validation",
-            materializerImage=cluster.IMAGE,
+            materializerImage=None,
             inventoryDigest=inventory_digest(desired.source_inventory),
             preparedInventoryDigest=inventory_digest(desired.prepared_inventory),
         )
@@ -121,6 +125,11 @@ class ValidationJobTests(cluster.MaterializerKubernetesFixture):
             self.assertNotEqual(phase, "Failed")
             time.sleep(1)
         self.assertEqual(phase, "Succeeded")
+        if handoff:
+            self.core.create_namespaced_secret(self.ns, {
+                "metadata": {"name": "test-reader"},
+                "stringData": {"AWS_ACCESS_KEY_ID": "fixture", "AWS_SECRET_ACCESS_KEY": "fixture"},
+            })
         task = uuid4()
         inputs = Inputs(
             evaluator=manifest.evaluator,
@@ -128,7 +137,7 @@ class ValidationJobTests(cluster.MaterializerKubernetesFixture):
             evaluation_keys={"dataset": "handoff/dataset", "expected": "handoff/expected"} if handoff else None,
             handoff_input_bytes=2 if handoff else 0,
             plan=desired,
-            policy=policy(cluster.IMAGE, cluster.PLATFORM),
+            test_secret="test-reader",
             storage=StorageBinding(
                 bucket="fixture",
                 prefix="validation",

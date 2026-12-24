@@ -65,6 +65,23 @@ class RepositoryTests(HandoffFixture, unittest.TestCase):
         self.enterContext(patch.object(repositories, "build_s3_client", return_value=self.client))
         self.enterContext(patch.object(handoff_sources, "build_s3_client", return_value=self.client))
 
+    def test_capture_only_the_two_selected_versions(self):
+        self.contents.update({"repo/churn/config.pbtxt": b"config", "repo/churn/3/model.py": b"three",
+                              "repo/churn/4/model.py": b"four", "repo/other/config.pbtxt": b"other"})
+        source = S3RepositoryInput.model_validate({
+            "kind": "s3_repository", "profile_id": 1, "path": "repo",
+            "model": {"name": "iris", "versions": ["1"]},
+            "additional_model": {"name": "churn", "versions": ["3"]},
+        })
+        result = repositories.resolve(self.session, source)
+        self.assertEqual({item.file.path for item in result.files}, {
+            "iris/1/model.onnx", "iris/1/helpers/__init__.py", "iris/config.pbtxt",
+            "churn/config.pbtxt", "churn/3/model.py",
+        })
+        del self.contents["repo/churn/3/model.py"]
+        with self.assertRaisesRegex(BadRequestError, "churn"):
+            repositories.resolve(self.session, source)
+
     def test_browse_scopes_keys_to_profile_and_filters_invalid_entries(self):
         pages = self.client.get_paginator.return_value.paginate
         pages.side_effect = None
@@ -478,6 +495,30 @@ class RepositoryTests(HandoffFixture, unittest.TestCase):
             "iris/1/helpers/__init__.py", "iris/1/model.onnx", "iris/config.pbtxt",
         ])
         self.assertEqual(receipt.request.source, source)
+
+    def test_pair_has_its_own_receipt_and_ignores_version_order(self):
+        # Arrange
+        self.contents.update({"repo/churn/config.pbtxt": b"config", "repo/churn/3/model.py": b"three",
+                              "repo/churn/4/model.py": b"four"})
+        request = self.repository_request()
+
+        def submit(versions):
+            source = S3RepositoryInput.model_validate({
+                "kind": "s3_repository", "profile_id": 1, "path": "repo",
+                "model": {"name": "iris", "versions": ["1"]},
+                "additional_model": {"name": "churn", "versions": versions} if versions else None,
+            })
+            return handoffs.submit(self.session, self.submitter, request.model_copy(update={"source": source}))
+
+        # Act
+        single = submit([])
+        pair = submit(["4", "3"])
+        retry = submit(["3", "4"])
+
+        # Assert
+        self.assertNotEqual(single.id, pair.id)
+        self.assertEqual(pair.id, retry.id)
+        self.assertEqual(single.id, submit([]).id)
 
     def test_selected_models_and_versions_have_independent_idempotent_receipts(self):
         self.contents.update({

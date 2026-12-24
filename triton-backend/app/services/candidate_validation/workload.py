@@ -1,20 +1,25 @@
 """Render one bounded, pod-local candidate and evaluator from approved inputs."""
 
 import hashlib
+import json
 import re
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.core.canonical import canonical_bytes
-from app.schemas.materialization import MaterializationPlan, MaterializerPolicy, StorageBinding
+from app.core.canonical import canonical_bytes, inventory_digest
+from app.schemas.materialization import MaterializationPlan, StorageBinding
 from app.schemas.serving_metadata import Name
 from app.schemas.validation import Criterion, EvaluatorIdentity, ValidationManifest
 from app.services.candidates.artifacts import CaptureLimits
-from app.services.materialization.kubernetes import serving_manifests
+from app.services.candidates.validation import METADATA_DIRECTORIES, METADATA_FILES
+from app.services.materialization.budgets import check_plan
+from app.services.materialization.kubernetes import s3_runtime
 from app.services.perf_analyzer.commands import inference_command
 from app.services.perf_analyzer.jobs_kubernetes import default_image
+from app.services.storage.repository_pod import CHECK_SCRIPT, add_check, attach_repository, verifier_image
+from app.services.storage.repository_pod import repository as repository_identity
 from app.services.validation import document_digest
 
 _PERF_TMP = "/tmp"  # nosec B108  # Pod-local emptyDir for the evaluator.
@@ -42,40 +47,47 @@ def perf_evaluator() -> EvaluatorIdentity:
     )
 
 
-class Inputs(BaseModel):
+class Profile(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    # Older immutable ConfigMaps may still contain this unused field.
+    policy: Any = Field(default=None, exclude=True, repr=False)
+    test_secret: Name | None = None
+    storage: StorageBinding
+
+
+class Inputs(Profile):
     """Operator-controlled, task-specific source bindings; never accepted in the operation payload."""
 
     model_config = ConfigDict(extra="forbid")
-    selected_objects: bool = False
     handoff_input_bytes: int = Field(default=0, ge=0, le=8192 * 1024**3)
     evaluation_keys: dict[Literal["dataset", "expected"], str] | None = None
     evaluator: EvaluatorIdentity = Field(default_factory=perf_evaluator)
     claim: Name | None = None
     plan: MaterializationPlan
-    policy: MaterializerPolicy
-    storage: StorageBinding
+    selected_objects: bool = False
+
+    @model_validator(mode="after")
+    def direct_profile(self) -> "Inputs":
+        if self.policy is not None and self.plan.normalization.version == "identity/v1":
+            self.plan = self.plan.model_copy(update={"materializer_image": None})
+        return self
 
 
-# Runs only in the qualified helper image. Copy verified bytes to a private
-# volume so later writes to the source PVC cannot change evaluator inputs.
-STAGE = """
-import hashlib, json, sys, os
-from contextlib import closing
-from pathlib import Path
+STAGE = CHECK_SCRIPT + """
+import sys
+storage = client()
+bucket = os.environ["BUCKET"]
+prepare(storage, json.loads(os.environ["REPOSITORIES"]), Path("/models"))
 total = 0
+keys = json.loads(os.environ.get("HANDOFF_KEYS", "{}"))
+if keys:
+    storage = client(aws_access_key_id=os.environ["TEST_ACCESS"], aws_secret_access_key=os.environ["TEST_SECRET"])
 for argument in sys.argv[1:]:
     name, expected = argument.split("=", 1)
     checksum = hashlib.sha256()
     dest = Path("/verified") / name
-    keys = json.loads(os.environ.get("HANDOFF_KEYS", "{}"))
     if name in keys:
-        import boto3
-        from botocore.config import Config
-        storage = boto3.client("s3", endpoint_url=os.environ.get("HANDOFF_ENDPOINT"),
-                               config=Config(connect_timeout=5, read_timeout=30, retries={"max_attempts": 2},
-                                             s3={"addressing_style": "path"}),
-                               verify=os.environ.get("HANDOFF_CA") or True)
-        src = storage.get_object(Bucket=os.environ["HANDOFF_BUCKET"], Key=keys[name])["Body"]
+        src = storage.get_object(Bucket=bucket, Key=keys[name])["Body"]
     else:
         src = open("/source/" + name, "rb")
     with closing(src), dest.open("wb") as out:
@@ -116,29 +128,30 @@ def render(
     identity = document_digest(manifest)
     if manifest.evaluator != inputs.evaluator:
         raise ValueError("Evaluator differs from trusted task binding")
-    config, pod = serving_manifests(
-        inputs.plan,
-        inputs.policy,
-        inputs.storage,
-        name=name,
-        namespace=namespace,
-        limits=CaptureLimits(),
-        identity_digest=identity,
-        subject="validation-manifest",
-        image=manifest.image,
-        repository=manifest.repository,
-        models=manifest.startup.models,
-        resources=manifest.startup.resources_per_replica,
-    )
-    config["data"]["manifest.json"] = canonical_bytes(manifest.model_dump(mode="json", by_alias=True)).decode()
-    spec = pod["spec"]
-    if inputs.selected_objects:
-        spec["initContainers"][0]["args"].append("--selected-objects")
-    server, readiness = spec["containers"]
-    # Native Job sidecars start in order. Gate the evaluator on the same exact
-    # receipt/model-version probe used for production readiness.
-    server["restartPolicy"] = readiness["restartPolicy"] = "Always"
-    readiness["startupProbe"] = {**readiness["readinessProbe"], "failureThreshold": 360}
+    plan, storage = inputs.plan, inputs.storage
+    check_plan(plan, CaptureLimits.direct())
+    repository = manifest.repository
+    checksum = inventory_digest(plan.source_inventory)
+    if (repository.uri.rstrip("/") != f"s3://{storage.bucket}/{storage.prefix}" or not storage.prefix
+            or repository.materializer_image or plan.materializer_image or plan.normalization.version != "identity/v1"
+            or repository.inventory_digest != checksum or repository.prepared_inventory_digest != checksum
+            or inventory_digest(plan.prepared_inventory) != checksum):
+        raise ValueError("Select an unchanged Triton model folder for direct S3 validation")
+    versions = {obj.path: obj.version_id for obj in plan.objects}
+    if not all(versions.values()):
+        raise ValueError("Validation requires versioned S3 objects")
+    config: dict[str, Any] = {
+        "apiVersion": "v1", "kind": "ConfigMap", "immutable": True,
+        "metadata": {"name": name, "namespace": namespace},
+        "data": {"manifest.json": canonical_bytes(manifest.model_dump(mode="json", by_alias=True)).decode()},
+    }
+    spec = s3_runtime(storage, manifest.image, manifest.startup.resources_per_replica,
+                      manifest.startup.models, manifest.supported_targets[0].architecture)
+    server = spec["containers"][0]
+    server["restartPolicy"] = "Always"
+    # Kubernetes starts the evaluator only after every requested model version is ready.
+    server["startupProbe"] = {**server["readinessProbe"], "failureThreshold": 360}
+    spec["volumes"].append({"name": "validation", "configMap": {"name": name}})
     builtin = manifest.evaluator.code.uri == "builtin/perf_runner.py"
     artifacts = {
         "dataset": manifest.dataset,
@@ -168,31 +181,39 @@ def render(
     verified_bytes = 10 * 1024**3 + inputs.handoff_input_bytes
     stage: dict[str, Any] = {
         "name": "verify-inputs",
-        "env": [{"name": "VERIFIED_BYTES", "value": str(verified_bytes)}],
-        "image": inputs.policy.image,
-        "command": ["python", "-I", "-c", STAGE],
+        "env": [*server["env"], {"name": "VERIFIED_BYTES", "value": str(verified_bytes)},
+                {"name": "BUCKET", "value": storage.bucket}],
+        "image": verifier_image(),
+        "command": ["python3", "-I", "-B", "-c", STAGE],
         "args": [key + "=" + ref.digest.split(":")[1] for key, ref in artifacts.items()],
         "volumeMounts": [
             *mounts,
             {"name": "verified", "mountPath": "/verified"},
-            {"name": "materialization-plan", "mountPath": "/plan", "readOnly": True},
+            {"name": "validation", "mountPath": "/plan", "readOnly": True},
         ],
-        "securityContext": readiness["securityContext"],
+        "securityContext": server["securityContext"],
         "resources": resources,
     }
+    metadata = {
+        "files": sorted(METADATA_FILES) if inputs.selected_objects else [],
+        "directories": sorted(METADATA_DIRECTORIES) if inputs.selected_objects else [],
+    }
+    verified = {**repository_identity(plan, storage, verify_bytes=True), **metadata}
+    stage["env"].append({"name": "REPOSITORIES", "value": json.dumps([verified])})
+    attach_repository(spec, server, stage, [verified])
+    if storage.endpoint:
+        stage["env"].append({"name": "S3_ENDPOINT", "value": storage.endpoint})
+    if storage.ca_secret_name:
+        stage["volumeMounts"].extend(m for m in server["volumeMounts"] if m["name"] == "s3-ca-bundle")
     if inputs.evaluation_keys:
-        helper = spec["initContainers"][0]
-        stage["env"] += [
-            *helper["env"],
-            {"name": "HANDOFF_KEYS", "value": canonical_bytes(inputs.evaluation_keys).decode()},
-            {"name": "HANDOFF_BUCKET", "value": inputs.storage.bucket},
-        ]
-        if inputs.storage.endpoint:
-            stage["env"].append({"name": "HANDOFF_ENDPOINT", "value": inputs.storage.endpoint})
-        if inputs.storage.ca_secret_name:
-            stage["env"].append({"name": "HANDOFF_CA", "value": "/storage-ca/ca.crt"})
-            stage["volumeMounts"].extend(m for m in helper["volumeMounts"] if m["name"] == "storage-ca")
-    spec["initContainers"].append(stage)
+        if not inputs.test_secret or inputs.test_secret == storage.secret_name:
+            raise ValueError("Supply a separate read-only connection for test data")
+        stage["env"].append({"name": "HANDOFF_KEYS", "value": canonical_bytes(inputs.evaluation_keys).decode()})
+        for key, field in (("TEST_ACCESS", "AWS_ACCESS_KEY_ID"), ("TEST_SECRET", "AWS_SECRET_ACCESS_KEY")):
+            stage["env"].append({"name": key, "valueFrom": {
+                "secretKeyRef": {"name": inputs.test_secret, "key": field},
+            }})
+    spec.setdefault("initContainers", []).append(stage)
     gpu_count = manifest.startup.resources_per_replica.gpu_count
     if builtin and gpu_count:
         spec["initContainers"].append(
@@ -201,19 +222,19 @@ def render(
                 "image": manifest.evaluator.image,
                 "command": ["python3", "-I", "-B", "/plan/perf_runner.py", "gpu"],
                 "resources": {key: {**values, "nvidia.com/gpu": str(gpu_count)} for key, values in resources.items()},
-                "securityContext": readiness["securityContext"],
+                "securityContext": server["securityContext"],
                 "volumeMounts": [
                     {"name": "verified", "mountPath": "/verified"},
-                    {"name": "materialization-plan", "mountPath": "/plan", "readOnly": True},
+                    {"name": "validation", "mountPath": "/plan", "readOnly": True},
                 ],
             }
         )
-    spec["initContainers"].extend([server, readiness])
-    spec["volumes"].extend(
-        [
-            {"name": "verified", "emptyDir": {"sizeLimit": str(verified_bytes)}},
-        ]
-    )
+    spec["initContainers"].append(server)
+    # The native sidecar startup probe gates this check on completed model loading.
+    loaded = repository_identity(plan, storage)
+    loaded.update(metadata)
+    add_check(spec, server, [loaded], storage.endpoint, prepare=False)
+    spec["volumes"].append({"name": "verified", "emptyDir": {"sizeLimit": str(verified_bytes)}})
     if mounts:
         if not inputs.claim:
             raise ValueError("Configure a validation input claim or supply both files in the handoff")
@@ -226,12 +247,12 @@ def render(
             "image": manifest.evaluator.image,
             "command": ["python", "-I", "-B", "-c", RUN],
             "env": [{"name": "TRITON_VALIDATION_ENDPOINT", "value": "http://127.0.0.1:8000"}],
-            "securityContext": readiness["securityContext"],
+            "securityContext": server["securityContext"],
             "resources": resources,
             "volumeMounts": [
                 {"name": "verified", "mountPath": "/verified", "readOnly": True},
                 {
-                    "name": "materialization-plan",
+                    "name": "validation",
                     "mountPath": "/plan/manifest.json",
                     "subPath": "manifest.json",
                     "readOnly": True,
@@ -259,7 +280,7 @@ def render(
         runner["command"] = ["python3", "-I", "-B", "/plan/perf_runner.py", identity]
         runner["volumeMounts"] = [
             {"name": "verified", "mountPath": "/verified", "readOnly": True},
-            {"name": "materialization-plan", "mountPath": "/plan", "readOnly": True},
+            {"name": "validation", "mountPath": "/plan", "readOnly": True},
             {"name": "perf-temp", "mountPath": _PERF_TMP},
         ]
         spec["volumes"].append({"name": "perf-temp", "emptyDir": {"sizeLimit": "512Mi"}})
@@ -277,7 +298,7 @@ def render(
             "template": {
                 "metadata": {
                     "labels": {"triton-control/workload": "candidate-validation"},
-                    "annotations": pod["metadata"]["annotations"],
+                    "annotations": {"triton-control/validation-manifest": identity},
                 },
                 "spec": spec,
             },

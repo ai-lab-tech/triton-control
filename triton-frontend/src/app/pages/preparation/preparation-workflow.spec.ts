@@ -958,6 +958,104 @@ describe("Engineering preparation workflow", () => {
       fixture.destroy();
     });
   }
+  for (const required of [true, false]) {
+    it("publishes the selected pair with validation required = " + required, async () => {
+      const fixture = TestBed.createComponent(PreparationDetailComponent);
+      const models = [
+        { name: "iris", versions: ["1"] },
+        { name: "other", versions: ["3"] },
+      ];
+      await finishDetailLoad({
+        ...entry,
+        task: { ...entry.task, assignee_user_id: 4, missing_inputs: [], state: "claimed" },
+        source: { ...entry.source, models: ["iris", "other"] },
+        candidates: [
+          {
+            installation_id: "one",
+            record_id: "one",
+            candidate_digest: "saved",
+            created_at: entry.task.created_at,
+            models,
+          },
+        ],
+        publish_destination: "Production",
+        validation_required: required,
+        actions: {
+          ...entry.actions,
+          read_validation: true,
+          submit_validation: true,
+          select_destination: true,
+        },
+      });
+      const url = "/api/preparation-tasks/task-1/workspace-validation";
+      const choice = {
+        identity: "pair",
+        label: "test",
+        candidateDigest: "saved",
+        manifest: { startup: { models }, dataset: {}, expectedOutputs: {}, criteria: [] },
+      };
+      void fixture.componentInstance.checkValidation();
+      http.expectOne(url).flush({
+        validationRequired: required,
+        choices: required ? [choice] : [],
+        attempts: [],
+        missing: [],
+        untestedChoices: required ? [] : [{ identity: "pair", models }],
+      });
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const button = (name: string) =>
+        Array.from<HTMLButtonElement>(fixture.nativeElement.querySelectorAll("button")).find(
+          (b) => b.textContent?.trim() === name,
+        );
+      if (required) {
+        expect(button("Publish to Production")).toBeUndefined();
+        button("Test together")!.click();
+        const test = http.expectOne(url);
+        expect(test.request.body.identity).toBe("pair");
+        test.flush({ id: "run", state: "pending" });
+        await fixture.whenStable();
+        http.expectOne(url).flush({
+          choices: [{ ...choice, passingAttempt: "run" }],
+          attempts: [
+            {
+              id: "run",
+              state: "succeeded",
+              result: { manifestDigest: "pair", envelope: { validUntil: "2099-01-01" } },
+            },
+          ],
+          missing: [],
+        });
+        await fixture.whenStable();
+        fixture.detectChanges();
+      }
+      button(required ? "Publish to Production" : "Publish without testing")!.click();
+      const base = "/api/publish-destinations/tasks/task-1/";
+      http
+        .expectOne(base + "choices")
+        .flush({ selected: "dest", destinations: [{ id: "dest", name: "Production" }] });
+      await fixture.whenStable();
+      http.expectOne(base + "preview/dest").flush({ destination_revision: "current" });
+      await fixture.whenStable();
+      const publish = http.expectOne(base + "publish");
+      expect(publish.request.body).toEqual({
+        identity: "pair",
+        attempt: required ? "run" : null,
+        destination_revision: "current",
+        transfer_from_candidate: true,
+      });
+      publish.flush({
+        release_link: "s3://release",
+        destination: "Production",
+        validation: required ? "run" : "not_tested",
+      });
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(button("Copy release link")).toBeDefined();
+      fixture.destroy();
+    });
+  }
+
   it("starts validation from the task and displays the retained attempt", async () => {
     const fixture = TestBed.createComponent(PreparationDetailComponent);
     await finishDetailLoad({
@@ -973,7 +1071,7 @@ describe("Engineering preparation workflow", () => {
         image: "runtime@digest",
         dataset: { uri: "inputs" },
         expectedOutputs: { uri: "expected" },
-        criteria: [],
+        criteria: [{ metric: "accuracy", unit: "ratio", operator: "gte", threshold: 0.95 }],
         startup: { models: [{ name: "iris", versions: ["7"] }] },
       },
     };
@@ -983,6 +1081,9 @@ describe("Engineering preparation workflow", () => {
     await refresh;
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain("Triton versions 7");
+    expect(fixture.nativeElement.textContent).not.toContain("Choose a model and test");
+    expect(fixture.nativeElement.textContent).toContain("At least 95% of answers must match.");
+    expect(fixture.nativeElement.querySelector(".validation-summary details").open).toBeFalse();
     const buttons: HTMLButtonElement[] = Array.from(
       fixture.nativeElement.querySelectorAll("button"),
     );
@@ -1027,6 +1128,7 @@ describe("Engineering preparation workflow", () => {
       canReview: true,
       manifest: {
         image: "image",
+        dataset: { uri: "inputs" },
         expectedOutputs: { uri: "builtin/engineer-review" },
         startup: { models: [] },
       },

@@ -176,19 +176,8 @@ def _pod_metadata(name: str, namespace: str, subject: str, identity: str, invent
     }}
 
 
-def direct_s3_pod(
-    release: ServingRelease,
-    plan: MaterializationPlan,
-    binding: StorageBinding,
-    name: str,
-    namespace: str,
-    limits: CaptureLimits,
-    architecture: str | None,
-) -> dict[str, Any]:
-    from pydantic import TypeAdapter
-
-    TypeAdapter(Name).validate_python(name)
-    TypeAdapter(Name).validate_python(namespace)
+def direct_s3_uri(release: ServingRelease, plan: MaterializationPlan, binding: StorageBinding,
+                  limits: CaptureLimits) -> str:
     check_plan(plan, limits)
     spec = release.spec
     checksum = inventory_digest(plan.source_inventory)
@@ -198,33 +187,65 @@ def direct_s3_pod(
         or spec.repository.prepared_inventory_digest != checksum
         or inventory_digest(plan.prepared_inventory) != checksum
         or plan.materializer_image != spec.repository.materializer_image
-        or spec.resources_per_replica is None
     ):
         raise MaterializationError("Direct S3 startup requires the published model inventory")
     path = f"{binding.bucket}/{binding.prefix}"
     if spec.repository.uri.rstrip("/") != "s3://" + path or not path.endswith("/models/" + checksum[7:]):
         raise MaterializationError("Published repository differs from the authorized storage binding")
+    return s3_repository_uri(binding)
+
+
+def s3_repository_uri(binding: StorageBinding) -> str:
+    path = f"{binding.bucket}/{binding.prefix}"
     endpoint = (binding.endpoint or "").rstrip("/")
     if endpoint:
         # Triton's S3 filesystem recognizes custom endpoints only with an explicit port.
         parsed = urlsplit(endpoint)
         if parsed.port is None:
             endpoint += ":443" if parsed.scheme == "https" else ":80"
-    uri = "s3://" + (endpoint + "/" if endpoint else "") + path
+    return "s3://" + (endpoint + "/" if endpoint else "") + path
+
+
+def s3_runtime(binding: StorageBinding, image: str, resources: Resources, models: tuple[StartupModel, ...],
+               architecture: str | None) -> dict[str, Any]:
+    uri = s3_repository_uri(binding)
     security = {"allowPrivilegeEscalation": False, "readOnlyRootFilesystem": True, "capabilities": {"drop": ["ALL"]}}
     server = triton_container(
-        spec.image,
-        spec.resources_per_replica,
+        image,
+        resources,
         security,
         [f"--model-repository={uri}", "--model-control-mode=explicit", *REPOSITORY_STARTUP_ARGS],
         _runtime_mounts(),
     )
-    configure_model_selection(server, spec.models)
+    configure_model_selection(server, models)
     server["env"].extend(_storage_env(binding))
     pod = {**_pod_defaults(architecture), "containers": [server], "volumes": _runtime_volumes({})}
     if binding.ca_secret_name:
-        add_s3_ca_bundle(pod, spec.image, binding.ca_secret_name, "ca.crt")
+        add_s3_ca_bundle(pod, image, binding.ca_secret_name, "ca.crt")
         server["env"].append({"name": "AWS_CA_BUNDLE", "value": SYSTEM_CA_BUNDLE})
+    return pod
+
+
+def direct_s3_pod(
+    release: ServingRelease,
+    plan: MaterializationPlan,
+    binding: StorageBinding,
+    name: str,
+    namespace: str,
+    limits: CaptureLimits,
+    architecture: str | None,
+    *, resources: Resources | None = None,
+) -> dict[str, Any]:
+    from pydantic import TypeAdapter
+
+    TypeAdapter(Name).validate_python(name)
+    TypeAdapter(Name).validate_python(namespace)
+    direct_s3_uri(release, plan, binding, limits)
+    spec = release.spec
+    if spec.resources_per_replica is None:
+        raise MaterializationError("Direct S3 startup requires published resource settings")
+    checksum = inventory_digest(plan.source_inventory)
+    pod = s3_runtime(binding, spec.image, resources or spec.resources_per_replica, spec.models, architecture)
     return {
         "apiVersion": "v1",
         "kind": "Pod",

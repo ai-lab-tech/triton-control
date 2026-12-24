@@ -6,6 +6,7 @@ from kubernetes import client  # type: ignore[import-untyped]
 from kubernetes.client.rest import ApiException  # type: ignore[import-untyped]
 from sqlmodel import Session
 
+from app.core.canonical import digest
 from app.db.entities import ServingOperationEntity, ServingTargetEntity
 from app.exceptions import ConflictError
 from app.repositories import community_serving as store
@@ -13,6 +14,7 @@ from app.services.kubernetes_client import scale_deployment
 from app.services.production_rollout import TARGET
 from app.services.serving.admission import service_name
 from app.services.serving.render import Workload, prepare
+from app.services.serving.shared_workload import prepare_set
 
 TIMEOUT = (3, 10)
 SCALE_CONFLICT = "Deployment generation changed. Scaling was cancelled. Review the current replicas before retrying."
@@ -98,7 +100,7 @@ class Executor:
     def selector(self, revision: int) -> dict[str, str]:
         return {**self.owner, REVISION: str(revision)}
 
-    def deployment(self, change: ServingOperationEntity) -> Any:
+    def deployment(self, change: ServingOperationEntity, *, allow_zero: bool = False) -> Any:
         obj = read(self.apps.read_namespaced_deployment, f"{self.name}-{change.revision}", self.ns)
         if obj:
             labels = self.selector(change.revision)
@@ -107,7 +109,8 @@ class Executor:
                 (obj.metadata.annotations or {}).get(RELEASE) != change.digest
                 or TARGET in (obj.metadata.annotations or {})
                 or obj.spec.selector.match_labels != labels
-                or (change.phase != "Scaling" and obj.spec.replicas != self.target.replicas)
+                or (change.phase != "Scaling" and obj.spec.replicas != self.target.replicas
+                    and not (allow_zero and obj.spec.replicas == 0))
             ):
                 raise ConflictError("Deployment no longer matches the admitted revision.")
         return obj
@@ -116,11 +119,14 @@ class Executor:
         name = f"{self.name}-{change.revision}"
         labels = self.selector(change.revision)
         work.template["metadata"]["labels"] = labels
-        body = {
+        body: dict[str, Any] = {
             "metadata": {"name": name, "labels": labels, "annotations": {RELEASE: change.digest}},
             "spec": {"replicas": self.target.replicas, "selector": {"matchLabels": labels}, "template": work.template},
         }
-        obj = self.deployment(change)
+        pause = (change.model_set or {}).get("strategy") == "pause"
+        if pause:
+            body["spec"]["replicas"] = 0
+        obj = self.deployment(change, allow_zero=pause)
         if not obj:
             if change.workload_uid:
                 raise ConflictError("The prepared Deployment was removed.")
@@ -139,7 +145,7 @@ class Executor:
                     raise ConflictError("Unowned serving credentials. Check namespace ownership.")
             else:
                 self.core.create_namespaced_secret(self.ns, doc, _request_timeout=TIMEOUT)
-        change.phase = "Pulling image"
+        change.phase = "Pausing" if pause else "Pulling image"
 
     def route(self, service: Any, revision: int) -> Any:
         selector = self.selector(revision)
@@ -158,14 +164,36 @@ class Executor:
         ]
         return self.core.patch_namespaced_service(self.name, self.ns, changes, _request_timeout=TIMEOUT)
 
-    def retire(self, change: ServingOperationEntity) -> None:
-        if obj := self.deployment(change):
+    def retire(self, change: ServingOperationEntity) -> bool:
+        if obj := self.deployment(change, allow_zero=True):
             self.apps.delete_namespaced_deployment(
                 obj.metadata.name,
                 self.ns,
                 body={"preconditions": {"uid": obj.metadata.uid}},
                 _request_timeout=TIMEOUT,
             )
+            return True
+        return False
+
+    def resize(self, deployment: Any, replicas: int) -> None:
+        meta = deployment.metadata
+        scale_deployment(self.apps, self.ns, meta.name, meta.uid, meta.resource_version, replicas)
+
+    def start_paused(self, change: ServingOperationEntity, live: Any, previous: ServingOperationEntity) -> None:
+        # The candidate and its read credentials already exist at zero replicas.
+        if live.spec.replicas:
+            if previous.generation != live.metadata.generation:
+                raise ConflictError("The running instance changed before the pause.")
+            self.resize(live, 0)
+            return
+        if live.status.observed_generation != live.metadata.generation or live.status.replicas:
+            return
+        candidate = self.deployment(change, allow_zero=True)
+        if not candidate:
+            raise ConflictError("The replacement was removed.")
+        if not candidate.spec.replicas:
+            self.resize(candidate, 1)
+        change.phase = "Pulling image"
 
     def reconcile(self, db: Session, change: ServingOperationEntity) -> None:
         target = self.target
@@ -183,8 +211,7 @@ class Executor:
                 return
             for revision in (target.applied, target.retiring):
                 pending = store.operation(db, target.name, revision)
-                if pending and pending.workload_uid and self.deployment(pending):
-                    self.retire(pending)
+                if pending and pending.workload_uid and self.retire(pending):
                     return
             target.applied = target.retiring = target.ready = 0
             target.service_uid = None
@@ -209,23 +236,26 @@ class Executor:
             target.ready = obj.status.ready_replicas or 0
             change.phase = "Ready"
             return
-        if target.retiring:
-            pending = store.operation(db, target.name, target.retiring)
-            if pending:
-                self.retire(pending)
-            target.retiring = 0
         service = read(self.core.read_namespaced_service, self.name, self.ns)
         if service:
             require_owned(service, self.owner, target.service_uid)
             expected = [self.selector(target.applied)] if target.applied else []
-            if change.workload_uid and change.phase != "Failed":
+            if change.workload_uid and change.phase not in {"Failed", "Recovering"}:
                 expected.append(self.selector(change.revision))
             if service.spec.selector not in expected:
                 raise ConflictError("Unexpected Service revision. Check target ownership.")
         elif target.service_uid:
             raise ConflictError("The managed Service is missing.")
+        if target.retiring:
+            pending = store.operation(db, target.name, target.retiring)
+            if pending:
+                self.retire(pending)
+            if change.phase == "Failed" and (change.model_set or {}).get("strategy") == "pause":
+                change.phase = "Recovering"
+            target.retiring = 0
         previous = store.operation(db, target.name, target.applied)
-        live = self.deployment(previous) if previous else None
+        pause = (change.model_set or {}).get("strategy") == "pause" and change.revision != target.applied
+        live = self.deployment(previous, allow_zero=pause) if previous else None
         if previous:
             target.ready = (live.status.ready_replicas or 0) if live else 0
             if live and previous.workload_uid and not previous.generation:
@@ -234,14 +264,39 @@ class Executor:
             if change.detail != SCALE_CONFLICT:
                 change.detail = "" if target.ready == target.replicas else "Check pod readiness and available capacity."
             return
-        if change.phase == "Failed":
+        if change.phase in {"Failed", "Recovering"}:
+            if pause and previous and live:
+                if not live.spec.replicas:
+                    change.phase = "Recovering"
+                    suffix = " Restarting the previous models."
+                    if not change.detail.endswith(suffix):
+                        change.detail += suffix
+                    self.resize(live, 1)
+                elif change.phase == "Recovering":
+                    # An unschedulable pod must not prevent a corrective rollout.
+                    if live.status.observed_generation == live.metadata.generation:
+                        previous.generation = live.metadata.generation
+                        change.phase = "Failed"
+                        change.detail = change.detail.removesuffix(" Restarting the previous models.")
             return
+        if change.model_set:
+            if (change.model_set["base"] != target.applied or change.model_set["replicas"] != target.replicas
+                    or change.model_set["base_digest"] != (previous.digest if previous else None)
+                    or digest(change.model_set) != change.digest
+                    or (previous and (not live or live.metadata.uid != change.model_set["base_uid"]
+                        or (live.spec.replicas and live.metadata.generation != change.model_set["base_generation"])))):
+                raise ConflictError("The running models changed. Review the instance again.")
+            if change.phase == "Pausing" and previous:
+                self.start_paused(change, live, previous)
+                return
         change.detail = ""
         if change.phase == "Queued":
             change.phase = "Fetching files"
             return
         if change.phase == "Fetching files":
-            work = prepare(db, target, change.digest, f"{self.name}-{change.revision}")
+            name = f"{self.name}-{change.revision}"
+            work = (prepare_set(db, target, change, name) if change.model_set
+                    else prepare(db, target, change.digest, name))
             self.install(change, work)
             return
         candidate = self.deployment(change)
@@ -258,11 +313,14 @@ class Executor:
             selector = ",".join(f"{k}={v}" for k, v in self.selector(change.revision).items())
             pods = self.core.list_namespaced_pod(self.ns, label_selector=selector, _request_timeout=TIMEOUT)
             change.phase, change.detail = progress(pods.items)
-            if any(c.reason == "ProgressDeadlineExceeded" for c in state.conditions or []):
+            if ((not change.model_set or pause or change.phase != "Waiting for capacity")
+                    and any(c.reason == "ProgressDeadlineExceeded" for c in state.conditions or [])):
                 change.phase = "Failed"
                 change.detail = change.detail or "Startup timed out. Check model versions and pod events."
             if change.phase == "Failed":
                 target.retiring = change.revision
+                if pause and previous:
+                    change.phase = "Recovering"
             return
         if not routed:
             service = self.route(service, change.revision)

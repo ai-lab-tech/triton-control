@@ -17,11 +17,14 @@ from app.exceptions import AppError, BadGatewayError, BadRequestError, ConflictE
 from app.repositories import model_import as repository_store
 from app.repositories.release_sources import lock_registry
 from app.schemas.model_import import ImportPreview, ImportSource, ProfileAction
+from app.services.candidates.artifacts import CaptureLimits
 from app.services.import_bindings import Claims, actor, authorize, profiles, resolve
 from app.services.local_bindings import ResolvedCredential, require_registry_scope
+from app.services.materialization.normalization import MaterializationError
+from app.services.materialization.s3 import VersionedS3
 from app.services.oci import pull_manifest
 from app.services.publication.errors import PublicationError
-from app.services.publication.models import verify_object
+from app.services.publication.models import check_object_metadata, verify_object
 from app.services.release_reader.published import Published, browse, read_published
 from app.services.release_reader.s3 import open_client
 from app.services.storage.s3_client import s3_prefix_contains
@@ -52,12 +55,28 @@ def verify_files(binding: ResolvedCredential, publication: Published) -> None:
             or not s3_prefix_contains(binding.scope["prefix"], prefix)):
         raise ForbiddenError("Choose an S3 connection scoped to the published bucket and prefix.")
     versions = {obj.path: obj.version_id for obj in publication.plan.objects}
-    deadline = monotonic() + 300
+    started = monotonic()
+    deadline = started + 300
     with closing(open_client(binding)) as client:
+        if spec.repository_access == "direct-s3":
+            try:
+                paths = VersionedS3(client, uri.netloc, prefix).paths(CaptureLimits(deadline_seconds=300), started)
+            except MaterializationError as exc:
+                raise PublicationError("Cannot verify the published S3 folder") from exc
+            if paths != set(versions):
+                raise PublicationError("Published S3 files differ from the inventory")
         for entry in publication.plan.source_inventory.files:
             location = {"Bucket": uri.netloc, "Key": "/".join(filter(None, (prefix, entry.path)))}
-            verify_object(client, location, entry, versions[entry.path], deadline,
-                          read_current=spec.repository_access == "direct-s3")
+            version = versions[entry.path]
+            if spec.repository_access == "direct-s3":
+                if monotonic() >= deadline:
+                    raise TimeoutError("Model verification timed out")
+                head = client.head_object(**location, ChecksumMode="ENABLED")
+                if version and head.get("VersionId") != version:
+                    raise PublicationError("The published S3 version is no longer current")
+                check_object_metadata(client, location, head, entry, version, deadline)
+            else:
+                verify_object(client, location, entry, version, deadline)
 
 
 def verify_image(image: str, binding: ResolvedCredential | None) -> None:

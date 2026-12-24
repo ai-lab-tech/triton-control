@@ -110,3 +110,7 @@ true
 {{- $suffix := printf "%s/%s" .Release.Namespace .Release.Name | sha256sum | trunc 8 -}}
 {{- default (printf "%s-serve-%s" (.Release.Namespace | trunc 47 | trimSuffix "-") $suffix) .Values.communityServing.namespace -}}
 {{- end -}}
+
+{{- define "triton-control.appImage" -}}
+{{- .Values.app.image.repository }}:{{ .Values.app.image.tag }}{{ with .Values.app.image.digest }}@{{ . }}{{ end -}}
+{{- end -}}

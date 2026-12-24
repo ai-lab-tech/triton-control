@@ -7,18 +7,20 @@ from typing import Any
 from kubernetes import client  # type: ignore[import-untyped]
 from kubernetes.client.rest import ApiException  # type: ignore[import-untyped]
 
-from app.core.canonical import digest
+from app.core.canonical import digest, inventory_digest
 from app.exceptions import BadGatewayError, ConflictError
-from app.schemas.materialization import MaterializationPlan, MaterializerPolicy, StorageBinding
+from app.schemas.materialization import MaterializationPlan, StorageBinding
 from app.schemas.model_state import DevelopmentStartupRelease
 from app.schemas.serving_metadata import ServingRelease, StartupModel
 from app.schemas.validation import HardwareRuntime
+from app.services.candidates.artifacts import CaptureLimits
 from app.services.deployment.pod_provider import RELEASE_KEY, TIMEOUT, PodProvider, controlled_by
 from app.services.deployment.replica_startup import serving_template
 from app.services.kubernetes_client import scale_deployment
-from app.services.materialization.budgets import configured_limits
-from app.services.materialization.kubernetes import ReleaseApproval, manifests, serving_manifests
+from app.services.materialization.budgets import check_plan, configured_limits
+from app.services.materialization.kubernetes import ReleaseApproval, manifests, s3_runtime
 from app.services.materialization.normalization import MaterializationError
+from app.services.storage.repository_pod import add_check, repository
 
 ROLLBACK_KEY = "triton-control/interactive-template"
 
@@ -131,7 +133,7 @@ class ModelStateProvider(PodProvider):
                 raise MaterializationError("Prepared model versions differ from the declared startup set")
             render_id = digest({"uid": meta["uid"], "release": release_digest, "binding": binding})
             pod_name = f"startup-{render_id.removeprefix('sha256:')[:22]}"
-            limits = configured_limits(binding["limits"])
+            limits = configured_limits(binding["limits"]) if "limits" in binding else CaptureLimits.direct()
             if isinstance(release, ServingRelease):
                 evidence = binding.get("approval")
                 approval = None
@@ -142,29 +144,32 @@ class ModelStateProvider(PodProvider):
                     approval = ReleaseApproval(
                         archive.encode("utf-8"), HardwareRuntime.model_validate(evidence["target"]), evidence["binding"]
                     )
-                policy = (None if release.spec.repository_access == "direct-s3"
-                          else MaterializerPolicy.model_validate(binding["policy"]))
-                *configs, pod = manifests(
-                    release, plan, policy, storage,
+                pod, = manifests(
+                    release, plan, None, storage,
                     name=pod_name, namespace=namespace, limits=limits, approval=approval,
                 )
+                spec = pod["spec"]
             else:
-                policy = MaterializerPolicy.model_validate(binding["policy"])
-                *configs, pod = serving_manifests(
-                    plan, policy, storage, name=pod_name, namespace=namespace, limits=limits,
-                    identity_digest=release_digest, image=release.spec.image,
-                    repository=release.spec.repository, models=release.spec.models,
-                    resources=release.spec.resources_per_replica,
-                )
+                startup = release.spec
+                repo = startup.repository
+                checksum = inventory_digest(plan.source_inventory)
+                if (not storage.prefix or repo.uri.rstrip("/") != f"s3://{storage.bucket}/{storage.prefix}"
+                        or plan.materializer_image or repo.materializer_image
+                        or plan.normalization.version != "identity/v1"
+                        or repo.inventory_digest != checksum or repo.prepared_inventory_digest != checksum
+                        or inventory_digest(plan.prepared_inventory) != checksum):
+                    raise ValueError("Select an unchanged S3 model folder")
+                check_plan(plan, limits)
+                spec = s3_runtime(storage, startup.image, startup.resources_per_replica, startup.models, None)
+            checks = [repository(plan, storage, verify_bytes=True)]
+            add_check(spec, spec["containers"][0], checks, storage.endpoint)
         except (KeyError, TypeError, ValueError) as error:
-            raise ConflictError("Prepared startup release or materialization binding is invalid") from error
+            raise ConflictError("Check the startup release and its direct S3 folder") from error
 
         old = deployment["spec"]["template"]
         old_spec = old["spec"]
         rollback_name = self.save_interactive_template(deployment)
-        for config in configs:
-            self.ensure_config(deployment, config)
-        template = {"metadata": deepcopy(old["metadata"]), "spec": pod["spec"]}
+        template = {"metadata": deepcopy(old["metadata"]), "spec": spec}
         template["metadata"]["annotations"] = {
             **(old["metadata"].get("annotations") or {}),
             RELEASE_KEY: release_digest,

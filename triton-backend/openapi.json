@@ -805,6 +805,98 @@
         ]
       }
     },
+    "/api/models/targets/preview": {
+      "post": {
+        "tags": [
+          "model-import"
+        ],
+        "summary": "Preview Models",
+        "operationId": "previewTargetModels",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelPreview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/models/targets/apply": {
+      "post": {
+        "tags": [
+          "model-import"
+        ],
+        "summary": "Apply Models",
+        "operationId": "applyTargetModels",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmModels"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TargetStatus"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/models/serve": {
       "post": {
         "tags": [
@@ -12733,6 +12825,40 @@
         ],
         "title": "CompleteLifecycleRequest"
       },
+      "ConfirmModels": {
+        "properties": {
+          "change": {
+            "$ref": "#/components/schemas/ModelChange"
+          },
+          "token": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Token"
+          },
+          "confirm_removal": {
+            "type": "boolean",
+            "title": "Confirm Removal",
+            "default": false
+          },
+          "accept_interruption": {
+            "type": "boolean",
+            "title": "Accept Interruption",
+            "default": false
+          },
+          "accept_breaking_change": {
+            "type": "boolean",
+            "title": "Accept Breaking Change",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "change",
+          "token"
+        ],
+        "title": "ConfirmModels"
+      },
       "ConnectionDetails": {
         "properties": {
           "name": {
@@ -17911,6 +18037,13 @@
             "type": "array",
             "title": "Targets"
           },
+          "shared_catalogs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Shared Catalogs"
+          },
           "review_targets": {
             "items": {
               "type": "string"
@@ -17955,6 +18088,115 @@
           "live"
         ],
         "title": "ModelCatalog"
+      },
+      "ModelChange": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 63,
+            "minLength": 1,
+            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+            "title": "Name"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Revision"
+          },
+          "releases": {
+            "items": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "type": "array",
+            "maxItems": 32,
+            "title": "Releases"
+          },
+          "remove": {
+            "items": {
+              "type": "string",
+              "maxLength": 128,
+              "pattern": "^(_[_.-]*)?[A-Za-z0-9][A-Za-z0-9_.-]*$"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Remove"
+          },
+          "restore": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restore"
+          },
+          "strategy": {
+            "type": "string",
+            "enum": [
+              "keep",
+              "pause"
+            ],
+            "title": "Strategy",
+            "default": "keep"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "revision"
+        ],
+        "title": "ModelChange"
+      },
+      "ModelDifference": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "before": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Before"
+          },
+          "after": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "After"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "Add",
+              "Update",
+              "Keep",
+              "Remove"
+            ],
+            "title": "Action"
+          },
+          "impact": {
+            "type": "string",
+            "title": "Impact"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "before",
+          "after",
+          "action",
+          "impact"
+        ],
+        "title": "ModelDifference"
       },
       "ModelPerfRunResponse": {
         "properties": {
@@ -18155,6 +18397,97 @@
           "default_image"
         ],
         "title": "ModelPerfStatusResponse"
+      },
+      "ModelPin": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 128,
+            "pattern": "^(_[_.-]*)?[A-Za-z0-9][A-Za-z0-9_.-]*$",
+            "title": "Name"
+          },
+          "versions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Versions"
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Digest"
+          },
+          "release": {
+            "type": "string",
+            "title": "Release"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "versions",
+          "digest",
+          "release"
+        ],
+        "title": "ModelPin"
+      },
+      "ModelPreview": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Token"
+          },
+          "image": {
+            "type": "string",
+            "title": "Image"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/ModelDifference"
+            },
+            "type": "array",
+            "title": "Changes"
+          },
+          "continuing": {
+            "type": "integer",
+            "title": "Continuing"
+          },
+          "extra_replicas": {
+            "type": "integer",
+            "title": "Extra Replicas"
+          },
+          "resources": {
+            "type": "string",
+            "title": "Resources"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          },
+          "breaking": {
+            "type": "boolean",
+            "title": "Breaking"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "token",
+          "image",
+          "changes",
+          "continuing",
+          "extra_replicas",
+          "resources",
+          "warnings",
+          "breaking"
+        ],
+        "title": "ModelPreview"
       },
       "ModelRepositoryActionResponse": {
         "properties": {
@@ -20690,6 +21023,28 @@
         ],
         "title": "ReviewDecision"
       },
+      "RevisionModels": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelPin"
+            },
+            "type": "array",
+            "title": "Models"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "revision",
+          "models"
+        ],
+        "title": "RevisionModels"
+      },
       "Rollout": {
         "properties": {
           "maxSurge": {
@@ -21425,6 +21780,16 @@
             "title": "Path"
           },
           "model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StartupModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "additional_model": {
             "anyOf": [
               {
                 "$ref": "#/components/schemas/StartupModel"
@@ -22547,6 +22912,32 @@
       },
       "TargetStatus": {
         "properties": {
+          "active_models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelPin"
+            },
+            "type": "array",
+            "title": "Active Models"
+          },
+          "requested_models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelPin"
+            },
+            "type": "array",
+            "title": "Requested Models"
+          },
+          "retained": {
+            "items": {
+              "$ref": "#/components/schemas/RevisionModels"
+            },
+            "type": "array",
+            "title": "Retained"
+          },
+          "shared": {
+            "type": "boolean",
+            "title": "Shared",
+            "default": false
+          },
           "governed": {
             "type": "boolean",
             "title": "Governed",

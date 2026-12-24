@@ -47,14 +47,16 @@ MATERIALIZER_TEST_PLATFORM="linux/$(kubectl --kubeconfig "$work/kubeconfig" get 
 export MATERIALIZER_TEST_PLATFORM
 cd triton-backend
 python scripts/export_materialization_schema.py --check
+export TRITON_VALIDATION_BACKEND_IMAGE="$MATERIALIZER_TEST_IMAGE"
 python scripts/qualify_materializer.py --output "${MATERIALIZER_EVIDENCE_DIR:-$root/materializer-evidence}"
 python -m unittest tests.test_materialization_kubernetes.MaterializerKubernetesTests.test_declared_startup_rollout_gates_replica_changes -v
 
-# Exercise a complete owned evaluator Job against the qualified materializer.
+# Run a complete direct S3 validation Job with the synthetic Triton runtime.
 docker build --build-arg "HELPER=$MATERIALIZER_TEST_IMAGE" -t localhost:5001/validation-runtime:test tests/validation_runtime
 docker push localhost:5001/validation-runtime:test
 VALIDATION_TEST_RUNTIME=$(docker image inspect localhost:5001/validation-runtime:test --format '{{index .RepoDigests 0}}')
 export VALIDATION_TEST_RUNTIME
+export TRITON_VALIDATION_BACKEND_IMAGE="$VALIDATION_TEST_RUNTIME"
 python -m unittest tests.test_candidate_validation_kubernetes -v
 
 
@@ -71,6 +73,11 @@ if [[ -n ${PERF_VALIDATION_TEST_TRITON:-} ]]; then
 
   qualification_s3="${cluster}-s3"
   export AWS_ACCESS_KEY_ID=candidate_test AWS_SECRET_ACCESS_KEY=candidate_test_password
+  export TEST_KEY=model_reader HANDOFF_KEY=test_reader
+  TEST_PASSWORD=$(openssl rand -hex 24)
+  HANDOFF_PASSWORD=$(openssl rand -hex 24)
+  export TEST_PASSWORD HANDOFF_PASSWORD VALIDATION_S3_CONFIG="$work/iam.json"
+  bash scripts/ci_validation_readers.sh "$VALIDATION_S3_CONFIG"
   bash scripts/ci_s3_start.sh "$qualification_s3"
   docker network connect kind "$qualification_s3"
   storage_ip=$(docker inspect --format '{{(index .NetworkSettings.Networks "kind").IPAddress}}' "$qualification_s3")

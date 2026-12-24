@@ -57,6 +57,7 @@ export class ServingDetail {
   private readonly requested = computed(
     () => {
       const t = this.target();
+      if (t?.shared) return undefined;
       const digest = this.isActive() ? t?.endpoint && t.active : t?.requested;
       return digest ? { catalog: t?.catalog, digest } : undefined;
     },
@@ -76,10 +77,16 @@ export class ServingDetail {
           ),
         ),
   });
-  readonly inferenceModels = computed<{ name: string; versions: string[] }[]>(() =>
-    this.isActive() && !this.release.error() ? (this.release.value()?.models ?? []) : [],
-  );
+  readonly selectedModels = computed<{ name: string; versions: string[] }[]>(() => {
+    const target = this.target();
+    const pins = this.isActive() ? target?.active_models : target?.requested_models;
+    if (pins?.length) return pins;
+    return !this.release.error() ? (this.release.value()?.models ?? []) : [];
+  });
+  readonly inferenceModels = computed(() => (this.isActive() ? this.selectedModels() : []));
   readonly models = computed<string[]>(() => {
+    if (this.target()?.shared)
+      return this.selectedModels().map((m) => m.name + " v" + m.versions.join(", "));
     if (this.isActive()) return this.target()?.models ?? [];
     if (this.release.error()) return [];
     return (
@@ -91,8 +98,22 @@ export class ServingDetail {
     );
   });
   // TargetStatus groups versions as "name v1, 2". Keep each version in its own row.
-  readonly modelRows = computed(() =>
-    this.models().flatMap((label) => {
+  readonly modelRows = computed(() => {
+    const structured = this.selectedModels();
+    if (
+      structured.length &&
+      (this.target()?.shared || !this.isActive() || this.target()?.active_models?.length)
+    ) {
+      return structured.flatMap((m) =>
+        m.versions.map((version) => ({
+          name: m.name,
+          version,
+          state: this.isActive() ? "Active" : this.target()?.phase || "Requested",
+          reason: "",
+        })),
+      );
+    }
+    return this.models().flatMap((label) => {
       const match = /^(.+) v([0-9]+(?:, *[0-9]+)*)$/.exec(label);
       const versions = match ? match[2].split(/, */) : [""];
       return versions.map((version) => ({
@@ -101,8 +122,8 @@ export class ServingDetail {
         state: this.isActive() ? "Active" : this.target()?.phase || "Requested",
         reason: "",
       }));
-    }),
-  );
+    });
+  });
   readonly limits = computed(() => {
     if (this.isActive()) return this.target()?.limits;
     const r = !this.release.error() && this.release.value()?.resourcesPerReplica;

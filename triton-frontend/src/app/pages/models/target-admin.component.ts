@@ -22,6 +22,9 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
       }
       @if (t.token !== token) {
         <p>Settings changed. Close and reopen to review the latest settings.</p>
+      } @else if (t.phase === "Recovering" && !scaleOnly()) {
+        <p>Restarting the previous models.</p>
+        <button mat-stroked-button color="warn" (click)="save('stop')">Stop serving</button>
       } @else if (!["Ready", "Stopped", "Idle", "Degraded", "Failed"].includes(t.phase)) {
         <p>Wait for the current operation to finish.</p>
       } @else {

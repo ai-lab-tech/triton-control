@@ -19,7 +19,7 @@ spec:
           {{- end }}
           containers:
             - name: retention
-              image: "{{ .Values.app.image.repository }}:{{ .Values.app.image.tag }}"
+              image: {{ include "triton-control.appImage" . | quote }}
               imagePullPolicy: {{ .Values.app.image.pullPolicy }}
               command: ["python", "-m", "app.services.development.claim_retention", "--apply"]
               env:

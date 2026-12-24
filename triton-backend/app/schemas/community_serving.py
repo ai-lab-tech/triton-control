@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.lineage import Digest
+from app.schemas.model_names import TritonModelName
 from app.schemas.serving_metadata import Name
 
 
@@ -38,7 +39,59 @@ class ServeRelease(Strict):
     revision: int = Field(ge=0, strict=True)
 
 
+class ModelPin(Strict):
+    name: TritonModelName
+    versions: list[str]
+    digest: Digest
+    release: str
+
+
+class RevisionModels(Strict):
+    revision: int
+    models: list[ModelPin]
+
+
+class ModelChange(Strict):
+    name: Name
+    revision: int = Field(ge=0, strict=True)
+    releases: list[Digest] = Field(default_factory=list, max_length=32)
+    remove: list[TritonModelName] = Field(default_factory=list, max_length=100)
+    restore: int | None = Field(default=None, gt=0, strict=True)
+    strategy: Literal["keep", "pause"] = "keep"
+
+
+class ModelDifference(Strict):
+    name: str
+    before: list[str]
+    after: list[str]
+    action: Literal["Add", "Update", "Keep", "Remove"]
+    impact: str
+
+
+class ModelPreview(Strict):
+    token: Digest
+    image: str
+    changes: list[ModelDifference]
+    continuing: int
+    extra_replicas: int
+    resources: str
+    warnings: list[str]
+    breaking: bool
+
+
+class ConfirmModels(Strict):
+    change: ModelChange
+    token: Digest
+    confirm_removal: bool = Field(default=False, strict=True)
+    accept_interruption: bool = Field(default=False, strict=True)
+    accept_breaking_change: bool = Field(default=False, strict=True)
+
+
 class TargetStatus(Strict):
+    active_models: list[ModelPin] = Field(default_factory=list)
+    requested_models: list[ModelPin] = Field(default_factory=list)
+    retained: list[RevisionModels] = Field(default_factory=list)
+    shared: bool = False
     governed: bool = False
     created_at: datetime | None = None
     token: str | None = None

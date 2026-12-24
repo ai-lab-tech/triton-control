@@ -23,6 +23,30 @@ metadata:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
+  name: {{ $name }}-status
+  namespace: {{ .Release.Namespace }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods/status"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-status
+  namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}-status
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
   name: {{ $name }}
   namespace: {{ $ns }}
 rules:
@@ -62,6 +86,9 @@ metadata:
   name: {{ $name }}-read
   namespace: {{ $ns }}
 rules:
+  - apiGroups: [""]
+    resources: ["resourcequotas"]
+    verbs: ["list"]
   - apiGroups: ["apps"]
     resources: ["deployments"]
     verbs: ["get"]
@@ -125,7 +152,7 @@ spec:
       {{- end }}
       containers:
         - name: executor
-          image: "{{ .Values.app.image.repository }}:{{ .Values.app.image.tag }}"
+          image: {{ include "triton-control.appImage" . | quote }}
           imagePullPolicy: {{ .Values.app.image.pullPolicy }}
           command: ["python", "-m", "app.services.serving.worker"]
           {{- if .Values.app.rolloutConfigMap }}
@@ -139,8 +166,20 @@ spec:
             - name: TRITON_ROLLOUT_TARGETS_FILE
               value: /etc/triton-control/rollout/targets.json
             {{- end }}
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: TRITON_BACKEND_CONTAINER
+              value: executor
             - name: TRITON_CONTROL_MODE
               value: production
+            - name: TRITON_SHARED_MODELS
+              value: {{ .Values.communityServing.sharedModels | toJson | quote }}
             - name: TRITON_SERVING_NAMESPACE
               value: {{ $ns | quote }}
             - name: TRITON_ENTERPRISE_TARGETS

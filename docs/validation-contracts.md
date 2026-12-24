@@ -5,7 +5,7 @@ schemas, a typed evaluator interface, deterministic identities and offline
 consistency checks. They do not execute an evaluator, create Kubernetes workloads,
 authenticate an issuer, grant release readiness or implement production mode.
 
-For the development Job, provisioning and status API, see [Execute an exact-candidate validation](candidate-validation.md).
+For the development Job, provisioning and status API, see [Validate and publish a model](candidate-validation.md).
 
 ## Three documents
 
@@ -16,7 +16,7 @@ semantic checks, not JSON Schema alone, at an untrusted boundary.
 
 | Document | Bound content |
 | --- | --- |
-| `ValidationManifest` | Serving image digest; source/prepared inventories and pinned materializer; optional source-code reference; exact dataset and expected-output references; evaluator image, code hash and version; acceptance criteria; startup models/configuration and per-replica resources; explicit supported hardware/runtime profiles. |
+| `ValidationManifest` | Serving image digest; source/prepared inventories and a helper digest only for older prepared repositories; optional source-code reference; exact dataset and expected-output references; evaluator image, code hash and version; acceptance criteria; startup models/configuration and per-replica resources; explicit supported hardware/runtime profiles. |
 | `ValidationReport` | Full manifest hash; evaluator identity; artifact subjects; measured hardware/runtime; start/end timestamps; measured metrics with thresholds and pass flags; status and bounded error codes. |
 | `EvidenceEnvelope` | Issuer identifier; policy name/version; tool versions; artifact/manifest subjects; report URI/hash; issue/expiry timestamps. |
 

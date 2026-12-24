@@ -16,6 +16,8 @@ from app.repositories import community_serving as store
 from app.repositories.release_sources import lock_registry
 from app.schemas.community_serving import CreateTarget, ManageTarget, ServeRelease, TargetStatus
 from app.services.import_bindings import Claims, actor, catalog, policy_for
+from app.services.serving import composition
+from app.services.serving.shared_inputs import environment
 
 
 def namespace() -> str:
@@ -96,6 +98,9 @@ def status(db: Session, target: ServingTargetEntity, role: str) -> TargetStatus:
         phase, detail = current.phase, current.detail
     elif phase == "Failed" and current and current.detail:
         detail = f"{current.detail} {detail}".strip()
+    if (phase == "Failed" and current and not target.ready and latest
+            and (latest.model_set or {}).get("strategy") == "pause"):
+        detail = f"The previous models are unavailable. Check capacity and storage access. {detail}".strip()
     if phase == "Ready" and target.ready != target.replicas:
         phase = "Degraded"
         detail = detail or "Check pod readiness and available capacity."
@@ -114,9 +119,20 @@ def status(db: Session, target: ServingTargetEntity, role: str) -> TargetStatus:
     elif (community and role == "member" and current and current.workload_uid and current.generation
           and current.phase == "Ready" and not target.retiring and phase in {"Ready", "Degraded", "Failed"}):
         controls["token"] = management(db, target)["token"]
+    active_models = composition.models(db, target, current)
+    info = summary(db, target.catalog, current.digest if current else None)
+    if current and current.model_set:
+        info = {
+            "models": [m.name + " v" + ", ".join(m.versions) for m in active_models],
+            "limits": current.model_set["resources"],
+        }
     return TargetStatus(
         **controls,
-        **summary(db, target.catalog, current.digest if current else None),
+        **info,
+        active_models=active_models,
+        requested_models=composition.models(db, target, latest),
+        retained=composition.revisions(db, target) if community and role != "viewer" else [],
+        shared=bool((current and current.model_set) or (latest and latest.model_set)),
         created_at=first.created_at if first else None,
         name=target.name,
         namespace=target.namespace,
@@ -147,6 +163,14 @@ def service_name(target: ServingTargetEntity) -> str:
 def visible(db: Session, claims: Claims) -> list[TargetStatus]:
     uid, role = actor(db, claims)
     return [status(db, t, role) for t in store.targets(db) if permitted(db, t, uid, role)]
+
+
+def shared_enabled(catalog: str) -> bool:
+    try:
+        environment(catalog)
+        return True
+    except (ForbiddenError, ConflictError):
+        return False
 
 
 def pinned(db: Session, catalog: str, digest: str) -> dict[str, Any]:
@@ -188,9 +212,10 @@ def serving_catalog(db: Session, claims: Claims) -> dict[str, Any]:
                         **release.snapshot, "imported_by_self": release.actor_id == uid,
                     }
     reviewed = review_targets()
-    catalogs = {key[0] for key in entries}
+    catalogs = {key[0] for key in entries} | {t.catalog for t in targets if t.writable}
     review = catalogs if reviewed is None else reviewed if role == "admin" else catalogs & reviewed
     return {**result, "entries": list(entries.values()), "namespace": namespace(), "targets": targets,
+            "shared_catalogs": sorted(c for c in catalogs - review if shared_enabled(c)),
             "review_targets": sorted(review)}
 
 
@@ -247,7 +272,14 @@ def submit(db: Session, claims: Claims, data: ServeRelease) -> TargetStatus:
         return status(db, target, role)
     if target.revision != data.revision or (previous and previous.phase not in {"Ready", "Failed", "Stopped"}):
         raise ConflictError("The target has changed or is busy. Refresh and review the current release.")
+    active = store.operation(db, target.name, target.applied)
+    if (active and active.model_set) or (previous and previous.model_set):
+        raise ConflictError("Review all models on this instance before changing the release.")
     entry = pinned(db, target.catalog, data.digest)
+    if active:
+        existing = composition.models(db, target, active)
+        if {m.name for m in existing} - {m.name for m in composition.pins(entry)}:
+            raise ConflictError("Review all models and confirm any removals before changing this instance.")
     check_scope(db, target, entry)
     handoff = (entry.get("lineage") or {}).get("handoff") or {}
     if target.applied and handoff.get("breaking_api_change") and not data.accept_breaking_change:
@@ -272,7 +304,8 @@ def manage(db: Session, claims: Claims, data: ManageTarget) -> TargetStatus | No
         lock_registry(db)
     if data.revision != target.revision or data.token != management(db, target)["token"]:
         raise ConflictError("Target settings changed. Refresh and review them again.")
-    if target.retiring or (latest and latest.phase not in {"Ready", "Failed", "Stopped"}):
+    stopping_recovery = data.action == "stop" and latest and latest.phase == "Recovering"
+    if not stopping_recovery and (target.retiring or (latest and latest.phase not in {"Ready", "Failed", "Stopped"})):
         raise ConflictError("Wait for the current operation to finish.")
     if data.action == "access":
         if data.users is None or store.active_users(db, data.users) != set(data.users):
@@ -293,7 +326,7 @@ def manage(db: Session, claims: Claims, data: ManageTarget) -> TargetStatus | No
             active = store.operation(db, target.name, target.applied)
             if not active or active.phase != "Ready" or not active.workload_uid or not active.generation:
                 raise ConflictError("Refresh after the worker verifies the active deployment.")
-            if data.replicas > 1:
+            if data.replicas > 1 and not active.model_set:
                 entry = pinned(db, target.catalog, active.digest)
                 if not matches(target, entry) or not entry["release"]["spec"].get("models"):
                     raise ConflictError("Serve a release with a declared startup model set before scaling.")
@@ -308,7 +341,7 @@ def manage(db: Session, claims: Claims, data: ManageTarget) -> TargetStatus | No
         target.retiring = latest.revision if latest.revision != target.applied else 0
         target.revision += 1
         latest = ServingOperationEntity(target=target.name, revision=target.revision,
-                                        digest=latest.digest, actor=uid, phase="Stopping")
+                                        digest=latest.digest, actor=uid, phase="Stopping", model_set=latest.model_set)
     else:
         if target.applied or target.service_uid or (latest and latest.phase != "Stopped"):
             raise ConflictError("Stop the target before deleting it.")
