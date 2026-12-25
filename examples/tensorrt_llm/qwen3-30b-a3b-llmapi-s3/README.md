@@ -18,16 +18,19 @@ model repository path.
 
 ## 1. Create Development Workspace
 
-In Triton Control, open **Development → Workspaces** and create the workspace:
+Open **Development → Workspaces**. If you have only task workspaces, select
+**Create personal workspace**. In the **Create Workspace** form, enter a
+**Workspace name** and use the following settings.
 
 | Field | Value |
 | --- | --- |
-| Image | `nvcr.io/nvidia/tritonserver:26.06-trtllm-python-py3` |
+| Triton development image | `nvcr.io/nvidia/tritonserver:26.06-trtllm-python-py3` |
 | Use preinstalled code-server | Disabled |
 | Workspace storage | At least `80Gi`; use `96Gi` if available |
-| GPU count | `0` is enough for prepare; `1` is also fine |
+| Advanced Settings → Resources → GPU count | `0` is enough for prepare; `1` is also fine |
 
-When the workspace is ready, select **Open in new tab** on the **Workspaces** page.
+Select **Create Workspace**. Once the workspace is **Ready**, select its name
+under **Development → Workspaces** and choose **Open in new tab** in the toolbar.
 
 Install the Jupyter extension if needed. If the kernel is missing, run:
 
@@ -45,30 +48,31 @@ GPU. The deployed Triton instance still needs a GPU.
 
 ## 2. Create the Repository and Artifact
 
-Choose one repository folder. The repository folder is the folder you upload
-and deploy with Triton Control.
+Keep the notebook and model folder together in one example directory.
 
 ### Option A: Use the Example Repository
 
-Put this example at one path only:
+Copy `examples/tensorrt_llm/qwen3-30b-a3b-llmapi-s3` into `/workspace`.
+Check the repository path in **Explorer**.
 
 ```text
-<repository-folder>/
+/workspace/qwen3-30b-a3b-llmapi-s3/
 ```
 
 Do not copy the folder into itself.
 
 ### Option B: Create the Structure with the Plugin
 
-1. In code-server, run **New Model Repository** from the Triton Control plugin.
+1. In code-server, right-click the destination in **Explorer** and choose
+   **Triton Control: New Model Repository**.
 2. Choose **Single model**.
 3. Enter `qwen3-30b-a3b-llmapi-s3` as the repository target folder name.
 4. Enter `qwen3_30b_a3b_llmapi` as the model name.
-5. Choose the Python backend model template.
+5. Choose **Python backend** under **Model template**.
 6. Replace the generated files with this example's `config.pbtxt`, `model.py`,
    notebook, README, and client.
 
-Then open and run:
+Open the notebook in **Explorer**, select the kernel and choose **Run All**.
 
 ```text
 prepare_qwen3_30b_a3b_llmapi_s3.ipynb
@@ -98,23 +102,23 @@ test -d qwen3_30b_a3b_llmapi/1/python_deps/openai
 
 ## 3. Deploy
 
-Use these deployment settings:
+Use these deployment settings with the [code-server deployment form](../../README.md#deployment-screenshots).
 
 | Field | Value |
 | --- | --- |
-| Image | `nvcr.io/nvidia/tritonserver:26.06-trtllm-python-py3` |
-| GPU count | `1` |
+| Triton image | `nvcr.io/nvidia/tritonserver:26.06-trtllm-python-py3` |
+| Resources → GPU count | `1` |
 | CPU | `4` |
-| Memory | `96Gi` on a 128 GB machine; leave the rest for the OS and Kubernetes |
-| Repository sync | Direct/native Triton S3 |
+| Resources → RAM | `96Gi` on a 128 GB machine; leave the rest for the OS and Kubernetes |
+| Repository sync (automatic) | Direct/native Triton S3 |
 
-1. In the opened code-server Explorer, right-click the repository folder for
-   this example. It must be the folder that directly contains
-   `qwen3_30b_a3b_llmapi/config.pbtxt`.
+1. In code-server **Explorer**, right-click `qwen3_30b_a3b_llmapi`,
+   the model folder containing `config.pbtxt`.
 2. Select **Triton Control: Deploy Model Repository** from the context menu.
-3. Select S3 settings.
-4. Enter the deployment settings shown above.
-5. Deploy.
+3. Enter the **Deployment name** and **Triton image**. Choose the **S3 profile**
+   and **Repository prefix**. Check **S3 upload target** before continuing.
+4. Expand **Resources** and set **GPU count** and **RAM** as shown above.
+5. Select **Upload and Deploy**.
 
 This example uses `backend: "python"`, so it keeps normal Triton S3 behavior.
 It does not force a sidecar repository sync path.
@@ -131,10 +135,11 @@ ModuleNotFoundError: No module named 'tensorrt_llm'
 
 Use Triton Control for the first inference smoke test:
 
-1. In Triton Control, open the deployed Triton instance.
-2. Select model `qwen3_30b_a3b_llmapi`.
-3. Open **Inference**.
-4. Paste this JSON body and run inference:
+1. Open **Serving → Instances** and select **Details** on your deployment.
+2. In **Overview → Models**, find `qwen3_30b_a3b_llmapi` and check that the
+   version you want is **Ready**.
+3. Select **Infer** on that row. In **Inference**, check the model and version.
+4. Paste the following request into **JSON Body** and click **Send / Infer**.
 
 ```json
 {

@@ -21,16 +21,19 @@ are not committed. Create them with the notebook.
 
 ## 1. Create Development Workspace
 
-In Triton Control, open **Development → Workspaces** and create the workspace:
+Open **Development → Workspaces**. If you have only task workspaces, select
+**Create personal workspace**. In the **Create Workspace** form, enter a
+**Workspace name** and use the following settings.
 
 | Field | Value |
 | --- | --- |
-| Image | `nvcr.io/nvidia/tritonserver:26.06-trtllm-python-py3` |
+| Triton development image | `nvcr.io/nvidia/tritonserver:26.06-trtllm-python-py3` |
 | Use preinstalled code-server | Disabled |
 | Workspace storage | At least `30Gi` |
-| GPU count | `1` |
+| Advanced Settings → Resources → GPU count | `1` |
 
-When the workspace is ready, select **Open in new tab** on the **Workspaces** page.
+Select **Create Workspace**. Once the workspace is **Ready**, select its name
+under **Development → Workspaces** and choose **Open in new tab** in the toolbar.
 
 Install the Jupyter extension if needed. If the kernel is missing, run:
 
@@ -48,32 +51,34 @@ upload and deploy with Triton Control.
 
 ### Option A: Use the Example Repository
 
-Put this example at one path only:
+Copy `examples/tensorrt_llm/qwen2.5-0.5b-instruct-trtllm` into `/workspace`.
+Check the repository path in **Explorer**.
 
 ```text
-<repository-folder>/
+/workspace/qwen2.5-0.5b-instruct-trtllm/
 ```
 
 Do not copy the folder into itself. This is wrong:
 
 ```text
-<repository-folder>/<repository-folder>/
+/workspace/qwen2.5-0.5b-instruct-trtllm/qwen2.5-0.5b-instruct-trtllm/
 ```
 
 ### Option B: Create the Structure with the Plugin
 
-1. In code-server, run **New Model Repository** from the Triton Control plugin.
+1. In code-server, right-click the destination in **Explorer** and choose
+   **Triton Control: New Model Repository**.
 2. Choose **Single model**.
 3. Enter `qwen2.5-0.5b-instruct-trtllm` as the repository target folder name.
 4. Enter `qwen2_5_0_5b_instruct_trtllm` as the model name.
-5. Choose the TensorRT-LLM model template.
+5. Choose **TensorRT-LLM** under **Model template**.
 6. Put `prepare_qwen2_5_0_5b_trtllm.ipynb`, `infer_client.py`, and `README.md`
    in the created `qwen2.5-0.5b-instruct-trtllm/` repository folder.
 7. Replace the generated model `config.pbtxt` with this example's
    `qwen2_5_0_5b_instruct_trtllm/config.pbtxt`.
 
 
-Then open and run:
+Open the notebook in **Explorer**, select the kernel and choose **Run All**.
 
 ```text
 prepare_qwen2_5_0_5b_trtllm.ipynb
@@ -96,22 +101,22 @@ environment and tools (`/opt/venv-tritonserver/bin/python`, `trtllm-build`).
 
 ## 3. Deploy
 
-Use these deployment settings:
+Use these deployment settings with the [code-server deployment form](../../README.md#deployment-screenshots).
 
 | Field | Value |
 | --- | --- |
-| Image | `nvcr.io/nvidia/tritonserver:26.06-trtllm-python-py3` |
-| GPU count | At least `1` |
+| Triton image | `nvcr.io/nvidia/tritonserver:26.06-trtllm-python-py3` |
+| Resources → GPU count | At least `1` |
 
-1. In the opened code-server Explorer, right-click the repository folder for
-   this example. It must be the folder that directly contains
-   `qwen2_5_0_5b_instruct_trtllm/config.pbtxt`.
+1. In code-server **Explorer**, right-click `qwen2_5_0_5b_instruct_trtllm`,
+   the model folder containing `config.pbtxt`.
    Do not deploy a parent folder that only contains multiple repositories or
    examples.
 2. Select **Triton Control: Deploy Model Repository** from the context menu.
-3. Select S3 settings.
-4. Enter the deployment settings shown above.
-5. Deploy.
+3. Enter the **Deployment name** and **Triton image**. Choose the **S3 profile**
+   and **Repository prefix**. Check **S3 upload target** before continuing.
+4. Expand **Resources** and set **GPU count** as shown above.
+5. Select **Upload and Deploy**.
 
 Use the same TensorRT-LLM image family for the Development workspace and the
 deployment. If you change the image tag, rerun the notebook and rebuild the
@@ -128,10 +133,10 @@ Use Triton Control for the first inference smoke test:
    python3 infer_client.py --print-payload "Give me a compact TensorRT-LLM deployment checklist."
    ```
 
-2. Open the deployed instance in Triton Control.
-3. Open the `qwen2_5_0_5b_instruct_trtllm` model.
-4. Open **Infer**.
-5. Paste the generated JSON payload and send it.
+2. Open **Serving → Instances** and select **Details** on your deployment.
+3. In **Overview → Models**, find `qwen2_5_0_5b_instruct_trtllm`.
+4. Select **Infer** beside the **Ready** version.
+5. Paste the generated payload into **JSON Body** and click **Send / Infer**.
 
 This example model is a raw TensorRT-LLM backend model. It accepts token tensor
 inputs, so Triton Control sends the request to `/infer` with `input_ids`,

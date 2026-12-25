@@ -23,34 +23,43 @@ instance first, then upload the existing model folder with the instance
 - Input: `FEATURES`, `FP32`, shape `[30]`
 - Outputs: `CLASS_ID` `[1]`, `PROBABILITIES` `[2]`
 
-Use **Advanced Infrastructure** > **Extra Python Packages** to install
-`scikit-learn` and `joblib` before Triton starts.
+The bundled `model.joblib` was trained with scikit-learn 1.9.0. Use the same
+version for training and serving. In **Advanced infrastructure → Extra Python
+Packages**, enter one package per line.
+
+```text
+scikit-learn==1.9.0
+joblib
+```
 
 ## 1. Create the Polling Deployment
 
-In Triton Control, open **Add Deployment** and create a Triton instance that
-uses an S3 repository prefix. The prefix is the remote model repository root
+Open **Serving → Add deployment**. Enter a unique **Deployment name** and
+choose the **S3 profile** under **Model repository (S3)**. Set **Repository
+prefix** to an unused path. The prefix is the remote model repository root
 where the instance S3 Browser will upload the local model files.
 
 | Field | Value |
 | --- | --- |
 | Image | `nvcr.io/nvidia/tritonserver:26.06-py3` |
-| S3 profile | `dev` |
-| Repository prefix | `cancer/test` |
-| GPU count | `0` |
-| vLLM model backend | Disabled |
-| Model control mode | `poll` |
-| Poll interval | `30` |
-| Advanced Infrastructure > Extra Python Packages | `scikit-learn` and `joblib` |
+| S3 profile | Your saved profile with read and write access to the bucket |
+| Repository prefix | An unused path, for example `models/breast-cancer` |
+| Advanced infrastructure → Resources → GPU count | `0` |
+| Enable vLLM / TensorRT-LLM model backend | Disabled |
+| Advanced infrastructure → Model Control → Mode | Poll |
+| Model Control → Polling interval | `30` |
+| Advanced infrastructure → Extra Python Packages | `scikit-learn==1.9.0` and `joblib` |
 
-![Create a polling deployment with the dev S3 profile](screenshots/01-create-deployment-dev-profile.png)
+Check **Serving repository** and select **Deploy**.
 
-The instance **S3 Connection** must point to the same bucket and repository
-prefix as the deployment. With the `dev` profile above, the uploaded files must
-end up under:
+![Create a polling deployment with an S3 repository](screenshots/01-create-deployment-dev-profile.png)
+
+Under **Serving → Instances**, select **Details** for your deployment.
+Under **Settings → Model repository**, verify that the repository root
+matches the bucket and prefix you chose when creating the deployment.
 
 ```text
-s3://triton-models/cancer/test/
+s3://<bucket>/<repository-prefix>/
 ```
 
 ## 2. Prepare the Local Repository and Artifact
@@ -61,14 +70,11 @@ From this example directory, check the local model folder:
 local_breast_cancer_repository/breast_cancer_classifier
 ```
 
-If this file is missing, run the notebook to create it:
+If the following file is missing, open [create_breast_cancer_classifier.ipynb](create_breast_cancer_classifier.ipynb)
+in a fresh kernel. Run the install cell first, restart the kernel, then run the remaining cells.
 
 ```text
 local_breast_cancer_repository/breast_cancer_classifier/1/model.joblib
-```
-
-```text
-create_breast_cancer_classifier.ipynb
 ```
 
 If you run the notebook in a Triton Control code-server workspace, download or
@@ -77,16 +83,21 @@ host before uploading it with the instance **S3 Browser**.
 
 ## 3. Upload the Local Model Folder
 
-In the instance **S3 Browser**, upload this existing model folder:
+In **Serving → Instances**, select **Details** on the polling instance.
+Open **Settings** and select **Open S3 Browser** under **Model repository**.
+
+![Model repository in Settings with the Open S3 Browser action](screenshots/open-s3-browser.png)
+
+At the repository root, select **Upload Folder** and choose the following directory.
 
 ```text
 local_breast_cancer_repository/breast_cancer_classifier
 ```
 
-Correct S3 layout:
+Check that the model folder sits directly under your repository prefix.
 
 ```text
-cancer/test/
+s3://<bucket>/<repository-prefix>/
   breast_cancer_classifier/
     config.pbtxt
     1/
@@ -100,27 +111,28 @@ Do not upload the outer `local_breast_cancer_repository` folder.
 
 ## 4. Wait and Verify
 
-Wait at least one poll interval, refresh the Triton instance, and confirm
-`breast_cancer_classifier` appears in the model list.
+Wait at least one polling interval. Open **Details → Overview** and check
+that **Models** shows `breast_cancer_classifier` as **Ready**.
 
 If it does not appear, check:
 
 - `model.joblib` exists
 - `config.pbtxt` was uploaded
 - S3 does not contain an extra parent folder
-- **Advanced Infrastructure** > **Extra Python Packages** includes
-  `scikit-learn` and `joblib`
+- **Advanced infrastructure → Extra Python Packages** includes
+  `scikit-learn==1.9.0` and `joblib`. If an existing deployment uses a different
+  version, create a deployment with the pinned packages before uploading the model.
 
 ## 5. Test Inference
 
 Use the Triton Control instance inference view first:
 
-1. In Triton Control, open the polling Triton instance after it has loaded the
-   model.
-2. Select model `breast_cancer_classifier`.
-3. Open **Inference** and use the manual input view.
-4. Paste the JSON request body from the curl command below.
-5. Run inference.
+1. Open **Serving → Instances** and select **Details** on your deployment.
+2. In **Overview → Models**, find `breast_cancer_classifier` and check that the
+   version you want is **Ready**.
+3. Select **Infer** on that row. In **Inference**, check the model and version.
+4. Paste only the JSON from the curl command below into **JSON Body**.
+5. Click **Send / Infer** and read **Response**.
 
 ![Run inference from Triton Control](screenshots/03-run-inference.png)
 

@@ -30,7 +30,7 @@ Follow the steps below to upload the script and run the training and deployment.
    uploading `train.py`. Profiles are global; each user creates their own Argo link.
 
 3. Follow [Create a Development Workspace](../sklearn-iris-training/README.md#1-create-a-development-workspace).
-   When the workspace is ready, select **Open in new tab** on the **Workspaces** page.
+   Under **Development → Workspaces**, select the **Ready** workspace and choose **Open in new tab**.
    Create `/workspace/mlflow-iris-autodeploy/` and copy this example's
    [train.py](train.py) and [workflow.yaml](workflow.yaml) into it.
 4. Follow [Upload the Training Script](../sklearn-iris-training/README.md#3-upload-the-training-script)
@@ -70,9 +70,10 @@ metadata:
     triton-control.ai/mlflow-s3-profile-name: dev
 ```
 
-Open **Triton Control → Workflows → Submit New Workflow → Edit using full workflow options**.
-Paste the entire edited `workflow.yaml`, including `spec.arguments.parameters`,
-then create the workflow.
+Open **Development → Argo Workflows → Submit New Workflow → Edit using full workflow options**.
+In **Manifest**, paste the entire edited `workflow.yaml`, including
+`spec.arguments.parameters`, or select **Upload File**. Click **Create**.
+See the [Argo submission screenshots](../sklearn-iris-training/README.md#6-submit-the-workflow).
 
 The workflow has one **train** node that installs packages and runs `train.py`. Deployment
 happens inside that script, not in a separate Argo step.
@@ -82,8 +83,12 @@ happens inside that script, not in a separate Argo step.
 Wait for **train → Succeeded**. The logs print the MLflow model URI and the ready
 deployment. If deployment fails, the script and workflow fail.
 
-In **MLflow**, select **Model training**, open the **triton-iris-autodeploy**
-experiment, then your run and its logged model **classifier**. The model may open
+In **Development → MLflow → Model training → Experiments**, search for
+`triton-iris-autodeploy` and open the experiment.
+
+![MLflow experiment list filtered to triton-iris-autodeploy](../../screenshots/mlflow-experiments.png)
+
+Open your run and its logged model **classifier**. The model may open
 in a new browser tab. On its **Artifacts** tab, expand `model_repository/classifier`:
 
 ```text
@@ -96,9 +101,9 @@ model_repository/classifier/
   1/artifact/
 ```
 
-Open **Serving → Instances → your deployment → Details → Models → classifier
-(Version 1) → Infer**. Use the name selected in the `deployment-name` parameter
-(default: `iris-classifier`). Paste the generated `request.json` from MLflow and
+Open **Serving → Instances** and select **Details** on your deployment.
+In **Overview → Models**, select **Infer** on the **Ready** row for `classifier` v1. Use the name selected in the `deployment-name` parameter
+(default: `iris-classifier`). Paste the generated `request.json` from MLflow into **JSON Body** and
 click **Send / Infer**. It contains the four named Iris input tensors and the
 correct output name. The unmodified example request returns `[0, 2]`.
 

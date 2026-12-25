@@ -13,16 +13,19 @@ TorchScript ResNet18 classifier.
 
 ## 1. Create Development Workspace
 
-In Triton Control, open **Development → Workspaces** and create the workspace:
+Open **Development → Workspaces**. If you have only task workspaces, select
+**Create personal workspace**. In the **Create Workspace** form, enter a
+**Workspace name** and use the following settings.
 
 | Field | Value |
 | --- | --- |
-| Image | `nvcr.io/nvidia/pytorch:26.06-py3` |
+| Triton development image | `nvcr.io/nvidia/pytorch:26.06-py3` |
 | Use preinstalled code-server | Disabled |
 | Workspace storage | At least `20Gi` |
-| GPU count | `0` |
+| Advanced Settings → Resources → GPU count | `0` |
 
-When the workspace is ready, select **Open in new tab** on the **Workspaces** page.
+Select **Create Workspace**. Once the workspace is **Ready**, select its name
+under **Development → Workspaces** and choose **Open in new tab** in the toolbar.
 
 Use NVIDIA's PyTorch image for the workspace because the notebook exports a
 TorchScript artifact with Python `torch` and `torchvision`. Do not install
@@ -36,20 +39,22 @@ Choose one path:
 
 ### Option A: Use the Example Repository
 
-Copy or upload this example folder into `/workspace`.
+Copy `examples/libtorch/image-classification-ensemble` into `/workspace`.
+Open `/workspace/image-classification-ensemble` in **Explorer**.
 
 ### Option B: Create the Structure with the Plugin
 
-1. In code-server, run **New Model Repository** from the Triton Control plugin.
-2. Choose **Ensemble**.
-3. Enter `model` as the repository name.
-4. Choose **Custom pipeline** as the backend.
+1. In code-server, right-click the destination in **Explorer** and choose
+   **Triton Control: New Model Repository**.
+2. Choose **Ensemble pipeline**.
+3. Enter `model` for **Repository target folder name**.
+4. Choose **Custom ordered pipeline**.
 5. Enter `image_pipeline` as the ensemble model name.
 6. Enter `2` as the number of steps.
 7. Enter `preprocess` as the step 1 model name.
-8. Choose **Python** as the step 1 backend.
+8. Choose **Python backend** as the step 1 backend.
 9. Enter `resnet18_libtorch` as the step 2 model name.
-10. Choose **PyTorch/LibTorch** as the step 2 backend.
+10. Choose **PyTorch / LibTorch** as the step 2 backend.
 11. Upload and replace this example's generated model files and `config.pbtxt`
     files in the generated repository.
 
@@ -57,7 +62,7 @@ Keep `image_pipeline/1/.keep` in the repository and upload it with the model
 files. Triton requires at least one version under the ensemble model folder, and
 object storage does not preserve empty directories.
 
-Then open and run:
+Open the notebook in **Explorer**, select the kernel and choose **Run All**.
 
 ```text
 create_resnet18_libtorch.ipynb
@@ -71,18 +76,20 @@ resnet18_libtorch/1/model.pt
 
 ## 3. Deploy
 
-Use these deployment settings:
+Use these deployment settings with the [code-server deployment form](../../README.md#deployment-screenshots).
 
 | Field | Value |
 | --- | --- |
-| Image | `nvcr.io/nvidia/tritonserver:26.06-py3` |
-| GPU count | `0`; this example does not force `KIND_GPU` |
+| Triton image | `nvcr.io/nvidia/tritonserver:26.06-py3` |
+| Resources → GPU count | `0`; this example does not force `KIND_GPU` |
 
-1. In the opened code-server Explorer, right-click this repository folder.
+1. In code-server **Explorer**, right-click the repository folder containing
+   the ensemble and all its step folders.
 2. Select **Triton Control: Deploy Model Repository** from the context menu.
-3. Select S3 settings.
-4. Enter the deployment settings shown above.
-5. Deploy the whole folder as one model repository.
+3. Enter the **Deployment name** and **Triton image**. Choose the **S3 profile**
+   and **Repository prefix**. Check **S3 upload target** before continuing.
+4. Expand **Resources** and set **GPU count** as shown above.
+5. Select **Upload and Deploy** for the whole ensemble repository.
 
 Run inference against `image_pipeline`, not the internal child models.
 
@@ -96,11 +103,12 @@ python make_curl_payload.py
 
 Use the Triton Control instance inference view first:
 
-1. In Triton Control, open the deployed Triton instance.
-2. Select model `image_pipeline`.
-3. Open **Inference** and use the manual input view.
-4. Paste the JSON request body from `request.json`.
-5. Run inference.
+1. Open **Serving → Instances** and select **Details** on your deployment.
+2. In **Overview → Models**, find `image_pipeline` and check that the
+   version you want is **Ready**.
+3. Select **Infer** on that row. In **Inference**, check the model and version.
+4. Paste the contents of `request.json` into **JSON Body**.
+5. Click **Send / Infer** and read **Response**.
 
 For terminal testing, replace `localhost:8000` with the instance HTTP endpoint
 unless you are port-forwarding it locally.
