@@ -46,48 +46,61 @@
       <mat-select [(ngModel)]="mode" [disabled]="busy()">
         <mat-option value="internal">Cluster only</mat-option>
         @if (ingressEnabled() || access()?.access_mode === "ingress") {
-          <mat-option value="ingress" [disabled]="!ingressEnabled()"
-            >External access (Ingress)</mat-option
-          >
+          <mat-option value="ingress" [disabled]="!ingressEnabled()">{{
+            servingUpdate() ? "External access" : "External access (Ingress)"
+          }}</mat-option>
         }
       </mat-select>
     </mat-form-field>
     @if (mode === "ingress") {
-      <mat-form-field appearance="outline">
-        <mat-label>Hostname</mat-label>
-        <input matInput [(ngModel)]="host" placeholder="e.g. smollm" />
-        <mat-hint
-          >Short hostname only, e.g. smollm. Do not include a domain.
-          @if (baseDomain()) {
-            {{ baseDomain() }} is appended automatically.
-          }
-        </mat-hint>
-      </mat-form-field>
-      <mat-form-field appearance="outline">
-        <mat-label>Protocol</mat-label>
-        <mat-select [(ngModel)]="scheme" [disabled]="busy()">
-          <mat-option value="https">HTTPS</mat-option>
-          @if (allowHttp() || access()?.ingress_scheme === "http") {
-            <mat-option value="http"
-              >HTTP{{ allowHttp() ? "" : " (existing endpoint only)" }}</mat-option
-            >
-          }
-        </mat-select>
-      </mat-form-field>
+      @if (!servingUpdate()) {
+        <mat-form-field appearance="outline">
+          <mat-label>Hostname</mat-label>
+          <input matInput [(ngModel)]="host" placeholder="e.g. smollm" />
+          <mat-hint
+            >Short hostname only, e.g. smollm. Do not include a domain.
+            @if (baseDomain()) {
+              {{ baseDomain() }} is appended automatically.
+            }
+          </mat-hint>
+        </mat-form-field>
+      }
+      @if (!servingUpdate() || allowHttp() || scheme === "http") {
+        <mat-form-field appearance="outline">
+          <mat-label>Protocol</mat-label>
+          <mat-select [(ngModel)]="scheme" [disabled]="busy()">
+            <mat-option value="https">HTTPS</mat-option>
+            @if (allowHttp() || access()?.ingress_scheme === "http") {
+              <mat-option value="http"
+                >HTTP{{ allowHttp() ? "" : " (existing endpoint only)" }}</mat-option
+              >
+            }
+          </mat-select>
+        </mat-form-field>
+      }
       @if (endpointPreview()) {
         <p>
           Endpoint: <code>{{ endpointPreview() }}</code>
         </p>
       }
-      <p>HTTPS certificates and routing are managed by your administrator.</p>
-      @if (!allowHttp()) {
-        <p>Your administrator requires HTTPS for new endpoints and hostname changes.</p>
+      @if (!servingUpdate()) {
+        <p>HTTPS certificates and routing are managed by your administrator.</p>
+        @if (!allowHttp()) {
+          <p>Your administrator requires HTTPS for new endpoints and hostname changes.</p>
+        }
       }
       <mat-checkbox [(ngModel)]="authEnabled" [disabled]="busy()"
         >Require basic authentication</mat-checkbox
       >
+      @if (servingUpdate() && !authEnabled) {
+        <p>Anyone who can reach this address can use the model without a password.</p>
+      }
       @if (authEnabled) {
-        <p>Basic authentication requires HTTPS. Routing is configured by your administrator.</p>
+        @if (!servingUpdate()) {
+          <p>Basic authentication requires HTTPS. Routing is configured by your administrator.</p>
+        } @else if (scheme === "http") {
+          <p>Choose HTTPS to use basic authentication.</p>
+        }
         @if (access()?.basic_auth_enabled && !changingCredentials()) {
           <p>Existing credentials will be kept.</p>
           <button

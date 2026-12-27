@@ -229,8 +229,8 @@ def endpoint_access(
     if request is None:
         return access.read_instance_access(endpoint)
     if request.ingress_host:
-        if request.ingress_host != name or not request.basic_auth_enabled:
-            raise BadRequestError("Use the endpoint name with HTTPS and basic authentication.")
+        if request.ingress_host != name:
+            raise BadRequestError("Use the assigned endpoint name.")
         if not base_domain(db):
             raise BadRequestError("Ask your administrator to configure the model domain.")
     return access.apply_access(request, db, endpoint)

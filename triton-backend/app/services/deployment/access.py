@@ -203,9 +203,12 @@ def _reconcile_access(
     )
     retained_secret = None
     if request.basic_auth_enabled and not request.basic_auth_password and old_secret:
-        secret = core.read_namespaced_secret(old_secret, namespace)
-        if (secret.metadata.labels or {}).get(OWNER_LABEL) == name and (secret.data or {}).get("users"):
-            retained_secret = old_secret
+        if isinstance(instance, ServingEndpoint):
+            retained_secret = old_secret  # The middleware and its owner are verified before reuse.
+        else:
+            secret = core.read_namespaced_secret(old_secret, namespace)
+            if (secret.metadata.labels or {}).get(OWNER_LABEL) == name and (secret.data or {}).get("users"):
+                retained_secret = old_secret
     manifests = access_manifests(
         request,
         namespace,
@@ -223,10 +226,13 @@ def _reconcile_access(
     new_secret = None
     result = None
     if isinstance(instance, ServingEndpoint) and manifests:
-        secret, middleware, ingress = manifests
-        new_secret = _create_serving_credentials(api, instance, secret, middleware)
-        ingress["metadata"]["ownerReferences"] = [instance.owner()]
-        manifests = [ingress]
+        manifests[-1]["metadata"]["ownerReferences"] = [instance.owner()]
+        if retained_secret:
+            manifests[0]["metadata"]["ownerReferences"] = [instance.owner()]
+        elif request.basic_auth_enabled:
+            secret, middleware, ingress = manifests
+            new_secret = _create_serving_credentials(api, instance, secret, middleware)
+            manifests = [ingress]
     for manifest in manifests:
         if manifest["kind"] == "Secret":
             manifest["metadata"]["ownerReferences"] = [
@@ -306,7 +312,7 @@ def update_access(
 
 def apply_access(request: DeploymentAccessRequest, session: Any, instance: Any) -> DeploymentAccessResponse:
     serving = isinstance(instance, ServingEndpoint)
-    validate_policy(request, creating=serving)
+    validate_policy(request)
     validate_ingress(request)
     namespace, name = instance.deployment_namespace, instance.deployment_name
     try:
@@ -406,6 +412,9 @@ def validate_auth_middleware(api: Any, namespace: str, manifest: dict[str, Any])
         if exc.status == 404:
             raise BadRequestError("Authentication middleware is missing; enter credentials again") from exc
         raise
+    owners = manifest["metadata"].get("ownerReferences")
+    if owners and existing["metadata"].get("ownerReferences") != owners:
+        raise BadRequestError("Authentication changed. Enter credentials again.")
     if (existing.get("metadata", {}).get("labels", {}).get(OWNER_LABEL)
             != manifest["metadata"]["labels"][OWNER_LABEL] or existing.get("spec") != manifest["spec"]):
         raise BadRequestError("Authentication middleware changed; enter credentials again")

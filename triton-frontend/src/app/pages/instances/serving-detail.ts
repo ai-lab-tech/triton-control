@@ -2,7 +2,12 @@ import { Injectable, computed, effect, inject, signal, untracked } from "@angula
 import { rxResource, takeUntilDestroyed, toSignal } from "@angular/core/rxjs-interop";
 import { ActivatedRoute, Router } from "@angular/router";
 import { interval, map } from "rxjs";
-import { CatalogEntry, ModelImportService, TargetStatus } from "../../api/generated";
+import {
+  CatalogEntry,
+  DeploymentAccessRequest,
+  ModelImportService,
+  TargetStatus,
+} from "../../api/generated";
 import { ServingTargets } from "./serving-targets";
 
 @Injectable()
@@ -24,6 +29,16 @@ export class ServingDetail {
   readonly target = computed(() =>
     this.serving.items().find((t) => t.name === this.params()?.get("name")),
   );
+  readonly access = rxResource({
+    params: () => {
+      const t = this.target();
+      return t?.endpoint && !t.governed ? t.name : undefined;
+    },
+    stream: ({ params }) => this.api.getServingAccess(params),
+  });
+  readonly updateAccess = (body: DeploymentAccessRequest, name: string) =>
+    this.api.updateServingAccess(body, name);
+
   private readonly selected = signal<{ name: string; revision: number } | null>(null);
   readonly revision = computed(() => {
     const t = this.target();
@@ -118,6 +133,7 @@ export class ServingDetail {
   refresh() {
     this.serving.refresh();
     this.release.reload();
+    this.access.reload();
   }
   constructor() {
     effect(() => {
