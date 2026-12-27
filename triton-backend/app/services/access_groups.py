@@ -95,7 +95,7 @@ def _configure(session: Session, claims: dict[str, Any], group: AccessGroupEntit
     grant = policy_for(session).targets.get(request.use_case)
     if grant and not request.user_ids.issubset(grant.user_ids):
         raise ForbiddenError("A selected member is outside this use case’s access policy.")
-    modes = {}
+    modes: dict[str, str] = {}
     for name, mode in sorted(request.endpoints.items()):
         endpoint = community_serving.lock(session, name)
         if not endpoint or endpoint.catalog != request.use_case or endpoint.writer != "community":

@@ -19,8 +19,8 @@ worker before importing releases with the new summary.
 ## Serve a model in Community
 
 1. On a Direct S3 release, choose **Start serving**.
-2. Select an endpoint. For the first deployment, an admin chooses **New endpoint**, sets replicas and access, then selects **Create endpoint**.
-3. Check model versions, resources and test status. Community uses Dev’s test results. Choose **Confirm start serving**.
+2. Select an endpoint. For the first deployment, an admin chooses **New endpoint**, checks the name from Dev and assigns the endpoint to the [use case](user-management.md#production-use-cases).
+3. Check the version and test results. Choose **Confirm start serving**. If approval is enabled, another member selects **Review deployment → Approve and deploy**.
 4. Open **Instances → View details** for health, resources, logs and inference URLs.
 
 To switch versions, choose **Update** or **Restore** on the desired release.
@@ -33,11 +33,17 @@ Admins can open **Instances → View details → Manage endpoint** to scale, cha
 approve profile revisions or stop serving. Deleting a stopped endpoint removes its
 serving history. Imported releases remain available.
 
+## Model access
+
+1. As a use case member, open **Instances → View details → Settings → Edit endpoint**.
+2. Choose **Cluster only** or **External access**. Check the address before saving.
+3. For password protection, keep **Require basic authentication** checked, enter a username and password and choose **Save endpoint**.
+
+Use **Change credentials** to replace the password. **Cluster only** removes the external address. Version changes keep the same address and login.
+
 ## Update an existing endpoint
 
-Only endpoints configured for two-person approval need this step. An admin grants
-two members of the same use case access to the release profiles. One member imports
-the releases. The other reviews and deploys them. Admins and viewers cannot approve.
+For endpoints enrolled in the separate rollout workflow, one member imports the release and another member of the same use case approves it.
 
 Import the live, intermediate and proposed releases into the same use case.
 

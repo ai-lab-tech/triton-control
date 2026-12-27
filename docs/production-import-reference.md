@@ -6,7 +6,13 @@ For routine imports and deployments, see [Import a published model](production-i
 
 Upgrade the serving worker and its namespace Role together. Scaling requires
 `patch` on `deployments/scale`. Stopping requires `delete` on `services`.
-The hub needs only read access in the Community serving namespace.
+The hub manages Ingress routes and Traefik middleware in the serving namespace.
+It can create Basic Auth Secrets. It only needs read access to a named TLS Secret if configured.
+
+For external access, set `tritonDeployments.ingressEnabled` and `baseDomain`.
+Point wildcard DNS at Traefik. Configure `certManagerClusterIssuer` or provide
+`ingressTlsSecretName` in the serving namespace. Basic Auth requires HTTPS
+and applies to the external route only.
 
 ## Link a breaking API change
 

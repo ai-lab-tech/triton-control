@@ -11,9 +11,7 @@ change roles.
 | `member` | Assigned instances | Can add instances and use assigned instances, including metrics, model inspection, inference, model load/unload, instance connection updates, and S3 write workflows. |
 | `viewer` | Assigned instances | Read-only access to assigned instances. Can inspect dashboard, health, metrics, model state/config, inference, and S3 files, but cannot add or change configuration.  |
 
-Instance visibility is controlled by the user's assigned instances unless the
-user is an admin. If a non-admin user has no assigned instances, they can sign
-in but will not see any Triton instances.
+In production, members can also get access through a [use case](#production-use-cases).
 
 Changing a user's role from the Users page also activates a pending account.
 
@@ -163,7 +161,7 @@ from the external OIDC provider.
 
 ## ML Engineering Responsibility
 
-Each installation serves one use case and has one engineering group. In **User
+Each Dev installation has one engineering group. In **User
 Management** (`/users`), the overview shows **ML engineer** beside the names of
 engineering group members. Select a user’s name and toggle **ML engineer** in
 account details to assign or revoke that responsibility. There is no team creation, naming or selection screen. Existing
@@ -186,17 +184,19 @@ and membership changes retain audit events; roles and resource assignments are u
 Inactive users cannot be newly assigned. An admin can still revoke their existing
 responsibility. Changes are idempotent and retained in the audit history.
 
-### Local access groups
+## Production use cases
 
-In the shared Prod Hub, Platform/Ops can use **User Management → Group Management**
-to assign viewers and instances to a named group. A viewer's **View access sources** dialog
-shows its direct assignments and the groups that grant it access. Changes to
-group membership or instance assignments apply on subsequent requests. A user
-keeps access while any group or direct assignment still grants it.
+1. As admin, open **User Management → Add use case**. Enter the use case name, select active members and choose **Create use case**.
+2. Share the release profile with the same use case. Create the endpoint in **Models**.
+3. In **User Management**, edit the use case and choose how members can deploy to each endpoint.
 
-Group grants apply only to viewers in production mode. Dev spokes continue to
-use direct instance assignments. Both local and OIDC viewers can join a group.
-Engineering responsibility remains independently managed.
+**Members can deploy directly** lets one member deploy. **A second member must approve** requires a different member of the same use case. Viewers remain read-only.
+
+Members manage [external access and passwords](production-import.md#model-access) separately.
+
+### Viewer access
+
+Existing viewer groups and individual assignments still grant read access. Removing one assignment leaves any other grants in place.
 
 ### Team API
 

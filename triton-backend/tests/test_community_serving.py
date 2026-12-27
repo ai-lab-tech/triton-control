@@ -74,6 +74,68 @@ class CommunityTests(unittest.TestCase):
     def submit(self, **overrides):
         return self.api.post("/api/models/serve", json={**START, **overrides})
 
+    def assign_case(self, mode="review"):
+        response = self.api.post("/api/access-groups", json={
+            "name": "Production", "use_case": "production",
+            "user_ids": [2, 4], "endpoints": {"iris": mode},
+        })
+        self.assertEqual(response.status_code, 201, response.text)
+        return response.json()
+
+    def test_use_case_approval_requires_a_second_member_only_when_enabled(self):
+        group = self.assign_case()
+        row = store.release(self.db, "production", FIRST)
+        row.actor_id = 2
+        self.db.add(row)
+        self.db.commit()
+        for uid in (1, 2, 3):
+            self.case.uid = uid
+            self.assertEqual(self.submit(approve_deployment=True).status_code, 403)
+        self.case.uid = 4
+        self.assertEqual(self.submit().status_code, 409)
+        self.case.uid = 1
+        self.api.put("/api/access-groups/" + group["id"], json={
+            **group, "endpoints": {"iris": "team"},
+        }).raise_for_status()
+        self.case.uid = 2
+        self.assertEqual(self.submit().status_code, 202)
+
+    def test_assigned_member_can_approve_another_members_release(self):
+        self.assign_case()
+        row = store.release(self.db, "production", FIRST)
+        row.actor_id = 2
+        self.db.add(row)
+        self.db.commit()
+        self.case.uid = 4
+        self.assertEqual(self.submit(approve_deployment=True).status_code, 202)
+
+    def test_model_access_is_independent_of_approval_and_rechecks_membership(self):
+        target, _ = self.active_target()
+        target.service_uid = "service-id"
+        store.save(self.db, target)
+        group = self.assign_case()
+        path = "/api/models/targets/iris/access"
+        internal = {"access_mode": "internal"}
+        for uid in (1, 3):
+            self.case.uid = uid
+            self.assertEqual(self.api.put(path, json=internal).status_code, 403)
+        self.case.uid = 4
+        self.assertTrue(self.api.get("/api/models/targets").json()[0]["can_manage_access"])
+        with patch.object(admission.access, "apply_access", return_value={
+            **internal, "url": "http://iris", "internal_url": "http://iris",
+        }) as apply:
+            self.assertEqual(self.api.put(path, json={"ingress_host": "another"}).status_code, 400)
+            self.assertEqual(self.api.put(path, json=internal).status_code, 200)
+            apply.assert_called_once()
+            self.assertEqual(apply.call_args.args[2].service_uid, "service-id")
+        self.case.uid = 1
+        self.api.put("/api/access-groups/" + group["id"], json={
+            **group, "user_ids": [2],
+        }).raise_for_status()
+        self.case.uid = 4
+        self.assertEqual(self.api.put(path, json=internal).status_code, 403)
+        self.assertEqual(self.api.get(path).status_code, 403)
+
     def test_monitor_requires_target_grant_and_owned_revision(self):
         self.submit().raise_for_status()
         self.case.uid = 4
