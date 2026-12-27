@@ -590,21 +590,21 @@
               <div class="model-history">
                 @if (originalId || previousHandoffId) {
                   <mat-checkbox name="breakingApiChange" [(ngModel)]="breakingApiChange">
-                    Breaking API change · existing apps must change how they use this model
+                    Apps need an update to use this version
                   </mat-checkbox>
                   @if (breakingApiChange) {
                     <p class="approval-note">
-                      Production approval required to replace the current API.
+                      Replacing the current version in production requires approval.
                     </p>
                     <mat-form-field appearance="outline">
-                      <mat-label>What must app developers change?</mat-label>
+                      <mat-label>What should app developers change?</mat-label>
                       <textarea
                         matInput
                         name="clientChanges"
                         rows="3"
                         [(ngModel)]="clientChanges"
                         maxlength="500"
-                        placeholder="For example, send just the two petal measurements instead of all four."
+                        placeholder="Example: Send two measurements instead of four."
                       ></textarea>
                     </mat-form-field>
                   }
@@ -612,9 +612,9 @@
                 @if (sourceKind === "s3_repository" && !servingInstance && !modelPage.trim()) {
                   @if (trainingOptions().length) {
                     <mat-form-field appearance="outline">
-                      <mat-label>Training run for these files</mat-label>
+                      <mat-label>MLflow training run (optional)</mat-label>
                       <mat-select name="selectedTraining" [(ngModel)]="selectedTraining">
-                        <mat-option value="">No new training run</mat-option>
+                        <mat-option value="">Skip linking a run</mat-option>
                         @for (model of trainingOptions(); track $index) {
                           <mat-option [value]="model.uri">
                             {{ model.name }} · {{ model.experiment }} ·
@@ -632,7 +632,11 @@
                       (click)="chooseTraining()"
                     >
                       {{
-                        loadingTraining() ? "Finding models…" : "Link a training run from MLflow"
+                        loadingTraining()
+                          ? "Loading training runs…"
+                          : trainingNotice()
+                            ? "Try MLflow again"
+                            : "Find a training run in MLflow"
                       }}
                     </button>
                     @if (trainingNotice()) {
@@ -641,8 +645,8 @@
                   }
                 }
                 @if (!original()?.request?.lineage && !servingInstance && !selectedTraining) {
-                  <mat-form-field appearance="outline">
-                    <mat-label>Original model page (optional)</mat-label>
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Model page link (optional)</mat-label>
                     <input
                       matInput
                       name="modelPage"
@@ -652,12 +656,8 @@
                       pattern="https://[a-zA-Z0-9][a-zA-Z0-9.\-]*/[a-zA-Z0-9_.\/~%+\-]+"
                       placeholder="https://huggingface.co/owner/model"
                     />
-                    <mat-hint
-                      >For a pretrained model, paste the public page where you found it.</mat-hint
-                    >
-                    <mat-error
-                      >Use a public https link. Remove anything after a question mark.</mat-error
-                    >
+                    <mat-hint>Downloaded the model? Paste the public link here.</mat-hint>
+                    <mat-error>Use an https:// link to the model page without a ? or #.</mat-error>
                   </mat-form-field>
                 }
               </div>

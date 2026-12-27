@@ -160,9 +160,10 @@ export class HandoffPageComponent {
     try {
       const models = await this.api.recentModels();
       this.trainingOptions.set(models);
-      if (!models.length) this.trainingNotice.set("No logged models found in the last 50 runs.");
+      if (!models.length)
+        this.trainingNotice.set("No models found in recent runs. You can still submit your files.");
     } catch {
-      this.trainingNotice.set("Could not load MLflow. You can still submit your files.");
+      this.trainingNotice.set("MLflow is unavailable. You can still submit your files.");
     } finally {
       this.loadingTraining.set(false);
     }
@@ -277,6 +278,7 @@ export class HandoffPageComponent {
   newModel = false;
   chooseSource(kind: "instance" | "s3" | "s3_repository") {
     this.error.set("");
+    this.selectedTraining = "";
     ++this.instanceGeneration;
     this.instanceMode = kind === "instance";
     if (kind === "instance") {
