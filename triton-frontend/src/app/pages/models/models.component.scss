@@ -84,6 +84,10 @@ section .row {
 summary {
   cursor: pointer;
 }
+.app-note {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
 dl {
   display: grid;
   grid-template-columns: minmax(80px, 22%) 1fr;

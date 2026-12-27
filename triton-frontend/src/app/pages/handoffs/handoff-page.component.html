@@ -169,6 +169,13 @@
       </section>
     }
   }
+  @if (canSubmit() && !editingEvaluation && !capture() && !detail()) {
+    <ol class="release-flow" aria-label="Release workflow">
+      <li>You submit</li>
+      <li>ML engineer checks and publishes</li>
+      <li>Production team deploys</li>
+    </ol>
+  }
   @if (canSubmit() && !originalId && !capture() && !detail()) {
     <fieldset class="source-choices" [disabled]="busy()">
       <legend>Where is your model?</legend>
@@ -593,16 +600,14 @@
                     Apps need an update to use this version
                   </mat-checkbox>
                   @if (breakingApiChange) {
-                    <p class="approval-note">Production approval is required.</p>
                     <mat-form-field appearance="outline" subscriptSizing="dynamic">
-                      <mat-label>What should app developers change?</mat-label>
+                      <mat-label>Note for app developers (optional)</mat-label>
                       <textarea
                         matInput
                         name="clientChanges"
                         rows="3"
                         [(ngModel)]="clientChanges"
                         maxlength="500"
-                        placeholder="Example: Send two measurements instead of four."
                       ></textarea>
                     </mat-form-field>
                   }

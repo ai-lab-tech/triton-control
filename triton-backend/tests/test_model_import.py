@@ -58,6 +58,8 @@ class ImportTests(unittest.TestCase):
         self.assertNotIn("secret-token", response.text)
 
     def arrange_rollout(self):
+        self.save({**self.binding, "target": "iris", "users": [2, 3, 4]})
+        self.uid = 4
         active, candidate = entry(2), entry(3)
         self.session.add_all([active, candidate, entry(5)])
         self.session.commit()
@@ -84,6 +86,7 @@ class ImportTests(unittest.TestCase):
     def test_rollout_rejects_importer_even_as_admin(self):
         # Arrange
         api, _, request = self.arrange_rollout()
+        self.uid = 1
         self.session.get(type(entry(3)), ("iris", request["digest"])).actor_id = 1
         self.session.commit()
 
@@ -110,6 +113,24 @@ class ImportTests(unittest.TestCase):
         result = self.api.post("/api/models/review", json=request)
         result.raise_for_status()
         return api, current, {**request, "approve": True, "review": result.json()["review"]}
+
+    def test_only_another_member_of_the_group_can_review_and_approve(self):
+        api, _, approval = self.arrange_approval()
+        request = {key: approval[key] for key in ("target", "digest")}
+        for self.uid in (1, 2, 3):
+            with self.subTest(uid=self.uid):
+                self.assertEqual(self.api.post("/api/models/review", json=request).status_code, 403)
+                self.assertEqual(self.api.post("/api/models/approve", json=approval).status_code, 403)
+        api.patch_namespaced_deployment.assert_not_called()
+
+    def test_revoked_member_cannot_approve_with_a_previous_review(self):
+        api, _, approval = self.arrange_approval()
+        self.uid = 1
+        self.save({**self.binding, "target": "iris", "users": [2, 3], "revision": 1})
+        self.uid = 4
+        result = self.api.post("/api/models/approve", json={**approval, "accept_breaking_change": True})
+        self.assertEqual(result.status_code, 403)
+        api.patch_namespaced_deployment.assert_not_called()
 
     def test_rollout_requires_break_consent(self):
         # Arrange

@@ -7,7 +7,7 @@
       {{ d.target }}.
     </p>
     @if (d.share_target) {
-      <p>People with access to this group can reuse these credentials.</p>
+      <p>People with access to this use case can reuse these credentials.</p>
     }
   } @else {
     <h3>{{ d.revision ? "Edit" : "Add" }} {{ d.provider === "s3" ? "S3" : "Git" }} profile</h3>
@@ -21,7 +21,7 @@
       Use read-only credentials.
       {{
         d.share_target
-          ? "People with access to this group can reuse this profile."
+          ? "People with access to this use case can reuse this profile."
           : "Only authorized users can reuse this profile."
       }}
     </p>
@@ -115,9 +115,9 @@
       <summary>Manage access</summary>
       <label
         ><input type="checkbox" [(ngModel)]="d.share_target" /> Share with everyone who has access
-        to this group</label
+        to this use case</label
       >
-      <p>Give additional people access to this group. Viewers can only see the catalog.</p>
+      <p>Give additional people access to this use case. Viewers can only see the catalog.</p>
       @for (person of people(); track person.id) {
         <label
           ><input

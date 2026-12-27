@@ -126,6 +126,7 @@ describe("Community serving", () => {
     };
     await click("Update");
     await select();
+    expect(host.textContent).toContain("You can deploy this update directly.");
     await click("Confirm update");
     expect(api.serveRelease).not.toHaveBeenCalled();
     (host.querySelector('app-serving-panel input[type="checkbox"]') as HTMLInputElement).click();

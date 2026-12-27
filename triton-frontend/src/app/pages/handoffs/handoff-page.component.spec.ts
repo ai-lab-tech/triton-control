@@ -466,6 +466,15 @@ describe("HandoffPageComponent", () => {
     page.linkPrevious(previous.id, previous.title);
     page.breakingApiChange = true;
     fixture.detectChanges();
+    const steps = fixture.nativeElement.querySelectorAll(
+      ".release-flow li",
+    ) as NodeListOf<HTMLElement>;
+    expect(Array.from(steps, (step) => step.textContent?.trim())).toEqual([
+      "You submit",
+      "ML engineer checks and publishes",
+      "Production team deploys",
+    ]);
+    expect(fixture.nativeElement.textContent).not.toContain("Production approval");
 
     // Act
     page.sourcePath = "";

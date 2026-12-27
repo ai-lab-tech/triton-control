@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from kubernetes import client, config  # type: ignore[import-untyped]
 
+from app.db.entities import UserEntity
 from app.repositories import model_import
 from app.services import production_rollout as rollout
 from tests import test_model_import
@@ -45,7 +46,7 @@ class MinikubeRollout(unittest.TestCase):
         case = test_model_import.ImportTests()
         self.addCleanup(case.doCleanups)
         case.setUp()
-        case.save({**case.binding, "target": "iris", "bucket": ns, "endpoint": endpoint, "ca": ca,
+        case.save({**case.binding, "users": [2, 3, 4], "target": "iris", "bucket": ns, "endpoint": endpoint, "ca": ca,
                    "username": credentials["AWS_ACCESS_KEY_ID"], "password": credentials["AWS_SECRET_ACCESS_KEY"]})
         # The digest is preloaded on the isolated node. Do not require external NGC credentials.
         self.enterContext(patch("app.services.model_import.verify_image",
@@ -59,9 +60,11 @@ class MinikubeRollout(unittest.TestCase):
                                      TRITON_GATE_POLICY_FILE=str(directory / "policy.json")))
         self.enterContext(patch.object(rollout.kubernetes_client, "api_client",
                                        side_effect=lambda: config.new_client_from_config(context="minikube")))
-        case.uid = 2
+        case.session.add(UserEntity(id=5, name="Other group", role="member", email="5@example.org"))
+        case.session.commit()
         releases = {}
         for version in (2, 3, 4):
+            case.uid = 2
             request = {"target": "iris", "metadata": "releases", "link": producer.publish(version)}
             preview = case.api.post("/api/models/test", json=request)
             preview.raise_for_status()
@@ -69,9 +72,9 @@ class MinikubeRollout(unittest.TestCase):
             imported = case.api.post("/api/models/import", json=request)
             self.assertEqual(imported.status_code, 200, imported.text)
             releases[version] = imported.json()["entry"]["digest"]
-        case.uid = 1
+        case.uid = 4
         active = model_import.release(case.session, "iris", releases[2])
-        original = rollout.render(case.session, {"email": "1@example.org"}, active, rollout.endpoint("iris"))
+        original = rollout.render(case.session, {"email": "4@example.org"}, active, rollout.endpoint("iris"))
         original["metadata"]["labels"] = {"app": "iris"}
         original["spec"]["containers"][0]["ports"] = [{"name": "http", "containerPort": 8000}]
         apps.create_namespaced_deployment(ns, {
@@ -114,10 +117,15 @@ class MinikubeRollout(unittest.TestCase):
             self.assertTrue(review.json()["breaking"])
 
             # Act
-            approval = case.api.post("/api/models/approve", json={
-                **request, "review": review.json()["review"], "approve": True, "accept_breaking_change": True,
-            })
+            payload = {**request, "review": review.json()["review"], "approve": True, "accept_breaking_change": True}
+            for uid in (1, 2, 3, 5):
+                case.uid = uid
+                denied = case.api.post("/api/models/approve", json=payload)
+                self.assertEqual(denied.status_code, 403, denied.text)
+            case.uid = 4
+            approval = case.api.post("/api/models/approve", json=payload)
 
             # Assert
             self.assertEqual(approval.status_code, 200, approval.text)
-            verify(version)
+            live = verify(version)
+            self.assertEqual(live.metadata.annotations["triton-control/approved-by"], "4")

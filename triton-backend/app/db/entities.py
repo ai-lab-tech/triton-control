@@ -131,6 +131,15 @@ class AccessGroupEntity(SQLModel, table=True):
     revision: int = 1
 
 
+class UseCaseEntity(SQLModel, table=True):
+    """Connect an existing production access group to a model catalog."""
+    __tablename__ = "production_use_cases"
+    name: str = Field(primary_key=True)
+    group_id: UUID = Field(foreign_key="access_groups.id", unique=True, ondelete="CASCADE")
+    # Permissions are scoped to immutable serving endpoint identities.
+    endpoints: dict[str, str] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+
+
 class AccessGroupMemberEntity(SQLModel, table=True):
     __tablename__ = "access_group_members"
 

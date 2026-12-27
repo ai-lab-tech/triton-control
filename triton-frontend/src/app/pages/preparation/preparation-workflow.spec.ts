@@ -916,6 +916,7 @@ describe("Engineering preparation workflow", () => {
     // Assert
     expect(status.textContent).toContain("6 of 6 complete");
     expect(status.textContent).toContain("Not tested");
+    expect(status.textContent).toContain("Share the release link with the production team.");
     expect(status.querySelector(".release-link > button")?.textContent).toContain(
       "Copy release link",
     );

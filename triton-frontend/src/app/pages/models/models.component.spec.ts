@@ -121,13 +121,18 @@ describe("Production model imports", () => {
     });
     fixture.detectChanges();
     const host = fixture.nativeElement as HTMLElement;
-    for (const text of ["94.74%", "Dana", "Morgan", "Send two values.", "run3"])
+    for (const text of ["94.74%", "Dana", "Morgan", "Apps need an update", "run3"])
       expect(host.textContent).toContain(text);
+    const note = host.querySelector("details.app-note") as HTMLDetailsElement;
+    expect(note.open).toBeFalse();
+    note.querySelector("summary")!.click();
+    expect(note.open).toBeTrue();
+    expect(note.textContent).toContain("Send two values.");
     expect(host.querySelector('a[href*="mlflow"]')).toBeNull();
   });
 
   it("shows revision history and independent approval before review", async () => {
-    const { page, fixture } = await setup("admin");
+    const { page, fixture } = await setup("member");
     page.catalog.review_targets = ["prod"];
     Object.assign(page.catalog.entries[0], {
       imported_by_self: true,
@@ -149,14 +154,28 @@ describe("Production model imports", () => {
       "old-handoff",
       "iris:1",
       "old-release",
-      "awaiting independent admin approval",
+      "Ask another member of prod to approve this release",
     ])
       expect(text).toContain(value);
     expect(text).not.toContain("Review deployment");
   });
 
+  for (const role of ["viewer", "admin"]) {
+    it("keeps approval read-only for " + role, async () => {
+      const { page, fixture } = await setup(role);
+      page.catalog.review_targets = [entry.target];
+      fixture.detectChanges();
+      const host = fixture.nativeElement as HTMLElement;
+      expect(host.textContent).toContain("Waiting for another member of prod to approve.");
+      expect(host.textContent).not.toContain("Review deployment");
+      page.catalog.live[entry.target] = { digest: entry.digest, status: "ready" };
+      fixture.detectChanges();
+      expect(host.textContent).not.toContain("Waiting for another member");
+    });
+  }
+
   it("keeps an enrolled target on review when cluster status is unavailable", async () => {
-    const { fixture, page } = await setup("admin");
+    const { fixture, page } = await setup("member");
     page.catalog.review_targets = [entry.target];
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain("Review deployment");
@@ -164,7 +183,7 @@ describe("Production model imports", () => {
     expect(fixture.nativeElement.textContent).not.toContain("Republish this model");
   });
   async function arrangeReview() {
-    const state = await setup("admin");
+    const state = await setup("member");
     const { fixture, service, page } = state;
     const candidate = page.catalog.entries[0];
     const current = structuredClone(candidate);

@@ -32,6 +32,7 @@ class ManageTarget(Strict):
 
 
 class ServeRelease(Strict):
+    approve_deployment: bool = Field(default=False, strict=True)
     accept_breaking_change: bool = Field(default=False, strict=True)
     name: Name
     digest: Digest
@@ -39,6 +40,7 @@ class ServeRelease(Strict):
 
 
 class TargetStatus(Strict):
+    peer_review: bool = False
     governed: bool = False
     created_at: datetime | None = None
     token: str | None = None

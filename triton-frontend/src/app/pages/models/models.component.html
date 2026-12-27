@@ -10,12 +10,12 @@
         profiles.
       </p>
       <mat-form-field appearance="outline">
-        <mat-label>Import into catalog group</mat-label>
+        <mat-label>Import into use case</mat-label>
         @if (catalog.role === "admin") {
           <input
             matInput
             [matAutocomplete]="choices"
-            placeholder="Choose or enter a group"
+            placeholder="Choose or enter a use case"
             [(ngModel)]="target"
             (ngModelChange)="switchTarget()"
           />
@@ -61,7 +61,7 @@
         <code>s3://bucket/prefix/release-iris.r-123.json</code>
       </details>
       @if (!sources.length && !editor && !check) {
-        <p>Save a Git or S3 metadata profile for this group to browse releases.</p>
+        <p>Save a Git or S3 metadata profile for this use case to browse releases.</p>
       }
       @if (sources.length && !editor && !check) {
         <details>
@@ -102,7 +102,7 @@
           @for (model of result.entry.release.spec.models; track model.name) {
             <p>{{ model.name }} · v{{ model.versions.join(", ") }}</p>
           }
-          <p>Catalog group · {{ result.entry.target }}</p>
+          <p>Use case · {{ result.entry.target }}</p>
           <app-copy-value [value]="result.entry.release.metadata.release" label="release ID" />
           <app-copy-value [value]="result.entry.digest" label="release digest" />
           @if (result.entry.lineage?.handoff; as handoff) {
@@ -112,7 +112,9 @@
               >{{ handoff.breaking_api_change ? "Apps need an update" : "Compatible" }}</span
             >
             @if (handoff.source?.client_changes) {
-              <p class="problem">{{ handoff.source.client_changes }}</p>
+              <p>
+                <strong>Note for app developers</strong><br />{{ handoff.source.client_changes }}
+              </p>
             }
           }
           @if (!editor) {
@@ -179,12 +181,12 @@
   <div class="filters">
     <mat-form-field appearance="outline" subscriptSizing="dynamic"
       ><mat-label>Search releases</mat-label>
-      <input matInput type="search" placeholder="Model, group or release" [(ngModel)]="query" />
+      <input matInput type="search" placeholder="Model, use case or release" [(ngModel)]="query" />
     </mat-form-field>
     <mat-form-field appearance="outline" subscriptSizing="dynamic"
-      ><mat-label>Catalog group</mat-label>
+      ><mat-label>Use case</mat-label>
       <mat-select [(ngModel)]="groupFilter"
-        ><mat-option value="">All groups</mat-option>
+        ><mat-option value="">All use cases</mat-option>
         @for (name of groupNames; track name) {
           <mat-option [value]="name">{{ name }}</mat-option>
         }
@@ -202,7 +204,7 @@
     <h2 class="group">
       {{ group.name }}
       @if (group.governed) {
-        <span class="chip" data-state="review">Independent approval</span>
+        <span class="chip" data-state="review">Two-person approval</span>
       }
     </h2>
     @for (item of group.primary; track item.digest) {
@@ -228,7 +230,7 @@
         {{
           query || filter !== "all" || groupFilter
             ? "No matching releases."
-            : "No imported releases are visible for your catalog groups."
+            : "No imported releases are visible for your use cases."
         }}
       </p>
     }
@@ -238,9 +240,6 @@
   <mat-card class="panel"
     ><article>
       <h3>{{ entry.release.metadata.name }}</h3>
-      @if (pending) {
-        <span class="chip" data-state="review">Needs peer approval</span>
-      }
       @if (entry.imported_by) {
         <p>Imported by {{ entry.imported_by }}</p>
       }
@@ -284,16 +283,23 @@
           <button mat-stroked-button (click)="serving = entry">{{ servingLabel(entry) }}</button>
         }
       }
-      @if (requiresReview(entry) && catalog.role === "admin") {
-        @if (entry.imported_by_self && !isLive(entry)) {
-          <p>Imported by you — awaiting independent admin approval</p>
+      @if (pending && catalog.role !== "member") {
+        <p>Waiting for another member of {{ entry.target }} to approve.</p>
+      }
+      @if (requiresReview(entry) && catalog.role === "member" && !isLive(entry)) {
+        @if (entry.imported_by_self) {
+          <p>Ask another member of {{ entry.target }} to approve this release.</p>
         } @else {
           <button mat-stroked-button [disabled]="busy()" (click)="reviewRelease(entry)">
             Review deployment
           </button>
         }
         @if (review; as change) {
-          @if (change.target === entry.target && change.next === entry.digest) {
+          @if (
+            !entry.imported_by_self &&
+            change.target === entry.target &&
+            change.next === entry.digest
+          ) {
             <section>
               <h3>
                 {{ change.action === "rollback" ? "Roll back" : "Update" }}
@@ -337,6 +343,9 @@
                 <dd><app-copy-value [value]="change.next" label="digest" /></dd>
               </dl>
               @if (change.breaking) {
+                @if (entry.lineage?.handoff?.source?.client_changes; as note) {
+                  <p><strong>Note for app developers</strong><br />{{ note }}</p>
+                }
                 <label class="problem"
                   ><input type="checkbox" [(ngModel)]="acknowledge" /> I accept that this change may
                   stop existing apps from working.</label
@@ -359,7 +368,7 @@
 </ng-template>
 <ng-template #summary let-entry>
   <dl>
-    <dt>Catalog group</dt>
+    <dt>Use case</dt>
     <dd>{{ entry.target }}</dd>
     @if (entry.lineage?.handoff; as h) {
       @if (h.source; as source) {
@@ -409,7 +418,10 @@
         @if (h.breaking_api_change) {
           <span class="chip" data-state="Failed">Apps need an update</span>
           @if (h.source?.client_changes) {
-            <p>{{ h.source.client_changes }}</p>
+            <details class="app-note">
+              <summary>Note for app developers</summary>
+              <p>{{ h.source.client_changes }}</p>
+            </details>
           }
         } @else if (h.previous_handoff_id || entry.lineage?.replaces_release) {
           Compatible with previous version

@@ -1,7 +1,7 @@
 # Import a published model
 
 1. In Dev, choose **Copy release link**.
-2. In production, choose **+ Import model** in the left sidebar. Select a catalog group and paste the Git or S3 link.
+2. In production, choose **+ Import model** in the left sidebar. Select a use case and paste the Git or S3 link.
 3. If prompted, check the repository or bucket, enter read-only credentials and choose **Save and check access**.
 4. Review the release and choose **Import release**. Serving starts separately.
 
@@ -35,10 +35,13 @@ serving history. Imported releases remain available.
 
 ## Update an existing endpoint
 
-For endpoints requiring independent approval, import the live, intermediate and
-proposed releases into the same catalog group.
+Only endpoints configured for two-person approval need this step. An admin grants
+two members of the same use case access to the release profiles. One member imports
+the releases. The other reviews and deploys them. Admins and viewers cannot approve.
 
-1. An admin other than the importer opens **Review deployment**.
+Import the live, intermediate and proposed releases into the same use case.
+
+1. The second member opens **Review deployment**.
 2. Check the deployment, release digests and any breaking API changes. Choose **Approve update**.
 3. Check for **Live**. To revert, review an earlier release and choose **Approve rollback**.
 

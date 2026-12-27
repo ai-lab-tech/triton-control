@@ -135,10 +135,12 @@
               @if (action === "Restore") {
                 Restoring this version changes the inputs or outputs used by live apps.
               } @else {
-                Existing apps may need to change before using this version.
+                You can deploy this update directly.
               }
-              {{ entry().lineage?.handoff?.source?.client_changes }}
             </p>
+            @if (entry().lineage?.handoff?.source?.client_changes; as note) {
+              <p><strong>Note for app developers</strong><br />{{ note }}</p>
+            }
             <label class="problem"
               ><input type="checkbox" [(ngModel)]="acknowledged" /> I accept that this change may
               stop existing apps from working.</label

@@ -288,7 +288,7 @@ export class ModelsComponent implements OnInit {
         }),
       );
       this.catalog.live[change.target] = { digest: change.next, status: result.status };
-      this.notice = "Deployment " + result.status + ". Use Review deployment to check progress.";
+      this.notice = "Deployment " + result.status + ". Check the status on this release.";
     });
   }
   ngOnInit() {
@@ -438,8 +438,8 @@ export class ModelsComponent implements OnInit {
       if (targets.length === 1) this.target = targets[0];
       else {
         this.error = this.targets.length
-          ? "Choose a catalog group."
-          : "Ask an administrator for access to a catalog group.";
+          ? "Choose a use case."
+          : "Ask an administrator for access to a use case.";
         return;
       }
     }

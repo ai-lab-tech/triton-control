@@ -166,6 +166,9 @@
             @if (item.release_current !== false && item.workspace_state === "deleted") {
               <p>Task workspace deleted.</p>
             }
+            @if (item.release_current !== false) {
+              <p>Share the release link with the production team.</p>
+            }
             <div class="release-link">
               @if (release.release_link.startsWith("https://")) {
                 <a [href]="release.release_link" target="_blank" rel="noopener noreferrer"
@@ -511,13 +514,13 @@
                 }}</a>
               </dd>
             }
-            @if (item.source.breaking_api_change) {
+            @if (item.source.breaking_api_change && item.source.client_changes) {
               <dt>App changes</dt>
               <dd>
-                Production approval required
-                @if (item.source.client_changes) {
+                <details>
+                  <summary class="app-disclosure">Note for app developers</summary>
                   <p>{{ item.source.client_changes }}</p>
-                }
+                </details>
               </dd>
             }
             @if (item.source.mlflow_model; as model) {
