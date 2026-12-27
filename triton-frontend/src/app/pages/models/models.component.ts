@@ -196,7 +196,11 @@ export class ModelsComponent implements OnInit {
   }
   reviewNotes(change: Review, entry: Entry) {
     const path: string[] = change.path ?? [];
-    return changeNotes(this.catalog.entries, entry, change.action === "update" ? [...path].reverse() : path);
+    return changeNotes(
+      this.catalog.entries,
+      entry,
+      change.action === "update" ? [...path].reverse() : path,
+    );
   }
   previousVersion(entry: Entry) {
     const prior = entry.lineage?.replaces_release;

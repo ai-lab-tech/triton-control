@@ -104,48 +104,96 @@ describe("Community serving", () => {
     return { api, host, click, select, render, fixture };
   }
 
-  it("warns before restoring a release across a breaking change", async () => {
-    const { api, click, select, host, render } = await setup([
+  async function breakingSwitch(restore: boolean) {
+    const state = await setup([
       {
         ...idle,
         phase: "Ready",
         revision: 3,
-        active: "v3",
-        history: ["v3", "v2"],
+        active: restore ? "v3" : "v1",
+        history: restore ? ["v3", "v2"] : ["v1"],
         breaking_releases: ["v2"],
+        breaking_paths: { v2: [restore ? "v3" : "middle"] },
       },
     ]);
-    await click("Restore");
-    await select();
-    expect(host.textContent).toContain("Restoring this version");
-    await click("Confirm restore");
-    expect(api.serveRelease).not.toHaveBeenCalled();
-    (host.querySelector('app-serving-panel input[type="checkbox"]') as HTMLInputElement).click();
-    await render();
-    await click("Confirm restore");
-    expect(api.serveRelease).toHaveBeenCalledWith(
-      jasmine.objectContaining({ digest: "v2", accept_breaking_change: true }),
-    );
-  });
+    const entries = state.fixture.componentInstance.catalog.entries;
+    const boundary = structuredClone(entries[0]);
+    boundary.digest = restore ? "v3" : "middle";
+    boundary.lineage = {
+      handoff: {
+        breaking_api_change: true,
+        source: { client_changes: "The response format changed." },
+      },
+    };
+    entries.push(boundary);
+    await state.click(restore ? "Restore" : "Update");
+    await state.select();
+    return state;
+  }
 
-  it("requires explicit consent for a breaking update", async () => {
-    const { api, click, select, fixture, host, render } = await setup([
+  for (const action of ["restore", "update"]) {
+    it("shows the crossed API change before " + action, async () => {
+      // Arrange
+      const { host, click, api } = await breakingSwitch(action === "restore");
+
+      // Act
+      await click("Confirm " + action);
+
+      // Assert
+      const panel = host.querySelector("app-serving-panel")!;
+      expect(panel.textContent).toContain(
+        action === "restore" ? "Restoring this version" : "Existing apps may stop working.",
+      );
+      expect(panel.textContent).toContain("The response format changed.");
+      expect(api.serveRelease).not.toHaveBeenCalled();
+    });
+
+    it("sends explicit consent for the breaking " + action, async () => {
+      // Arrange
+      const { host, click, api, render } = await breakingSwitch(action === "restore");
+      (host.querySelector('app-serving-panel input[type="checkbox"]') as HTMLInputElement).click();
+      await render();
+
+      // Act
+      await click("Confirm " + action);
+
+      // Assert
+      expect(api.serveRelease).toHaveBeenCalledWith(
+        jasmine.objectContaining({ digest: "v2", accept_breaking_change: true }),
+      );
+    });
+  }
+
+  it("still warns when an older server only supplies the release flag", async () => {
+    // Arrange
+    const { click, select, fixture, host } = await setup([
       { ...idle, phase: "Ready", revision: 1, active: "v1" },
     ]);
     fixture.componentInstance.catalog.entries[0].lineage = {
       handoff: { breaking_api_change: true },
     };
     await click("Update");
+
+    // Act
     await select();
+
+    // Assert
     expect(host.textContent).toContain("Existing apps may stop working.");
-    await click("Confirm update");
-    expect(api.serveRelease).not.toHaveBeenCalled();
-    (host.querySelector('app-serving-panel input[type="checkbox"]') as HTMLInputElement).click();
-    await render();
-    await click("Confirm update");
-    expect(api.serveRelease).toHaveBeenCalledWith(
-      jasmine.objectContaining({ accept_breaking_change: true }),
-    );
+  });
+
+  it("blocks confirmation for missing or duplicate history", async () => {
+    // Arrange
+    const { click, select, host } = await setup([
+      { ...idle, phase: "Ready", revision: 1, active: "v1", blocked_releases: ["v2"] },
+    ]);
+    await click("Update");
+
+    // Act
+    await select();
+
+    // Assert
+    expect(host.textContent).toContain("Cannot verify release history");
+    expect(host.textContent).not.toContain("Confirm update");
   });
 
   it("keeps serving endpoint names out of catalog group choices", async () => {

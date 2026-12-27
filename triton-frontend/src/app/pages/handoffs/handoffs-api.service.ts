@@ -166,14 +166,16 @@ export class HandoffsApiService {
     return (results.runs ?? []).flatMap(({ info, outputs }) => {
       const models = outputs?.model_outputs ?? [];
       return models
-        .filter(({model_id}) => {
+        .filter(({ model_id }) => {
           if (!/^m-[a-zA-Z0-9_-]+$/.test(model_id) || seen.has(model_id)) return false;
           seen.add(model_id);
           return true;
         })
         .map((m) => ({
           uri: "models:/" + m.model_id,
-          name: (info.run_name?.trim() || info.run_id || m.model_id) + (models.length > 1 ? " · " + m.model_id : ""),
+          name:
+            (info.run_name?.trim() || info.run_id || m.model_id) +
+            (models.length > 1 ? " · " + m.model_id : ""),
           experiment: names.get(info.experiment_id),
           started: info.start_time,
         }));

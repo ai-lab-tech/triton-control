@@ -16,7 +16,9 @@ export function changeNotes(entries: Entry[], entry: Entry, path?: string[]): st
     const version = digest === entry.digest ? entry : versions.get(digest);
     const handoff = version?.lineage?.handoff;
     const note = handoff?.source?.client_changes;
-    return handoff?.breaking_api_change && note ? [version?.release.metadata.name + " · " + note] : [];
+    return handoff?.breaking_api_change && note
+      ? [version?.release.metadata.name + " · " + note]
+      : [];
   });
 }
 
@@ -66,7 +68,11 @@ export class ServingPanelComponent {
     return !!this.selected?.blocked_releases?.includes(this.entry().digest);
   }
   get notes() {
-    return changeNotes(this.entries(), this.entry(), this.selected?.breaking_paths?.[this.entry().digest]);
+    return changeNotes(
+      this.entries(),
+      this.entry(),
+      this.selected?.breaking_paths?.[this.entry().digest],
+    );
   }
   get breaking() {
     const target = this.selected;

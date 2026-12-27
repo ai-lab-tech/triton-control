@@ -99,15 +99,17 @@ export class MlflowPageComponent implements OnDestroy {
 
   constructor() {
     this.chrome.hideTopbar();
-    inject(ActivatedRoute).queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(query => {
-      this.query = query;
-      this.statusEpoch++;
-      this.destination = "";
-      this.frameRawUrl.set(null);
-      this.frameUrl.set(null);
-      this.message.set("");
-      void this.load();
-    });
+    inject(ActivatedRoute)
+      .queryParamMap.pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((query) => {
+        this.query = query;
+        this.statusEpoch++;
+        this.destination = "";
+        this.frameRawUrl.set(null);
+        this.frameUrl.set(null);
+        this.message.set("");
+        void this.load();
+      });
     interval(5000)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => {

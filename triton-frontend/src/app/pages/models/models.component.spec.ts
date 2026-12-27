@@ -99,7 +99,7 @@ describe("Production model imports", () => {
     expect(service.testImportApiModelsTestPost).not.toHaveBeenCalled();
   });
 
-  it("shows the recorded training facts without connecting production to MLflow", async () => {
+  async function trainingRecord() {
     const { page, fixture } = await setup("member");
     Object.assign(page.catalog.entries[0], {
       lineage: {
@@ -110,7 +110,7 @@ describe("Production model imports", () => {
             training: {
               trained_by: "Dana",
               metric: "holdout_accuracy",
-              accuracy: 0.947368,
+              accuracy: "0.947368",
               run_id: "run3",
             },
             engineer: "Morgan",
@@ -119,19 +119,40 @@ describe("Production model imports", () => {
         },
       },
     });
+    return fixture;
+  }
+
+  it("shows the recorded training facts without connecting production to MLflow", async () => {
+    // Arrange
+    const fixture = await trainingRecord();
+
+    // Act
     fixture.detectChanges();
+
+    // Assert
     const host = fixture.nativeElement as HTMLElement;
     for (const text of ["94.74%", "Dana", "Morgan", "Apps need an update", "run3"])
       expect(host.textContent).toContain(text);
-    const note = host.querySelector("details.app-note") as HTMLDetailsElement;
-    expect(note.open).toBeFalse();
+    expect(host.querySelector('a[href*="mlflow"]')).toBeNull();
+    expect(host.querySelector<HTMLDetailsElement>("details.app-note")!.open).toBeFalse();
+  });
+
+  it("reveals client changes on demand", async () => {
+    // Arrange
+    const fixture = await trainingRecord();
+    fixture.detectChanges();
+    const note = fixture.nativeElement.querySelector("details.app-note") as HTMLDetailsElement;
+
+    // Act
     note.querySelector("summary")!.click();
+
+    // Assert
     expect(note.open).toBeTrue();
     expect(note.textContent).toContain("Send two values.");
-    expect(host.querySelector('a[href*="mlflow"]')).toBeNull();
   });
 
   it("shows revision history and independent approval before review", async () => {
+    // Arrange
     const { page, fixture } = await setup("member");
     page.catalog.review_targets = ["prod"];
     Object.assign(page.catalog.entries[0], {
@@ -146,7 +167,11 @@ describe("Production model imports", () => {
         replaces_release: { record_id: "old-release" },
       },
     });
+
+    // Act
     fixture.detectChanges();
+
+    // Assert
     const text = fixture.nativeElement.textContent;
     for (const value of [
       "Handoff revision",
@@ -206,6 +231,31 @@ describe("Production model imports", () => {
     await page.reviewRelease(candidate);
     fixture.detectChanges();
     return state;
+  }
+
+  for (const action of ["update", "rollback"]) {
+    it("shows the intermediate API note in the governed " + action + " review", async () => {
+      // Arrange
+      const { fixture, page } = await arrangeReview();
+      const intermediate = structuredClone(page.catalog.entries[0]);
+      intermediate.digest = "middle";
+      intermediate.lineage = {
+        handoff: { breaking_api_change: true, source: { client_changes: "New response format." } },
+      };
+      page.catalog.entries.push(intermediate);
+      page.review = { ...page.review!, action, path: ["middle"] };
+
+      // Act
+      fixture.detectChanges();
+
+      // Assert
+      const consent = fixture.nativeElement.querySelector(
+        'label.problem input[type="checkbox"]',
+      ) as HTMLInputElement;
+      expect(consent.parentElement!.previousElementSibling!.textContent).toContain(
+        "New response format.",
+      );
+    });
   }
 
   it("marks the running version and highlights release differences", async () => {

@@ -1,7 +1,7 @@
 import { NO_ERRORS_SCHEMA } from "@angular/core";
 import { TestBed, fakeAsync, tick } from "@angular/core/testing";
 import { HttpClientTestingModule, HttpTestingController } from "@angular/common/http/testing";
-import { ActivatedRoute, provideRouter } from "@angular/router";
+import { Router, provideRouter } from "@angular/router";
 
 import { BASE_PATH } from "../../api/generated/index";
 import { AuthStore } from "../../shared/auth/auth.store";
@@ -96,23 +96,86 @@ describe("MlflowPageComponent", () => {
     expect(fixture.nativeElement.querySelector("#mlflow-image")).toBeNull();
   });
 
-  it("follows an immutable logged model to its exact training run", async () => {
-    TestBed.inject(ActivatedRoute).snapshot.queryParams = { model: "models:/m-abc", view: "run" };
+  async function readyPage(url: string) {
+    await TestBed.inject(Router).navigateByUrl(url);
     const fixture = TestBed.createComponent(MlflowPageComponent);
+    await readyStatus();
+    return fixture.componentInstance;
+  }
+
+  async function readyStatus() {
     await flushMicrotasks();
     http.expectOne("/api/mlflow").flush({ ...creatingStatus, ready: true, status: "ready" });
     await flushMicrotasks();
+  }
+
+  const modelApi = "/api/mlflow/proxy/api/2.0/mlflow/logged-models/m-abc";
+  const runApi = "/api/mlflow/proxy/api/2.0/mlflow/runs/get?run_id=xyz";
+  const modelLink = "/?model=models:/m-abc&view=run";
+
+  it("follows an immutable logged model to its exact training run", async () => {
+    // Arrange
+    const page = await readyPage(modelLink);
+
+    // Act
     http
-      .expectOne("/api/mlflow/proxy/api/2.0/mlflow/logged-models/m-abc")
+      .expectOne(modelApi)
       .flush({ model: { info: { model_id: "m-abc", source_run_id: "xyz" } } });
     await flushMicrotasks();
-    http
-      .expectOne("/api/mlflow/proxy/api/2.0/mlflow/runs/get?run_id=xyz")
-      .flush({ run: { info: { experiment_id: "2", run_id: "xyz" } } });
+    http.expectOne(runApi).flush({ run: { info: { experiment_id: "2", run_id: "xyz" } } });
     await flushMicrotasks();
-    expect(fixture.componentInstance.frameRawUrl()).toBe(
-      "/api/mlflow/proxy/#/experiments/2/runs/xyz",
-    );
+
+    // Assert
+    expect(page.frameRawUrl()).toBe("/api/mlflow/proxy/#/experiments/2/runs/xyz");
+  });
+
+  it("opens the logged model when no training run was recorded", async () => {
+    // Arrange
+    const page = await readyPage(modelLink);
+
+    // Act
+    http.expectOne(modelApi).flush({ model: { info: { model_id: "m-abc", experiment_id: "4" } } });
+    await flushMicrotasks();
+
+    // Assert
+    expect(page.frameRawUrl()).toBe("/api/mlflow/proxy/#/experiments/4/models/m-abc");
+    expect(page.message()).toBe("");
+  });
+
+  it("clears the previous run when a new link fails on the same page", async () => {
+    // Arrange
+    const page = await readyPage("/?run=xyz");
+    http.expectOne(runApi).flush({ run: { info: { experiment_id: "2", run_id: "xyz" } } });
+    await flushMicrotasks();
+
+    // Act
+    await TestBed.inject(Router).navigateByUrl(modelLink);
+    await readyStatus();
+    http.expectOne(modelApi).flush({}, { status: 404, statusText: "Gone" });
+    await flushMicrotasks();
+
+    // Assert
+    expect(page.frameRawUrl()).toBe("/api/mlflow/proxy/");
+    expect(page.message()).toContain("unavailable");
+  });
+
+  it("ignores a previous lookup that finishes after navigation", async () => {
+    // Arrange
+    const page = await readyPage("/?run=xyz");
+    const old = http.expectOne(runApi);
+
+    // Act
+    await TestBed.inject(Router).navigateByUrl("/?model=models:/m-abc");
+    await readyStatus();
+    http.expectOne(modelApi).flush({ model: { info: { model_id: "m-abc", experiment_id: "4" } } });
+    await flushMicrotasks();
+    old.flush({ run: { info: { experiment_id: "2", run_id: "xyz" } } });
+    await flushMicrotasks();
+    page.reload();
+
+    // Assert
+    expect(page.frameRawUrl()).toBe("/api/mlflow/proxy/#/experiments/4/models/m-abc");
+    expect(page.message()).toBe("");
   });
 
   it("loads status and embeds iframe when ready", async () => {
