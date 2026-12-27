@@ -270,6 +270,8 @@
           <p>Republish this model with direct S3 access to start serving.</p>
         } @else if (!entry.release.spec.resourcesPerReplica) {
           <p>Publish with CPU and memory settings to start serving.</p>
+        } @else if (needsPeer(entry) && entry.imported_by_self) {
+          <p>Ask another member of {{ entry.target }} to approve this release.</p>
         } @else if (serving === entry) {
           <app-serving-panel
             [entry]="entry"

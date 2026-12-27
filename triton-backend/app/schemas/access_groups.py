@@ -3,7 +3,6 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, PositiveInt, StringConstraints
 
-
 from app.schemas.serving_metadata import Name
 
 

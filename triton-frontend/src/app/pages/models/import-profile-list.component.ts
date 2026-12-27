@@ -253,6 +253,7 @@ export class ImportProfileListComponent implements OnInit {
           : [
               ...new Set<string>([
                 ...profiles.map((p) => p.target),
+                ...(catalog.use_cases ?? []),
                 ...(this.admin ? (catalog.review_targets ?? []) : []),
               ]),
             ];

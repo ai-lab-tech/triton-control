@@ -10721,6 +10721,37 @@
     "schemas": {
       "AccessGroupDTO": {
         "properties": {
+          "use_case": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 63,
+                "minLength": 1,
+                "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Use Case"
+          },
+          "endpoints": {
+            "patternProperties": {
+              "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$": {
+                "type": "string",
+                "enum": [
+                  "team",
+                  "review"
+                ]
+              }
+            },
+            "propertyNames": {
+              "maxLength": 63,
+              "minLength": 1
+            },
+            "type": "object",
+            "title": "Endpoints"
+          },
           "name": {
             "type": "string",
             "maxLength": 64,
@@ -10786,6 +10817,37 @@
       },
       "AccessGroupRequest": {
         "properties": {
+          "use_case": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 63,
+                "minLength": 1,
+                "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Use Case"
+          },
+          "endpoints": {
+            "patternProperties": {
+              "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$": {
+                "type": "string",
+                "enum": [
+                  "team",
+                  "review"
+                ]
+              }
+            },
+            "propertyNames": {
+              "maxLength": 63,
+              "minLength": 1
+            },
+            "type": "object",
+            "title": "Endpoints"
+          },
           "name": {
             "type": "string",
             "maxLength": 64,
@@ -10819,6 +10881,37 @@
       },
       "AccessGroupUpdate": {
         "properties": {
+          "use_case": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 63,
+                "minLength": 1,
+                "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Use Case"
+          },
+          "endpoints": {
+            "patternProperties": {
+              "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$": {
+                "type": "string",
+                "enum": [
+                  "team",
+                  "review"
+                ]
+              }
+            },
+            "propertyNames": {
+              "maxLength": 63,
+              "minLength": 1
+            },
+            "type": "object",
+            "title": "Endpoints"
+          },
           "name": {
             "type": "string",
             "maxLength": 64,
@@ -17936,6 +18029,13 @@
       },
       "ModelCatalog": {
         "properties": {
+          "use_cases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Use Cases"
+          },
           "namespace": {
             "type": "string",
             "title": "Namespace"
@@ -21733,6 +21833,11 @@
       },
       "ServeRelease": {
         "properties": {
+          "approve_deployment": {
+            "type": "boolean",
+            "title": "Approve Deployment",
+            "default": false
+          },
           "accept_breaking_change": {
             "type": "boolean",
             "title": "Accept Breaking Change",
@@ -22754,6 +22859,11 @@
       },
       "TargetStatus": {
         "properties": {
+          "peer_review": {
+            "type": "boolean",
+            "title": "Peer Review",
+            "default": false
+          },
           "governed": {
             "type": "boolean",
             "title": "Governed",

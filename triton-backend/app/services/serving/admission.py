@@ -11,8 +11,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
 from app.core.canonical import digest
-from app.db.entities import ServingOperationEntity, ServingTargetEntity
+from app.db.entities import ServingOperationEntity, ServingTargetEntity, UseCaseEntity
 from app.exceptions import ConflictError, ForbiddenError, NotFoundError
+from app.repositories import access_groups
 from app.repositories import community_serving as store
 from app.repositories.release_sources import lock_registry
 from app.schemas.community_serving import CreateTarget, ManageTarget, ServeRelease, TargetStatus
@@ -49,9 +50,20 @@ def owned(target: ServingTargetEntity) -> bool:
     )
 
 
+def team_mode(db: Session, target: ServingTargetEntity) -> str | None:
+    case = db.get(UseCaseEntity, target.catalog, populate_existing=True)
+    return case.endpoints.get(target.identity.hex) if case else None
+
+
 def permitted(db: Session, target: ServingTargetEntity, uid: int, role: str) -> bool:
     grant = policy_for(db).targets.get(target.catalog)
-    return role == "admin" or (uid in target.users and (not grant or uid in grant.user_ids))
+    if role == "admin":
+        return True
+    if grant and uid not in grant.user_ids:
+        return False
+    return uid in target.users or bool(
+        role == "member" and team_mode(db, target) and uid in access_groups.use_case_members(db, target.catalog)
+    )
 
 
 def summary(db: Session, catalog: str, digest: str | None) -> dict[str, Any]:
@@ -135,7 +147,7 @@ def breaking_releases(db: Session, target: ServingTargetEntity, active: str) -> 
                   if row.digest != active and row.digest in flagged and matches(target, row.snapshot))
 
 
-def status(db: Session, target: ServingTargetEntity, role: str) -> TargetStatus:
+def status(db: Session, target: ServingTargetEntity, role: str, uid: int | None = None) -> TargetStatus:
     first = store.operation(db, target.name, 1) if target.revision else None
     current = store.operation(db, target.name, target.applied)
     latest = store.operation(db, target.name, target.revision)
@@ -162,8 +174,11 @@ def status(db: Session, target: ServingTargetEntity, role: str) -> TargetStatus:
     elif (community and role == "member" and current and current.workload_uid and current.generation
           and current.phase == "Ready" and not target.retiring and phase in {"Ready", "Degraded", "Failed"}):
         controls["token"] = management(db, target)["token"]
+    review = team_mode(db, target) == "review"
+    reviewer = role == "member" and uid in access_groups.use_case_members(db, target.catalog) if review else False
     return TargetStatus(
         **controls,
+        peer_review=review,
         **summary(db, target.catalog, current.digest if current else None),
         created_at=first.created_at if first else None,
         name=target.name,
@@ -181,7 +196,7 @@ def status(db: Session, target: ServingTargetEntity, role: str) -> TargetStatus:
         endpoint=f"http://{service_name(target)}.{target.namespace}.svc:8000" if current else None,
         history=store.history(db, target.name),
         breaking_releases=breaking_releases(db, target, current.digest) if community and current else [],
-        writable=community and role != "viewer",
+        writable=community and role != "viewer" and (not review or reviewer),
         source=target.source,
         repository=target.repository,
         storage=target.storage,
@@ -195,7 +210,7 @@ def service_name(target: ServingTargetEntity) -> str:
 
 def visible(db: Session, claims: Claims) -> list[TargetStatus]:
     uid, role = actor(db, claims)
-    return [status(db, t, role) for t in store.targets(db) if permitted(db, t, uid, role)]
+    return [status(db, t, role, uid) for t in store.targets(db) if permitted(db, t, uid, role)]
 
 
 def pinned(db: Session, catalog: str, digest: str) -> dict[str, Any]:
@@ -229,7 +244,7 @@ def serving_catalog(db: Session, claims: Claims) -> dict[str, Any]:
     for target in store.targets(db):
         if not permitted(db, target, uid, role):
             continue
-        targets.append(status(db, target, role))
+        targets.append(status(db, target, role, uid))
         if role != "admin" and owned(target):
             for release in store.matching(db, target):
                 if matches(target, release.snapshot):
@@ -255,7 +270,7 @@ def check_scope(db: Session, target: ServingTargetEntity, entry: dict[str, Any])
 
 
 def create(db: Session, claims: Claims, data: CreateTarget) -> TargetStatus:
-    _, role = actor(db, claims)
+    uid, role = actor(db, claims)
     if role != "admin" or data.namespace != namespace():
         raise ForbiddenError("Only an administrator can create a target in the configured serving namespace.")
     if data.users and store.active_users(db, data.users) != set(data.users):
@@ -282,7 +297,7 @@ def create(db: Session, claims: Claims, data: CreateTarget) -> TargetStatus:
     except IntegrityError:
         db.rollback()
         raise ConflictError("That target name is already in use.") from None
-    return status(db, target, role)
+    return status(db, target, role, uid)
 
 
 def submit(db: Session, claims: Claims, data: ServeRelease) -> TargetStatus:
@@ -290,10 +305,18 @@ def submit(db: Session, claims: Claims, data: ServeRelease) -> TargetStatus:
     target = store.lock(db, data.name)
     if not target or role == "viewer" or not owned(target) or not permitted(db, target, uid, role):
         raise ForbiddenError("Serving requires a Community target grant and a member or administrator account.")
+    if team_mode(db, target) == "review":
+        if role != "member" or uid not in access_groups.use_case_members(db, target.catalog):
+            raise ForbiddenError("Only a member of this use case can approve deployment.")
+        release = store.release(db, target.catalog, data.digest)
+        if not release or release.actor_id == uid:
+            raise ForbiddenError("Another member of this use case must approve deployment.")
+        if not data.approve_deployment:
+            raise ConflictError("Review and approve this deployment first.")
     previous = store.current_operation(db, target)
     if (previous and previous.phase not in {"Stopped", "Scaling"} and previous.digest == data.digest
             and data.revision + 1 == target.revision):
-        return status(db, target, role)
+        return status(db, target, role, uid)
     if target.revision != data.revision or (previous and previous.phase not in {"Ready", "Failed", "Stopped"}):
         raise ConflictError("The target has changed or is busy. Refresh and review the current release.")
     entry = pinned(db, target.catalog, data.digest)
@@ -302,11 +325,11 @@ def submit(db: Session, claims: Claims, data: ServeRelease) -> TargetStatus:
     if current and not data.accept_breaking_change and data.digest in breaking_releases(db, target, current.digest):
         raise ConflictError("Confirm the breaking API change before replacing the active release.")
     if previous and previous.phase == "Ready" and previous.digest == data.digest:
-        return status(db, target, role)
+        return status(db, target, role, uid)
     target.revision += 1
     change = ServingOperationEntity(target=target.name, revision=target.revision, digest=data.digest, actor=uid)
     store.save(db, target, change)
-    return status(db, target, role)
+    return status(db, target, role, uid)
 
 
 def manage(db: Session, claims: Claims, data: ManageTarget) -> TargetStatus | None:
@@ -364,7 +387,7 @@ def manage(db: Session, claims: Claims, data: ManageTarget) -> TargetStatus | No
         store.delete_target(db, target)
         return None
     store.save(db, target, latest)
-    return status(db, target, role)
+    return status(db, target, role, uid)
 
 
 def access_summary(db: Session, claims: Claims) -> dict[int, dict[str, list[str]]]:
@@ -383,6 +406,14 @@ def access_summary(db: Session, claims: Claims) -> dict[int, dict[str, list[str]
                 values.append(value)
 
     reviewed = review_targets() or set()
+    for case in access_groups.use_cases(db):
+        for uid in access_groups.use_case_members(db, case.name):
+            add(uid, case.name, "groups", case.name)
+            if case.name in reviewed:
+                add(uid, case.name, "endpoints", case.name)
+            for endpoint in store.targets(db):
+                if endpoint.catalog == case.name and endpoint.identity.hex in case.endpoints:
+                    add(uid, case.name, "endpoints", endpoint.name)
     for profile in bindings(db):
         for uid in profile.scope["users"]:
             add(uid, profile.target, "groups", profile.target)

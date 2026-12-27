@@ -10,8 +10,8 @@ from app.db.entities import AccessGroupEntity, UseCaseEntity
 from app.exceptions import ConflictError, ForbiddenError, NotFoundError, UnprocessableEntityError
 from app.repositories import access_groups, community_serving
 from app.repositories.release_sources import lock_registry
-from app.services.import_bindings import actor, policy_for
 from app.schemas.access_groups import AccessGroupDTO, AccessGroupInstanceOption, AccessGroupRequest, AccessGroupUpdate
+from app.services.import_bindings import actor, policy_for
 
 
 def _require_admin(claims: dict[str, Any]) -> None:

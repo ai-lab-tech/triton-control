@@ -2,6 +2,7 @@ import { HostListener } from "@angular/core";
 import { TitleCasePipe } from "@angular/common";
 import { MatSlideToggleModule } from "@angular/material/slide-toggle";
 import { MatSnackBar } from "@angular/material/snack-bar";
+import { AccessGroupsPanelComponent } from "./access-groups/access-groups-panel.component";
 import { InstancePickerComponent } from "./instance-picker.component";
 import { Injector, Component, computed, inject, signal, TemplateRef } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
@@ -60,6 +61,7 @@ interface AccessDraft {
   imports: [
     TitleCasePipe,
     InstancePickerComponent,
+    AccessGroupsPanelComponent,
     MatSlideToggleModule,
     FormsModule,
     MatCheckboxModule,
@@ -85,7 +87,8 @@ export class UsersPageComponent {
   private readonly injector = inject(Injector);
   readonly grants = signal<Record<number, { groups: string[]; endpoints: string[] }> | null>(null);
   readonly grantsError = signal(false);
-  private async loadGrants() {
+  async loadGrants() {
+    this.grantsError.set(false);
     try {
       this.grants.set(
         await firstValueFrom(this.injector.get(ModelImportService).productionAccess()),

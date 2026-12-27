@@ -98,6 +98,8 @@
         <p>Wait for the current operation to finish.</p>
       } @else if (t.active === entry().digest) {
         <p>Already serving this release.</p>
+      } @else if (t.peer_review && entry().imported_by_self) {
+        <p>Ask another member of {{ entry().target }} to approve this release.</p>
       } @else {
         <section>
           <h3>{{ action }} · {{ t.name }}</h3>
@@ -135,7 +137,7 @@
               @if (action === "Restore") {
                 Restoring this version changes the inputs or outputs used by live apps.
               } @else {
-                You can deploy this update directly.
+                Existing apps may stop working.
               }
             </p>
             @if (entry().lineage?.handoff?.source?.client_changes; as note) {
@@ -147,7 +149,7 @@
             >
           }
           <button mat-flat-button [disabled]="breaking && !acknowledged" (click)="confirm()">
-            Confirm {{ action.toLowerCase() }}
+            {{ t.peer_review ? "Approve and deploy" : "Confirm " + action.toLowerCase() }}
           </button>
         </section>
       }

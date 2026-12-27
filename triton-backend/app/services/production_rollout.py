@@ -16,6 +16,7 @@ from sqlmodel import Session
 from app.core.canonical import digest
 from app.db.entities import CatalogReleaseEntity
 from app.exceptions import AppError, BadGatewayError, ConflictError, ForbiddenError, NotFoundError
+from app.repositories import access_groups
 from app.repositories import model_import as repository
 from app.schemas.lineage import Contract, Digest
 from app.schemas.materialization import StorageBinding
@@ -265,7 +266,8 @@ def transition(api: Any, config: Endpoint, data: RolloutReview, uid: int, templa
 
 def _reviewer(session: Session, claims: Claims, target: str) -> int:
     uid, role = actor(session, claims)
-    if role == "member" and target in granted_targets(session, uid, target):
+    if (role == "member" and uid in access_groups.use_case_members(session, target)
+            and target in granted_targets(session, uid, target)):
         return uid
     raise ForbiddenError("Only members of this use case can review deployments.")
 

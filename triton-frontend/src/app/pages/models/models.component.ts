@@ -206,7 +206,14 @@ export class ModelsComponent implements OnInit {
     return versions.length === 1 ? versions[0].release.metadata.name : "";
   }
 
+  needsPeer(entry: Entry) {
+    const targets = this.deployments().filter(
+      (t) => t.writable && accepts(t, entry) && t.active !== entry.digest,
+    );
+    return targets.length > 0 && targets.every((t) => t.peer_review);
+  }
   servingLabel(entry: Entry) {
+    if (this.needsPeer(entry)) return "Review deployment";
     const options = this.deployments().filter((t) => t.writable && accepts(t, entry));
     return options.length === 1 ? actionFor(options[0], entry.digest) : "Start serving";
   }
@@ -317,7 +324,10 @@ export class ModelsComponent implements OnInit {
     if (!this.target) this.target = this.targets.length === 1 ? this.targets[0] : "";
   }
   get targets() {
-    const existing = this.catalog.bindings.map((b) => b.target);
+    const existing = [
+      ...this.catalog.bindings.map((b) => b.target),
+      ...(this.catalog.use_cases ?? []),
+    ];
     return [
       ...new Set<string>(
         this.catalog.role === "admin"

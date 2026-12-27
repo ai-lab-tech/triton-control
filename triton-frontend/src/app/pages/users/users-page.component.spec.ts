@@ -8,6 +8,7 @@ import { MockStore, provideMockStore } from "@ngrx/store/testing";
 import { provideMockActions } from "@ngrx/effects/testing";
 import { ModelImportService, InstancesService, UsersService } from "../../api/generated/index";
 import { TeamsApiService } from "../teams/teams-api.service";
+import { AccessGroupsApiService } from "./access-groups/access-groups-api.service";
 import { UsersPageComponent } from "./users-page.component";
 import { InstallationService } from "../../shared/installation/installation.service";
 import { selectUsers, selectUsersInstances } from "../../state/users/users.selectors";
@@ -72,6 +73,7 @@ describe("UsersPageComponent", () => {
             setMember: () => of([]),
           },
         },
+        { provide: AccessGroupsApiService, useValue: { list: () => of([]) } },
         provideMockStore(),
         provideMockActions(() => actionsSubject),
         { provide: HttpClient, useValue: {} },

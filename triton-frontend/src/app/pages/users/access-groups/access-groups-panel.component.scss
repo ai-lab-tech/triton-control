@@ -1,4 +1,5 @@
 .groups-card {
+  overflow-x: auto;
   min-width: 0;
   padding: var(--card-padding);
 }
@@ -29,7 +30,7 @@ td {
 }
 
 th[scope="row"] {
-  width: 100%;
+  width: 28%;
   overflow-wrap: anywhere;
 }
 

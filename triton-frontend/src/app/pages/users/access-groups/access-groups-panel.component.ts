@@ -1,4 +1,4 @@
-import { Component, DestroyRef, inject, input, signal } from "@angular/core";
+import { Component, DestroyRef, inject, input, output, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { MatButtonModule } from "@angular/material/button";
 import { MatCardModule } from "@angular/material/card";
@@ -22,6 +22,7 @@ export class AccessGroupsPanelComponent {
   private readonly dialog = inject(MatDialog);
   private readonly destroyRef = inject(DestroyRef);
   readonly users = input.required<UserRow[]>();
+  readonly changed = output<void>();
   readonly usersLoading = input(false);
   readonly groups = signal<AccessGroup[]>([]);
   readonly loading = signal(false);
@@ -39,7 +40,7 @@ export class AccessGroupsPanelComponent {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (groups) => {
-          this.groups.set(groups);
+          this.groups.set(groups.filter((g) => !!g.use_case));
           this.loading.set(false);
         },
         error: (error) => {
@@ -49,12 +50,28 @@ export class AccessGroupsPanelComponent {
       });
   }
 
+  memberNames(group: AccessGroup) {
+    return (
+      this.users()
+        .filter((u) => group.user_ids.includes(u.id))
+        .map((u) => u.name)
+        .join(", ") || "—"
+    );
+  }
+  endpointNames(group: AccessGroup) {
+    return (
+      Object.entries(group.endpoints ?? {})
+        .map(([name, mode]) => (mode === "review" ? name + " (two-person approval)" : name))
+        .join(", ") || "—"
+    );
+  }
+
   open(group?: AccessGroup): void {
     this.dialog
       .open<AccessGroupsDialogComponent, AccessGroupsDialogData, boolean>(
         AccessGroupsDialogComponent,
         {
-          data: { users: this.users(), groupId: group?.id },
+          data: { users: this.users(), groupId: group?.id, useCase: true },
           width: "36rem",
           maxWidth: "95vw",
           closePredicate: (result, _config, component) =>
@@ -65,6 +82,7 @@ export class AccessGroupsPanelComponent {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((changed) => {
         if (changed || group) this.load();
+        if (changed) this.changed.emit();
       });
   }
 }

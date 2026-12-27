@@ -33,6 +33,13 @@
     </mat-card>
   }
 
+  @if (production()) {
+    <app-access-groups-panel
+      [users]="users()"
+      [usersLoading]="blocked()"
+      (changed)="loadGrants()"
+    />
+  }
   <mat-card class="card users-panel">
     @if (loading()) {
       <p>Loading users...</p>
