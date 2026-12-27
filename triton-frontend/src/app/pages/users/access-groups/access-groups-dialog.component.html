@@ -89,7 +89,13 @@
         <p>A second member must approve deployments.</p>
       }
       @if (needsPair && userIds.length < 2) {
-        <p role="alert">Select at least two members.</p>
+        <p role="alert">
+          {{
+            enablingReview
+              ? "Select at least two members."
+              : "Approvals need two members. Deployments will wait."
+          }}
+        </p>
       }
     } @else {
       <mat-form-field>
@@ -158,7 +164,7 @@
           busy() ||
           !name.trim() ||
           !hasEdits ||
-          (data.useCase && (!useCase || (needsPair && userIds.length < 2)))
+          (data.useCase && (!useCase || (enablingReview && userIds.length < 2)))
         "
       >
         {{ selected ? "Save changes" : data.useCase ? "Create use case" : "Create group" }}

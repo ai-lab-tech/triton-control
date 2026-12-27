@@ -6,7 +6,7 @@
     </button>
   }
 </div>
-@if (access(); as current) {
+@if ((!servingUpdate() || !editing()) && access(); as current) {
   <div class="setting-row">
     <span>Access</span
     ><span>{{ current.access_mode === "ingress" ? "External" : "Cluster only" }}</span>
@@ -78,7 +78,9 @@
           </mat-select>
         </mat-form-field>
       }
-      @if (endpointPreview()) {
+      @if (servingUpdate() && !baseDomain()) {
+        <p>Ask your administrator to set the model domain.</p>
+      } @else if (endpointPreview()) {
         <p>
           Endpoint: <code>{{ endpointPreview() }}</code>
         </p>

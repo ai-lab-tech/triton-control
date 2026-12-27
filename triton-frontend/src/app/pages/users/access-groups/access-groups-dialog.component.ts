@@ -69,6 +69,15 @@ export class AccessGroupsDialogComponent {
       this.endpoints.some((t) => this.modes[t.name] === "review")
     );
   }
+  // Revoking access must stay possible even when it leaves too few members to approve.
+  get enablingReview() {
+    return (
+      (!this.selected && this.governed.includes(this.useCase)) ||
+      this.endpoints.some(
+        (t) => this.modes[t.name] === "review" && this.selected?.endpoints?.[t.name] !== "review",
+      )
+    );
+  }
   setMode(name: string, mode: "team" | "review" | "") {
     if (mode) this.modes[name] = mode;
     else delete this.modes[name];
@@ -117,7 +126,7 @@ export class AccessGroupsDialogComponent {
         this.existing = [
           ...new Set<string>([
             ...this.targets.map((t) => t.catalog),
-            ...catalog.bindings.map((p: {target:string}) => p.target),
+            ...catalog.bindings.map((p: { target: string }) => p.target),
             ...this.governed,
           ]),
         ].filter((key) => !groups.some((g) => g.use_case === key));

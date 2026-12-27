@@ -16,7 +16,7 @@ import { MatCheckboxModule } from "@angular/material/checkbox";
 import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatInputModule } from "@angular/material/input";
 import { MatSelectModule } from "@angular/material/select";
-import { firstValueFrom } from "rxjs";
+import { firstValueFrom, Observable } from "rxjs";
 import {
   DeploymentAccessRequest,
   DeploymentAccessResponse,
@@ -43,12 +43,7 @@ export class DeploymentAccessComponent implements OnInit, OnChanges {
   readonly instanceId = input.required<string>();
   readonly canWrite = input(false);
   readonly servingUpdate =
-    input<
-      (
-        body: DeploymentAccessRequest,
-        name: string,
-      ) => import("rxjs").Observable<DeploymentAccessResponse>
-    >();
+    input<(body: DeploymentAccessRequest, name: string) => Observable<DeploymentAccessResponse>>();
   readonly saved = output<DeploymentAccessResponse>();
   readonly reload = output<void>();
   readonly changingCredentials = signal(false);
@@ -129,6 +124,7 @@ export class DeploymentAccessComponent implements OnInit, OnChanges {
   valid(): boolean {
     if (this.mode === "internal") return true;
     if (!this.ingressEnabled() || !isEndpointHostname(this.host)) return false;
+    if (this.servingUpdate() && !this.baseDomain()) return false;
     if (
       this.scheme === "http" &&
       !this.allowHttp() &&
