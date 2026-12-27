@@ -414,43 +414,152 @@ class CommunityTests(unittest.TestCase):
         self.manage("delete").raise_for_status()
         self.assertEqual(self.api.get("/api/models/targets").json(), [])
 
-    def test_breaking_update_requires_explicit_acknowledgement(self):
-        self.submit().raise_for_status()
+    def record_version(self, version, parent=None, *, breaking=False, origin=None):
+        key = "sha256:" + str(version) * 64
+        row = store.release(self.db, "production", key) or release(key)
+        row.snapshot = {**row.snapshot, "lineage": {
+            "origin": {"record_id": str(origin or version)},
+            "replaces_release": {"record_id": str(parent)} if parent else None,
+            "handoff": {"breaking_api_change": breaking},
+        }}
+        self.db.add(row)
+        self.db.commit()
+        return key
+
+    def live_version(self, key):
+        self.submit(digest=key).raise_for_status()
         target = store.lock(self.db, "iris")
         target.applied = 1
-        first = store.operation(self.db, "iris", 1)
-        first.phase = "Ready"
-        store.save(self.db, target, first)
+        operation = store.operation(self.db, "iris", 1)
+        operation.phase = "Ready"
+        store.save(self.db, target, operation)
+
+    def test_legacy_breaking_update_requires_explicit_acknowledgement(self):
+        # Arrange
+        self.active_target()
         entry = store.release(self.db, "production", SECOND)
         entry.snapshot = {**entry.snapshot, "lineage": {"handoff": {"breaking_api_change": True}}}
         self.db.add(entry)
         self.db.commit()
-        self.assertEqual(self.submit(revision=1, digest=SECOND).status_code, 409)
-        self.submit(revision=1, digest=SECOND, accept_breaking_change=True).raise_for_status()
 
-    def test_restore_across_breaking_boundary_requires_consent_in_both_ui_and_api(self):
-        self.submit().raise_for_status()
+        # Act
+        result = self.submit(revision=1, digest=SECOND)
+
+        # Assert
+        self.assertEqual(result.status_code, 409)
+
+    def test_restore_requires_consent(self):
+        # Arrange
+        self.record_version(1)
+        self.record_version(2, 1, breaking=True)
+        self.live_version(SECOND)
+
+        # Act
+        result = self.submit(revision=1, digest=FIRST)
+
+        # Assert
+        self.assertEqual(result.status_code, 409)
+
+    def test_restore_with_consent_is_accepted(self):
+        # Arrange
+        self.record_version(1)
+        self.record_version(2, 1, breaking=True)
+        self.live_version(SECOND)
+
+        # Act
+        result = self.submit(revision=1, digest=FIRST, accept_breaking_change=True)
+
+        # Assert
+        self.assertEqual(result.status_code, 202, result.text)
+
+    def test_breaking_boundary_in_either_direction_and_across_sibling_branches(self):
+        # Arrange
+        root = self.record_version(1)
+        changed = self.record_version(2, 1, breaking=True)
+        hotfix = self.record_version(3, 2)
+        patch_a = self.record_version(4, 1)
+        patch_b = self.record_version(5, 1)
+        other = self.record_version(6, 1, breaking=True)
         target = store.lock(self.db, "iris")
-        for version, key in enumerate([FIRST, SECOND], 1):
-            entry = store.release(self.db, "production", key)
-            entry.snapshot = {**entry.snapshot, "lineage": {
-                "origin": {"record_id": str(version)},
-                "replaces_release": {"record_id": "1"} if version == 2 else None,
-                "handoff": {"breaking_api_change": version == 2},
-            }}
-            self.db.add(entry)
-        target.applied = 1
-        first = store.operation(self.db, "iris", 1)
-        first.phase = "Ready"
-        store.save(self.db, target, first)
-        self.submit(revision=1, digest=SECOND, accept_breaking_change=True).raise_for_status()
-        target.applied = 2
-        second = store.operation(self.db, "iris", 2)
-        second.phase = "Ready"
-        store.save(self.db, target, second)
-        self.assertEqual(self.api.get("/api/models/targets").json()[0]["breaking_releases"], [FIRST])
-        self.assertEqual(self.submit(revision=2, digest=FIRST).status_code, 409)
-        self.submit(revision=2, digest=FIRST, accept_breaking_change=True).raise_for_status()
+
+        # Act
+        paths = {key: admission.changes_for(self.db, target, key).paths
+                 for key in (root, changed, hotfix, patch_a)}
+
+        # Assert
+        self.assertEqual(paths[root][hotfix], [changed])
+        self.assertEqual(paths[hotfix][root], [changed])
+        self.assertEqual(paths[changed][patch_a], [changed])
+        self.assertEqual(paths[patch_a][hotfix], [changed])
+        self.assertEqual(paths[hotfix][other], [changed, other])
+        self.assertNotIn(patch_b, paths[patch_a])
+        self.assertNotIn(changed, paths[hotfix])
+
+    def test_target_status_includes_the_crossed_release_for_the_restore_note(self):
+        # Arrange
+        self.record_version(1)
+        self.record_version(2, 1, breaking=True)
+        self.live_version(SECOND)
+
+        # Act
+        status = self.api.get("/api/models/targets").json()[0]
+
+        # Assert
+        self.assertEqual(status["breaking_releases"], [FIRST])
+        self.assertEqual(status["breaking_paths"], {FIRST: [SECOND]})
+
+    def test_submit_cannot_bypass_consent_on_a_different_branch(self):
+        # Arrange
+        self.record_version(1)
+        self.record_version(2, 1, breaking=True)
+        patch_version = self.record_version(3, 1)
+        self.live_version(SECOND)
+
+        # Act
+        result = self.submit(revision=1, digest=patch_version)
+
+        # Assert
+        self.assertEqual(result.status_code, 409)
+        self.assertIn("breaking", result.json()["detail"])
+
+    def test_missing_intermediate_release_blocks_even_an_acknowledged_switch(self):
+        # Arrange
+        self.record_version(1)
+        third = self.record_version(3, 2)
+        self.live_version(FIRST)
+
+        # Act
+        result = self.submit(revision=1, digest=third, accept_breaking_change=True)
+
+        # Assert
+        self.assertEqual(result.status_code, 409)
+        self.assertIn(third, self.api.get("/api/models/targets").json()[0]["blocked_releases"])
+
+    def test_duplicate_origin_cannot_resolve_a_predecessor(self):
+        # Arrange
+        self.record_version(1)
+        self.record_version(2, 1, breaking=True)
+        self.record_version(3, 1, origin=2)
+        fourth = self.record_version(4, 2)
+        self.live_version(FIRST)
+
+        # Act
+        result = self.submit(revision=1, digest=fourth, accept_breaking_change=True)
+
+        # Assert
+        self.assertEqual(result.status_code, 409)
+
+    def test_cycle_is_not_a_valid_path(self):
+        # Arrange
+        self.record_version(1, 2)
+        self.record_version(2, 1)
+        self.live_version(FIRST)
+
+        # Act
+        result = self.submit(revision=1, digest=SECOND)
+
+        # Assert
+        self.assertEqual(result.status_code, 409)
 
     def test_admin_sees_new_governed_target_before_first_import(self):
         with patch.object(admission, "review_targets", return_value={"new"}):
