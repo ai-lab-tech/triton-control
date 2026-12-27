@@ -149,9 +149,16 @@
     }
     <div class="destination-identity">
       <label>Destination name <input [(ngModel)]="form.name" required /></label>
-      <label>Endpoint name (optional)
-        <input [(ngModel)]="form.target_name" maxlength="63" placeholder="Name only, without domain" />
-        @if (invalidEndpoint) { <small role="alert">Use lowercase letters, numbers and hyphens only.</small> }
+      <label
+        >Endpoint name (optional)
+        <input
+          [(ngModel)]="form.target_name"
+          maxlength="63"
+          placeholder="Name only, without domain"
+        />
+        @if (invalidEndpoint) {
+          <small role="alert">Use lowercase letters, numbers and hyphens only.</small>
+        }
       </label>
       @if (team() || editingId || teams().length <= 1) {
         <dl class="fixed-team">
