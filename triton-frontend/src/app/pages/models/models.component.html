@@ -274,6 +274,7 @@
           <p>Ask another member of {{ entry.target }} to approve this release.</p>
         } @else if (serving === entry) {
           <app-serving-panel
+            [entries]="catalog.entries"
             [entry]="entry"
             [targets]="deployments()"
             [admin]="catalog.role === 'admin'"
@@ -345,7 +346,7 @@
                 <dd><app-copy-value [value]="change.next" label="digest" /></dd>
               </dl>
               @if (change.breaking) {
-                @if (entry.lineage?.handoff?.source?.client_changes; as note) {
+                @for (note of reviewNotes(change, entry); track $index) {
                   <p><strong>Note for app developers</strong><br />{{ note }}</p>
                 }
                 <label class="problem"
@@ -391,7 +392,7 @@
                       : "Accuracy"
               }}
             </dt>
-            <dd>{{ training.accuracy * 100 | number: "1.0-2" }}%</dd>
+            <dd>{{ +training.accuracy * 100 | number: "1.0-2" }}%</dd>
           }
         }
         @if (source.submitted_by && source.submitted_by !== source.training?.trained_by) {

@@ -98,6 +98,8 @@
         <p>Wait for the current operation to finish.</p>
       } @else if (t.active === entry().digest) {
         <p>Already serving this release.</p>
+      } @else if (blocked) {
+        <p role="alert">Cannot verify release history. Check for missing or duplicate releases.</p>
       } @else if (t.peer_review && entry().imported_by_self) {
         <p>Ask another member of {{ entry().target }} to approve this release.</p>
       } @else {
@@ -140,7 +142,7 @@
                 Existing apps may stop working.
               }
             </p>
-            @if (entry().lineage?.handoff?.source?.client_changes; as note) {
+            @for (note of notes; track $index) {
               <p><strong>Note for app developers</strong><br />{{ note }}</p>
             }
             <label class="problem"

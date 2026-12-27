@@ -119,7 +119,7 @@ class TrainingSummary(Contract):
     @classmethod
     def decimal_score(cls, value: object) -> object:
         if isinstance(value, float):
-            return format(Decimal(str(value)), "f")
+            return "0.0" if value == 0 else format(Decimal(str(value)), "f")
         return value
 
 

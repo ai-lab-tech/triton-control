@@ -21,7 +21,7 @@ import {
 import { FormsModule } from "@angular/forms";
 import { MatButtonModule } from "@angular/material/button";
 import { firstValueFrom } from "rxjs";
-import { ServingPanelComponent, accepts, actionFor } from "./serving-panel.component";
+import { ServingPanelComponent, accepts, actionFor, changeNotes } from "./serving-panel.component";
 export type { CatalogEntry as Entry } from "../../api/generated";
 import {
   ModelImportService,
@@ -193,6 +193,10 @@ export class ModelsComponent implements OnInit {
     return (
       !!this.catalog.live[entry.target] || !!this.catalog.review_targets?.includes(entry.target)
     );
+  }
+  reviewNotes(change: Review, entry: Entry) {
+    const path: string[] = change.path ?? [];
+    return changeNotes(this.catalog.entries, entry, change.action === "update" ? [...path].reverse() : path);
   }
   previousVersion(entry: Entry) {
     const prior = entry.lineage?.replaces_release;

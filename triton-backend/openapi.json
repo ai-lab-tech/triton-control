@@ -23161,6 +23161,23 @@
             "type": "array",
             "title": "History"
           },
+          "breaking_paths": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Breaking Paths"
+          },
+          "blocked_releases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Blocked Releases"
+          },
           "breaking_releases": {
             "items": {
               "type": "string"

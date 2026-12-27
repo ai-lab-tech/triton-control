@@ -148,6 +148,7 @@ export class HandoffPageComponent {
   private checkedFolder = "";
   breakingApiChange = false;
   clientChanges = "";
+  readonly modelPagePattern = /^https:\/\/[a-zA-Z0-9][a-zA-Z0-9.-]*\/[a-zA-Z0-9_./~%+-]+$/;
   modelPage = "";
   addingModelPage = false;
   selectedTraining = "";
@@ -665,6 +666,8 @@ export class HandoffPageComponent {
   }
   async submit() {
     if (
+      this.modelPage.length > 512 ||
+      (this.modelPage && !this.modelPagePattern.test(this.modelPage)) ||
       this.busy() ||
       this.sourceBlocked ||
       this.lookupBlocked ||

@@ -4,7 +4,7 @@ import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { HttpClient } from "@angular/common/http";
 import { DomSanitizer, SafeResourceUrl } from "@angular/platform-browser";
 import { FormsModule } from "@angular/forms";
-import { ActivatedRoute, RouterLink } from "@angular/router";
+import { ActivatedRoute, ParamMap, RouterLink } from "@angular/router";
 import { firstValueFrom, interval } from "rxjs";
 
 import { MatButtonModule } from "@angular/material/button";
@@ -94,12 +94,20 @@ export class MlflowPageComponent implements OnDestroy {
   private statusEpoch = 0;
   private pendingStatusEpoch: number | null = null;
   private reloadNonce = 0;
-  private readonly query = inject(ActivatedRoute, { optional: true })?.snapshot?.queryParamMap;
+  private query?: ParamMap;
   private destination = "";
 
   constructor() {
     this.chrome.hideTopbar();
-    void this.load();
+    inject(ActivatedRoute).queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(query => {
+      this.query = query;
+      this.statusEpoch++;
+      this.destination = "";
+      this.frameRawUrl.set(null);
+      this.frameUrl.set(null);
+      this.message.set("");
+      void this.load();
+    });
     interval(5000)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => {
@@ -140,9 +148,13 @@ export class MlflowPageComponent implements OnDestroy {
       }
       if (status.installed && status.ready) {
         const path = status.base_path || "/api/mlflow/proxy/";
+        this.destination = "";
         try {
-          this.destination = await this.trainingDestination(path);
+          const destination = await this.trainingDestination(path, this.query);
+          if (epoch !== this.statusEpoch || this.destroyRef.destroyed) return;
+          this.destination = destination;
         } catch {
+          if (epoch !== this.statusEpoch || this.destroyRef.destroyed) return;
           this.setMessage(
             "This training record is unavailable here. You can still browse MLflow.",
             "error",
@@ -163,7 +175,7 @@ export class MlflowPageComponent implements OnDestroy {
       }
     } finally {
       if (this.pendingStatusEpoch === epoch) this.pendingStatusEpoch = null;
-      if (!silent) {
+      if (!silent && epoch === this.statusEpoch) {
         this.loading.set(false);
       }
     }
@@ -295,9 +307,9 @@ export class MlflowPageComponent implements OnDestroy {
 
   // Resolve only exact IDs through the authenticated Dev proxy. Never use a
   // handoff URL as the iframe source.
-  private async trainingDestination(path: string): Promise<string> {
-    const model = this.query?.get("model");
-    let run = this.query?.get("run");
+  private async trainingDestination(path: string, query?: ParamMap): Promise<string> {
+    const model = query?.get("model");
+    let run = query?.get("run");
     if (!model && !run) return "";
     const root = this.basePath + path.replace(/\/?$/, "/") + "api/2.0/mlflow/";
     const id = (value: string | undefined | null) => {
@@ -313,7 +325,7 @@ export class MlflowPageComponent implements OnDestroy {
       );
       const info = data.model.info;
       if (info.model_id !== key) throw Error("Unknown model");
-      if (this.query?.get("view") !== "run")
+      if (query?.get("view") !== "run" || !info.source_run_id)
         return "#/experiments/" + id(info.experiment_id) + "/models/" + key;
       run = id(info.source_run_id);
     } else if (model) {

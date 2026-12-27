@@ -8,6 +8,18 @@ import { ModelImportService, TargetStatus, UserDTO, UsersService } from "../../a
 import { mapApiErrorMessage } from "../../shared/api-error-message";
 import type { Entry } from "./models.component";
 
+export function changeNotes(entries: Entry[], entry: Entry, path?: string[]): string[] {
+  const versions = new Map(
+    entries.filter((item) => item.target === entry.target).map((item) => [item.digest, item]),
+  );
+  return (path?.length ? path : [entry.digest]).flatMap((digest) => {
+    const version = digest === entry.digest ? entry : versions.get(digest);
+    const handoff = version?.lineage?.handoff;
+    const note = handoff?.source?.client_changes;
+    return handoff?.breaking_api_change && note ? [version?.release.metadata.name + " · " + note] : [];
+  });
+}
+
 export function actionFor(target: TargetStatus, digest: string) {
   if (!target.active) return "Start serving";
   if (target.active === digest) return "Already serving";
@@ -33,6 +45,7 @@ export function accepts(target: TargetStatus, entry: Entry) {
 })
 export class ServingPanelComponent {
   readonly entry = input.required<Entry>();
+  readonly entries = input<Entry[]>([]);
   readonly targets = input.required<TargetStatus[]>();
   readonly namespace = input.required<string>();
   readonly admin = input(false);
@@ -49,6 +62,12 @@ export class ServingPanelComponent {
   replicas = 1;
   users: number[] = [];
   acknowledged = false;
+  get blocked() {
+    return !!this.selected?.blocked_releases?.includes(this.entry().digest);
+  }
+  get notes() {
+    return changeNotes(this.entries(), this.entry(), this.selected?.breaking_paths?.[this.entry().digest]);
+  }
   get breaking() {
     const target = this.selected;
     if (!target?.active) return false;
@@ -117,7 +136,7 @@ export class ServingPanelComponent {
   }
   async confirm() {
     const target = this.selected;
-    if (this.breaking && !this.acknowledged) return;
+    if (this.blocked || (this.breaking && !this.acknowledged)) return;
     if (target?.peer_review && this.entry().imported_by_self) return;
     if (!target || this.busy() || this.stale || target.active === this.entry().digest) return;
     this.busy.set(true);

@@ -65,6 +65,8 @@ class TargetStatus(Strict):
     requested: str | None
     endpoint: str | None
     history: list[str]
+    breaking_paths: dict[str, list[str]] = Field(default_factory=dict)
+    blocked_releases: list[str] = Field(default_factory=list)
     breaking_releases: list[str] = Field(default_factory=list)
     writable: bool
     source: str

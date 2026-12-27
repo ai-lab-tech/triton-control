@@ -152,7 +152,7 @@ export class HandoffsApiService {
     const names = new Map(experiments.experiments?.map((e) => [e.experiment_id, e.name]));
     if (!names.size) return [];
     type Run = {
-      info: { run_name: string; experiment_id: string; start_time: number };
+      info: { run_name?: string; run_id: string; experiment_id: string; start_time: number };
       outputs?: { model_outputs?: { model_id: string }[] };
     };
     const results = await firstValueFrom(
@@ -162,13 +162,18 @@ export class HandoffsApiService {
         order_by: ["attributes.start_time DESC"],
       }),
     );
+    const seen = new Set<string>();
     return (results.runs ?? []).flatMap(({ info, outputs }) => {
       const models = outputs?.model_outputs ?? [];
       return models
-        .filter((m) => /^m-[a-zA-Z0-9_-]+$/.test(m.model_id))
+        .filter(({model_id}) => {
+          if (!/^m-[a-zA-Z0-9_-]+$/.test(model_id) || seen.has(model_id)) return false;
+          seen.add(model_id);
+          return true;
+        })
         .map((m) => ({
           uri: "models:/" + m.model_id,
-          name: info.run_name + (models.length > 1 ? " · " + m.model_id : ""),
+          name: (info.run_name?.trim() || info.run_id || m.model_id) + (models.length > 1 ? " · " + m.model_id : ""),
           experiment: names.get(info.experiment_id),
           started: info.start_time,
         }));

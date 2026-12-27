@@ -240,7 +240,7 @@
     !draftLoadFailed()
   ) {
     <div class="submission-layout">
-      <form #form="ngForm" (ngSubmit)="submit()" class="submission-form">
+      <form #form="ngForm" (ngSubmit)="form.valid && submit()" class="submission-form">
         @if (editingEvaluation ? null : original(); as previous) {
           <p class="notice">
             Based on
@@ -671,7 +671,7 @@
                       type="url"
                       [(ngModel)]="modelPage"
                       maxlength="512"
-                      pattern="https://[a-zA-Z0-9][a-zA-Z0-9.\-]*/[a-zA-Z0-9_.\/~%+\-]+"
+                      [pattern]="modelPagePattern"
                       placeholder="https://huggingface.co/owner/model"
                     />
                     @if (sourceKind === "s3_repository") {

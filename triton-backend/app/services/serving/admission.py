@@ -10,7 +10,6 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
-from app.core.canonical import digest
 from app.db.entities import ServingOperationEntity, ServingTargetEntity, UseCaseEntity
 from app.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from app.repositories import access_groups
@@ -21,6 +20,7 @@ from app.schemas.deployment_access import DeploymentAccessRequest, DeploymentAcc
 from app.services.deployment import access
 from app.services.deployment.policy import base_domain
 from app.services.import_bindings import Claims, actor, catalog, policy_for
+from app.services.serving.history import ReleaseChanges, release_changes
 
 
 def namespace() -> str:
@@ -103,51 +103,9 @@ def management(db: Session, target: ServingTargetEntity) -> dict[str, Any]:
     return {"token": token, "users": target.users, "rotations": changes}
 
 
-def breaking_releases(db: Session, target: ServingTargetEntity, active: str) -> list[str]:
-    """Crossing a breaking edge requires consent in either direction, even across skipped versions."""
+def changes_for(db: Session, target: ServingTargetEntity, active: str) -> ReleaseChanges:
     rows = store.matching(db, target)
-    origins = {}
-    ambiguous = set()
-    for row in rows:
-        origin = (row.snapshot.get("lineage") or {}).get("origin")
-        if origin:
-            key = digest(origin)
-            if key in origins:
-                ambiguous.add(key)
-            origins[key] = row.digest
-
-    # Walk ancestors and descendants independently. Sibling branches do not
-    # inherit each other's breaking flags.
-    parents: dict[str, list[tuple[str, bool]]] = {}
-    children: dict[str, list[tuple[str, bool]]] = {}
-    flagged = set()
-    for row in rows:
-        lineage = row.snapshot.get("lineage") or {}
-        breaking = bool((lineage.get("handoff") or {}).get("breaking_api_change"))
-        if breaking:
-            flagged.add(row.digest)
-        ref = digest(lineage.get("replaces_release"))
-        if ref in origins and ref not in ambiguous:
-            parent = origins[ref]
-            parents[row.digest] = [(parent, breaking)]
-            children.setdefault(parent, []).append((row.digest, breaking))
-
-    for edges in (parents, children):
-        pending = [(active, False)]
-        seen = {active}
-        while pending:
-            current, crossed = pending.pop()
-            for other, change in edges.get(current, []):
-                if other in seen:
-                    continue
-                seen.add(other)
-                if crossed or change:
-                    flagged.add(other)
-                else:
-                    flagged.discard(other)
-                pending.append((other, crossed or change))
-    return sorted(row.digest for row in rows
-                  if row.digest != active and row.digest in flagged and matches(target, row.snapshot))
+    return release_changes(rows, active, {r.digest for r in rows if matches(target, r.snapshot)})
 
 
 def status(db: Session, target: ServingTargetEntity, role: str, uid: int | None = None) -> TargetStatus:
@@ -180,6 +138,7 @@ def status(db: Session, target: ServingTargetEntity, role: str, uid: int | None 
     mode = team_mode(db, target)
     review = mode == "review"
     reviewer = bool(mode and role == "member" and uid in access_groups.use_case_members(db, target.catalog))
+    changes = changes_for(db, target, current.digest) if community and current else ReleaseChanges()
     return TargetStatus(
         **controls,
         peer_review=review,
@@ -200,7 +159,9 @@ def status(db: Session, target: ServingTargetEntity, role: str, uid: int | None 
         requested=latest.digest if latest else None,
         endpoint=f"http://{service_name(target)}.{target.namespace}.svc:8000" if current else None,
         history=store.history(db, target.name),
-        breaking_releases=breaking_releases(db, target, current.digest) if community and current else [],
+        breaking_releases=list(changes.paths),
+        breaking_paths=changes.paths,
+        blocked_releases=changes.blocked,
         writable=community and role != "viewer" and (not review or reviewer),
         source=target.source,
         repository=target.repository,
@@ -350,8 +311,12 @@ def submit(db: Session, claims: Claims, data: ServeRelease) -> TargetStatus:
     entry = pinned(db, target.catalog, data.digest)
     check_scope(db, target, entry)
     current = store.operation(db, target.name, target.applied)
-    if current and not data.accept_breaking_change and data.digest in breaking_releases(db, target, current.digest):
-        raise ConflictError("Confirm the breaking API change before replacing the active release.")
+    if current:
+        changes = changes_for(db, target, current.digest)
+        if data.digest in changes.blocked:
+            raise ConflictError("Cannot verify release history. Check for missing or duplicate releases.")
+        if data.digest in changes.paths and not data.accept_breaking_change:
+            raise ConflictError("Confirm the breaking API change before replacing the active release.")
     if previous and previous.phase == "Ready" and previous.digest == data.digest:
         return status(db, target, role, uid)
     target.revision += 1
