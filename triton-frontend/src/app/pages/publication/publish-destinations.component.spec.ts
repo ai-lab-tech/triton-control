@@ -109,6 +109,14 @@ describe("PublishDestinationsComponent", () => {
     metadata.value = repository.id;
     metadata.dispatchEvent(new Event("change"));
     const name = root.querySelector<HTMLInputElement>("input[required]")!;
+    const endpoint = root.querySelector<HTMLInputElement>(
+      'input[placeholder="Name only, without domain"]',
+    )!;
+    endpoint.value = "example.com";
+    endpoint.dispatchEvent(new Event("input"));
+    expect(fixture.componentInstance.invalidEndpoint).toBeTrue();
+    endpoint.value = "iris-live";
+    endpoint.dispatchEvent(new Event("input"));
     name.value = "Production";
     name.dispatchEvent(new Event("input"));
     await fixture.whenStable();
@@ -123,6 +131,7 @@ describe("PublishDestinationsComponent", () => {
         team_id: "team",
         model_connection: 7,
         metadata_connection: repository.id,
+        target_name: "iris-live",
         require_s3_versioning: false,
       }),
     );

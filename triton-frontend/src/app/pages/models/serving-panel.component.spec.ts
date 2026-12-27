@@ -43,7 +43,12 @@ describe("Community serving", () => {
     history: [],
     active: null,
   };
-  async function setup(targets: object[], role = "member", validation = "passed") {
+  async function setup(
+    targets: object[],
+    role = "member",
+    validation = "passed",
+    release = entry.release,
+  ) {
     const api = jasmine.createSpyObj("ModelImportService", [
       "catalogApiModelsGet",
       "listServingTargets",
@@ -51,7 +56,13 @@ describe("Community serving", () => {
       "createServingTarget",
     ]);
     api.catalogApiModelsGet.and.returnValue(
-      of({ role, entries: [{ ...entry, validation }], bindings: [], targets, namespace: "serve" }),
+      of({
+        role,
+        entries: [{ ...entry, release, validation }],
+        bindings: [],
+        targets,
+        namespace: "serve",
+      }),
     );
     api.listServingTargets.and.returnValue(of(targets));
     api.serveRelease.and.returnValue(of({ ...idle, revision: 1, phase: "Queued" }));
@@ -161,6 +172,19 @@ describe("Community serving", () => {
     expect(links.length).toBe(1);
     expect(links[0].getAttribute("href")).toBe("/instances/serving/failed");
     expect(host.textContent).not.toContain("Manage endpoint");
+  });
+
+  it("suggests the short endpoint name from Dev when creating a new endpoint", async () => {
+    const release = {
+      ...entry.release,
+      metadata: { ...entry.release.metadata, endpointName: "iris-live" },
+    };
+    const { click, host } = await setup([], "admin", "passed", release);
+    await click("Start serving");
+    await click("New endpoint");
+    expect(host.querySelector<HTMLInputElement>("app-serving-panel input[required]")?.value).toBe(
+      "iris-live",
+    );
   });
 
   it("creates an isolated target before requesting confirmation", async () => {
