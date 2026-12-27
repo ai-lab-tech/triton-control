@@ -13,6 +13,7 @@ from app.schemas.materialization import MaterializationPlan, MaterializerPolicy,
 from app.schemas.model_state import DevelopmentStartupRelease
 from app.schemas.serving_metadata import ServingRelease, StartupModel
 from app.schemas.validation import HardwareRuntime
+from app.services.deployment.operation_provider import CREATION_COPIES
 from app.services.deployment.pod_provider import RELEASE_KEY, TIMEOUT, PodProvider, controlled_by
 from app.services.deployment.replica_startup import serving_template
 from app.services.kubernetes_client import scale_deployment
@@ -38,6 +39,18 @@ class ModelStateProvider(PodProvider):
     def scale(self, deployment: dict[str, Any], replicas: int) -> None:
         meta = deployment["metadata"]
         scale_deployment(self.apps, meta["namespace"], meta["name"], meta["uid"], meta["resourceVersion"], replicas)
+
+    def reduce_creation(self, deployment: dict[str, Any], replicas: int) -> None:
+        # Keep the approved count and the spec together, even if the response is lost.
+        meta = deployment["metadata"]
+        annotations = {**(meta.get("annotations") or {}), CREATION_COPIES: str(replicas)}
+        changes = [
+            {"op": "test", "path": "/metadata/uid", "value": meta["uid"]},
+            {"op": "test", "path": "/metadata/resourceVersion", "value": meta["resourceVersion"]},
+            {"op": "add", "path": "/metadata/annotations", "value": annotations},
+            {"op": "replace", "path": "/spec/replicas", "value": replicas},
+        ]
+        self.apps.patch_namespaced_deployment(meta["name"], meta["namespace"], changes, _request_timeout=TIMEOUT)
 
     def clear_pending(self, deployment: dict[str, Any]) -> None:
         annotations = dict(deployment["metadata"]["annotations"])

@@ -117,6 +117,89 @@ class ModelStateTests(unittest.TestCase):
             unload.assert_awaited_once_with("second-model")
             triton.assert_called_once_with("http://192.0.2.1:8000", False, "")
 
+    def test_shared_startup_reports_requests_and_allows_stable_copies_to_scale(self):
+        # Arrange
+        self.raw["metadata"]["annotations"] = {"triton-control/startup-copies": "true"}
+        self.deployment.desired = self.deployment.updated = self.deployment.ready = self.deployment.available = 2
+        self.pods.append(self.pods[0].model_copy(update={"uid": "pod2"}))
+        self.raw["spec"]["template"]["spec"]["containers"][0]["resources"] = {
+            "requests": {"cpu": "500m", "memory": "1Gi"},
+            "limits": {"cpu": "2", "memory": "4Gi", "nvidia.com/gpu": "1"},
+        }
+        # Act
+        state = self.invoke("scale", replicas=3, expected_generation=1)
+        # Assert
+        self.provider.scale.assert_called_once_with(self.raw, 3)
+        self.assertEqual((state.cpu_request, state.memory_request, state.gpu_request), ("500m", "1Gi", 1))
+        self.assertFalse(state.interactive_allowed)
+
+    def set_capacity(self, desired, ready):
+        self.deployment.desired = self.deployment.updated = desired
+        self.deployment.ready = self.deployment.available = ready
+        self.pods[:] = [self.pods[0].model_copy(update={"uid": f"pod{i}", "ready": i < ready})
+                        for i in range(desired)]
+
+    def test_degraded_deployment_allows_reductions_only(self):
+        # Arrange
+        self.set_capacity(4, 2)
+        # Act
+        self.invoke("scale", replicas=2, expected_generation=1)
+        # Assert
+        self.provider.scale.assert_called_once_with(self.raw, 2)
+        with self.assertRaises(ConflictError):
+            self.invoke("scale", replicas=5, expected_generation=1)
+
+    def test_existing_poll_deployment_scales_up_and_down_without_annotation(self):
+        # Arrange
+        self.raw["spec"]["template"]["spec"]["containers"][0]["args"] = [
+            "exec tritonserver --model-control-mode=poll --repository-poll-secs=15"
+        ]
+        self.provider.scale.side_effect = lambda raw, n: self.set_capacity(n, n)
+        # Act
+        expanded = self.invoke("scale", replicas=3, expected_generation=1)
+        reduced = self.invoke("scale", replicas=1, expected_generation=1)
+        # Assert
+        self.assertEqual((expanded.replicas, reduced.replicas), (3, 1))
+        self.assertFalse(reduced.interactive_allowed)
+        self.provider.scale_serving.assert_not_called()
+
+    def test_explicit_copies_recapture_models_after_returning_to_one(self):
+        # Arrange
+        self.set_capacity(3, 3)
+        self.raw["metadata"]["annotations"] = {"triton-control/startup-copies": "true"}
+        with Session(self.engine) as session:
+            row = session.get(TritonInstanceEntity, 1)
+            row.s3_enabled, row.s3_bucket, row.deployment_secret_name = True, "models", "storage"
+            session.commit()
+        self.provider.scale.side_effect = lambda raw, n: self.set_capacity(n, n)
+        self.provider.scale_serving.side_effect = lambda *_: self.set_declared_rollout()
+        selection = (StartupModel(name="iris", versions=("1",)),)
+        # Act
+        single = self.invoke("scale", replicas=1, expected_generation=1)
+        with patch.object(service.replica_startup, "ready_models", return_value=selection):
+            expanded = self.invoke("scale", replicas=2, expected_generation=1)
+        # Assert
+        self.assertTrue(single.interactive_allowed)
+        self.assertEqual(expanded.mode, "declared")
+        self.provider.scale.assert_called_once_with(self.raw, 1)
+        self.provider.scale_serving.assert_called_once_with(self.raw, selection, 2)
+
+    def test_gpu_quantities_are_safe_and_preserve_units(self):
+        for name, value, count, unit in [
+            ("gpu", "500m", 0.5, "GPUs"), ("gpu.shared", "2", 2, "GPU shares"),
+            ("mig-1g.5gb", "1", 1, "GPU partitions"), ("gpu", "0.5", 0.5, "GPUs"),
+            ("gpu", "invalid", None, None),
+        ]:
+            with self.subTest(name=name, value=value):
+                # Arrange
+                self.raw["spec"]["template"]["spec"]["containers"][0]["resources"] = {
+                    "limits": {f"nvidia.com/{name}": value}
+                }
+                # Act
+                state = self.invoke("read")
+                # Assert
+                self.assertEqual((state.gpu_request, state.gpu_unit), (count, unit))
+
     def test_poll_mode_disables_interactive_commands_but_can_declare(self):
         # Arrange
         container = self.raw["spec"]["template"]["spec"]["containers"][0]

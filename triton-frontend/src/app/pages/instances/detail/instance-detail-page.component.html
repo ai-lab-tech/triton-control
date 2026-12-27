@@ -59,7 +59,7 @@
             canScaleEndpoint() && !canManageEndpoint() && production.managing() !== target.name
           ) {
             <button mat-stroked-button (click)="production.managing.set(target.name)">
-              Scale replicas
+              Change copies
             </button>
           }
           @if (canManageEndpoint() && production.managing() !== target.name) {
@@ -136,7 +136,7 @@
                   @if (target.applied) {
                     <p class="panel-hint">
                       {{ production.isActive() ? target.ready : (target.preparing ?? "—") }} /
-                      {{ target.replicas }} replicas ready
+                      {{ target.replicas }} {{ target.replicas === 1 ? "copy" : "copies" }} ready
                     </p>
                   }
                   @if (production.detail(); as detail) {
@@ -176,9 +176,9 @@
                       <p class="panel-hint" role="status">
                         @if (state.pending_replicas) {
                           Rolling out loaded models, then scaling to
-                          {{ state.pending_replicas }} replicas
+                          {{ state.pending_replicas }} copies
                         } @else if (!state.rollout_complete) {
-                          Updating replicas
+                          Updating copies
                         } @else if (state.capacity_owner === "source") {
                           Managed by release source
                         } @else {
@@ -218,18 +218,20 @@
                           Restore interactive control
                         </button>
                       }
-                      @if (state.can_scale_above_one || state.replicas > 1) {
+                      @if (
+                        !state.pending_replicas && (state.can_scale_above_one || state.replicas > 1)
+                      ) {
                         <div
                           class="replica-stepper-group"
                           role="group"
-                          aria-label="Desired replicas"
+                          aria-label="Number of copies"
                         >
-                          <span class="stepper-label">Desired replicas</span>
+                          <span class="stepper-label">Number of copies</span>
                           <div class="replica-stepper">
                             <button
                               type="button"
                               class="stepper-btn"
-                              aria-label="Decrease desired replicas"
+                              aria-label="Decrease number of copies"
                               [disabled]="modelStateSaving() || effectiveReplicaInput(state) <= 1"
                               (click)="stepReplicas(-1, state)"
                             >
@@ -237,22 +239,21 @@
                             </button>
                             <input
                               class="model-state-input"
-                              aria-label="Desired replicas"
+                              aria-label="Number of copies"
                               type="number"
                               step="1"
                               min="1"
-                              [max]="state.can_scale_above_one ? 100 : 1"
+                              [max]="maxCopies(state)"
                               [placeholder]="state.replicas.toString()"
                               [(ngModel)]="desiredReplicas"
                             />
                             <button
                               type="button"
                               class="stepper-btn"
-                              aria-label="Increase desired replicas"
+                              aria-label="Increase number of copies"
                               [disabled]="
                                 modelStateSaving() ||
-                                !state.can_scale_above_one ||
-                                effectiveReplicaInput(state) >= 100
+                                effectiveReplicaInput(state) >= maxCopies(state)
                               "
                               (click)="stepReplicas(1, state)"
                             >
@@ -268,7 +269,7 @@
                             [disabled]="!validReplicaChange(state) || modelStateSaving()"
                             (click)="updateModelState('replicas')"
                           >
-                            Apply replica count
+                            Apply changes
                           </button>
                         </div>
                       }
@@ -276,6 +277,26 @@
                   }
                 }
               </div>
+            }
+            @if (!production && deploymentModelState(); as state) {
+              @if (
+                desiredReplicas !== null &&
+                desiredReplicas !== state.replicas &&
+                !state.pending_replicas &&
+                !validReplicaChange(state)
+              ) {
+                <p class="panel-hint" role="alert">
+                  Enter a whole number from 1 to {{ maxCopies(state) }}.
+                </p>
+              } @else {
+                <app-resource-summary
+                  [copies]="state.pending_replicas ?? desiredReplicas ?? state.replicas"
+                  [cpu]="state.cpu_request"
+                  [memory]="state.memory_request"
+                  [gpu]="state.gpu_request"
+                  [gpuUnit]="state.gpu_unit"
+                />
+              }
             }
             @if (!production || production.monitor()) {
               <app-workload-panel
@@ -692,7 +713,7 @@
             <div class="detail-stats" aria-label="Serving summary metrics">
               @if (target && production) {
                 <div class="stat-block">
-                  <span class="label">Serving replicas</span
+                  <span class="label">Serving copies</span
                   ><span class="value">{{ target.ready }} / {{ target.replicas }}</span
                   ><span class="stat-sub">{{
                     target.governed
@@ -712,7 +733,7 @@
                     ><span class="value">{{ target.revision || "—" }}</span
                     ><span class="stat-sub">{{
                       target.revision && target.revision !== target.applied
-                        ? target.preparing + " / " + target.replicas + " new replicas ready"
+                        ? target.preparing + " / " + target.replicas + " new copies ready"
                         : target.phase
                     }}</span>
                   }
@@ -765,7 +786,7 @@
                   @if (managedModelState() && deploymentModelState(); as state) {
                     <div class="stat-value-row">
                       <span class="value">
-                        {{ state.replicas }} {{ state.replicas === 1 ? "replica" : "replicas" }}
+                        {{ state.replicas }} {{ state.replicas === 1 ? "copy" : "copies" }}
                       </span>
                       <span class="stat-pill" [class.stat-pill-ok]="state.rollout_complete">
                         {{ state.mode === "declared" ? "Declared" : "Interactive" }}
@@ -874,7 +895,7 @@
               </div>
               @if (production.limits(); as limits) {
                 <div class="setting-row">
-                  <span>Limits per replica</span><span>{{ limits }}</span>
+                  <span>Limits per copy</span><span>{{ limits }}</span>
                 </div>
               }
             </div>

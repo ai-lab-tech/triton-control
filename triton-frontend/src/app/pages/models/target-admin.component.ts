@@ -1,3 +1,5 @@
+import { COMMUNITY_MAX_COPIES, validCopies } from "../../shared/capacity";
+import { ResourceSummaryComponent } from "../../shared/resource-summary.component";
 import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatInputModule } from "@angular/material/input";
 import { MatDialog } from "@angular/material/dialog";
@@ -11,12 +13,18 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
 
 @Component({
   selector: "app-target-admin",
-  imports: [MatFormFieldModule, MatInputModule, FormsModule, MatButtonModule],
+  imports: [
+    ResourceSummaryComponent,
+    MatFormFieldModule,
+    MatInputModule,
+    FormsModule,
+    MatButtonModule,
+  ],
   styleUrl: "./models.component.scss",
   styles: [":host{padding:0} .replica-controls{align-items:center}"],
   template: ` @let t = target();
     <fieldset [disabled]="busy()">
-      <legend>{{ scaleOnly() ? "Scale replicas" : "Manage endpoint" }} · {{ t.name }}</legend>
+      <legend>{{ scaleOnly() ? "Change copies" : "Manage endpoint" }} · {{ t.name }}</legend>
       @if (error()) {
         <p role="alert" class="problem">{{ error() }}</p>
       }
@@ -41,38 +49,52 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
             <p>
               {{ t.ready }} of {{ t.replicas }} ready · Revision {{ t.applied }} stays active.
               @if (t.limits) {
-                Each replica uses {{ t.limits }}.
+                <br />Limits per copy · {{ t.limits }}
               }
-              @if (t.memory_floor) {
-                Scheduling requires a minimum {{ t.memory_floor }} RAM per replica.
+              @if (t.memory_floor && !t.memory_request) {
+                Each copy needs a minimum {{ t.memory_floor }} RAM.
               }
             </p>
           }
           <div class="row replica-controls">
             <mat-form-field appearance="outline">
-              <mat-label>Desired replicas</mat-label>
+              <mat-label>Number of copies</mat-label>
               <input
                 matInput
                 type="number"
                 min="1"
-                max="32"
+                [max]="maxCopies"
                 step="1"
                 pattern="[0-9]+"
                 required
                 [(ngModel)]="replicas"
                 #count="ngModel"
               />
-              <mat-hint>1–32 replicas</mat-hint>
-              <mat-error>Enter a whole number from 1 to 32.</mat-error>
+              <mat-hint>1–{{ maxCopies }} copies</mat-hint>
+              <mat-error>Enter a whole number from 1 to {{ maxCopies }}.</mat-error>
             </mat-form-field>
             <button
               mat-stroked-button
               [disabled]="count.invalid || replicas === t.replicas"
               (click)="save('scale')"
             >
-              Apply replicas
+              Apply changes
             </button>
           </div>
+          @if (
+            t.applied &&
+            count.valid &&
+            (t.cpu_request ||
+              t.memory_request ||
+              (t.gpu_request !== null && t.gpu_request !== undefined))
+          ) {
+            <app-resource-summary
+              [copies]="replicas"
+              [cpu]="t.cpu_request"
+              [memory]="t.memory_request"
+              [gpu]="t.gpu_request"
+            />
+          }
         }
         @if (!scaleOnly()) {
           <details>
@@ -115,6 +137,7 @@ export class TargetAdminComponent implements OnInit {
   private readonly api = inject(ModelImportService);
   private readonly directory = inject(UsersService);
   users: number[] = [];
+  readonly maxCopies = COMMUNITY_MAX_COPIES;
   replicas = 1;
   token = "";
   async ngOnInit() {
@@ -140,7 +163,7 @@ export class TargetAdminComponent implements OnInit {
   async save(action: "scale" | "access" | "rebind" | "stop" | "delete") {
     const t = this.target();
     if (this.busy() || t.token !== this.token || (this.scaleOnly() && action !== "scale")) return;
-    if (action === "scale" && !Number.isInteger(this.replicas)) return;
+    if (action === "scale" && !validCopies(this.replicas, this.maxCopies)) return;
     this.busy.set(true);
     try {
       if (action === "stop" || action === "delete") {

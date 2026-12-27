@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.capacity import COMMUNITY_MAX_COPIES
 from app.schemas.lineage import Digest
 from app.schemas.serving_metadata import Name
 
@@ -19,7 +20,7 @@ class CreateTarget(Strict):
     catalog: Name
     digest: Digest
     users: list[Annotated[int, Field(gt=0, strict=True)]] = Field(default_factory=list, max_length=1000)
-    replicas: int = Field(default=1, ge=1, le=32, strict=True)
+    replicas: int = Field(default=1, ge=1, le=COMMUNITY_MAX_COPIES, strict=True)
 
 
 class ManageTarget(Strict):
@@ -27,7 +28,7 @@ class ManageTarget(Strict):
     revision: int = Field(ge=0, strict=True)
     token: str
     action: Literal["access", "rebind", "scale", "stop", "delete"]
-    replicas: int | None = Field(default=None, ge=1, le=32, strict=True)
+    replicas: int | None = Field(default=None, ge=1, le=COMMUNITY_MAX_COPIES, strict=True)
     users: list[Annotated[int, Field(gt=0, strict=True)]] | None = Field(default=None, max_length=1000)
 
 
@@ -52,6 +53,9 @@ class TargetStatus(Strict):
     namespace: str
     catalog: str
     replicas: int
+    cpu_request: str | None = None
+    memory_request: str | None = None
+    gpu_request: int | None = None
     revision: int
     applied: int
     phase: str

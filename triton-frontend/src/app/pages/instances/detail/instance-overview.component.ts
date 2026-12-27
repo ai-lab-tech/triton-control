@@ -77,7 +77,7 @@ export class InstanceOverviewComponent {
     });
     return [
       bar(
-        "Replicas",
+        "Copies",
         ready == null || desired == null ? "Unavailable" : ready + " / " + desired + " ready",
         ready,
         desired,

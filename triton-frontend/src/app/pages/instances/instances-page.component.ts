@@ -160,7 +160,7 @@ export class InstancesPageComponent implements OnInit {
   }
 
   targetSummary(t: TargetStatus) {
-    return [...(t.models ?? []), t.ready + " / " + t.replicas + " replicas serving"].join(" · ");
+    return [...(t.models ?? []), t.ready + " / " + t.replicas + " copies serving"].join(" · ");
   }
 
   readonly filteredInstances = computed(() => {

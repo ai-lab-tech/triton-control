@@ -220,7 +220,7 @@ describe("WorkloadPanelComponent", () => {
       },
     });
     const page = fixture.nativeElement as HTMLElement;
-    expect(page.textContent).toContain("1 of 1 replica ready");
+    expect(page.textContent).toContain("1 of 1 copy ready");
     expect(page.querySelector(".rollout-details")).toBeNull();
     const pods = page.querySelector<HTMLDetailsElement>(".pod-details")!;
     expect(pods.open).toBeFalse();
@@ -245,7 +245,7 @@ describe("WorkloadPanelComponent", () => {
     expect(details.length).toBe(1);
     expect(details[0].open).toBeFalse();
     expect(fixture.nativeElement.querySelector(".pod-details").open).toBeTrue();
-    expect(fixture.nativeElement.textContent).toContain("fewer ready replicas than requested");
+    expect(fixture.nativeElement.textContent).toContain("fewer ready copies than requested");
   });
 
   it("expands historical logs only when a historical pod is selected", async () => {

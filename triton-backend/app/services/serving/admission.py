@@ -64,6 +64,9 @@ def summary(db: Session, catalog: str, digest: str | None) -> dict[str, Any]:
     return {
         "models": [m["name"] + " v" + ", ".join(m["versions"]) for m in spec["models"]],
         "release_id": release["metadata"]["release"],
+        "cpu_request": resources.get("requests", {}).get("cpu"),
+        "memory_request": resources.get("requests", {}).get("memory"),
+        "gpu_request": resources.get("gpuCount"),
         "memory_floor": resources.get("requests", {}).get("memory"),
         "limits": (f"{limits['cpu']} CPU · {limits['memory']} RAM · {resources.get('gpuCount', 0)} GPU"
                    if limits else None),

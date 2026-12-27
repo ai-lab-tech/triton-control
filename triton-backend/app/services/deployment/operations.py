@@ -52,6 +52,8 @@ def timeout_seconds() -> int:
 
 def input_data(request: CreateDeploymentRequest) -> dict[str, Any]:
     data = request.model_dump(mode="json")
+    if request.replicas == 1:
+        data.pop("replicas", None)  # Keep existing single-copy retry fingerprints.
     if request.candidate_inventory_digest is None:
         data.pop("candidate_inventory_digest", None)
     if request.lineage is None:

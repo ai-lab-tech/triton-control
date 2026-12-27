@@ -57,6 +57,75 @@ describe("NewDeploymentPageComponent", () => {
     return fixture;
   }
 
+  it("defaults to one copy", () => {
+    // Arrange
+    const fixture = createComponent();
+    // Act
+    fixture.detectChanges();
+    // Assert
+    expect(fixture.componentInstance.replicas).toBe(1);
+  });
+
+  it("previews the resources for all copies before deployment", () => {
+    // Arrange
+    const fixture = createComponent();
+    const component = fixture.componentInstance;
+    component.deploymentName = "preview";
+    component.cpu = "500m";
+    component.memoryGi = 4;
+    component.gpuCount = 1;
+    fixture.detectChanges();
+    const copies = fixture.nativeElement.querySelector("#deployment-copies");
+    // Act
+    copies.value = "3";
+    copies.dispatchEvent(new Event("input"));
+    fixture.detectChanges();
+    // Assert
+    const table = fixture.nativeElement.querySelector("app-resource-summary");
+    expect(table.textContent).toContain("Total for 3 copies");
+    expect(
+      Array.from(table.querySelectorAll("td"), (cell: HTMLElement) => cell.textContent),
+    ).toEqual(["0.5", "1.5", "4 GiB", "12 GiB", "1", "3"]);
+  });
+
+  it("submits the chosen number of copies", async () => {
+    // Arrange
+    const component = createComponent().componentInstance;
+    component.deploymentName = "preview";
+    component.replicas = 3;
+    const api = TestBed.inject(DeploymentsService) as jasmine.SpyObj<DeploymentsService>;
+    api.createDeploymentApiDeploymentsPost.and.returnValue(
+      of({}) as ReturnType<DeploymentsService["createDeploymentApiDeploymentsPost"]>,
+    );
+    spyOn(TestBed.inject(Router), "navigateByUrl").and.resolveTo(true);
+    // Act
+    await component.deploy();
+    // Assert
+    expect(api.createDeploymentApiDeploymentsPost.calls.mostRecent().args[0].replicas).toBe(3);
+  });
+
+  for (const invalid of [
+    { replicas: 0 },
+    { replicas: 1.5 },
+    { replicas: 101 },
+    { cpu: "abc" },
+    { cpu: "-1" },
+    { cpu: "0" },
+    { memoryGi: 0 },
+    { memoryGi: null },
+  ]) {
+    it("blocks invalid resources " + JSON.stringify(invalid), () => {
+      // Arrange
+      const component = createComponent().componentInstance;
+      component.deploymentName = "preview";
+      Object.assign(component, invalid);
+      // Act
+      const allowed = component.canDeploy();
+      // Assert
+      expect(allowed).toBeFalse();
+    });
+  }
+
   it("retains the request key after a lost response and recovers the instance after reload", async () => {
     const component = createComponent([{ id: 1 }]).componentInstance;
     component.deploymentName = "retry-example";

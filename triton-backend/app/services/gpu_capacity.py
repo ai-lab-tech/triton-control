@@ -64,6 +64,10 @@ def quota_event(core: Any, namespace: str, uid: str) -> bool:
     return latest is not None and latest.reason == "FailedCreate" and quota_exceeded(latest.message or "")
 
 
+def is_gpu_resource(name: str) -> bool:
+    return name in {GPU, "nvidia.com/gpu.shared"} or name.startswith("nvidia.com/mig-")
+
+
 def requested_gpus(spec: dict[str, Any]) -> int:
     def count(container: dict[str, Any]) -> int:
         resources = container.get("resources") or {}

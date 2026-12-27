@@ -132,6 +132,93 @@
       </div>
     </div>
 
+    <div class="card">
+      <section class="section">
+        <div>
+          <div class="section-title">Copies and resources</div>
+          <div class="section-subtitle">
+            Each copy runs the same models and shares the incoming requests.
+          </div>
+        </div>
+        <div class="form-grid split">
+          <div class="form-row">
+            <label class="field-label" for="deployment-copies">Number of copies</label>
+            <mat-form-field appearance="outline">
+              <input
+                id="deployment-copies"
+                matInput
+                type="number"
+                min="1"
+                [max]="maxCopies"
+                step="1"
+                pattern="[0-9]+"
+                required
+                [(ngModel)]="replicas"
+              />
+              <mat-error>Enter a whole number from 1 to {{ maxCopies }}.</mat-error>
+            </mat-form-field>
+          </div>
+          <div class="form-row">
+            <label class="field-label" for="deployment-gpu-count">GPUs per copy</label>
+            <mat-form-field appearance="outline">
+              <input
+                id="deployment-gpu-count"
+                matInput
+                type="number"
+                min="0"
+                step="1"
+                [(ngModel)]="gpuCount"
+                placeholder="0"
+              />
+            </mat-form-field>
+          </div>
+          <div class="form-row">
+            <label class="field-label" for="deployment-cpu">CPU cores per copy</label>
+            <mat-form-field appearance="outline">
+              <input
+                id="deployment-cpu"
+                matInput
+                [(ngModel)]="cpu"
+                placeholder="4"
+                required
+                [pattern]="cpuPattern"
+              />
+              <mat-error>Enter a positive number of CPU cores, such as 0.5 or 2.</mat-error>
+            </mat-form-field>
+          </div>
+          <div class="form-row">
+            <label class="field-label" for="deployment-memory-gi">Memory per copy</label>
+            <mat-form-field appearance="outline">
+              <input
+                id="deployment-memory-gi"
+                matInput
+                type="number"
+                min="1"
+                required
+                pattern="[0-9]+"
+                step="1"
+                [(ngModel)]="memoryGi"
+                placeholder="10"
+              />
+              <span matTextSuffix>GiB</span
+              ><mat-error>Enter at least 1 GiB in whole numbers.</mat-error>
+            </mat-form-field>
+          </div>
+        </div>
+
+        <app-resource-summary
+          [copies]="replicas"
+          [cpu]="cpu"
+          [memory]="memoryQuantity()"
+          [gpu]="gpuCount ?? 0"
+        />
+        @if (replicas > 1 && modelControlMode === "explicit") {
+          <div class="field-hint">
+            To load or unload models manually, reduce the number of copies to one.
+          </div>
+        }
+      </section>
+    </div>
     <details class="card advanced-card">
       <summary class="app-disclosure section-title">Advanced infrastructure</summary>
       <mat-accordion class="optional-sections">
@@ -342,59 +429,6 @@
               [ngModel]="requirementsTxt()"
               (ngModelChange)="requirementsTxt.set($event)"
             ></ngx-monaco-editor>
-          </div>
-        </mat-expansion-panel>
-
-        <mat-expansion-panel>
-          @let resourcesPanel = resourcesStatus();
-          <mat-expansion-panel-header>
-            <mat-panel-title>
-              <span class="material-icons">tune</span>
-              <span>Resources</span>
-            </mat-panel-title>
-            <mat-panel-description>
-              <span class="panel-status-chip" [attr.data-tone]="resourcesPanel.tone">{{
-                resourcesPanel.label
-              }}</span>
-              <span class="panel-status-detail">{{ resourcesPanel.detail }}</span>
-            </mat-panel-description>
-          </mat-expansion-panel-header>
-          <div class="form-grid split">
-            <div class="form-row">
-              <label class="field-label" for="deployment-gpu-count">GPU count</label>
-              <mat-form-field appearance="outline">
-                <input
-                  id="deployment-gpu-count"
-                  matInput
-                  type="number"
-                  min="0"
-                  step="1"
-                  [(ngModel)]="gpuCount"
-                  placeholder="0"
-                />
-              </mat-form-field>
-            </div>
-            <div class="form-row">
-              <label class="field-label" for="deployment-cpu">CPU Request</label>
-              <mat-form-field appearance="outline">
-                <input id="deployment-cpu" matInput [(ngModel)]="cpu" placeholder="4" />
-              </mat-form-field>
-            </div>
-            <div class="form-row">
-              <label class="field-label" for="deployment-memory-gi">Memory Request</label>
-              <mat-form-field appearance="outline">
-                <input
-                  id="deployment-memory-gi"
-                  matInput
-                  type="number"
-                  min="0"
-                  step="1"
-                  [(ngModel)]="memoryGi"
-                  placeholder="10"
-                />
-                <span matTextSuffix>Gi</span>
-              </mat-form-field>
-            </div>
           </div>
         </mat-expansion-panel>
       </mat-accordion>
