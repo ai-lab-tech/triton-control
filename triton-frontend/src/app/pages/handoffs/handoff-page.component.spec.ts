@@ -92,6 +92,41 @@ describe("HandoffPageComponent", () => {
   }
   afterEach(() => http.verify());
 
+  it("links a recent MLflow run by its exact logged model ID", async () => {
+    const fixture = await setup();
+    http.expectOne("/api/s3-profiles").flush([{ id: 1, name: "Team", bucket: "lab", prefix: "" }]);
+    await fixture.whenStable();
+    const page = fixture.componentInstance;
+    const pending = page.chooseTraining();
+    http.expectOne("/api/mlflow").flush({ ready: true, base_path: "/api/mlflow/proxy/" });
+    await Promise.resolve();
+    http
+      .expectOne("/api/mlflow/proxy/api/2.0/mlflow/experiments/search")
+      .flush({ experiments: [{ experiment_id: "2", name: "Iris" }] });
+    await Promise.resolve();
+    http.expectOne("/api/mlflow/proxy/api/2.0/mlflow/runs/search").flush({
+      runs: [
+        {
+          info: { experiment_id: "2", run_name: "Flowers" },
+          outputs: { model_outputs: [{ model_id: "m-training" }] },
+        },
+      ],
+    });
+    await pending;
+    const model = page.trainingOptions()[0];
+    expect(model.name).toBe("Flowers");
+    page.selectedTraining = model.uri;
+    page.title = "Flowers";
+    page.sourcePath = "repository/iris";
+    page.profileId = 1;
+    const submit = page.submit();
+    const request = http.expectOne("/api/preparation/handoff-captures");
+    expect(request.request.body.lineage.origin).toEqual(request.request.body.origin);
+    expect(request.request.body.origin.record_id).toBe("models:/m-training");
+    request.flush({ id: "capture", state: "failed", message: "fixture", result: {} });
+    await submit;
+  });
+
   it("prefills the serving instance and submits only its selected ready version on confirmation", async () => {
     // Arrange
     const fixture = await setup(null, "member", false, "", "16");

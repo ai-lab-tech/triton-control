@@ -8,6 +8,14 @@
 Manage credentials in **Git Profiles**, **S3 Profiles** or **Models → Container image access**.
 **Test connection** checks profile access. Import also verifies the release files and image.
 
+Production reads the source summary from the release itself. New workspace
+releases can show the training score, who submitted and prepared the model,
+the previous version, notes about changes to client requests, or a link to a
+public pretrained model. **Advanced details** contains the original identifiers.
+Production needs no MLflow installation or connection to Development. Older
+releases keep their existing references. Upgrade the production app and serving
+worker before importing releases with the new summary.
+
 ## Serve a model in Community
 
 1. On a Direct S3 release, choose **Start serving**.
@@ -16,7 +24,10 @@ Manage credentials in **Git Profiles**, **S3 Profiles** or **Models → Containe
 4. Open **Instances → View details** for health, resources, logs and inference URLs.
 
 To switch versions, choose **Update** or **Restore** on the desired release.
-Allow capacity for both versions until the new one is ready.
+When the release history crosses a declared breaking change, review the warning
+and confirm that existing clients can handle the change. This also applies when
+restoring an earlier version. Keep intermediate releases in the catalog so the
+history can be followed. Allow capacity for both versions until the new one is ready.
 
 Admins can open **Instances → View details → Manage endpoint** to scale, change access,
 approve profile revisions or stop serving. Deleting a stopped endpoint removes its

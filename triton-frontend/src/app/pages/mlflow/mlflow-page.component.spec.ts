@@ -1,7 +1,7 @@
 import { NO_ERRORS_SCHEMA } from "@angular/core";
 import { TestBed, fakeAsync, tick } from "@angular/core/testing";
 import { HttpClientTestingModule, HttpTestingController } from "@angular/common/http/testing";
-import { provideRouter } from "@angular/router";
+import { ActivatedRoute, provideRouter } from "@angular/router";
 
 import { BASE_PATH } from "../../api/generated/index";
 import { AuthStore } from "../../shared/auth/auth.store";
@@ -94,6 +94,25 @@ describe("MlflowPageComponent", () => {
     const version = fixture.nativeElement.querySelector('[data-testid="mlflow-install-version"]');
     expect(version.textContent.trim()).toBe("3.16.1");
     expect(fixture.nativeElement.querySelector("#mlflow-image")).toBeNull();
+  });
+
+  it("follows an immutable logged model to its exact training run", async () => {
+    TestBed.inject(ActivatedRoute).snapshot.queryParams = { model: "models:/m-abc", view: "run" };
+    const fixture = TestBed.createComponent(MlflowPageComponent);
+    await flushMicrotasks();
+    http.expectOne("/api/mlflow").flush({ ...creatingStatus, ready: true, status: "ready" });
+    await flushMicrotasks();
+    http
+      .expectOne("/api/mlflow/proxy/api/2.0/mlflow/logged-models/m-abc")
+      .flush({ model: { info: { model_id: "m-abc", source_run_id: "xyz" } } });
+    await flushMicrotasks();
+    http
+      .expectOne("/api/mlflow/proxy/api/2.0/mlflow/runs/get?run_id=xyz")
+      .flush({ run: { info: { experiment_id: "2", run_id: "xyz" } } });
+    await flushMicrotasks();
+    expect(fixture.componentInstance.frameRawUrl()).toBe(
+      "/api/mlflow/proxy/#/experiments/2/runs/xyz",
+    );
   });
 
   it("loads status and embeds iframe when ready", async () => {

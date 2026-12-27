@@ -11,9 +11,9 @@ from sqlmodel import Session
 
 from app.core.canonical import canonical_bytes, digest
 from app.exceptions import ConflictError
-from app.repositories import engineering_queue, handoffs, lineage, operations
+from app.repositories import engineering_queue, handoffs, lineage, operations, preparation
 from app.schemas.candidate_import import ImportedCandidate
-from app.schemas.lineage import ReleaseHandoff, ServingCandidateV1
+from app.schemas.lineage import ReleaseHandoff, ReleaseSource, ServingCandidateV1
 from app.schemas.materialization import MaterializationPlan
 from app.schemas.publish_destinations import Destination
 from app.schemas.serving_metadata import API_VERSION, Resources
@@ -115,7 +115,20 @@ def handoff_history(session: Session, task: UUID) -> ReleaseHandoff | None:
         return None
     row = receipts[0]
     request = row.payload["request"]
+    task_row = preparation.get(session, task)
+    engineer = task_row.assignee_user_id
+    people = {task_row.submitter_user_id}
+    if engineer:
+        people.add(engineer)
+    users, _ = engineering_queue.names(session, people, set())
     return ReleaseHandoff(
+        source=ReleaseSource(
+            submitted_by=users.get(task_row.submitter_user_id),
+            engineer=users.get(engineer) if engineer else None,
+            training=row.payload.get("training"),
+            model_page=request.get("model_page"),
+            client_changes=request.get("client_changes"),
+        ),
         handoff_id=row.id,
         previous_handoff_id=request.get("previous_handoff_id") or row.payload.get("inferred_handoff_id"),
         revision=request["revision"], breaking_api_change=request.get("breaking_api_change", False),

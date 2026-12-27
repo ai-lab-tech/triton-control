@@ -93,6 +93,30 @@ describe("Community serving", () => {
     return { api, host, click, select, render, fixture };
   }
 
+  it("warns before restoring a release across a breaking change", async () => {
+    const { api, click, select, host, render } = await setup([
+      {
+        ...idle,
+        phase: "Ready",
+        revision: 3,
+        active: "v3",
+        history: ["v3", "v2"],
+        breaking_releases: ["v2"],
+      },
+    ]);
+    await click("Restore");
+    await select();
+    expect(host.textContent).toContain("Restoring this version");
+    await click("Confirm restore");
+    expect(api.serveRelease).not.toHaveBeenCalled();
+    (host.querySelector('app-serving-panel input[type="checkbox"]') as HTMLInputElement).click();
+    await render();
+    await click("Confirm restore");
+    expect(api.serveRelease).toHaveBeenCalledWith(
+      jasmine.objectContaining({ digest: "v2", accept_breaking_change: true }),
+    );
+  });
+
   it("requires explicit consent for a breaking update", async () => {
     const { api, click, select, fixture, host, render } = await setup([
       { ...idle, phase: "Ready", revision: 1, active: "v1" },

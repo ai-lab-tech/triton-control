@@ -102,8 +102,8 @@
         <section>
           <h3>{{ action }} · {{ t.name }}</h3>
           <p>
-            Release {{ entry().release.metadata.release }} · {{ t.replicas }} replica(s) in
-            {{ t.namespace }}
+            {{ entry().release.metadata.name }} · {{ t.replicas }}
+            {{ t.replicas === 1 ? "replica (one running copy)" : "replicas (running copies)" }}
           </p>
           @if (entry().validation === "not_tested") {
             <p class="problem" role="note">
@@ -131,6 +131,14 @@
             </p>
           }
           @if (breaking) {
+            <p class="problem" role="alert">
+              @if (action === "Restore") {
+                Restoring this version changes the inputs or outputs used by live apps.
+              } @else {
+                Existing apps may need to change before using this version.
+              }
+              {{ entry().lineage?.handoff?.source?.client_changes }}
+            </p>
             <label class="problem"
               ><input type="checkbox" [(ngModel)]="acknowledged" /> I accept this breaking API
               change. Existing clients may fail.</label

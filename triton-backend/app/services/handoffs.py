@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 from sqlmodel import Session
 
 from app.core import installation_policy
+from app.core.identity import require_user_entity
 from app.db.entities import HandoffEntity, HandoffNotificationEntity
 from app.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from app.repositories import handoffs as repository
@@ -31,6 +32,7 @@ from app.schemas.lineage import InventoryV1, Origin, Snapshot
 from app.schemas.preparation import TaskCreate
 from app.services import handoff_repositories, handoff_sources, preparation, task_workspace_access
 from app.services.lineage import digest, inventory_digest
+from app.services.mlflow import training_summary
 from app.services.preparation_settings import effective, recorded, requirements
 
 
@@ -299,6 +301,8 @@ def submit(session: Session, claims: dict[str, Any], request: HandoffRequest, *,
         total_bytes = sum(item.file.size for item in [*artifacts, dataset, baseline] if item is not None)
         if total_bytes > effective(session).max_input_gib * 1024**3:
             raise BadRequestError("Combined inputs exceed the configured workspace input size limit")
+        training = (training_summary.capture(session, request.lineage, require_user_entity(session, claims))
+                    if request.lineage else None)
         teams.get(session, teams.INSTALLATION_TEAM_ID, lock=True)
         _actor(session, claims)
         inherited_target = _previous(session, claims, request)
@@ -394,6 +398,7 @@ def submit(session: Session, claims: dict[str, Any], request: HandoffRequest, *,
                 "requirements": policy.model_dump(),
                 "request_digest": content,
                 "request": request.model_dump(mode="json"),
+                **({"training": training.model_dump(mode="json")} if training else {}),
                 "source_snapshot": snapshot.model_dump(mode="json"),
                 "source": value(source),
                 "dataset": value(dataset),

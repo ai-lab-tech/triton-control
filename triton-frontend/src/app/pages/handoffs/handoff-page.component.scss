@@ -234,6 +234,18 @@ code {
     line-height: 1.6;
   }
 }
+.model-history {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin-top: 16px;
+  button {
+    justify-self: start;
+  }
+  p {
+    margin: 0;
+  }
+}
 .options {
   margin-top: 12px;
   font-size: 14px;

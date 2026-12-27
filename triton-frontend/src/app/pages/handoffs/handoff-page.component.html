@@ -586,17 +586,81 @@
                     Require validation before publishing
                   </mat-checkbox>
                 }
+              </details>
+              <div class="model-history">
                 @if (originalId || previousHandoffId) {
                   <mat-checkbox name="breakingApiChange" [(ngModel)]="breakingApiChange">
-                    Breaking API change
+                    Breaking API change · existing apps must change how they use this model
                   </mat-checkbox>
+                  @if (breakingApiChange) {
+                    <p class="approval-note">
+                      Production approval required to replace the current API.
+                    </p>
+                    <mat-form-field appearance="outline">
+                      <mat-label>What must app developers change?</mat-label>
+                      <textarea
+                        matInput
+                        name="clientChanges"
+                        rows="3"
+                        [(ngModel)]="clientChanges"
+                        maxlength="500"
+                        placeholder="For example, send just the two petal measurements instead of all four."
+                      ></textarea>
+                    </mat-form-field>
+                  }
                 }
-              </details>
-              @if (breakingApiChange) {
-                <p class="approval-note">
-                  Production approval required to replace the current API.
-                </p>
-              }
+                @if (sourceKind === "s3_repository" && !servingInstance && !modelPage.trim()) {
+                  @if (trainingOptions().length) {
+                    <mat-form-field appearance="outline">
+                      <mat-label>Training run for these files</mat-label>
+                      <mat-select name="selectedTraining" [(ngModel)]="selectedTraining">
+                        <mat-option value="">No new training run</mat-option>
+                        @for (model of trainingOptions(); track $index) {
+                          <mat-option [value]="model.uri">
+                            {{ model.name }} · {{ model.experiment }} ·
+                            {{ model.started | date: "medium" }}
+                          </mat-option>
+                        }
+                      </mat-select>
+                      <mat-hint>Choose the run that produced these files.</mat-hint>
+                    </mat-form-field>
+                  } @else {
+                    <button
+                      type="button"
+                      mat-stroked-button
+                      [disabled]="loadingTraining()"
+                      (click)="chooseTraining()"
+                    >
+                      {{
+                        loadingTraining() ? "Finding models…" : "Link a training run from MLflow"
+                      }}
+                    </button>
+                    @if (trainingNotice()) {
+                      <p role="status">{{ trainingNotice() }}</p>
+                    }
+                  }
+                }
+                @if (!original()?.request?.lineage && !servingInstance && !selectedTraining) {
+                  <mat-form-field appearance="outline">
+                    <mat-label>Original model page (optional)</mat-label>
+                    <input
+                      matInput
+                      name="modelPage"
+                      type="url"
+                      [(ngModel)]="modelPage"
+                      maxlength="512"
+                      pattern="https://[a-zA-Z0-9][a-zA-Z0-9.\-]*/[a-zA-Z0-9_.\/~%+\-]+"
+                      placeholder="https://huggingface.co/owner/model"
+                    />
+                    <mat-hint
+                      >For a pretrained model, paste the public page where you found it.</mat-hint
+                    >
+                    <mat-error
+                      >Use a public https link. Remove anything after a question mark.</mat-error
+                    >
+                  </mat-form-field>
+                }
+              </div>
             }
           </fieldset>
         }

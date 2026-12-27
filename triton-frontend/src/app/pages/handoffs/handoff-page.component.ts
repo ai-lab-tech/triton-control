@@ -147,6 +147,26 @@ export class HandoffPageComponent {
   }
   private checkedFolder = "";
   breakingApiChange = false;
+  clientChanges = "";
+  modelPage = "";
+  selectedTraining = "";
+  readonly trainingOptions = signal<Awaited<ReturnType<HandoffsApiService["recentModels"]>>>([]);
+  readonly loadingTraining = signal(false);
+  readonly trainingNotice = signal("");
+
+  async chooseTraining() {
+    this.loadingTraining.set(true);
+    this.trainingNotice.set("");
+    try {
+      const models = await this.api.recentModels();
+      this.trainingOptions.set(models);
+      if (!models.length) this.trainingNotice.set("No logged models found in the last 50 runs.");
+    } catch {
+      this.trainingNotice.set("Could not load MLflow. You can still submit your files.");
+    } finally {
+      this.loadingTraining.set(false);
+    }
+  }
   previousHandoffId = "";
   previousTitle = "";
   readonly candidates = signal<PreviousHandoff[]>([]);
@@ -363,6 +383,10 @@ export class HandoffPageComponent {
           this.sourceKind = "s3_repository";
           this.checkSource();
           this.breakingApiChange = false;
+          this.clientChanges = "";
+          this.modelPage = "";
+          this.selectedTraining = "";
+          this.trainingNotice.set("");
           this.openHelp.set(null);
           this.submissionId = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
         }
@@ -420,6 +444,7 @@ export class HandoffPageComponent {
         this.sourceKind = request.source.kind;
         this.profileId = request.source.profile_id;
         this.sourcePath = request.source.path;
+        this.modelPage = request.model_page ?? "";
         this.datasetPath = request.dataset?.path ?? "";
         this.datasetProfileId = request.dataset?.profile_id ?? null;
         this.baselinePath = request.baseline?.path ?? "";
@@ -656,6 +681,10 @@ export class HandoffPageComponent {
     const path = this.sourcePath.trim();
     const sameSource = this.sameSource(profileId, path);
     const source = this.modelSource(profileId, path);
+    const training =
+      this.sourceKind === "s3_repository" && !this.servingInstance && !this.modelPage.trim()
+        ? this.selectedTraining
+        : "";
     const draft: HandoffRequest = {
       ...(this.versioningOptional ? { require_s3_versioning: this.requireS3Versioning() } : {}),
       ...(this.validationOptional ? { require_model_validation: this.validationRequired() } : {}),
@@ -676,13 +705,20 @@ export class HandoffPageComponent {
           ? null
           : this.previousHandoffId.trim() || null),
       ...(this.breakingApiChange && (original || this.previousHandoffId.trim())
-        ? { breaking_api_change: true }
+        ? {
+            breaking_api_change: true,
+            ...(this.clientChanges.trim() ? { client_changes: this.clientChanges.trim() } : {}),
+          }
         : {}),
       ...(this.newModel && !original ? { new_model: true } : {}),
       revision: this.revision,
       title: this.title.trim() || this.suggestedTitle,
       source,
-      ...(sameSource && previous?.lineage ? { lineage: previous.lineage } : {}),
+      ...(sameSource && previous?.lineage
+        ? { lineage: previous.lineage }
+        : this.modelPage.trim()
+          ? { model_page: this.modelPage.trim() }
+          : {}),
       dataset:
         this.includeTestData && this.datasetPath.trim()
           ? this.objectInput(
@@ -708,6 +744,11 @@ export class HandoffPageComponent {
           ? "human-review == 1"
           : this.criteria.trim() || null,
     };
+    if (training && (!sameSource || training !== previous?.lineage?.origin.record_id)) {
+      draft.origin = { installation_id: draft.origin.installation_id, record_id: training };
+      draft.lineage = { origin: draft.origin };
+      delete draft.new_model;
+    }
     this.busy.set(true);
     this.error.set("");
     try {

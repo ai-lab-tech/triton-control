@@ -25,6 +25,14 @@
         }
       } @else {
         <p class="page-subtitle">Realtime view of Triton instances and fleet alerts.</p>
+        @if (
+          installation.snapshot()?.mode === "development" &&
+          installation.allows("development_jobs") &&
+          auth.canWriteInstances()
+        ) {
+          <a mat-flat-button routerLink="/preparation/handoffs/new">Submit model</a>
+          <a mat-button routerLink="/preparation">Track submissions</a>
+        }
       }
     </header>
 

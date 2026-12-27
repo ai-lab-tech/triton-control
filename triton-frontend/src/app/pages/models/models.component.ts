@@ -7,7 +7,7 @@ import { MatCardModule } from "@angular/material/card";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { HttpErrorResponse } from "@angular/common/http";
-import { NgTemplateOutlet } from "@angular/common";
+import { NgTemplateOutlet, DecimalPipe } from "@angular/common";
 import {
   Component,
   inject,
@@ -85,6 +85,7 @@ function values(entry: Entry) {
     RouterLink,
     ServingPanelComponent,
     NgTemplateOutlet,
+    DecimalPipe,
     FormsModule,
     MatButtonModule,
     ImportProfileEditorComponent,
@@ -193,6 +194,18 @@ export class ModelsComponent implements OnInit {
       !!this.catalog.live[entry.target] || !!this.catalog.review_targets?.includes(entry.target)
     );
   }
+  previousVersion(entry: Entry) {
+    const prior = entry.lineage?.replaces_release;
+    if (!prior) return "";
+    const versions = this.catalog.entries.filter(
+      (item) =>
+        item.target === entry.target &&
+        item.lineage?.origin?.installation_id === prior.installation_id &&
+        item.lineage?.origin?.record_id === prior.record_id,
+    );
+    return versions.length === 1 ? versions[0].release.metadata.name : "";
+  }
+
   servingLabel(entry: Entry) {
     const options = this.deployments().filter((t) => t.writable && accepts(t, entry));
     return options.length === 1 ? actionFor(options[0], entry.digest) : "Start serving";

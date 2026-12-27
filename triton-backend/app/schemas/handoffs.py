@@ -8,7 +8,7 @@ from uuid import UUID
 from pydantic import Field, StrictBool, field_validator, model_validator
 
 from app.schemas.control_lineage import ControlLineage
-from app.schemas.lineage import Digest, FileEntry, Origin, Snapshot
+from app.schemas.lineage import Digest, FileEntry, ModelPage, Origin, Snapshot, TrainingSummary
 from app.schemas.preparation import Request, TaskDTO
 from app.schemas.serving_metadata import StartupModel
 
@@ -74,6 +74,8 @@ class HandoffRequest(Request):
     title: str = Field(min_length=1, max_length=200)
     source: S3Input | S3RepositoryInput
     lineage: ControlLineage | None = None
+    model_page: ModelPage | None = Field(default=None, exclude_if=lambda v: v is None)
+    client_changes: str | None = Field(default=None, min_length=1, max_length=500, exclude_if=lambda v: v is None)
     dataset: S3Input | None = None
     baseline: S3Input | None = None
     expected_behavior: str | None = Field(default=None, min_length=1, max_length=8000)
@@ -82,6 +84,10 @@ class HandoffRequest(Request):
 
     @model_validator(mode="after")
     def lineage_origin(self) -> "HandoffRequest":
+        if self.lineage and self.model_page:
+            raise ValueError("Choose either an MLflow model or a public model page")
+        if self.client_changes and not self.breaking_api_change:
+            raise ValueError("Describe client changes only for a breaking API change")
         if self.new_model and (self.previous_handoff_id or self.lineage or self.breaking_api_change):
             raise ValueError("A new model cannot update a previous submission")
         if (self.breaking_api_change and not self.previous_handoff_id
@@ -150,6 +156,7 @@ class ResolvedRepository(Request):
 
 
 class HandoffReceipt(Request):
+    training: TrainingSummary | None = None
     inferred_handoff_id: UUID | None = None
     api_target_id: UUID | None = None
     requirements: HandoffRequirements

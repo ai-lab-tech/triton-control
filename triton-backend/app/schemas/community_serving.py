@@ -62,6 +62,7 @@ class TargetStatus(Strict):
     requested: str | None
     endpoint: str | None
     history: list[str]
+    breaking_releases: list[str] = Field(default_factory=list)
     writable: bool
     source: str
     repository: str

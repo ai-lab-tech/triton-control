@@ -452,7 +452,8 @@ for (const optional of [false, true]) test("Validate Model submits the chosen ta
     if (optional && calls.length === 1) return res.end(JSON.stringify({validationRequired: false}));
     if (req.method === "GET") {
       const manifest = { startup: { models: [{ name: "iris", versions: ["7"] }] },
-        image: "image@" + identity, dataset: {uri: "data"}, expectedOutputs: {uri: "expected"}, criteria: [] };
+        image: "image@" + identity, dataset: {uri: "data"}, expectedOutputs: {uri: "expected"},
+        criteria: [{metric: "accuracy", operator: "gte", threshold: "0.95", unit: "ratio"}] };
       res.end(JSON.stringify({choices: [{label: "Old folder", candidateDigest: "old", identity: "old", manifest}, {label: "CPU inference", candidateDigest: "current", identity, manifest}], attempts: [], missing: []}));
     } else {
       let body = "";
@@ -473,7 +474,8 @@ for (const optional of [false, true]) test("Validate Model submits the chosen ta
     assert.equal(name, "tritonControl.saveConvertedModel"); assert.equal(resource, folder); assert.equal(capture, true); return "current";
   }, registerCommand(name, fn) { commands.set(name, fn); return {dispose() {}}; }},
     window: {createOutputChannel: () => ({show() {}, dispose() {}, appendLine: text => lines.push(text)}),
-      showQuickPick: async options => { assert.equal(options.length, 1); assert.match(options[0].description, /iris v7/); return options[0]; },
+      showQuickPick: async options => { assert.equal(options.length, 1); assert.match(options[0].description, /iris v7/);
+        assert.equal(options[0].detail, "Match at least 95% of the expected answers"); return options[0]; },
       showErrorMessage: message => assert.fail(message)}};
   require("../serving-build").registerServingBuild(context, vscode);
   t.after(() => context.subscriptions.forEach(item => item.dispose()));

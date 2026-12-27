@@ -7,6 +7,11 @@
 :host(app-models) {
   max-width: none;
 }
+.model-page {
+  color: #0f766e;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .models-header,
 .row {
   display: flex;

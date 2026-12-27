@@ -366,6 +366,30 @@ class CommunityTests(unittest.TestCase):
         self.assertEqual(self.submit(revision=1, digest=SECOND).status_code, 409)
         self.submit(revision=1, digest=SECOND, accept_breaking_change=True).raise_for_status()
 
+    def test_restore_across_breaking_boundary_requires_consent_in_both_ui_and_api(self):
+        self.submit().raise_for_status()
+        target = store.lock(self.db, "iris")
+        for version, key in enumerate([FIRST, SECOND], 1):
+            entry = store.release(self.db, "production", key)
+            entry.snapshot = {**entry.snapshot, "lineage": {
+                "origin": {"record_id": str(version)},
+                "replaces_release": {"record_id": "1"} if version == 2 else None,
+                "handoff": {"breaking_api_change": version == 2},
+            }}
+            self.db.add(entry)
+        target.applied = 1
+        first = store.operation(self.db, "iris", 1)
+        first.phase = "Ready"
+        store.save(self.db, target, first)
+        self.submit(revision=1, digest=SECOND, accept_breaking_change=True).raise_for_status()
+        target.applied = 2
+        second = store.operation(self.db, "iris", 2)
+        second.phase = "Ready"
+        store.save(self.db, target, second)
+        self.assertEqual(self.api.get("/api/models/targets").json()[0]["breaking_releases"], [FIRST])
+        self.assertEqual(self.submit(revision=2, digest=FIRST).status_code, 409)
+        self.submit(revision=2, digest=FIRST, accept_breaking_change=True).raise_for_status()
+
     def test_admin_sees_new_governed_target_before_first_import(self):
         with patch.object(admission, "review_targets", return_value={"new"}):
             result = self.api.get("/api/models").json()

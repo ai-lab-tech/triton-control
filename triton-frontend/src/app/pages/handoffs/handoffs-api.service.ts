@@ -1,6 +1,7 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { DOCUMENT } from "@angular/common";
+import { firstValueFrom } from "rxjs";
 import { HttpClient } from "@angular/common/http";
 import { inject, Injectable } from "@angular/core";
 import { BASE_PATH, CodeServerDTO, ControlLineage } from "../../api/generated";
@@ -70,6 +71,8 @@ export interface HandoffRequest extends Partial<Requirements> {
   schema_version: 1;
   origin: { installation_id: string; record_id: string };
   breaking_api_change?: boolean;
+  client_changes?: string;
+  model_page?: string;
   new_model?: boolean;
   previous_handoff_id?: string | null;
   revision: string;
@@ -132,6 +135,45 @@ export class HandoffsApiService {
   private readonly http = inject(HttpClient);
   private readonly document = inject(DOCUMENT);
   private readonly base = `${inject(BASE_PATH, { optional: true }) ?? ""}`.replace(/\/$/, "");
+  async recentModels() {
+    // Only load the Dev tracking data on request. Normal file submissions
+    // also work when MLflow is absent.
+    const status = await firstValueFrom(
+      this.http.get<{ ready: boolean; base_path: string }>(this.base + "/api/mlflow"),
+    );
+    if (!status.ready) throw Error("MLflow is unavailable");
+    const root = this.base + status.base_path.replace(/\/?$/, "/") + "api/2.0/mlflow/";
+    const experiments = await firstValueFrom(
+      this.http.post<{ experiments?: { experiment_id: string; name: string }[] }>(
+        root + "experiments/search",
+        { max_results: 100 },
+      ),
+    );
+    const names = new Map(experiments.experiments?.map((e) => [e.experiment_id, e.name]));
+    if (!names.size) return [];
+    type Run = {
+      info: { run_name: string; experiment_id: string; start_time: number };
+      outputs?: { model_outputs?: { model_id: string }[] };
+    };
+    const results = await firstValueFrom(
+      this.http.post<{ runs?: Run[] }>(root + "runs/search", {
+        experiment_ids: Array.from(names.keys()),
+        max_results: 50,
+        order_by: ["attributes.start_time DESC"],
+      }),
+    );
+    return (results.runs ?? []).flatMap(({ info, outputs }) => {
+      const models = outputs?.model_outputs ?? [];
+      return models
+        .filter((m) => /^m-[a-zA-Z0-9_-]+$/.test(m.model_id))
+        .map((m) => ({
+          uri: "models:/" + m.model_id,
+          name: info.run_name + (models.length > 1 ? " · " + m.model_id : ""),
+          experiment: names.get(info.experiment_id),
+          started: info.start_time,
+        }));
+    });
+  }
   checkSource(source: RepositoryInput | SourceInput, versioning?: boolean) {
     return this.http.post<{
       versioned: boolean;

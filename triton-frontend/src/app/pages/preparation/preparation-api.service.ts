@@ -1,6 +1,6 @@
 import { inject, Injectable } from "@angular/core";
 import { HttpClient } from "@angular/common/http";
-import { BASE_PATH } from "../../api/generated";
+import { BASE_PATH, TrainingSummary } from "../../api/generated";
 
 export interface Task {
   id: string;
@@ -52,6 +52,10 @@ export interface QueueEntry {
     previous_handoff_id?: string | null;
     breaking_api_change?: boolean;
     mlflow_model?: string | null;
+    model_page?: string | null;
+    client_changes?: string | null;
+    training?: TrainingSummary | null;
+    previous_training?: TrainingSummary | null;
     previous_mlflow_model?: string | null;
     handoff_id: string | null;
     instance_id: number | null;

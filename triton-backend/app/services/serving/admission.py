@@ -10,6 +10,7 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
+from app.core.canonical import digest
 from app.db.entities import ServingOperationEntity, ServingTargetEntity
 from app.exceptions import ConflictError, ForbiddenError, NotFoundError
 from app.repositories import community_serving as store
@@ -87,6 +88,53 @@ def management(db: Session, target: ServingTargetEntity) -> dict[str, Any]:
     return {"token": token, "users": target.users, "rotations": changes}
 
 
+def breaking_releases(db: Session, target: ServingTargetEntity, active: str) -> list[str]:
+    """Crossing a breaking edge requires consent in either direction, even across skipped versions."""
+    rows = store.matching(db, target)
+    origins = {}
+    ambiguous = set()
+    for row in rows:
+        origin = (row.snapshot.get("lineage") or {}).get("origin")
+        if origin:
+            key = digest(origin)
+            if key in origins:
+                ambiguous.add(key)
+            origins[key] = row.digest
+
+    # Walk ancestors and descendants independently. Sibling branches do not
+    # inherit each other's breaking flags.
+    parents: dict[str, list[tuple[str, bool]]] = {}
+    children: dict[str, list[tuple[str, bool]]] = {}
+    flagged = set()
+    for row in rows:
+        lineage = row.snapshot.get("lineage") or {}
+        breaking = bool((lineage.get("handoff") or {}).get("breaking_api_change"))
+        if breaking:
+            flagged.add(row.digest)
+        ref = digest(lineage.get("replaces_release"))
+        if ref in origins and ref not in ambiguous:
+            parent = origins[ref]
+            parents[row.digest] = [(parent, breaking)]
+            children.setdefault(parent, []).append((row.digest, breaking))
+
+    for edges in (parents, children):
+        pending = [(active, False)]
+        seen = {active}
+        while pending:
+            current, crossed = pending.pop()
+            for other, change in edges.get(current, []):
+                if other in seen:
+                    continue
+                seen.add(other)
+                if crossed or change:
+                    flagged.add(other)
+                else:
+                    flagged.discard(other)
+                pending.append((other, crossed or change))
+    return sorted(row.digest for row in rows
+                  if row.digest != active and row.digest in flagged and matches(target, row.snapshot))
+
+
 def status(db: Session, target: ServingTargetEntity, role: str) -> TargetStatus:
     first = store.operation(db, target.name, 1) if target.revision else None
     current = store.operation(db, target.name, target.applied)
@@ -132,6 +180,7 @@ def status(db: Session, target: ServingTargetEntity, role: str) -> TargetStatus:
         requested=latest.digest if latest else None,
         endpoint=f"http://{service_name(target)}.{target.namespace}.svc:8000" if current else None,
         history=store.history(db, target.name),
+        breaking_releases=breaking_releases(db, target, current.digest) if community and current else [],
         writable=community and role != "viewer",
         source=target.source,
         repository=target.repository,
@@ -249,8 +298,8 @@ def submit(db: Session, claims: Claims, data: ServeRelease) -> TargetStatus:
         raise ConflictError("The target has changed or is busy. Refresh and review the current release.")
     entry = pinned(db, target.catalog, data.digest)
     check_scope(db, target, entry)
-    handoff = (entry.get("lineage") or {}).get("handoff") or {}
-    if target.applied and handoff.get("breaking_api_change") and not data.accept_breaking_change:
+    current = store.operation(db, target.name, target.applied)
+    if current and not data.accept_breaking_change and data.digest in breaking_releases(db, target, current.digest):
         raise ConflictError("Confirm the breaking API change before replacing the active release.")
     if previous and previous.phase == "Ready" and previous.digest == data.digest:
         return status(db, target, role)

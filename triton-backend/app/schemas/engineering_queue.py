@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from app.schemas.lineage import TrainingSummary
 from app.schemas.preparation import TaskDTO
 
 
@@ -18,6 +19,10 @@ class TaskSource(BaseModel):
     previous_label: str | None = None
     breaking_api_change: bool = False
     mlflow_model: str | None = None
+    model_page: str | None = None
+    client_changes: str | None = None
+    training: TrainingSummary | None = None
+    previous_training: TrainingSummary | None = None
     previous_mlflow_model: str | None = None
     handoff_id: UUID | None = None
     snapshot_id: UUID | None = None

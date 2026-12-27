@@ -99,6 +99,33 @@ describe("Production model imports", () => {
     expect(service.testImportApiModelsTestPost).not.toHaveBeenCalled();
   });
 
+  it("shows the recorded training facts without connecting production to MLflow", async () => {
+    const { page, fixture } = await setup("member");
+    Object.assign(page.catalog.entries[0], {
+      lineage: {
+        handoff: {
+          revision: "3",
+          breaking_api_change: true,
+          source: {
+            training: {
+              trained_by: "Dana",
+              metric: "holdout_accuracy",
+              accuracy: 0.947368,
+              run_id: "run3",
+            },
+            engineer: "Morgan",
+            client_changes: "Send two values.",
+          },
+        },
+      },
+    });
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    for (const text of ["94.74%", "Dana", "Morgan", "Send two values.", "run3"])
+      expect(host.textContent).toContain(text);
+    expect(host.querySelector('a[href*="mlflow"]')).toBeNull();
+  });
+
   it("shows revision history and independent approval before review", async () => {
     const { page, fixture } = await setup("admin");
     page.catalog.review_targets = ["prod"];
