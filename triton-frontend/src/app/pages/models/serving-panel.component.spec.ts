@@ -122,6 +122,7 @@ describe("Community serving", () => {
     boundary.lineage = {
       handoff: {
         breaking_api_change: true,
+        revision: "3",
         source: { client_changes: "The response format changed." },
       },
     };
@@ -144,7 +145,7 @@ describe("Community serving", () => {
       expect(panel.textContent).toContain(
         action === "restore" ? "Restoring this version" : "Existing apps may stop working.",
       );
-      expect(panel.textContent).toContain("The response format changed.");
+      expect(panel.textContent).toContain("Revision 3 · The response format changed.");
       expect(api.serveRelease).not.toHaveBeenCalled();
     });
 

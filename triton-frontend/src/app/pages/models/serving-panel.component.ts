@@ -16,9 +16,11 @@ export function changeNotes(entries: Entry[], entry: Entry, path?: string[]): st
     const version = digest === entry.digest ? entry : versions.get(digest);
     const handoff = version?.lineage?.handoff;
     const note = handoff?.source?.client_changes;
-    return handoff?.breaking_api_change && note
-      ? [version?.release.metadata.name + " · " + note]
-      : [];
+    if (!handoff?.breaking_api_change || !note) return [];
+    const label = handoff.revision
+      ? "Revision " + handoff.revision
+      : version?.release.metadata.name;
+    return [label + " · " + note];
   });
 }
 

@@ -162,25 +162,48 @@ export class HandoffsApiService {
         order_by: ["attributes.start_time DESC"],
       }),
     );
-    const seen = new Set<string>();
-    return (results.runs ?? []).flatMap(({ info, outputs }) => {
-      const models = outputs?.model_outputs ?? [];
-      return models
-        .filter(({ model_id }) => {
-          if (!/^m-[a-zA-Z0-9_-]+$/.test(model_id) || seen.has(model_id)) return false;
-          seen.add(model_id);
-          return true;
-        })
-        .map((m) => ({
-          uri: "models:/" + m.model_id,
-          name:
-            (info.run_name?.trim() || info.run_id || m.model_id) +
-            (models.length > 1 ? " · " + m.model_id : ""),
-          experiment: names.get(info.experiment_id),
-          started: info.start_time,
-        }));
-    });
+    const byModel = new Map<string, Run[]>();
+    for (const run of results.runs ?? []) {
+      const ids = new Set(run.outputs?.model_outputs?.map((m) => m.model_id));
+      for (const id of ids) {
+        if (!/^m-[a-zA-Z0-9_-]+$/.test(id)) continue;
+        const runs = byModel.get(id) ?? [];
+        runs.push(run);
+        byModel.set(id, runs);
+      }
+    }
+
+    return Promise.all(
+      Array.from(byModel, async ([id, runs]) => {
+        // An evaluation can list the same output as the training run.
+        const source = runs.length === 1 ? runs[0].info.run_id : await this.sourceRun(root, id);
+        const run = runs.find((r) => r.info.run_id === source);
+        const name = run?.info.run_name?.trim() || source || id;
+        return {
+          uri: "models:/" + id,
+          name: (run?.outputs?.model_outputs?.length ?? 0) > 1 ? name + " · " + id : name,
+          experiment: run && names.get(run.info.experiment_id),
+          started: run?.info.start_time,
+        };
+      }),
+    );
   }
+
+  private async sourceRun(root: string, id: string) {
+    try {
+      const response = await firstValueFrom(
+        this.http.get<{ model: { info: { model_id: string; source_run_id?: string } } }>(
+          root + "logged-models/" + id,
+        ),
+      );
+      const info = response.model.info;
+      return info.model_id === id ? info.source_run_id : undefined;
+    } catch {
+      // Keep the model selectable by ID without attributing it to the wrong run.
+      return undefined;
+    }
+  }
+
   checkSource(source: RepositoryInput | SourceInput, versioning?: boolean) {
     return this.http.post<{
       versioned: boolean;

@@ -622,10 +622,15 @@
                     <mat-label>MLflow training run (optional)</mat-label>
                     <mat-select name="selectedTraining" [(ngModel)]="selectedTraining">
                       <mat-option value="">Skip linking a run</mat-option>
-                      @for (model of trainingOptions(); track $index) {
+                      @for (model of trainingOptions(); track model.uri) {
                         <mat-option [value]="model.uri">
-                          {{ model.name }} · {{ model.experiment }} ·
-                          {{ model.started | date: "medium" }}
+                          {{ model.name }}
+                          @if (model.experiment) {
+                            · {{ model.experiment }}
+                          }
+                          @if (model.started !== undefined && model.started !== null) {
+                            · {{ model.started | date: "medium" }}
+                          }
                         </mat-option>
                       }
                     </mat-select>

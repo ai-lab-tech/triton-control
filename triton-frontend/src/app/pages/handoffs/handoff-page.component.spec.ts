@@ -215,7 +215,7 @@ describe("HandoffPageComponent", () => {
     expect(page.selectedTraining).toBe("");
   });
 
-  async function recentRuns(page: HandoffPageComponent, runs: object[]) {
+  async function recentRuns(page: HandoffPageComponent, runs: object[], sourceRun?: string) {
     const pending = page.chooseTraining();
     http.expectOne("/api/mlflow").flush({ ready: true, base_path: "/api/mlflow/proxy/" });
     await Promise.resolve();
@@ -224,6 +224,12 @@ describe("HandoffPageComponent", () => {
       .flush({ experiments: [{ experiment_id: "2", name: "Iris" }] });
     await Promise.resolve();
     http.expectOne("/api/mlflow/proxy/api/2.0/mlflow/runs/search").flush({ runs });
+    if (sourceRun) {
+      await Promise.resolve();
+      http
+        .expectOne("/api/mlflow/proxy/api/2.0/mlflow/logged-models/m-training")
+        .flush({ model: { info: { model_id: "m-training", source_run_id: sourceRun } } });
+    }
     await pending;
   }
 
@@ -233,10 +239,14 @@ describe("HandoffPageComponent", () => {
     const outputs = { model_outputs: [{ model_id: "m-training" }] };
 
     // Act
-    await recentRuns(page, [
-      { info: { experiment_id: "2", run_id: "r1" }, outputs },
-      { info: { experiment_id: "2", run_id: "r2", run_name: "Evaluation" }, outputs },
-    ]);
+    await recentRuns(
+      page,
+      [
+        { info: { experiment_id: "2", run_id: "r2", run_name: "Evaluation" }, outputs },
+        { info: { experiment_id: "2", run_id: "r1" }, outputs },
+      ],
+      "r1",
+    );
 
     // Assert
     expect(page.trainingOptions().map((m) => m.name)).toEqual(["r1"]);
