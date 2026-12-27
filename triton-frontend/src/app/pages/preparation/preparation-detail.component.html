@@ -47,7 +47,7 @@
             >
           }
           @if (item.source.breaking_api_change) {
-            <strong>Breaking API change</strong>
+            <strong>Apps need an update</strong>
           }
         </div>
         <div class="hero-meta">
@@ -508,9 +508,9 @@
               </dd>
             }
             @if (item.source.breaking_api_change) {
-              <dt>API compatibility</dt>
+              <dt>App changes</dt>
               <dd>
-                Breaking change · production approval required
+                Production approval required
                 @if (item.source.client_changes) {
                   <p>{{ item.source.client_changes }}</p>
                 }

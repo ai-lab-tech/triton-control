@@ -92,6 +92,45 @@ describe("HandoffPageComponent", () => {
   }
   afterEach(() => http.verify());
 
+  it("keeps the model page available when MLflow is offline or has no recent models", async () => {
+    const fixture = await setup();
+    http.expectOne("/api/s3-profiles").flush([{ id: 1, name: "Team", bucket: "lab", prefix: "" }]);
+    await fixture.whenStable();
+    const page = fixture.componentInstance;
+    page.sourcePath = "repository/iris";
+    fixture.detectChanges();
+    const history = fixture.nativeElement.querySelector(".model-history") as HTMLElement;
+    const button = history.querySelector("button")!;
+    button.click();
+    fixture.detectChanges();
+    expect(button.disabled).toBeTrue();
+    expect(button.textContent).toContain("Loading training runs");
+    http.expectOne("/api/mlflow").flush({ ready: false });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(history.textContent).toContain("You can still submit your files.");
+    expect(button.textContent).toContain("Try MLflow again");
+    button.click();
+    http.expectOne("/api/mlflow").flush({ ready: true, base_path: "/api/mlflow/proxy/" });
+    await Promise.resolve();
+    http.expectOne("/api/mlflow/proxy/api/2.0/mlflow/experiments/search").flush({});
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(history.textContent).toContain("No models found in recent runs.");
+    expect(history.querySelector('[name="modelPage"]')).not.toBeNull();
+    expect(button.disabled).toBeFalse();
+  });
+
+  it("clears the training run when switching to a single file", async () => {
+    const fixture = await setup();
+    http.expectOne("/api/s3-profiles").flush([]);
+    await fixture.whenStable();
+    const page = fixture.componentInstance;
+    page.selectedTraining = "models:/m-training";
+    page.chooseSource("s3");
+    expect(page.selectedTraining).toBe("");
+  });
+
   it("links a recent MLflow run by its exact logged model ID", async () => {
     const fixture = await setup();
     http.expectOne("/api/s3-profiles").flush([{ id: 1, name: "Team", bucket: "lab", prefix: "" }]);

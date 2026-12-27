@@ -109,7 +109,7 @@
             <span
               class="chip"
               [attr.data-state]="handoff.breaking_api_change ? 'Failed' : 'Ready'"
-              >{{ handoff.breaking_api_change ? "Breaking API change" : "Compatible" }}</span
+              >{{ handoff.breaking_api_change ? "Apps need an update" : "Compatible" }}</span
             >
             @if (handoff.source?.client_changes) {
               <p class="problem">{{ handoff.source.client_changes }}</p>
@@ -407,7 +407,7 @@
       <dt>Version change</dt>
       <dd>
         @if (h.breaking_api_change) {
-          <span class="chip" data-state="Failed">Breaking API change</span>
+          <span class="chip" data-state="Failed">Apps need an update</span>
           @if (h.source?.client_changes) {
             <p>{{ h.source.client_changes }}</p>
           }

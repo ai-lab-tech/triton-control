@@ -145,7 +145,7 @@ describe("Production model imports", () => {
     const text = fixture.nativeElement.textContent;
     for (const value of [
       "Handoff revision",
-      "Breaking API change",
+      "Apps need an update",
       "old-handoff",
       "iris:1",
       "old-release",

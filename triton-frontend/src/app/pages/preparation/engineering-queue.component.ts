@@ -184,7 +184,7 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
                         </small>
                       }
                       @if (entry.source.breaking_api_change) {
-                        <small class="missing">Breaking API change</small>
+                        <small class="missing">Apps need an update</small>
                       }
                     </th>
                     <td class="state-cell">
