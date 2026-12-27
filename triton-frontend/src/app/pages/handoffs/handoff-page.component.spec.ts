@@ -117,8 +117,17 @@ describe("HandoffPageComponent", () => {
     await fixture.whenStable();
     fixture.detectChanges();
     expect(history.textContent).toContain("No models found in recent runs.");
-    expect(history.querySelector('[name="modelPage"]')).not.toBeNull();
     expect(button.disabled).toBeFalse();
+    expect(history.querySelector('[name="modelPage"]')).toBeNull();
+    const addPage = history.querySelectorAll("button")[1];
+    expect(addPage.textContent).toContain("Add model page link");
+    addPage.click();
+    fixture.detectChanges();
+    expect(history.querySelector('[name="modelPage"]')).not.toBeNull();
+    expect(history.textContent).not.toContain("Try MLflow again");
+    history.querySelector("button")!.click();
+    fixture.detectChanges();
+    expect(history.textContent).toContain("Try MLflow again");
   });
 
   it("clears the training run when switching to a single file", async () => {

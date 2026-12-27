@@ -171,12 +171,16 @@
                 <a [href]="release.release_link" target="_blank" rel="noopener noreferrer"
                   >Open release</a
                 >
-              } @else {
-                <code>{{ release.release_link }}</code>
               }
               <button mat-stroked-button type="button" [cdkCopyToClipboard]="release.release_link">
                 Copy release link
               </button>
+              @if (!release.release_link.startsWith("https://")) {
+                <details>
+                  <summary class="app-disclosure">View link</summary>
+                  <code>{{ release.release_link }}</code>
+                </details>
+              }
             </div>
           }
           @if (!item.published_release || item.release_current === false) {

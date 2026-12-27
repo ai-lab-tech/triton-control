@@ -93,8 +93,8 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
               }
             </select>
             <label
-              ><input type="checkbox" (change)="breaking.set($any($event.target).checked)" />
-              Breaking API</label
+              ><input type="checkbox" (change)="breaking.set($any($event.target).checked)" /> Apps
+              need an update</label
             >
           </div>
         </div>
@@ -153,7 +153,7 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
                       ) {
                         <small class="task-meta">{{ entry.task.title }}</small>
                       }
-                      <small class="task-meta">
+                      <small class="task-meta source-links">
                         @if (entry.source.mlflow_model; as model) {
                           <a
                             class="source-link"
@@ -174,15 +174,15 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
                         } @else {
                           {{ kind(entry) }} {{ entry.source.location }}
                         }
-                      </small>
-                      @if (entry.source.previous_handoff_id; as previous) {
-                        <small class="task-meta">
+                        @if (entry.source.previous_handoff_id; as previous) {
                           <a class="previous" [routerLink]="['/preparation/handoffs', previous]"
-                            >Previous version ·
-                            {{ entry.source.previous_label || "View submission" }}</a
-                          >
-                        </small>
-                      }
+                            >Previous version
+                            @if (entry.source.previous_label) {
+                              · {{ entry.source.previous_label }}
+                            }
+                          </a>
+                        }
+                      </small>
                       @if (entry.source.breaking_api_change) {
                         <small class="missing">Apps need an update</small>
                       }

@@ -149,6 +149,7 @@ export class HandoffPageComponent {
   breakingApiChange = false;
   clientChanges = "";
   modelPage = "";
+  addingModelPage = false;
   selectedTraining = "";
   readonly trainingOptions = signal<Awaited<ReturnType<HandoffsApiService["recentModels"]>>>([]);
   readonly loadingTraining = signal(false);
@@ -278,6 +279,7 @@ export class HandoffPageComponent {
   newModel = false;
   chooseSource(kind: "instance" | "s3" | "s3_repository") {
     this.error.set("");
+    this.addingModelPage = false;
     this.selectedTraining = "";
     ++this.instanceGeneration;
     this.instanceMode = kind === "instance";
@@ -387,6 +389,7 @@ export class HandoffPageComponent {
           this.breakingApiChange = false;
           this.clientChanges = "";
           this.modelPage = "";
+          this.addingModelPage = false;
           this.selectedTraining = "";
           this.trainingNotice.set("");
           this.openHelp.set(null);

@@ -916,7 +916,14 @@ describe("Engineering preparation workflow", () => {
     // Assert
     expect(status.textContent).toContain("6 of 6 complete");
     expect(status.textContent).toContain("Not tested");
-    expect(status.textContent).toContain("s3://dev/releases/iris.json");
+    expect(status.querySelector(".release-link > button")?.textContent).toContain(
+      "Copy release link",
+    );
+    const link = status.querySelector(".release-link details") as HTMLDetailsElement;
+    expect(link.open).toBeFalse();
+    link.querySelector("summary")!.click();
+    expect(link.open).toBeTrue();
+    expect(link.textContent).toContain("s3://dev/releases/iris.json");
     fixture.destroy();
   });
   for (const state of ["cancelled", "awaiting_information"] as const) {

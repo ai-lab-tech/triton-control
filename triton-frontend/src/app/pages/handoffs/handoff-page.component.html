@@ -593,10 +593,8 @@
                     Apps need an update to use this version
                   </mat-checkbox>
                   @if (breakingApiChange) {
-                    <p class="approval-note">
-                      Replacing the current version in production requires approval.
-                    </p>
-                    <mat-form-field appearance="outline">
+                    <p class="approval-note">Production approval is required.</p>
+                    <mat-form-field appearance="outline" subscriptSizing="dynamic">
                       <mat-label>What should app developers change?</mat-label>
                       <textarea
                         matInput
@@ -609,42 +607,57 @@
                     </mat-form-field>
                   }
                 }
-                @if (sourceKind === "s3_repository" && !servingInstance && !modelPage.trim()) {
-                  @if (trainingOptions().length) {
-                    <mat-form-field appearance="outline">
-                      <mat-label>MLflow training run (optional)</mat-label>
-                      <mat-select name="selectedTraining" [(ngModel)]="selectedTraining">
-                        <mat-option value="">Skip linking a run</mat-option>
-                        @for (model of trainingOptions(); track $index) {
-                          <mat-option [value]="model.uri">
-                            {{ model.name }} · {{ model.experiment }} ·
-                            {{ model.started | date: "medium" }}
-                          </mat-option>
-                        }
-                      </mat-select>
+                @let canLinkPage =
+                  !original()?.request?.lineage && !servingInstance && !selectedTraining;
+                @let showPage =
+                  canLinkPage && (addingModelPage || modelPage || sourceKind === "s3");
+                @let canLinkRun = sourceKind === "s3_repository" && !servingInstance && !showPage;
+                @if (canLinkRun && trainingOptions().length) {
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>MLflow training run (optional)</mat-label>
+                    <mat-select name="selectedTraining" [(ngModel)]="selectedTraining">
+                      <mat-option value="">Skip linking a run</mat-option>
+                      @for (model of trainingOptions(); track $index) {
+                        <mat-option [value]="model.uri">
+                          {{ model.name }} · {{ model.experiment }} ·
+                          {{ model.started | date: "medium" }}
+                        </mat-option>
+                      }
+                    </mat-select>
+                    @if (!selectedTraining) {
                       <mat-hint>Choose the run that produced these files.</mat-hint>
-                    </mat-form-field>
-                  } @else {
-                    <button
-                      type="button"
-                      mat-stroked-button
-                      [disabled]="loadingTraining()"
-                      (click)="chooseTraining()"
-                    >
-                      {{
-                        loadingTraining()
-                          ? "Loading training runs…"
-                          : trainingNotice()
-                            ? "Try MLflow again"
-                            : "Find a training run in MLflow"
-                      }}
-                    </button>
-                    @if (trainingNotice()) {
-                      <p role="status">{{ trainingNotice() }}</p>
                     }
+                  </mat-form-field>
+                }
+                @if (!showPage && (canLinkPage || (canLinkRun && !trainingOptions().length))) {
+                  <div class="origin-actions">
+                    @if (canLinkRun && !trainingOptions().length) {
+                      <button
+                        type="button"
+                        mat-stroked-button
+                        [disabled]="loadingTraining()"
+                        (click)="chooseTraining()"
+                      >
+                        {{
+                          loadingTraining()
+                            ? "Loading training runs…"
+                            : trainingNotice()
+                              ? "Try MLflow again"
+                              : "Find a training run in MLflow"
+                        }}
+                      </button>
+                    }
+                    @if (canLinkPage) {
+                      <button type="button" mat-button (click)="addingModelPage = true">
+                        Add model page link
+                      </button>
+                    }
+                  </div>
+                  @if (trainingNotice()) {
+                    <p role="status">{{ trainingNotice() }}</p>
                   }
                 }
-                @if (!original()?.request?.lineage && !servingInstance && !selectedTraining) {
+                @if (showPage) {
                   <mat-form-field appearance="outline" subscriptSizing="dynamic">
                     <mat-label>Model page link (optional)</mat-label>
                     <input
@@ -656,7 +669,16 @@
                       pattern="https://[a-zA-Z0-9][a-zA-Z0-9.\-]*/[a-zA-Z0-9_.\/~%+\-]+"
                       placeholder="https://huggingface.co/owner/model"
                     />
-                    <mat-hint>Downloaded the model? Paste the public link here.</mat-hint>
+                    @if (sourceKind === "s3_repository") {
+                      <button
+                        type="button"
+                        mat-button
+                        matSuffix
+                        (click)="modelPage = ''; addingModelPage = false"
+                      >
+                        {{ modelPage ? "Remove" : "Cancel" }}
+                      </button>
+                    }
                     <mat-error>Use an https:// link to the model page without a ? or #.</mat-error>
                   </mat-form-field>
                 }

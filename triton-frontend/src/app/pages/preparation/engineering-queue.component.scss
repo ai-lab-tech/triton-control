@@ -253,6 +253,13 @@ small {
   color: var(--ink-700);
 }
 
+.source-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
 .previous {
   color: #0f766e;
   text-decoration: underline;

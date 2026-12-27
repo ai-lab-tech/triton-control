@@ -140,8 +140,8 @@
               {{ entry().lineage?.handoff?.source?.client_changes }}
             </p>
             <label class="problem"
-              ><input type="checkbox" [(ngModel)]="acknowledged" /> I accept this breaking API
-              change. Existing clients may fail.</label
+              ><input type="checkbox" [(ngModel)]="acknowledged" /> I accept that this change may
+              stop existing apps from working.</label
             >
           }
           <button mat-flat-button [disabled]="breaking && !acknowledged" (click)="confirm()">
