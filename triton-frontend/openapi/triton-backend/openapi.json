@@ -805,6 +805,108 @@
         ]
       }
     },
+    "/api/models/targets/{name}/access": {
+      "get": {
+        "tags": [
+          "model-import"
+        ],
+        "summary": "Get Serving Access",
+        "operationId": "getServingAccess",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentAccessResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "model-import"
+        ],
+        "summary": "Update Serving Access",
+        "operationId": "updateServingAccess",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeploymentAccessRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentAccessResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/models/serve": {
       "post": {
         "tags": [
@@ -20390,6 +20492,20 @@
             "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
             "title": "Name"
           },
+          "endpointName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 63,
+                "minLength": 1,
+                "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endpointname"
+          },
           "release": {
             "type": "string",
             "maxLength": 63,
@@ -22859,6 +22975,11 @@
       },
       "TargetStatus": {
         "properties": {
+          "can_manage_access": {
+            "type": "boolean",
+            "title": "Can Manage Access",
+            "default": false
+          },
           "peer_review": {
             "type": "boolean",
             "title": "Peer Review",

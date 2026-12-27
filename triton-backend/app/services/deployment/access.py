@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
 from typing import Any
 
 from kubernetes import client  # type: ignore[import-untyped]
@@ -28,6 +29,22 @@ from app.services.deployment.access_manifests import (
 from app.services.deployment.hostname import API_REQUEST_TIMEOUT, validate_hostname_available
 from app.services.deployment.policy import resolve_hostname, short_hostname, validate_endpoint_policy, validate_ingress
 from app.services.kubernetes_client import api_client
+
+
+@dataclass(frozen=True)
+class ServingEndpoint:
+    """Production routes belong to the stable Service across model revisions."""
+    deployment_namespace: str
+    deployment_name: str
+    service_uid: str
+    metrics_url: None = None
+
+    @property
+    def deployment_service_name(self) -> str:
+        return self.deployment_name
+
+    def owner(self) -> dict[str, str]:
+        return {"apiVersion": "v1", "kind": "Service", "name": self.deployment_name, "uid": self.service_uid}
 
 
 def validate_new_hostname(request: DeploymentAccessRequest) -> None:
@@ -65,6 +82,10 @@ def _read_ingress(net: Any, instance: Any) -> Any:
         if exc.status == 404:
             return None
         raise
+    if isinstance(instance, ServingEndpoint) and not any(
+        ref.kind == "Service" and ref.uid == instance.service_uid for ref in ingress.metadata.owner_references or []
+    ):
+        raise ConflictError("The route belongs to another endpoint.")
     # Older deployments have no ownership label. Their backend still identifies them.
     rules = ingress.spec.rules or []
     if not rules or any(
@@ -81,7 +102,8 @@ def _read_ingress(net: Any, instance: Any) -> Any:
 
 
 def _response(instance: Any, ingress: Any) -> DeploymentAccessResponse:
-    internal = f"http://{instance.deployment_service_name}.{instance.deployment_namespace}.svc.cluster.local:18000"
+    port = 8000 if isinstance(instance, ServingEndpoint) else 18000
+    internal = f"http://{instance.deployment_service_name}.{instance.deployment_namespace}.svc.cluster.local:{port}"
     if ingress is None:
         return DeploymentAccessResponse(access_mode="internal", url=internal, internal_url=internal)
     host = ingress.spec.rules[0].host
@@ -130,6 +152,45 @@ def _delete_secret(core: Any, namespace: str, name: str | None, deployment_name:
             raise
 
 
+def _remove_credentials(api: Any, instance: Any, name: str | None) -> None:
+    namespace = instance.deployment_namespace
+    if not isinstance(instance, ServingEndpoint):
+        _delete_secret(client.CoreV1Api(api), namespace, name, instance.deployment_name)
+        return
+    if not name:
+        return
+    # In production the middleware owns its Secret. The hub cannot read or delete storage Secrets.
+    custom = client.CustomObjectsApi(api)
+    try:
+        args = ("traefik.io", "v1alpha1", namespace, "middlewares", name)
+        meta = custom.get_namespaced_custom_object(*args)["metadata"]
+        if instance.owner() in meta.get("ownerReferences", []):
+            custom.delete_namespaced_custom_object(*args, body={"preconditions": {"uid": meta["uid"]}})
+    except ApiException as exc:
+        if exc.status != 404:
+            raise
+
+
+def _create_serving_credentials(
+    api: Any, endpoint: ServingEndpoint, secret: dict[str, Any], middleware: dict[str, Any],
+) -> str:
+    namespace = endpoint.deployment_namespace
+    name = str(secret["metadata"]["name"])
+    middleware["metadata"]["ownerReferences"] = [endpoint.owner()]
+    created = client.CustomObjectsApi(api).create_namespaced_custom_object(
+        "traefik.io", "v1alpha1", namespace, "middlewares", middleware,
+    )
+    secret["metadata"]["ownerReferences"] = [{
+        "apiVersion": middleware["apiVersion"], "kind": "Middleware", "name": name, "uid": created["metadata"]["uid"],
+    }]
+    try:
+        client.CoreV1Api(api).create_namespaced_secret(namespace, secret)
+    except ApiException:
+        _remove_credentials(api, endpoint, name)
+        raise
+    return name
+
+
 def _reconcile_access(
     api: Any, instance: Any, workload: Any, previous: Any, request: DeploymentAccessRequest,
 ) -> tuple[DeploymentAccessResponse, str | None]:
@@ -161,6 +222,11 @@ def _reconcile_access(
         validate_tls_secret(core, request, namespace)
     new_secret = None
     result = None
+    if isinstance(instance, ServingEndpoint) and manifests:
+        secret, middleware, ingress = manifests
+        new_secret = _create_serving_credentials(api, instance, secret, middleware)
+        ingress["metadata"]["ownerReferences"] = [instance.owner()]
+        manifests = [ingress]
     for manifest in manifests:
         if manifest["kind"] == "Secret":
             manifest["metadata"]["ownerReferences"] = [
@@ -178,7 +244,7 @@ def _reconcile_access(
                 try:
                     create_auth_middleware(api, namespace, manifest)
                 except ApiException:
-                    _delete_secret(core, namespace, new_secret, name)
+                    _remove_credentials(api, instance, new_secret)
                     raise
             else:
                 validate_auth_middleware(api, namespace, manifest)
@@ -214,7 +280,7 @@ def _reconcile_access(
                 # Server/gateway errors may arrive after the write committed.
                 # Only definitive rejections permit deleting new credentials.
                 if exc.status in {400, 401, 403, 404, 409, 422}:
-                    _delete_secret(core, namespace, new_secret, name)
+                    _remove_credentials(api, instance, new_secret)
                 raise
     if not manifests and previous:
         net.delete_namespaced_ingress(
@@ -235,7 +301,12 @@ def update_access(
     installation_policy.require("direct_deployment")
     require_member_or_admin(claims)
     instance = _managed_instance(session, claims, instance_id)
-    validate_policy(request)
+    return apply_access(request, session, instance)
+
+
+def apply_access(request: DeploymentAccessRequest, session: Any, instance: Any) -> DeploymentAccessResponse:
+    serving = isinstance(instance, ServingEndpoint)
+    validate_policy(request, creating=serving)
     validate_ingress(request)
     namespace, name = instance.deployment_namespace, instance.deployment_name
     try:
@@ -243,7 +314,12 @@ def update_access(
             net, core = client.NetworkingV1Api(api), client.CoreV1Api(api)
             validate_controller(net, request)
             # Require the serving workload to exist (creation may still be queued).
-            workload = client.AppsV1Api(api).read_namespaced_deployment(name, namespace)
+            if serving:
+                workload = core.read_namespaced_service(name, namespace)
+                if workload.metadata.uid != instance.service_uid:
+                    raise ConflictError("The serving endpoint changed. Reload and retry.")
+            else:
+                workload = client.AppsV1Api(api).read_namespaced_deployment(name, namespace)
             previous = _read_ingress(net, instance)
             current = _response(instance, previous)
             request = resolve_hostname(request, session, existing_host=current.ingress_host)
@@ -251,6 +327,9 @@ def update_access(
                 request, session, existing_host=current.ingress_host, existing_scheme=current.ingress_scheme,
             )
             response, obsolete_secret = _reconcile_access(api, instance, workload, previous, request)
+            if serving:
+                _remove_credentials(api, instance, obsolete_secret)
+                return response
             # Management always uses cluster DNS; never store plaintext ingress credentials.
             instance.url = response.internal_url
             if instance.metrics_url:

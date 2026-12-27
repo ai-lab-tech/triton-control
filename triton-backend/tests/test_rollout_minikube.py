@@ -46,6 +46,7 @@ class MinikubeRollout(unittest.TestCase):
         case = test_model_import.ImportTests()
         self.addCleanup(case.doCleanups)
         case.setUp()
+        case.create_use_case()
         case.save({**case.binding, "users": [2, 3, 4], "target": "iris", "bucket": ns, "endpoint": endpoint, "ca": ca,
                    "username": credentials["AWS_ACCESS_KEY_ID"], "password": credentials["AWS_SECRET_ACCESS_KEY"]})
         # The digest is preloaded on the isolated node. Do not require external NGC credentials.

@@ -85,7 +85,11 @@ class Metadata(Contract):
     name: Name
 
 
-class ReleaseMetadata(Metadata):
+class PublishedMetadata(Metadata):
+    endpoint_name: Name | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+class ReleaseMetadata(PublishedMetadata):
     release: Name
 
 
@@ -338,7 +342,7 @@ class PublishedRelease(Contract):
 
     api_version: Literal["serving.triton-control/v1alpha1"]
     kind: Literal["ServingRelease"]
-    metadata: Metadata
+    metadata: PublishedMetadata
     spec: PublishedSettings
     advanced: WorkspaceIntegrity | ReleaseIntegrity
 

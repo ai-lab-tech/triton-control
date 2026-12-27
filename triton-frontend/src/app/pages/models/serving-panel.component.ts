@@ -76,7 +76,8 @@ export class ServingPanelComponent {
     this.acknowledged = false;
     this.creating = true;
     this.selected = undefined;
-    this.name = this.entry().release.metadata.name;
+    const metadata = this.entry().release.metadata;
+    this.name = metadata.endpointName || metadata.name;
     this.error.set("");
     try {
       const people: UserDTO[] = await firstValueFrom(this.directory.listUsersApiAuthUsersGet());

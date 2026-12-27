@@ -95,13 +95,14 @@ def _configure(session: Session, claims: dict[str, Any], group: AccessGroupEntit
     grant = policy_for(session).targets.get(request.use_case)
     if grant and not request.user_ids.issubset(grant.user_ids):
         raise ForbiddenError("A selected member is outside this use case’s access policy.")
-    if "review" in request.endpoints.values() and len(request.user_ids) < 2:
-        raise UnprocessableEntityError("Select two members so one can approve the other’s release.")
     modes = {}
     for name, mode in sorted(request.endpoints.items()):
         endpoint = community_serving.lock(session, name)
         if not endpoint or endpoint.catalog != request.use_case or endpoint.writer != "community":
             raise ConflictError("The endpoint changed. Reload this use case.")
+        if (mode == "review" and len(request.user_ids) < 2
+                and (not case or case.endpoints.get(endpoint.identity.hex) != "review")):
+            raise UnprocessableEntityError("Select two members so one can approve the other’s release.")
         modes[endpoint.identity.hex] = mode
     if not case:
         if session.get(UseCaseEntity, request.use_case):

@@ -206,8 +206,13 @@ export class PublishDestinationsComponent implements OnInit {
   closeEditor() {
     this.editing = false;
   }
+  get invalidEndpoint() {
+    const name = this.form.target_name?.trim();
+    return !!name && !/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(name);
+  }
   get incomplete() {
     return (
+      this.invalidEndpoint ||
       !this.form.name.trim() ||
       !this.form.team_id ||
       !this.form.model_connection ||

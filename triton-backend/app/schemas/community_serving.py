@@ -40,6 +40,7 @@ class ServeRelease(Strict):
 
 
 class TargetStatus(Strict):
+    can_manage_access: bool = False
     peer_review: bool = False
     governed: bool = False
     created_at: datetime | None = None

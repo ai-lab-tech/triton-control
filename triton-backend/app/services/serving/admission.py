@@ -12,11 +12,14 @@ from sqlmodel import Session
 
 from app.core.canonical import digest
 from app.db.entities import ServingOperationEntity, ServingTargetEntity, UseCaseEntity
-from app.exceptions import ConflictError, ForbiddenError, NotFoundError
+from app.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from app.repositories import access_groups
 from app.repositories import community_serving as store
 from app.repositories.release_sources import lock_registry
 from app.schemas.community_serving import CreateTarget, ManageTarget, ServeRelease, TargetStatus
+from app.schemas.deployment_access import DeploymentAccessRequest, DeploymentAccessResponse
+from app.services.deployment import access
+from app.services.deployment.policy import base_domain
 from app.services.import_bindings import Claims, actor, catalog, policy_for
 
 
@@ -174,11 +177,13 @@ def status(db: Session, target: ServingTargetEntity, role: str, uid: int | None 
     elif (community and role == "member" and current and current.workload_uid and current.generation
           and current.phase == "Ready" and not target.retiring and phase in {"Ready", "Degraded", "Failed"}):
         controls["token"] = management(db, target)["token"]
-    review = team_mode(db, target) == "review"
-    reviewer = role == "member" and uid in access_groups.use_case_members(db, target.catalog) if review else False
+    mode = team_mode(db, target)
+    review = mode == "review"
+    reviewer = bool(mode and role == "member" and uid in access_groups.use_case_members(db, target.catalog))
     return TargetStatus(
         **controls,
         peer_review=review,
+        can_manage_access=bool(community and reviewer and current and target.service_uid and not target.retiring),
         **summary(db, target.catalog, current.digest if current else None),
         created_at=first.created_at if first else None,
         name=target.name,
@@ -206,6 +211,29 @@ def status(db: Session, target: ServingTargetEntity, role: str, uid: int | None 
 
 def service_name(target: ServingTargetEntity) -> str:
     return "tc-" + target.identity.hex
+
+
+def endpoint_access(
+    db: Session, claims: Claims, name: str, request: DeploymentAccessRequest | None = None,
+) -> DeploymentAccessResponse:
+    uid, role = actor(db, claims)
+    target = store.lock(db, name)
+    if not target or not owned(target) or not permitted(db, target, uid, role):
+        raise ForbiddenError("You do not have access to this endpoint.")
+    if request and (not team_mode(db, target) or role != "member"
+                    or uid not in access_groups.use_case_members(db, target.catalog)):
+        raise ForbiddenError("Only members assigned to this endpoint can manage model access.")
+    if not target.applied or not target.service_uid or target.retiring:
+        raise ConflictError("Start this endpoint before changing access.")
+    endpoint = access.ServingEndpoint(target.namespace, service_name(target), target.service_uid)
+    if request is None:
+        return access.read_instance_access(endpoint)
+    if request.ingress_host:
+        if request.ingress_host != name or not request.basic_auth_enabled:
+            raise BadRequestError("Use the endpoint name with HTTPS and basic authentication.")
+        if not base_domain(db):
+            raise BadRequestError("Ask your administrator to configure the model domain.")
+    return access.apply_access(request, db, endpoint)
 
 
 def visible(db: Session, claims: Claims) -> list[TargetStatus]:

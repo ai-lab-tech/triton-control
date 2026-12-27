@@ -154,6 +154,9 @@ def write_bundle(
     history: ReleaseHandoff | None = None,
 ) -> str:
     name = release_name(models)
+    metadata = {"name": name}
+    if config.target_name and not re.fullmatch(r"task-[0-9a-f]{32}", config.target_name):
+        metadata["endpointName"] = config.target_name
     if history:
         identity = digest([identity, history.model_dump(mode="json")])
     fingerprint = digest([str(task), identity, destination, name])[7:]
@@ -190,7 +193,7 @@ def write_bundle(
         {
             "apiVersion": API_VERSION,
             "kind": "ServingRelease",
-            "metadata": {"name": name, "release": version},
+            "metadata": {**metadata, "release": version},
             "spec": {
                 "image": image,
                 "repository": repository,

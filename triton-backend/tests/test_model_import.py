@@ -44,7 +44,9 @@ class ImportTests(unittest.TestCase):
         self.session.commit()
         self.uid = 1
         self.enterContext(patch.dict(app.dependency_overrides, {
-            get_session: lambda: self.session, get_claims: lambda: {"email": f"{self.uid}@example.org"},
+            get_session: lambda: self.session, get_claims: lambda: {
+                "email": f"{self.uid}@example.org", "role": {1: "admin", 3: "viewer"}.get(self.uid, "member"),
+            },
         }))
         self.api = TestClient(app)
         self.addCleanup(self.api.close)
@@ -57,7 +59,15 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertNotIn("secret-token", response.text)
 
+    def create_use_case(self):
+        response = self.api.post("/api/access-groups", json={
+            "name": "Iris", "use_case": "iris", "user_ids": [2, 4],
+        })
+        self.assertEqual(response.status_code, 201, response.text)
+        self.group = response.json()
+
     def arrange_rollout(self):
+        self.create_use_case()
         self.save({**self.binding, "target": "iris", "users": [2, 3, 4]})
         self.uid = 4
         active, candidate = entry(2), entry(3)
@@ -126,7 +136,8 @@ class ImportTests(unittest.TestCase):
     def test_revoked_member_cannot_approve_with_a_previous_review(self):
         api, _, approval = self.arrange_approval()
         self.uid = 1
-        self.save({**self.binding, "target": "iris", "users": [2, 3], "revision": 1})
+        response = self.api.put("/api/access-groups/" + self.group["id"], json={**self.group, "user_ids": [2]})
+        self.assertEqual(response.status_code, 200, response.text)
         self.uid = 4
         result = self.api.post("/api/models/approve", json={**approval, "accept_breaking_change": True})
         self.assertEqual(result.status_code, 403)
