@@ -17,7 +17,7 @@ from urllib3.exceptions import HTTPError
 from app.core import installation_policy
 from app.core.access_control import require_member_or_admin
 from app.db.entities import TritonInstanceEntity
-from app.exceptions import BadGatewayError, BadRequestError, ConflictError
+from app.exceptions import BadGatewayError, BadRequestError, ConflictError, ForbiddenError
 from app.repositories import deployment_intents, instances, operations
 from app.schemas.capacity import DEVELOPMENT_MAX_COPIES
 from app.schemas.lineage import DIGEST_PATTERN
@@ -333,6 +333,10 @@ def change(
                 _, accepted, _ = observe(session, instance, provider)
                 return accepted
     except ApiException as error:
+        if error.status == 403:
+            raise ForbiddenError(
+                "Kubernetes denied deployment access. Check the Triton Control service account permissions."
+            ) from error
         if error.status in (409, 422):
             raise ConflictError("Kubernetes rejected the update; refresh the workload state") from error
         if error.status == 404:

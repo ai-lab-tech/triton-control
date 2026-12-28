@@ -119,8 +119,8 @@
         <div class="deployment-progress-copy">
           <div class="deployment-progress-title">Deploying</div>
           <div class="deployment-progress-text">
-            Kubernetes resources were created. Health, models, and metrics can take a few minutes to
-            appear.
+            Kubernetes is starting the deployment. Health, models, and metrics can take a few
+            minutes to appear.
           </div>
         </div>
       </div>
@@ -135,8 +135,13 @@
                   <h2 class="panel-title">Workload &amp; capacity</h2>
                   @if (target.applied) {
                     <p class="panel-hint">
-                      {{ production.isActive() ? target.ready : (target.preparing ?? "—") }} /
-                      {{ target.replicas }} {{ target.replicas === 1 ? "copy" : "copies" }} ready
+                      {{
+                        copyProgress(
+                          production.isActive() ? target.ready : target.preparing,
+                          target.replicas,
+                          target.replicas === 1 ? "copy ready" : "copies ready"
+                        )
+                      }}
                     </p>
                   }
                   @if (production.detail(); as detail) {
@@ -165,7 +170,7 @@
                 <div class="capacity-summary">
                   <h2 class="panel-title">Workload</h2>
                   @if (workloadPanel()?.state()?.deployment; as dep) {
-                    <span class="ready-count">{{ dep.ready }} / {{ dep.desired }} ready</span>
+                    <span class="ready-count">{{ copyProgress(dep.ready, dep.desired) }}</span>
                   }
                   @if (deploymentModelState(); as state) {
                     @if (
@@ -714,7 +719,7 @@
               @if (target && production) {
                 <div class="stat-block">
                   <span class="label">Serving copies</span
-                  ><span class="value">{{ target.ready }} / {{ target.replicas }}</span
+                  ><span class="value">{{ copyProgress(target.ready, target.replicas) }}</span
                   ><span class="stat-sub">{{
                     target.governed
                       ? "Enrolled deployment"

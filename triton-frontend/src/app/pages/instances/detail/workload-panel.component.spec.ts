@@ -76,6 +76,14 @@ describe("WorkloadPanelComponent", () => {
     fixture.detectChanges();
   }
 
+  it("shows creation progress until Kubernetes returns the deployment", async () => {
+    await refresh({ ...snapshot, deployment: null, pods: [], message: "Creating deployment" });
+    expect(fixture.nativeElement.textContent).toContain("Creating deployment");
+    expect(fixture.nativeElement.querySelector('[role="alert"]')).toBeNull();
+    await refresh();
+    expect(fixture.nativeElement.textContent).not.toContain("Creating deployment");
+  });
+
   it("reuses fresh pods when returning to the same workload", async () => {
     await refresh();
     fixture.componentRef.setInput("active", true);
@@ -220,7 +228,7 @@ describe("WorkloadPanelComponent", () => {
       },
     });
     const page = fixture.nativeElement as HTMLElement;
-    expect(page.textContent).toContain("1 of 1 copy ready");
+    expect(page.textContent).toContain("1 / 1 copy ready");
     expect(page.querySelector(".rollout-details")).toBeNull();
     const pods = page.querySelector<HTMLDetailsElement>(".pod-details")!;
     expect(pods.open).toBeFalse();

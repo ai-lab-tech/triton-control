@@ -16,12 +16,12 @@ from sqlmodel import Session, create_engine
 from app.core.canonical import digest
 from app.db.entities import TritonInstanceEntity
 from app.db.schema import create_tables
-from app.exceptions import ConflictError, ForbiddenError
+from app.exceptions import ConflictError, ForbiddenError, NotFoundError
 from app.repositories.instances import lock_model_state
 from app.schemas.model_state import DevelopmentStartupRelease
 from app.schemas.pods import DeploymentState, PodCondition, PodState
 from app.schemas.serving_metadata import StartupModel
-from app.services.deployment import model_state as service
+from app.services.deployment import model_state as service, pods
 from app.services.deployment.model_state_provider import ROLLBACK_KEY, ModelStateProvider
 from app.services.deployment.pod_provider import RELEASE_KEY
 from app.services.gate_evidence import POLICY_FILE
@@ -319,6 +319,48 @@ class ModelStateTests(unittest.TestCase):
         # Assert
         self.provider.clear_pending.assert_called_once_with(self.raw)
         self.provider.scale.assert_not_called()
+
+    def test_denied_scale_reports_the_required_permission_without_raw_kubernetes_details(self):
+        # Arrange
+        provider = ModelStateProvider(MagicMock())
+        provider.apps = MagicMock()
+        self.raw["metadata"]["resourceVersion"] = "42"
+        provider.apps.patch_namespaced_deployment_scale.side_effect = service.ApiException(403, "private details")
+
+        # Act
+        with self.assertRaises(ForbiddenError) as denied:
+            provider.scale(self.raw, 3)
+
+        # Assert
+        self.assertIn("patch permission on deployments/scale", denied.exception.detail)
+        self.assertIn("namespace test", denied.exception.detail)
+        self.assertNotIn("private details", denied.exception.detail)
+
+    def test_missing_deployment_is_expected_only_during_active_creation(self):
+        # Arrange
+        with (Session(self.engine) as session,
+              patch.object(pods.pod_provider, "read_snapshot", side_effect=NotFoundError("missing")),
+              patch.object(pods.deployment_intents, "for_instance") as intent,
+              patch.object(pods.operations, "get") as operation):
+            intent.return_value.delete_requested = False
+            operation.return_value.cancel_requested = False
+
+            # Act
+            for state in ("pending", "running"):
+                operation.return_value.state = state
+                result = pods.get_pods(session, CLAIMS, 1)
+
+                # Assert
+                self.assertIn("Creating deployment", result.message or "")
+                self.assertIsNone(result.deployment)
+            for state in ("succeeded", "failed"):
+                operation.return_value.state = state
+                with self.assertRaises(NotFoundError):
+                    pods.get_pods(session, CLAIMS, 1)
+            operation.return_value.state = "running"
+            intent.return_value.delete_requested = True
+            with self.assertRaises(NotFoundError):
+                pods.get_pods(session, CLAIMS, 1)
 
     def test_scale_subresource_tests_identity_and_resource_version_before_changing_only_replicas(self):
         # Arrange

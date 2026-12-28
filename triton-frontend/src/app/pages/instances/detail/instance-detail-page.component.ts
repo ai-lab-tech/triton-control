@@ -1,4 +1,4 @@
-import { DEVELOPMENT_MAX_COPIES, validCopies } from "../../../shared/capacity";
+import { DEVELOPMENT_MAX_COPIES, validCopies, copyProgress } from "../../../shared/capacity";
 import { ResourceSummaryComponent } from "../../../shared/resource-summary.component";
 import { MatMenuModule } from "@angular/material/menu";
 import { InstanceModelInferPageComponent } from "../infer/instance-model-infer-page.component";
@@ -126,6 +126,7 @@ interface RepositoryProfile {
   templateUrl: "./instance-detail-page.component.html",
 })
 export class InstanceDetailPageComponent implements OnInit {
+  readonly copyProgress = copyProgress;
   readonly installation = inject(InstallationService);
   private readonly http = inject(HttpClient);
   private readonly apiBase = `${inject(BASE_PATH, { optional: true }) ?? ""}`.replace(/\/$/, "");

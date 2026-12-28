@@ -1,4 +1,4 @@
-import { COMMUNITY_MAX_COPIES, validCopies } from "../../shared/capacity";
+import { COMMUNITY_MAX_COPIES, validCopies, copyProgress } from "../../shared/capacity";
 import { ResourceSummaryComponent } from "../../shared/resource-summary.component";
 import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatInputModule } from "@angular/material/input";
@@ -47,7 +47,7 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
         @if (t.phase !== "Failed" || t.applied) {
           @if (t.applied) {
             <p>
-              {{ t.ready }} of {{ t.replicas }} ready · Revision {{ t.applied }} stays active.
+              {{ copyProgress(t.ready, t.replicas) }} · Revision {{ t.applied }} stays active.
               @if (t.limits) {
                 <br />Limits per copy · {{ t.limits }}
               }
@@ -125,6 +125,7 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
     </fieldset>`,
 })
 export class TargetAdminComponent implements OnInit {
+  readonly copyProgress = copyProgress;
   readonly scaleOnly = input(false);
   readonly target = input.required<TargetStatus>();
   readonly done = output<TargetStatus | null>();

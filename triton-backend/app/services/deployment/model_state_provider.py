@@ -8,7 +8,7 @@ from kubernetes import client  # type: ignore[import-untyped]
 from kubernetes.client.rest import ApiException  # type: ignore[import-untyped]
 
 from app.core.canonical import digest
-from app.exceptions import BadGatewayError, ConflictError
+from app.exceptions import BadGatewayError, ConflictError, ForbiddenError
 from app.schemas.materialization import MaterializationPlan, MaterializerPolicy, StorageBinding
 from app.schemas.model_state import DevelopmentStartupRelease
 from app.schemas.serving_metadata import ServingRelease, StartupModel
@@ -38,7 +38,16 @@ class ModelStateProvider(PodProvider):
 
     def scale(self, deployment: dict[str, Any], replicas: int) -> None:
         meta = deployment["metadata"]
-        scale_deployment(self.apps, meta["namespace"], meta["name"], meta["uid"], meta["resourceVersion"], replicas)
+        try:
+            scale_deployment(self.apps, meta["namespace"], meta["name"], meta["uid"], meta["resourceVersion"], replicas)
+        except ApiException as error:
+            if error.status == 403:
+                raise ForbiddenError(
+                    f"Kubernetes denied scaling in namespace {meta['namespace']}. "
+                    "Ask an administrator to check the Triton Control service account's "
+                    "patch permission on deployments/scale."
+                ) from error
+            raise
 
     def reduce_creation(self, deployment: dict[str, Any], replicas: int) -> None:
         # Keep the approved count and the spec together, even if the response is lost.

@@ -1,3 +1,4 @@
+import { copyProgress } from "../../shared/capacity";
 import { ServingTargets } from "./serving-targets";
 import { InstallationService } from "../../shared/installation/installation.service";
 import { Component, computed, DestroyRef, inject, OnInit, signal } from "@angular/core";
@@ -160,7 +161,10 @@ export class InstancesPageComponent implements OnInit {
   }
 
   targetSummary(t: TargetStatus) {
-    return [...(t.models ?? []), t.ready + " / " + t.replicas + " copies serving"].join(" · ");
+    return [
+      ...(t.models ?? []),
+      copyProgress(t.ready, t.replicas, t.replicas === 1 ? "copy serving" : "copies serving"),
+    ].join(" · ");
   }
 
   readonly filteredInstances = computed(() => {

@@ -102,6 +102,15 @@ describe("Serving target details", () => {
     expect(fixture.nativeElement.textContent).toContain("Instance not found");
   });
 
+  it("distinguishes ready copies from the lower target during scale-down", () => {
+    list.and.returnValue(of([{ ...governed, phase: "Scaling", ready: 3, replicas: 1 }]));
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    fixture.detectChanges();
+    const overview = fixture.nativeElement.querySelector("app-instance-overview");
+    expect(overview.textContent).toContain("3 ready · Target 1 copy");
+    expect(overview.textContent).not.toContain("3 / 1");
+  });
+
   it("shows governed release and Service information while monitoring revision zero", async () => {
     list.and.returnValue(of([governed]));
     const fixture = TestBed.createComponent(InstanceDetailPageComponent);
