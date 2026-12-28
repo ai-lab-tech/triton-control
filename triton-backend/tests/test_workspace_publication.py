@@ -428,7 +428,7 @@ class WorkspacePublication(PublicationFixtures, CandidateFixture, unittest.TestC
         )
 
         # Act
-        documents = manifests(release, promoted, case.defaults.policy, binding, name="iris", namespace="serving",
+        documents = manifests(release, promoted, None, binding, name="iris", namespace="serving",
                               limits=CaptureLimits())
 
         # Assert

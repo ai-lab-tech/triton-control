@@ -75,7 +75,9 @@ class InstallationHelmTests(unittest.TestCase):
         reader, = [role for role in roles if role["metadata"]["name"] == WORKER + "-read"]
         self.assertEqual(reader["metadata"]["namespace"], namespace)
         resources = {resource for rule in reader["rules"] for resource in rule["resources"]}
-        self.assertEqual(resources, {"pods", "pods/log", "replicasets", "deployments"})
+        self.assertEqual(resources, {"pods", "pods/log", "replicasets", "deployments", "resourcequotas"})
+        quota, = [rule for rule in reader["rules"] if "resourcequotas" in rule["resources"]]
+        self.assertEqual(quota["verbs"], ["list"])
         roles.remove(worker_role)
         self.assertIn(HUB, [role["metadata"]["name"] for role in roles])
         for role in roles:

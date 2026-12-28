@@ -43,7 +43,7 @@ _REVIEWED = {
     "local_bindings_api": "get_policy get_credential put_credential delete_credential admit",
     "model_import_api": "catalog save_binding test_profile remove_profile browse test_import import_release "
                         "access_summary create_target manage_target serve_release list_targets "
-                        "serving_pods serving_logs review_rollout approve_rollout",
+                        "serving_pods serving_logs review_rollout approve_rollout preview_models apply_models",
     "release_sources_api": "list_release_sources get_release_source",
     "s3_profile_api": "resolve_s3_profile list_s3_profiles update_s3_profile delete_s3_profile",
 }

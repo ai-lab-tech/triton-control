@@ -24,6 +24,7 @@ from app.services.materialization.kubernetes import direct_s3_pod
 from app.services.publication.errors import PublicationError
 from app.services.release_reader.published import read_published
 from app.services.serving.admission import check_scope, pinned
+from app.services.storage.repository_pod import add_check, repository
 
 
 @dataclass
@@ -52,6 +53,17 @@ def credentials(name: str, storage: ResolvedCredential, pull: ResolvedCredential
             }
         )
     return secrets
+
+
+def storage_binding(storage: ResolvedCredential, uri: str, name: str) -> StorageBinding:
+    return StorageBinding(
+        bucket=storage.scope["bucket"],
+        prefix=urlsplit(uri).path.strip("/"),
+        endpoint=storage.scope["endpoint"],
+        region=storage.scope["region"],
+        secret_name=name,
+        ca_secret_name=name if storage.scope.get("ca_certificate") else None,
+    )
 
 
 def prepare(db: Session, target: ServingTargetEntity, digest: str, name: str) -> Workload:
@@ -84,16 +96,10 @@ def prepare(db: Session, target: ServingTargetEntity, digest: str, name: str) ->
         model_import.verify_image(release.spec.image, pull)
     except (httpx.HTTPError, ValueError):
         raise ConflictError("Cannot verify the pinned image. Check the target's registry pull access.") from None
-    binding = StorageBinding(
-        bucket=storage.scope["bucket"],
-        prefix=urlsplit(release.spec.repository.uri).path.strip("/"),
-        endpoint=storage.scope["endpoint"],
-        region=storage.scope["region"],
-        secret_name=name,
-        ca_secret_name=name if storage.scope.get("ca_certificate") else None,
-    )
+    binding = storage_binding(storage, release.spec.repository.uri, name)
     # Community follows the published Dev validation decision. Never infer approval for governed releases.
-    pod = direct_s3_pod(release, publication.plan, binding, name, target.namespace, CaptureLimits(), None)
+    pod = direct_s3_pod(release, publication.plan, binding, name, target.namespace, CaptureLimits.direct(), None)
+    add_check(pod["spec"], pod["spec"]["containers"][0], [repository(publication.plan, binding)], binding.endpoint)
     # The worker can list pods but cannot read pods/log. Capture the last
     # failed run in Kubernetes status before the candidate is retired.
     for container in pod["spec"]["containers"] + pod["spec"].get("initContainers", []):

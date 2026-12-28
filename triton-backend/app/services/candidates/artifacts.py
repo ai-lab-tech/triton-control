@@ -25,7 +25,7 @@ from app.core.canonical import canonical_bytes, inventory_digest
 from app.exceptions import BadRequestError, ConflictError, ServiceUnavailableError
 from app.schemas.candidate_import import ArtifactLocation
 from app.schemas.lineage import FileEntry, InventoryV1
-from app.schemas.preparation_settings import PreparationLimits
+from app.schemas.preparation_settings import MAX_WORKSPACE_GIB, PreparationLimits
 
 CHUNK_SIZE = 1024 * 1024
 MAX_MANIFEST_BYTES = 64 * 1024**2
@@ -39,6 +39,13 @@ class CaptureLimits:
     max_depth: int = 32
     max_config_bytes: int = 1024**2
     deadline_seconds: float = 120
+
+    @classmethod
+    def direct(cls) -> CaptureLimits:
+        # The workspace already enforced its configured byte quota. Direct S3
+        # loading needs no disk allocation for a second repository.
+        maximum = MAX_WORKSPACE_GIB * 1024**3
+        return cls(max_bytes=maximum, max_file_bytes=maximum)
 
     @classmethod
     def from_policy(cls, policy: PreparationLimits) -> CaptureLimits:

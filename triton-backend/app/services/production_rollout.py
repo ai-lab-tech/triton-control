@@ -29,6 +29,8 @@ from app.services.gate_evidence import verify_release_evidence
 from app.services.import_bindings import Claims, actor, authorize, resolve
 from app.services.materialization.kubernetes import ReleaseApproval, manifests
 from app.services.release_reader.published import read_published
+from app.services.storage.repository_pod import add_check
+from app.services.storage.repository_pod import repository as repository_identity
 from app.services.storage.s3_client import s3_prefix_contains
 
 logger = logging.getLogger(__name__)
@@ -104,9 +106,11 @@ def render(session: Session, claims: Claims, row: CatalogReleaseEntity, config: 
     model_import.verify_image(release.spec.image, credential(snapshot["registry"]) if snapshot["registry"] else None)
     pod, = manifests(
         release, published.plan, None, binding.model_copy(update={"prefix": prefix}),
-        name=config.deployment, namespace=config.namespace, limits=CaptureLimits(),
+        name=config.deployment, namespace=config.namespace, limits=CaptureLimits.direct(),
         approval=ReleaseApproval(published.archive, config.runtime, evidence),
     )
+    checks = [repository_identity(published.plan, binding.model_copy(update={"prefix": prefix}))]
+    add_check(pod["spec"], pod["spec"]["containers"][0], checks, binding.endpoint)
     if config.pull_secret:
         pod["spec"]["imagePullSecrets"] = [{"name": config.pull_secret}]
     return {"metadata": {"annotations": {**pod["metadata"]["annotations"], CURRENT: row.digest,
