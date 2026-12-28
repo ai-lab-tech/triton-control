@@ -28,6 +28,24 @@ class S3RepositoryInput(Request):
 
     model: StartupModel | None = Field(default=None, exclude_if=lambda value: value is None)
 
+    additional_model: StartupModel | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    additional_models: tuple[StartupModel, ...] = Field(default=(), exclude_if=lambda value: not value)
+
+    @property
+    def companions(self) -> tuple[StartupModel, ...]:
+        return (self.additional_model,) if self.additional_model else self.additional_models
+
+    @model_validator(mode="after")
+    def distinct_models(self) -> "S3RepositoryInput":
+        if self.additional_model and self.additional_models:
+            raise ValueError("Use only one additional model selector.")
+        if self.companions:
+            names = {item.name for item in self.companions}
+            if not self.model or self.model.name in names or len(names) != len(self.companions):
+                raise ValueError("Choose distinct models and include a primary model.")
+        return self
+
     @field_validator("path")
     @classmethod
     def folder_path(cls, value: str) -> str:

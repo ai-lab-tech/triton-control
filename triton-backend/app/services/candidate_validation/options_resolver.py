@@ -12,10 +12,9 @@ from app.exceptions import ConflictError
 from app.repositories import engineering_queue, handoffs, preparation
 from app.schemas.candidate_import import ImportedCandidate
 from app.schemas.handoffs import MANUAL_REVIEW, passing_criterion
-from app.schemas.materialization import MaterializerPolicy, StorageBinding
 from app.schemas.serving_metadata import Image, Name, Reference, Resources
 from app.schemas.validation import Criterion, EvaluatorIdentity, HardwareRuntime, ValidationManifest
-from app.services.candidate_validation.workload import REVIEW_CRITERIA, Inputs, perf_evaluator
+from app.services.candidate_validation.workload import REVIEW_CRITERIA, Inputs, Profile, perf_evaluator
 from app.services.handoffs import evaluation_signature
 from app.services.materialization.imports import from_import, repository_prefix
 from app.services.preparation_settings import effective
@@ -34,12 +33,9 @@ class Evaluation(BaseModel):
     targets: tuple[HardwareRuntime, ...] = Field(min_length=1, max_length=100)
 
 
-class SharedInputs(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class SharedInputs(Profile):
     evaluator: EvaluatorIdentity = Field(default_factory=perf_evaluator)
     claim: Name | None = None
-    policy: MaterializerPolicy
-    storage: StorageBinding
 
     def for_candidate(self, imported: ImportedCandidate) -> Inputs | None:
         if imported.artifacts.kind != "s3":
@@ -54,9 +50,9 @@ class SharedInputs(BaseModel):
         return Inputs(
             evaluator=self.evaluator,
             claim=self.claim,
-            policy=self.policy,
+            test_secret=self.test_secret,
             storage=storage,
-            plan=from_import(imported, self.policy.image),
+            plan=from_import(imported, None),
         )
 
 
@@ -94,7 +90,7 @@ def resolve(imported: ImportedCandidate, inputs: Inputs, evaluation: Evaluation)
     ref = imported.artifacts.reference
     if (ref["bucket"], repository_prefix(ref)) != (inputs.storage.bucket, inputs.storage.prefix):
         return None
-    captured = from_import(imported, inputs.policy.image)
+    captured = from_import(imported, None)
     if inventory_digest(captured.source_inventory) != inventory_digest(inputs.plan.source_inventory) or set(
         captured.objects
     ) != set(inputs.plan.objects):
@@ -110,7 +106,6 @@ def resolve(imported: ImportedCandidate, inputs: Inputs, evaluation: Evaluation)
                 "uri": f"s3://{inputs.storage.bucket}/{inputs.storage.prefix}",
                 "inventoryDigest": inventory_digest(inputs.plan.source_inventory),
                 "preparedInventoryDigest": inventory_digest(inputs.plan.prepared_inventory),
-                "materializerImage": inputs.policy.image,
             },
             "dataset": evaluation.dataset,
             "expectedOutputs": evaluation.expected,
@@ -161,8 +156,8 @@ def evaluation_problem(imported: ImportedCandidate, inputs: Inputs, evaluation: 
     if review and evaluation.criteria != REVIEW_CRITERIA:
         return "Engineer review requires a single human-review criterion."
     if inputs.evaluator.code.uri == "builtin/perf_runner.py":
-        if sum(len(model.versions) for model in imported.models) != 1:
-            return "Select one model version for the standard test."
+        if any(len(model.versions) != 1 for model in imported.models):
+            return "Select one version of each model for the standard test."
         if not review and any((c.metric, c.category, c.unit) != ("accuracy", "correctness", "ratio")
                               for c in evaluation.criteria):
             return "The standard test measures accuracy. Choose an accuracy threshold for this task."
@@ -212,6 +207,8 @@ def available(session: Session, task: UUID, binding: Any) -> tuple[dict[str, Opt
                 ):
                     stale_evaluation = True
                     continue
+                if not inputs.test_secret or inputs.test_secret == inputs.storage.secret_name:
+                    return {}, ["Ask an administrator to configure separate read access for the test data."]
                 current_evaluation = True
                 handoff_bytes = sum(payload[key]["file"]["size"] for key in keys)
                 if handoff_bytes > effective(session).max_input_gib * 1024**3:

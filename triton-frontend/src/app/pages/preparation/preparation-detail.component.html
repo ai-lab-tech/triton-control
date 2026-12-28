@@ -202,7 +202,7 @@
                 </button>
               }
             }
-            @if (progress.skipped) {
+            @if (progress.skipped && !untestedGroup) {
               <p class="muted-note">Tests are optional.</p>
             }
             @if (!validation() && validating()) {
@@ -213,12 +213,40 @@
             <p class="task-alert" role="alert">{{ validationError() }}</p>
           }
           @if (validation(); as state) {
+            @if (untestedGroup; as group) {
+              @if (
+                (!item.published_release || item.release_current === false) &&
+                item.actions.select_destination &&
+                item.publish_destination
+              ) {
+                <div class="validation-summary">
+                  @for (model of group.models; track model.name) {
+                    <p>
+                      <strong>{{ model.name }}</strong> v{{ model.versions.join(", ") }}
+                    </p>
+                  }
+                  <p>This release will be marked “Not tested”.</p>
+                </div>
+                <button
+                  mat-flat-button
+                  type="button"
+                  [disabled]="busy() || validating()"
+                  (click)="publishGroup(item)"
+                >
+                  Publish without testing
+                </button>
+              }
+            }
             @if (
-              state.validationRequired === false && !optionalTests && item.actions.submit_validation
+              state.validationRequired === false &&
+              !optionalTests &&
+              item.actions.submit_validation &&
+              (!item.published_release || item.release_current === false)
             ) {
               <button
                 mat-stroked-button
                 type="button"
+                [disabled]="busy()"
                 (click)="optionalTests = true; checkValidation()"
               >
                 Open optional tests
@@ -229,32 +257,44 @@
               (state.validationRequired !== false || optionalTests)
             ) {
               @if (state.choices.length) {
-                <label>
-                  Model and evaluation
-                  <select
-                    [ngModel]="selectedValidation"
-                    (ngModelChange)="selectValidation($event)"
-                    [disabled]="validating()"
-                  >
-                    @for (choice of state.choices; track choice.identity) {
-                      <option [value]="choice.identity">
-                        {{ choice.label }} · {{ choice.candidateDigest.slice(7, 19) }}
-                      </option>
-                    }
-                  </select>
-                </label>
+                @if (state.choices.length > 1) {
+                  <label>
+                    Choose a model and test
+                    <select
+                      [ngModel]="selectedValidation"
+                      (ngModelChange)="selectValidation($event)"
+                      [disabled]="busy() || validating()"
+                    >
+                      @for (choice of state.choices; track choice.identity) {
+                        <option [value]="choice.identity">
+                          @for (model of choice.manifest.startup.models; track model.name) {
+                            {{ model.name }}{{ $last ? "" : " + " }}
+                          }
+                          · {{ choice.label }} ·
+                          {{ $index + 1 }}
+                        </option>
+                      }
+                    </select>
+                  </label>
+                }
                 @for (choice of state.choices; track choice.identity) {
                   @if (choice.identity === selectedValidation) {
                     <div class="validation-summary">
                       @for (model of choice.manifest.startup.models; track model.name) {
                         <p>
-                          <strong>{{ model.name }}</strong> · Triton versions
-                          {{ model.versions.join(", ") }}
+                          <strong>{{ model.name }}</strong>
+                          @if (choice.manifest.startup.models.length > 1) {
+                            v{{ model.versions.join(", v") }}
+                          } @else {
+                            · Triton versions {{ model.versions.join(", ") }}
+                          }
                         </p>
                       }
-                      <p>
-                        Runtime image <code>{{ choice.manifest.image }}</code>
-                      </p>
+                      @if (
+                        state.choices.length === 1 && choice.manifest.startup.models.length === 1
+                      ) {
+                        <strong>{{ choice.label }}</strong>
+                      }
                       @if (pendingReview(); as review) {
                         <h3>Review model answers</h3>
                         @for (example of review.examples; track $index) {
@@ -283,18 +323,56 @@
                         }
                       }
                       @if (choice.manifest.expectedOutputs.uri !== "builtin/engineer-review") {
-                        <p>
-                          Dataset <code>{{ choice.manifest.dataset.uri }}</code> · Expected outputs
-                          <code>{{ choice.manifest.expectedOutputs.uri }}</code>
-                        </p>
+                        @if (choice.manifest.startup.models.length === 1) {
+                          <p>Compare the model’s answers with the expected results.</p>
+                        }
                         @for (criterion of choice.manifest.criteria; track criterion.metric) {
                           <p class="criterion-line">
-                            {{ criterion.metric }} {{ criterion.operator }}
-                            {{ criterion.threshold }}
-                            {{ criterion.unit }}
+                            @if (
+                              criterion.metric === "accuracy" &&
+                              criterion.unit === "ratio" &&
+                              criterion.operator === "gte"
+                            ) {
+                              @if (choice.manifest.startup.models.length > 1) {
+                                Each model must get at least
+                                {{ criterion.threshold | percent: "1.0-10" }} of its answers right.
+                              } @else {
+                                At least {{ criterion.threshold | percent: "1.0-10" }} of answers
+                                must match.
+                              }
+                            } @else {
+                              {{ criterion.metric }}
+                              {{
+                                criterion.operator === "gte"
+                                  ? "≥"
+                                  : criterion.operator === "lte"
+                                    ? "≤"
+                                    : "="
+                              }}
+                              {{ criterion.threshold }} {{ criterion.unit }}
+                            }
                           </p>
                         }
+                      } @else if (!pendingReview()) {
+                        <p>Run the test, then review the model’s answers here.</p>
                       }
+                      <details>
+                        <summary class="app-disclosure">Test details</summary>
+                        <p>
+                          Runtime image <code>{{ choice.manifest.image }}</code>
+                        </p>
+                        <p>
+                          Dataset <code>{{ choice.manifest.dataset.uri }}</code>
+                        </p>
+                        @if (choice.manifest.expectedOutputs.uri !== "builtin/engineer-review") {
+                          <p>
+                            Expected results <code>{{ choice.manifest.expectedOutputs.uri }}</code>
+                          </p>
+                        }
+                        <p>
+                          Model ID <code>{{ choice.candidateDigest }}</code>
+                        </p>
+                      </details>
                       @if (choice.passingAttempt) {
                         <details>
                           <summary class="app-disclosure">Open passing report</summary>
@@ -310,15 +388,39 @@
                 }
                 @if (item.actions.submit_validation && !pendingReview()) {
                   <div class="section-actions">
-                    <button
-                      mat-flat-button
-                      color="primary"
-                      type="button"
-                      [disabled]="validating()"
-                      (click)="checkValidation(true)"
-                    >
-                      Validate model
-                    </button>
+                    @let together = (selectedChoice?.manifest?.startup?.models?.length ?? 0) > 1;
+                    @if (
+                      together &&
+                      progress.passed &&
+                      item.publish_destination &&
+                      item.actions.select_destination
+                    ) {
+                      <button
+                        mat-flat-button
+                        color="primary"
+                        type="button"
+                        [disabled]="busy() || validating() || progress.running"
+                        (click)="publishGroup(item)"
+                      >
+                        Publish to {{ item.publish_destination }}
+                      </button>
+                    } @else {
+                      <button
+                        mat-flat-button
+                        color="primary"
+                        type="button"
+                        [disabled]="busy() || validating() || progress.running"
+                        (click)="checkValidation(true)"
+                      >
+                        {{
+                          progress.running
+                            ? "Testing…"
+                            : together
+                              ? "Test together"
+                              : "Validate model"
+                        }}
+                      </button>
+                    }
                   </div>
                 }
               }
@@ -330,7 +432,6 @@
                         ? "Awaiting review"
                         : run.result["outcome"] || run.state
                     }}
-                    · {{ run.id }}
                     @if (run.message) {
                       · {{ run.message }}
                     }
@@ -341,6 +442,9 @@
                       · Different inputs
                     }
                   </summary>
+                  <p>
+                    Test ID <code>{{ run.id }}</code>
+                  </p>
                   @if (run.result["report"]; as report) {
                     <pre class="code-panel">{{ report | json }}</pre>
                   }

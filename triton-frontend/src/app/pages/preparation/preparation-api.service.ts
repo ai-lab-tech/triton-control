@@ -1,5 +1,6 @@
 import { inject, Injectable } from "@angular/core";
 import { HttpClient } from "@angular/common/http";
+import { firstValueFrom } from "rxjs";
 import { BASE_PATH } from "../../api/generated";
 
 export interface Task {
@@ -202,7 +203,7 @@ export interface ValidationChoice {
 }
 export interface WorkspaceValidation {
   validationRequired?: boolean;
-  untestedChoices?: { identity: string }[];
+  untestedChoices?: { identity: string; models?: { name: string; versions: string[] }[] }[];
   choices: ValidationChoice[];
   missing: string[];
   attempts: CaptureOperation[];
@@ -235,6 +236,28 @@ export class PreparationApiService {
     return this.http.post<CaptureOperation>(
       `${this.base}/api/preparation-tasks/${encodeURIComponent(id)}/workspace-validation/${encodeURIComponent(run)}/review`,
       { identity, response_digest: responseDigest, passed },
+    );
+  }
+  async publishGroup(id: string, destination: string, identity: string, attempt: string | null) {
+    const base = this.base + "/api/publish-destinations/tasks/" + encodeURIComponent(id);
+    const options = await firstValueFrom(
+      this.http.get<{ selected: string | null; destinations: { id: string; name: string }[] }>(
+        base + "/choices",
+      ),
+    );
+    const selected = options.destinations.find((d) => d.id === options.selected);
+    if (!selected || selected.name !== destination)
+      throw new Error("Choose the publish destination again.");
+    const preview = await firstValueFrom(
+      this.http.get<{ destination_revision: string }>(base + "/preview/" + selected.id),
+    );
+    return firstValueFrom(
+      this.http.post<NonNullable<Overview["published_release"]>>(base + "/publish", {
+        identity,
+        attempt,
+        destination_revision: preview.destination_revision,
+        transfer_from_candidate: true,
+      }),
     );
   }
   validation(id: string, optional = false) {

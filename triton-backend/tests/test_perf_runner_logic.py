@@ -11,6 +11,17 @@ from app.services.candidate_validation import perf_runner as runner
 
 
 class EvaluatorTests(unittest.TestCase):
+    def test_joint_test_requires_each_model_to_pass(self):
+        directory = Path(self.enterContext(TemporaryDirectory()))
+        models = [{"name": "fraud", "versions": ["1"]}, {"name": "churn", "versions": ["3"]}]
+        manifest = {"startup": {"models": models}, "criteria": [{"operator": "gte"}]}
+        (directory / "dataset").write_text(json.dumps({"models": {"fraud": {"data": [1]}, "churn": {"data": [2]}}}))
+        (directory / "expected").write_text(json.dumps({"validation_data": [1]}))
+        with patch.object(runner, "model_accuracy", side_effect=[Decimal("1"), Decimal(".7")]) as check:
+            self.assertEqual(runner.accuracy(manifest, directory, directory), Decimal(".7"))
+            self.assertEqual([call.args[:3] for call in check.call_args_list],
+                             [("fraud", "1", {"data": [1]}), ("churn", "3", {"data": [2]})])
+
     def test_cases_pair_each_example_with_its_expected_output(self):
         # Arrange
         inputs, expected = {"data": ["one", "two"]}, {"validation_data": [1, 2]}

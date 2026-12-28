@@ -210,7 +210,6 @@ these boundaries between components:
 | Source configuration | Stable IDs, explicit target allowlists and disabled/manual defaults support source registration and independently reviewed ownership. |
 | Release publication | Frozen identities, provenance references and external receipts support artifacts/evidence → release → target publication ordering and conflict checks. |
 | Production approval | Target/release hashes are available for review; no metadata field substitutes for independent human approval or audit. |
-| [Immutable materialization](immutable-materialization.md) | Source/prepared inventories and pinned materializer identities are explicit; no fabricated helper digest/default or runtime rewriting is introduced. |
 
 Local authorization and credential resolution are implemented by [local
 bindings](local-bindings.md).

@@ -4,6 +4,7 @@ import { of, throwError } from "rxjs";
 import { HttpErrorResponse } from "@angular/common/http";
 import { UsersService, ModelImportService } from "../../api/generated";
 import { ImportProfileEditorComponent } from "./import-profile-editor.component";
+import { TargetAdminComponent } from "./target-admin.component";
 import { ModelsComponent } from "./models.component";
 
 describe("Production model imports", () => {
@@ -60,6 +61,23 @@ describe("Production model imports", () => {
     fixture.detectChanges();
     return { fixture, service, directory, page: fixture.componentInstance };
   }
+  it("allows stopping during recovery without showing other settings", async () => {
+    const { directory } = await setup("admin");
+    directory.listUsersApiAuthUsersGet.and.returnValue(of([]));
+    const fixture = TestBed.createComponent(TargetAdminComponent);
+    fixture.componentRef.setInput("target", {
+      name: "primary",
+      phase: "Recovering",
+      token: "current",
+      users: [],
+    });
+    fixture.detectChanges();
+    const text = fixture.nativeElement.textContent;
+    expect(text).toContain("Stop serving");
+    expect(text).not.toContain("Apply replicas");
+    expect(text).not.toContain("Save access");
+  });
+
   for (const role of ["member", "admin", "viewer"]) {
     it("handles sidebar import navigation on the open catalog for " + role, async () => {
       const { fixture, page } = await setup(role);

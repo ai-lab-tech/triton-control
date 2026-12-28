@@ -16,6 +16,9 @@ export function actionFor(target: TargetStatus, digest: string) {
 
 export function accepts(target: TargetStatus, entry: Entry) {
   return (
+    entry.release.spec.repositoryAccess === "direct-s3" &&
+    !target.shared &&
+    !target.governed &&
     target.catalog === entry.target &&
     target.source === entry.metadata &&
     target.repository === entry.release.spec.image.split("@")[0] &&

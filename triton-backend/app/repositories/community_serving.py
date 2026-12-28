@@ -41,6 +41,14 @@ def current_operation(db: Session, target: ServingTargetEntity) -> ServingOperat
     return operation(db, target.name, target.revision)
 
 
+def retained(db: Session, name: str) -> list[ServingOperationEntity]:
+    return list(db.exec(
+        select(ServingOperationEntity)
+        .where(ServingOperationEntity.target == name, ServingOperationEntity.phase == "Ready")
+        .order_by(col(ServingOperationEntity.revision).desc())
+    ))
+
+
 def history(db: Session, name: str) -> list[str]:
     query = (
         select(ServingOperationEntity.digest)

@@ -78,6 +78,7 @@ class Publication:
                 **data("report-passed"),
                 "subjects": subjects,
                 "manifestDigest": document_digest(manifest),
+                "measuredTarget": manifest.supported_targets[0],
             }
         )
         now = datetime.now(timezone.utc)
@@ -95,8 +96,13 @@ class Publication:
         (self.directory / "validation-archive.json").write_bytes(archive)
         return {"subjects": subjects, "uri": "evidence.json", "digest": document_digest(envelope)}
 
-    def publish(self, version):
+    def publish(self, version, name="iris", *, broken=False):
         files = model(version)
+        if name != "iris":
+            files = {path.replace("iris", name).replace("/1/", f"/{version}/"):
+                     body.replace(b"iris", name.encode()) for path, body in files.items()}
+            if broken:
+                files[f"{name}/{version}/model.py"] = b"raise RuntimeError('simulated startup failure')"
         inventory = InventoryV1.model_validate(
             {"files": [{"path": path, "size": len(body), "digest": checksum(body)} for path, body in files.items()]}
         )
@@ -136,11 +142,13 @@ class Publication:
             "inventoryDigest": identity,
             "preparedInventoryDigest": identity,
         }
+        if name != "iris":
+            raw["supportedTargets"][0]["tritonVersion"] = "2.70.0"
         startup = raw["startup"]
-        startup["models"] = [{"name": "iris", "versions": ["1"]}]
+        startup["models"] = [{"name": name, "versions": ["1" if name == "iris" else str(version)]}]
         startup["resourcesPerReplica"]["limits"]["memory"] = "3Gi"
         manifest = ValidationManifest.model_validate(raw)
-        validation = self.evidence(manifest) if version == 2 else {"status": "not_tested"}
+        validation = self.evidence(manifest) if version == 2 or name != "iris" else {"status": "not_tested"}
         filename = write_bundle(
             self.directory,
             task,

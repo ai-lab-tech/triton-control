@@ -10,7 +10,15 @@ from app.api.errors import translate_app_errors
 from app.core.security import get_claims
 from app.db.database import get_session
 from app.exceptions import ForbiddenError
-from app.schemas.community_serving import CreateTarget, ManageTarget, ServeRelease, TargetStatus
+from app.schemas.community_serving import (
+    ConfirmModels,
+    CreateTarget,
+    ManageTarget,
+    ModelChange,
+    ModelPreview,
+    ServeRelease,
+    TargetStatus,
+)
 from app.schemas.model_import import (
     ImportBinding,
     ImportCheck,
@@ -27,7 +35,7 @@ from app.schemas.model_import import (
 )
 from app.schemas.pods import PodLogs, ServingPods
 from app.services import import_bindings, model_import, production_rollout
-from app.services.serving import admission, monitor
+from app.services.serving import admission, model_sets, monitor
 
 router = APIRouter(prefix="/api/models", tags=["model-import"])
 Claims = Annotated[dict[str, Any], Depends(get_claims)]
@@ -105,6 +113,18 @@ def create_target(data: CreateTarget, session: Database, claims: Claims) -> Targ
 @translate_app_errors
 def manage_target(data: ManageTarget, session: Database, claims: Claims) -> TargetStatus | None:
     return admission.manage(session, claims, data)
+
+
+@router.post("/targets/preview", operation_id="previewTargetModels")
+@translate_app_errors
+def preview_models(data: ModelChange, session: Database, claims: Claims) -> ModelPreview:
+    return model_sets.preview(session, claims, data)
+
+
+@router.post("/targets/apply", operation_id="applyTargetModels", status_code=202)
+@translate_app_errors
+def apply_models(data: ConfirmModels, session: Database, claims: Claims) -> TargetStatus:
+    return model_sets.apply(session, claims, data)
 
 
 @router.post("/serve", operation_id="serveRelease", status_code=202)

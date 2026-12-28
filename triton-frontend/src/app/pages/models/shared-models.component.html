@@ -1,0 +1,293 @@
+@if (options().length) {
+  <section aria-label="Manage models on an instance">
+    <fieldset [disabled]="busy()">
+      <header>
+        <div>
+          <h2>{{ review() ? "Review changes" : "Models on this instance" }}</h2>
+          <p>
+            {{
+              review()
+                ? "Check what changes for people using this instance."
+                : !target()
+                  ? "Choose an instance to add a model or change a version."
+                  : active().length
+                    ? "Choose what to update. Other models stay on their current versions."
+                    : "Choose the models you want to serve together."
+            }}
+          </p>
+        </div>
+        <label
+          >Instance<select [ngModel]="target()?.name || ''" (ngModelChange)="select($event)">
+            <option value="" disabled>Choose an instance</option>
+            @for (t of options(); track t.name) {
+              <option [value]="t.name">{{ t.name }}</option>
+            }
+          </select></label
+        >
+      </header>
+      @if (error()) {
+        <p role="alert" class="warning">{{ error() }}</p>
+      }
+      @if (target(); as t) {
+        <div class="status">
+          <a [routerLink]="['/instances/serving', t.name]">{{ t.name }}</a>
+          <span
+            >{{ t.ready }} of {{ t.replicas }}
+            {{ t.replicas === 1 ? "replica" : "replicas" }} ready</span
+          ><strong>{{ t.phase }}</strong>
+          @if (t.detail) {
+            <span>{{ t.detail }}</span>
+          }
+        </div>
+        @if (enabledCatalogs()?.includes(t.catalog) === false) {
+          <h3>Add a model</h3>
+          <p>
+            Ask your administrator to enable shared models for {{ t.catalog }} and set the resource
+            limits.
+          </p>
+          <p>In Development, publish both models together. Import the release link here.</p>
+          <a
+            mat-stroked-button
+            routerLink="/models"
+            [queryParams]="{ import: true, target: t.catalog, instance: t.name }"
+            >Import model</a
+          >
+        } @else if (stale()) {
+          <p role="alert" class="warning">
+            This instance changed. Review the current models again before updating.
+          </p>
+          <button mat-stroked-button (click)="reset(); refresh.emit()">Show current models</button>
+        } @else if (!["Ready", "Failed", "Idle", "Degraded", "Stopped"].includes(t.phase)) {
+          <p role="status">Waiting for the instance to finish its current change.</p>
+          @if (active().length) {
+            <p>{{ t.ready ? "Currently serving" : "Last active" }} · {{ label(active()) }}</p>
+          }
+          @if (t.requested_models?.length) {
+            <p>Requested · {{ label(t.requested_models) }}</p>
+          }
+        } @else if (review(); as result) {
+          @for (row of result.changes; track row.name) {
+            <div class="model">
+              <div>
+                <strong>{{ row.name }}</strong>
+                <span class="tag" [attr.data-action]="row.action">{{
+                  row.action === "Keep" ? "Retained" : row.action
+                }}</span>
+              </div>
+              <b>
+                @if (row.before.length) {
+                  v{{ row.before.join(", v") }}
+                }
+                @if (row.action === "Update") {
+                  →
+                }
+                @if (row.action === "Update" || row.action === "Add") {
+                  v{{ row.after.join(", v") }}
+                }
+              </b>
+              <span>{{ row.impact }}</span>
+            </div>
+          }
+          <p>
+            <strong
+              >{{ result.continuing }} of {{ t.replicas }}
+              {{ t.replicas === 1 ? "replica" : "replicas" }} can keep serving during this
+              change.</strong
+            >
+          </p>
+          @for (warning of result.warnings; track warning) {
+            <p [class.warning]="pause">{{ warning }}</p>
+          }
+          <p>All models per replica · {{ result.resources }}</p>
+          <details>
+            <summary>Triton image</summary>
+            <code>{{ result.image }}</code>
+          </details>
+          @if (removals.length) {
+            <label class="check"
+              ><input type="checkbox" [(ngModel)]="removeConfirmed" /> Remove
+              {{ removals.join(", ") }} and stop serving requests for these models</label
+            >
+          }
+          @if (pause) {
+            <label class="check"
+              ><input type="checkbox" [(ngModel)]="interruptConfirmed" /> I accept an interruption
+              for all models on {{ t.name }}</label
+            >
+          }
+          @if (result.breaking) {
+            <label class="check"
+              ><input type="checkbox" [(ngModel)]="breakingConfirmed" /> I understand that existing
+              clients may need changes</label
+            >
+          }
+          <footer>
+            <button mat-flat-button [disabled]="!allowed" (click)="apply()">
+              {{ restore ? "Restore models" : "Apply changes" }}
+            </button>
+            <button mat-button (click)="edit()">Back</button
+            ><button mat-button (click)="reset()">Cancel</button>
+          </footer>
+        } @else {
+          @if (!restore) {
+            @for (group of groups(); track group[0].digest) {
+              @let m = group[0];
+              @let name = group.length > 1 ? label(group) : m.name;
+              @let releases = updates(m);
+              <div class="model">
+                <strong>{{ name }}</strong>
+                <span
+                  >{{ t.ready ? "Serving" : "Last active" }}
+                  {{ group.length > 1 ? "together" : versions(m) }}</span
+                >
+                <div class="actions">
+                  @if (removals.includes(m.name)) {
+                    <strong>Selected for removal</strong
+                    ><button mat-button (click)="toggleGroup(group)">Undo</button>
+                  } @else {
+                    @if (
+                      releases.length === 1 &&
+                      !previouslyServed(releases[0].digest) &&
+                      !choices[m.name]
+                    ) {
+                      <button mat-stroked-button (click)="choices[m.name] = releases[0].digest">
+                        Update {{ name }}
+                      </button>
+                    } @else if (releases.length) {
+                      <label
+                        >Version to serve<select
+                          [(ngModel)]="choices[m.name]"
+                          [attr.aria-label]="'Update ' + name"
+                        >
+                          <option [ngValue]="undefined">
+                            Keep {{ group.length > 1 ? name : versions(m) }}
+                          </option>
+                          @for (e of releases; track e.digest) {
+                            <option [value]="e.digest">
+                              {{ label(e.release.spec.models) }}
+                              {{ previouslyServed(e.digest) ? " · Previously served" : "" }} ·
+                              {{ e.release.metadata.release.slice(-8) }}
+                            </option>
+                          }
+                        </select></label
+                      >
+                    } @else {
+                      <span>Up to date</span>
+                    }
+                    @if (groups().length > 1 || added.length) {
+                      <button
+                        class="remove"
+                        mat-button
+                        (click)="toggleGroup(group)"
+                        [attr.aria-label]="'Remove ' + name"
+                      >
+                        Remove
+                      </button>
+                    }
+                  }
+                </div>
+              </div>
+            }
+            <div class="add-model">
+              <h3>Add a model</h3>
+              @if (addHint()) {
+                <p>{{ addHint() }}</p>
+              } @else {
+                <label
+                  >Choose from this catalog<select
+                    aria-label="Add a model"
+                    #picker
+                    (change)="add(picker)"
+                  >
+                    <option value="">Choose a published model</option>
+                    @for (e of additions(); track e.digest) {
+                      <option [disabled]="added.includes(e.digest)" [value]="e.digest">
+                        {{
+                          e.release.spec.models.length > 1 && coversActive(e)
+                            ? "Tested together · "
+                            : ""
+                        }}
+                        {{ label(e.release.spec.models) }} ·
+                        {{ e.release.metadata.release.slice(-8) }}
+                      </option>
+                    }
+                  </select></label
+                >
+                @for (e of additions(); track e.digest) {
+                  @if (added.includes(e.digest)) {
+                    <div class="model">
+                      <strong>{{ label(e.release.spec.models) }}</strong>
+                      <span>Adding</span>
+                      <button mat-button (click)="undoAdd(e.digest)">Undo</button>
+                    </div>
+                  }
+                }
+              }
+              @if (!pending) {
+                <a
+                  mat-stroked-button
+                  routerLink="/models"
+                  [queryParams]="{ import: true, target: t.catalog, instance: t.name }"
+                  >Import model</a
+                >
+              }
+            </div>
+          }
+          @if (history().length && (!pending || restore)) {
+            <label
+              >Restore a previous model set<select
+                [ngModel]="restore"
+                (ngModelChange)="reset(); restore = $event"
+              >
+                <option [ngValue]="undefined">Keep current models</option>
+                @for (r of history(); track r.revision) {
+                  <option [ngValue]="r.revision">
+                    Revision {{ r.revision }} · {{ label(r.models) }}
+                  </option>
+                }
+              </select></label
+            >
+            @for (m of restoreRemovals; track m.name) {
+              <label class="check"
+                ><input
+                  type="checkbox"
+                  [checked]="removals.includes(m.name)"
+                  (change)="toggle(m.name)"
+                />
+                Remove {{ m.name }} · absent from this revision</label
+              >
+            }
+          }
+          @if (pending) {
+            @if (t.replicas === 1 && t.applied) {
+              <label class="check"
+                ><input type="checkbox" [(ngModel)]="pause" /> Stop all models first to use less
+                capacity</label
+              >
+              <p>
+                {{
+                  pause
+                    ? "All models will be unavailable until startup or recovery finishes."
+                    : "The current replica keeps serving until its replacement is ready."
+                }}
+              </p>
+            }
+            <footer>
+              <button
+                mat-flat-button
+                [disabled]="restoreRemovals.length > removals.length"
+                (click)="preview()"
+              >
+                Review changes
+              </button>
+              <button mat-button (click)="reset()">Cancel</button>
+            </footer>
+          }
+        }
+      }
+    </fieldset>
+    @if (busy()) {
+      <p role="status">{{ review() ? "Starting the update…" : "Checking the selected models…" }}</p>
+    }
+  </section>
+}

@@ -2,8 +2,9 @@
 """Deterministic Triton protocol fixture used only by the isolated validation CI test."""
 
 import json
+import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from pathlib import Path
+from urllib.request import urlopen
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -23,6 +24,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_POST(self):
+        if self.path == "/v2/repository/index":
+            self.respond([{"name": "iris", "version": "1", "state": "READY"}])
+            return
         if self.path != "/v2/models/iris/versions/1/infer":
             self.send_error(404)
             return
@@ -31,5 +35,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    assert Path("/models/iris/1/weights/model.bin").read_bytes() == b"synthetic model fixture"
+    assert "--model-repository=s3://http://fixture:8080/fixture/validation" in sys.argv
+    with urlopen("http://fixture:8080/fixture/validation/iris/1/weights/model.bin", timeout=10) as response:
+        assert response.read() == b"synthetic model fixture"
     HTTPServer(("0.0.0.0", 8000), Handler).serve_forever()
