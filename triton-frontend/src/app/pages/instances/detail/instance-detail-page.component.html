@@ -71,7 +71,7 @@
             mat-flat-button
             color="primary"
             routerLink="/models"
-            [queryParams]="{ target: target.catalog }"
+            [queryParams]="{ target: target.catalog, instance: target.name }"
             ><mat-icon>view_in_ar</mat-icon
             >{{ target.writable ? "Manage release in Models" : "View releases in Models" }}</a
           >

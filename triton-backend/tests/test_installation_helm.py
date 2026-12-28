@@ -93,6 +93,7 @@ class InstallationHelmTests(unittest.TestCase):
     def test_hub_serving_permissions_follow_ingress_settings(self):
         # The hub can still inspect and remove existing routes when ingress is disabled.
         base_rules = [
+            {"apiGroups": [""], "resources": ["resourcequotas"], "verbs": ["list"]},
             {"apiGroups": ["apps"], "resources": ["deployments"], "verbs": ["get"]},
             {"apiGroups": ["apps"], "resources": ["replicasets"], "verbs": ["get", "list"]},
             {"apiGroups": [""], "resources": ["pods"], "verbs": ["get", "list"]},

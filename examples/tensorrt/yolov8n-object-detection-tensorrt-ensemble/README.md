@@ -27,16 +27,19 @@ Rebuild the plan if the GPU, CUDA, TensorRT, or Triton image changes.
 
 ## 1. Create Development Workspace
 
-In Triton Control, open **Development → Workspaces** and create the workspace:
+Open **Development → Workspaces**. If you have only task workspaces, select
+**Create personal workspace**. In the **Create Workspace** form, enter a
+**Workspace name** and use the following settings.
 
 | Field | Value |
 | --- | --- |
-| Image | `nvcr.io/nvidia/tritonserver:26.06-py3` |
+| Triton development image | `nvcr.io/nvidia/tritonserver:26.06-py3` |
 | Use preinstalled code-server | Disabled |
 | Workspace storage | At least `20Gi` |
-| GPU count | `1` |
+| Advanced Settings → Resources → GPU count | `1` |
 
-When the workspace is ready, select **Open in new tab** on the **Workspaces** page.
+Select **Create Workspace**. Once the workspace is **Ready**, select its name
+under **Development → Workspaces** and choose **Open in new tab** in the toolbar.
 
 Install the Jupyter extension if needed. If the Python notebook kernel is
 missing, run:
@@ -51,12 +54,15 @@ Choose one path:
 
 ### Option A: Use the Example Repository
 
-Copy or upload this example folder into `/workspace`.
+Copy `examples/tensorrt/yolov8n-object-detection-tensorrt-ensemble` into `/workspace`.
+Open `/workspace/yolov8n-object-detection-tensorrt-ensemble` in **Explorer**.
 
 ### Option B: Create the Structure with the Plugin
 
-1. In code-server, run **New Model Repository** from the Triton Control plugin.
-2. Choose the `Python -> TensorRT -> Python` ensemble pipeline template.
+1. In code-server, right-click the destination in **Explorer** and choose
+   **Triton Control: New Model Repository**.
+2. Choose **Ensemble pipeline**, enter the **Repository target folder name**,
+   then select **Python -> TensorRT -> Python**.
 3. Use `yolov8_trt_pipeline` as the public ensemble model.
 4. Use `preprocess`, `yolov8_trt`, and `postprocess` as the step names.
 5. Replace the generated template configs with this example's `config.pbtxt`
@@ -71,7 +77,7 @@ Keep `yolov8_trt_pipeline/1/.keep` in the repository and upload it with the
 model files. Triton requires at least one version under the ensemble model
 folder, and object storage does not preserve empty directories.
 
-Then open and run:
+Open the notebook in **Explorer**, select the kernel and choose **Run All**.
 
 ```text
 export_yolov8_to_tensorrt.ipynb
@@ -93,18 +99,20 @@ nvcr.io/nvidia/tritonserver:26.06-py3
 
 ## 3. Deploy
 
-Use these deployment settings:
+Use these deployment settings with the [code-server deployment form](../../README.md#deployment-screenshots).
 
 | Field | Value |
 | --- | --- |
-| Image | `nvcr.io/nvidia/tritonserver:26.06-py3` |
-| GPU count | At least `1`; `yolov8_trt/config.pbtxt` uses `KIND_GPU` |
+| Triton image | `nvcr.io/nvidia/tritonserver:26.06-py3` |
+| Resources → GPU count | At least `1`; `yolov8_trt/config.pbtxt` uses `KIND_GPU` |
 
-1. In the opened code-server Explorer, right-click this repository folder.
+1. In code-server **Explorer**, right-click the repository folder containing
+   the ensemble and all its step folders.
 2. Select **Triton Control: Deploy Model Repository** from the context menu.
-3. Select S3 settings.
-4. Enter the deployment settings shown above.
-5. Deploy the whole folder as one model repository.
+3. Enter the **Deployment name** and **Triton image**. Choose the **S3 profile**
+   and **Repository prefix**. Check **S3 upload target** before continuing.
+4. Expand **Resources** and set **GPU count** as shown above.
+5. Select **Upload and Deploy** for the whole ensemble repository.
 
 Run inference against `yolov8_trt_pipeline`, not the internal child models.
 
@@ -130,11 +138,12 @@ python3 make_request_payload.py path/to/image.jpg
 
 Use the Triton Control instance inference view first:
 
-1. In Triton Control, open the deployed Triton instance.
-2. Select model `yolov8_trt_pipeline`.
-3. Open **Inference** and use the manual input view.
-4. Paste the JSON request body from `request.json`.
-5. Run inference.
+1. Open **Serving → Instances** and select **Details** on your deployment.
+2. In **Overview → Models**, find `yolov8_trt_pipeline` and check that the
+   version you want is **Ready**.
+3. Select **Infer** on that row. In **Inference**, check the model and version.
+4. Paste the contents of `request.json` into **JSON Body**.
+5. Click **Send / Infer** and read **Response**.
 
 For terminal testing, replace `localhost:8000` with the instance HTTP endpoint
 unless you are port-forwarding it locally.

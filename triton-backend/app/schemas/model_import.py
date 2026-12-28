@@ -140,6 +140,7 @@ class ModelCatalog(Strict):
     use_cases: list[str] = Field(default_factory=list)
     namespace: str
     targets: list[TargetStatus]
+    shared_catalogs: list[str] = Field(default_factory=list)
     review_targets: list[str] = Field(default_factory=list)
     role: str
     bindings: list[CatalogProfile]

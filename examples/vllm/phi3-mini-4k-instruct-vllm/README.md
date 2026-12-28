@@ -15,16 +15,19 @@ trying a larger model.
 
 ## 1. Create Development Workspace
 
-In Triton Control, open **Development → Workspaces** and create the workspace:
+Open **Development → Workspaces**. If you have only task workspaces, select
+**Create personal workspace**. In the **Create Workspace** form, enter a
+**Workspace name** and use the following settings.
 
 | Field | Value |
 | --- | --- |
-| Image | `nvcr.io/nvidia/tritonserver:26.06-py3` |
+| Triton development image | `nvcr.io/nvidia/tritonserver:26.06-py3` |
 | Use preinstalled code-server | Disabled |
 | Workspace storage | At least `30Gi` |
-| GPU count | `0` |
+| Advanced Settings → Resources → GPU count | `0` |
 
-When the workspace is ready, select **Open in new tab** on the **Workspaces** page.
+Select **Create Workspace**. Once the workspace is **Ready**, select its name
+under **Development → Workspaces** and choose **Open in new tab** in the toolbar.
 
 Install the Jupyter extension if needed. If the kernel is missing, run:
 
@@ -38,19 +41,21 @@ Choose one path:
 
 ### Option A: Use the Example Repository
 
-Copy or upload this example folder into `/workspace`.
+Copy `examples/vllm/phi3-mini-4k-instruct-vllm` into `/workspace`.
+Open `/workspace/phi3-mini-4k-instruct-vllm` in **Explorer**.
 
 ### Option B: Create the Structure with the Plugin
 
-1. In code-server, run **New Model Repository** from the Triton Control plugin.
+1. In code-server, right-click the destination in **Explorer** and choose
+   **Triton Control: New Model Repository**.
 2. Choose **Single model**.
-3. Enter `model` as the model repository folder.
+3. Enter `model` for **Repository target folder name**.
 4. Enter `phi3_mini_4k_instruct` as the model name.
-5. Choose the vLLM backend model template.
+5. Choose **vLLM** under **Model template**.
 6. Upload and replace this example's `config.pbtxt`, `model.json`, notebook, and
    client into the generated repository with the context menu.
 
-Then open and run:
+Open the notebook in **Explorer**, select the kernel and choose **Run All**.
 
 ```text
 convert_phi3_mini_4k_instruct_to_vllm.ipynb
@@ -108,18 +113,20 @@ Default `model.json`:
 
 ## 3. Deploy
 
-Use these deployment settings:
+Use these deployment settings with the [code-server deployment form](../../README.md#deployment-screenshots).
 
 | Field | Value |
 | --- | --- |
-| Image | `nvcr.io/nvidia/tritonserver:26.06-vllm-python-py3` |
-| GPU count | At least `1` |
+| Triton image | `nvcr.io/nvidia/tritonserver:26.06-vllm-python-py3` |
+| Resources → GPU count | At least `1` |
 
-1. In the opened code-server Explorer, right-click this repository folder.
+1. In code-server **Explorer**, right-click `phi3_mini_4k_instruct`,
+   the model folder containing `config.pbtxt`.
 2. Select **Triton Control: Deploy Model Repository** from the context menu.
-3. Select S3 settings.
-4. Enter the deployment settings shown above.
-5. Deploy.
+3. Enter the **Deployment name** and **Triton image**. Choose the **S3 profile**
+   and **Repository prefix**. Check **S3 upload target** before continuing.
+4. Expand **Resources** and set **GPU count** as shown above.
+5. Select **Upload and Deploy**.
 
 If the webview fails because HTTPS is not trusted, run **Triton Control: Upload
 Model Repository (Simple Wizard)** instead.
@@ -128,11 +135,12 @@ Model Repository (Simple Wizard)** instead.
 
 Use the Triton Control instance inference view first:
 
-1. In Triton Control, open the deployed Triton instance.
-2. Select model `phi3_mini_4k_instruct`.
-3. Open **Inference** and use the manual input view.
-4. Paste the JSON request body from the curl command below.
-5. Run inference.
+1. Open **Serving → Instances** and select **Details** on your deployment.
+2. In **Overview → Models**, find `phi3_mini_4k_instruct` and check that the
+   version you want is **Ready**.
+3. Select **Infer** on that row. In **Inference**, check the model and version.
+4. Paste only the JSON from the curl command below into **JSON Body**.
+5. Click **Send / Infer** and read **Response**.
 
 For terminal testing, replace `localhost:8000` with the instance HTTP endpoint
 unless you are port-forwarding it locally.

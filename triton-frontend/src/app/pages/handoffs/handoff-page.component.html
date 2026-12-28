@@ -7,7 +7,7 @@
           <span class="breadcrumb-separator">/</span>
           <a [routerLink]="['/instances', instance.id]">{{ instance.name }}</a>
           <span class="breadcrumb-separator">/</span>
-          <span aria-current="page">Submit model</span>
+          <span aria-current="page">Prepare models for production</span>
         } @else {
           <a routerLink="/preparation">Engineering queue</a>
           <span class="breadcrumb-separator">/</span>
@@ -20,7 +20,9 @@
                   ? completingHandoff()
                     ? "Add missing information"
                     : "Submit new version"
-                  : "Submit model"
+                  : servingInstance
+                    ? "Prepare models for production"
+                    : "Submit model"
           }}</span>
         }
       </nav>
@@ -37,7 +39,9 @@
                   ? completingHandoff()
                     ? "Add missing information"
                     : "Submit new version"
-                  : "Submit model"
+                  : servingInstance
+                    ? "Prepare models for production"
+                    : "Submit model"
           }}
         </h1>
         @if (editingEvaluation) {
@@ -259,22 +263,111 @@
         }
         @if (!editingEvaluation) {
           <fieldset [disabled]="busy()" class="form-card">
-            <legend>Model source</legend>
+            <legend>{{ servingInstance ? "Model selection" : "Model source" }}</legend>
             <div class="fields" [class.served-fields]="!!servingInstance">
               @if (servingInstance) {
-                <mat-form-field appearance="outline">
-                  <mat-label>Served model and version</mat-label>
-                  <mat-select
-                    name="servedVersion"
-                    [ngModel]="selectedVersion"
-                    (ngModelChange)="selectServingVersion($event)"
-                    required
-                  >
-                    @for (version of readyVersions; track version) {
-                      <mat-option [value]="version">{{ version }}</mat-option>
-                    }
-                  </mat-select>
-                </mat-form-field>
+                <section class="model-picker" aria-label="Model selection">
+                  <p>
+                    Select one or more models. Selected models will be prepared together for one
+                    release.
+                  </p>
+                  @if (rows.length > 5) {
+                    <div class="picker-tools">
+                      <input
+                        type="search"
+                        name="modelSearch"
+                        aria-label="Search models"
+                        placeholder="Search models"
+                        [(ngModel)]="search"
+                        (keydown.enter)="$event.preventDefault()"
+                      />
+                      <select name="modelFilter" aria-label="Filter models" [(ngModel)]="filter">
+                        <option value="all">All models</option>
+                        <option value="selected">Selected</option>
+                        <option value="unavailable">Unavailable</option>
+                      </select>
+                    </div>
+                  }
+                  <div class="picker-tools">
+                    <strong aria-live="polite"
+                      >{{ selection.length }} of {{ available.length }} available selected</strong
+                    >
+                    <button
+                      mat-button
+                      type="button"
+                      (click)="selectAll(true)"
+                      [disabled]="selection.length === available.length"
+                    >
+                      Select all
+                    </button>
+                    <button
+                      mat-button
+                      type="button"
+                      (click)="selectAll(false)"
+                      [disabled]="!selection.length"
+                    >
+                      Clear selection
+                    </button>
+                  </div>
+                  <div class="model-list">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Model</th>
+                          <th>Version</th>
+                          <th>Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        @for (row of visibleRows; track row.name) {
+                          <tr [class.chosen]="row.selected" [class.unavailable]="!row.version">
+                            <td>
+                              <label
+                                ><input
+                                  type="checkbox"
+                                  [checked]="row.selected"
+                                  [disabled]="!row.version"
+                                  (change)="
+                                    row.selected = $any($event.target).checked; selectionChanged()
+                                  "
+                                />{{ row.name }}</label
+                              >
+                            </td>
+                            <td>
+                              @if (row.versions.length > 1) {
+                                <select
+                                  [attr.aria-label]="'Version for ' + row.name"
+                                  [ngModelOptions]="{ standalone: true }"
+                                  [ngModel]="row.version"
+                                  (ngModelChange)="
+                                    row.version = $event; row.selected = true; selectionChanged()
+                                  "
+                                >
+                                  @for (v of row.versions; track v) {
+                                    <option [value]="v">v{{ v }}</option>
+                                  }
+                                </select>
+                              } @else {
+                                {{ row.version ? "v" + row.version : "—" }}
+                              }
+                            </td>
+                            <td>
+                              @if (row.version) {
+                                <span class="ready-state">Ready</span>
+                              } @else {
+                                No ready version
+                              }
+                            </td>
+                          </tr>
+                        } @empty {
+                          <tr>
+                            <td colspan="3">No matching models</td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
               }
               @if (!servingInstance) {
                 <mat-form-field appearance="outline">
@@ -539,13 +632,7 @@
                 }
               </section>
             }
-            @if (
-              versioningOptional ||
-              validationOptional ||
-              originalId ||
-              previousHandoffId ||
-              sourcePath
-            ) {
+            @if (versioningOptional || originalId || previousHandoffId || sourcePath) {
               <details class="options">
                 <summary>More options</summary>
                 @if (!originalId && (sourcePath || previousHandoffId) && lookup() !== "loading") {
@@ -584,14 +671,6 @@
                   @if (!requireS3Versioning()) {
                     <p>Keep unversioned files unchanged until preparation is complete.</p>
                   }
-                }
-                @if (validationOptional) {
-                  <mat-checkbox
-                    [checked]="validationRequired()"
-                    (change)="validationRequired.set($event.checked)"
-                  >
-                    Require validation before publishing
-                  </mat-checkbox>
                 }
               </details>
               <div class="model-history">
@@ -698,6 +777,14 @@
         }
         <fieldset [disabled]="busy()" class="form-card tests">
           <legend>How should engineering verify it?</legend>
+          @if (validationOptional) {
+            <mat-checkbox
+              [checked]="validationRequired()"
+              (change)="validationRequired.set($event.checked)"
+            >
+              Require validation before publishing
+            </mat-checkbox>
+          }
           <div class="review-options" role="radiogroup" aria-label="Verification">
             @if (!originalId) {
               <label
@@ -706,7 +793,7 @@
                   type="radio"
                   [checked]="!includeTestData"
                   (change)="showTestData.set(false)"
-                />Add test data later</label
+                />{{ validationRequired() ? "Add test data later" : "No test data" }}</label
               >
             }
             <label
@@ -926,6 +1013,7 @@
               sourceBlocked ||
               lookupBlocked ||
               invalidPercent ||
+              (servingInstance && !selection.length) ||
               form.invalid ||
               !profiles().length ||
               unavailableRevisionProfile() ||
@@ -940,7 +1028,13 @@
                   ? "Save test data"
                   : originalId
                     ? "Submit new version"
-                    : "Submit"
+                    : servingInstance
+                      ? selection.length > 1
+                        ? "Prepare " + selection.length + " models"
+                        : selection.length
+                          ? "Prepare model"
+                          : "Prepare models"
+                      : "Submit"
             }}
             <span class="material-icons" aria-hidden="true">arrow_forward</span>
           </button>

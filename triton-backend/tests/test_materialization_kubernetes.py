@@ -17,7 +17,7 @@ from kubernetes import client, config  # type: ignore[import-untyped]
 from app.core.canonical import inventory_digest
 from app.schemas.materialization import StorageBinding
 from app.schemas.serving_metadata import StartupModel
-from app.services.materialization.kubernetes import manifests, serving_manifests
+from app.services.materialization.kubernetes import manifests, s3_runtime
 from tests.materialization_fixtures import FILES, LIMITS, plan, policy, serving_release
 
 IMAGE = os.getenv("MATERIALIZER_TEST_IMAGE", "")
@@ -430,9 +430,13 @@ print(Path('/var/run/triton-materialization/receipt.json').read_text())
             }},
         })
         self.addCleanup(provider.apps.delete_namespaced_deployment, name, self.ns)
-        desired = plan(IMAGE)
+        from tests.test_candidate_validation import direct_plan
+
+        desired = direct_plan()
         fixture = serving_release().spec.model_dump(mode="json", by_alias=True)
-        fixture["repository"].update(uri="s3://fixture/valid", materializerImage=IMAGE)
+        checksum = inventory_digest(desired.source_inventory)
+        fixture["repository"].update(uri="s3://fixture/declared", materializerImage=None,
+                                     inventoryDigest=checksum, preparedInventoryDigest=checksum)
         fixture["resourcesPerReplica"]["gpuCount"] = 0
         payload = {
             "apiVersion": "serving.triton-control/v1alpha1", "kind": "DevelopmentStartupRelease",
@@ -444,9 +448,9 @@ print(Path('/var/run/triton-materialization/receipt.json').read_text())
         }
         binding = {
             "release": payload, "plan": desired.model_dump(mode="json"),
-            "policy": policy(IMAGE, PLATFORM).model_dump(mode="json"), "limits": asdict(LIMITS),
+            "limits": asdict(LIMITS),
             "storage": StorageBinding(
-                bucket="fixture", prefix="valid", secret_name="fixture",
+                bucket="fixture", prefix="declared", secret_name="fixture",
                 endpoint="http://fixture:8080", allow_http=True,
             ).model_dump(mode="json"),
         }
@@ -478,21 +482,18 @@ print(Path('/var/run/triton-materialization/receipt.json').read_text())
                 self.fail(f"Deployment did not reach expected state: {state}")
 
             def render(*args, **kwargs):
-                # Keep the actual init container and readiness sidecar. Substitute
-                # synthetic Triton HTTP responses for GPU-dependent Triton.
-                cm, pod = serving_manifests(*args, **kwargs)
-                cm["data"]["fixture.py"] = Path(__file__).with_name("readiness_triton_server.py").read_text()
-                main = pod["spec"]["containers"][0]
-                # Keep the generated Triton args visible to the scaling guard.
-                main.update(image=IMAGE, command=["python", "/fixture/fixture.py", "slow"])
-                main["volumeMounts"].append({"name": "materialization-plan", "mountPath": "/fixture", "readOnly": True})
-                pod["spec"]["terminationGracePeriodSeconds"] = 1
-                return [cm, pod]
+                # Exercise the actual S3 check and exact-version probe with synthetic Triton.
+                spec = s3_runtime(*args, **kwargs)
+                script = Path(__file__).with_name("readiness_triton_server.py").read_text()
+                server = spec["containers"][0]
+                server.update(image=IMAGE, command=["python", "-c", script, "declared"])
+                spec["terminationGracePeriodSeconds"] = 1
+                return spec
 
             from contextlib import nullcontext
 
             with patch.object(model_state, "api_client", side_effect=lambda: nullcontext(self.api)), patch.object(
-                provider_module, "serving_manifests", side_effect=render,
+                provider_module, "s3_runtime", side_effect=render,
             ):
                 interactive = await_state(lambda state: state.interactive_allowed)
                 with self.assertRaises(ConflictError):

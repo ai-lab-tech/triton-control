@@ -10,9 +10,9 @@ the object store.
 ## Prerequisites
 
 - Argo Workflows is enabled in Triton Control.
-- You have an existing S3-compatible bucket and a saved profile under the Triton
-  Control account menu's **S3 Profiles**. Use the same account for the workspace
-  and workflow profile link.
+- You have an existing S3-compatible bucket and a global S3 profile. An administrator
+  manages profiles in the account menu under **S3 Profiles**. Use the same
+  account for the workspace and workflow profile link.
 - The profile's credentials allow listing the bucket, reading the training script,
   and writing the script and run outputs. The endpoint must be reachable from
   both the workspace and workflow pods. For HTTPS with a custom CA, include the
@@ -21,22 +21,24 @@ the object store.
 
 ## 1. Create a Development Workspace
 
-In Triton Control, open **Development → Workspaces** and create a CPU-only workspace for
-writing and testing the training code:
+Open **Development → Workspaces**. If you have only task workspaces, select
+**Create personal workspace**. In the **Create Workspace** form, enter a
+**Workspace name** and use the following settings.
 
 | Field | Value |
 | --- | --- |
 | Triton development image | `nvcr.io/nvidia/tritonserver:26.10-py3` |
 | Use preinstalled code-server | Disabled |
 | Workspace storage | At least `5Gi` |
-| GPU count | `0` |
+| Advanced Settings → Resources → GPU count | `0` |
 
-When the workspace is ready, select **Open in new tab** on the **Workspaces** page. Triton
-Control installs the Development runtime because the Python image does not
+Select **Create Workspace**. Once the workspace is **Ready**, select its name
+under **Development → Workspaces** and choose **Open in new tab** in the toolbar.
+Triton Control installs the Development runtime because the Python image does not
 include code-server. It also installs the **Triton Control Deploy** plugin, whose
 S3 browser appears alongside the workspace folders in **Explorer**.
 
-![Create a Triton Control workspace](screenshots/create-workspace-v2.png)
+![Open in new tab on an existing Ready workspace](screenshots/create-workspace-v2.png)
 
 ## 2. Create the Training Code in the Workspace
 
@@ -56,15 +58,17 @@ artifact expectations in `workflow.yaml` to match your own script.
 ## 3. Upload the Training Script
 
 Upload `train_iris.py` using either option below. Use the same bucket and saved
-Triton Control S3 profile that you will link in step 4.
+Triton Control S3 profile that you will link in step 4. The default upload
+folder is `workflows/sklearn-iris-training/`. If you choose a different folder,
+update `s3-script-key` in step 5 to match the uploaded file.
 
 ### Code-Server S3 Plugin
 
 1. In code-server's **Explorer**, right-click the workspace folder and select
    **S3 Operations → Choose Profile…** (or **Switch Profile…**), then choose your
    saved S3 profile.
-2. Expand **S3 · <profile name> · <bucket>**. If it shows **Buckets**, open your
-   profile's configured bucket first. Create or open `workflows/sklearn-iris-training/`.
+2. Expand your S3 profile in **Explorer**. If you see **Buckets**, select your
+   bucket. Create or open `workflows/sklearn-iris-training/`.
 3. Drag the local `train_iris.py` onto that S3 folder and wait for the upload.
    This copies the file; the workspace source stays in place.
 
@@ -102,7 +106,7 @@ already starts at the profile prefix.
 In the **Triton Control UI**, select **Development → Argo Workflows** in the sidebar, then
 click **Configure S3 Secrets** at the top right, as shown below.
 
-![Triton Control Workflows page with Workflows selected in the sidebar and the Configure S3 Secrets button at the top right](screenshots/workflows-configure-s3-secrets.png)
+![Argo Workflows toolbar with Configure S3 Secrets](screenshots/workflows-configure-s3-secrets.png)
 
 In the dialog, select the Triton Control S3 profile
 for the endpoint and bucket used in step 3, then click **Link profile**. If you
@@ -151,17 +155,19 @@ submit it in step 6.
 
 ## 6. Submit the Workflow
 
-Open **Triton Control → Workflows**, then in the embedded Argo UI:
+Open **Development → Argo Workflows**. In the embedded Argo UI, follow these steps.
 
 1. Select **Submit New Workflow**.
 2. Select **Edit using full workflow options**.
 3. Paste the configured contents of `workflow.yaml`, or use **Upload File**
    to select the configured manifest from your computer.
-4. Create the workflow.
+4. Check the **Manifest** tab and click **Create**.
 
 ![Submit a new workflow in Argo Workflows](screenshots/argo-submit-new-workflow.png)
 
 ![Open the full workflow editor](screenshots/argo-edit-full-workflow-options.png)
+
+![Uploaded workflow in the Manifest tab with the Create button](screenshots/argo-create-workflow-manifest.png)
 
 Before the training container starts, the Argo executor downloads
 `s3-script-key` to `/tmp/train_iris.py`. The container installs the pinned
@@ -223,7 +229,8 @@ the S3 originals in place.
 
 ![Argo training outputs and metrics in the code-server S3 plugin](screenshots/code-server-s3-results.png)
 
+Open **Development → Argo Workflows** and select the run by name.
 The Argo Workflow also exposes `accuracy` as an output parameter and records
 the S3 location as the `training-results` output artifact.
 
-![Successful Argo Workflow run](screenshots/argo-workflow-succeeded.png)
+![Successful Argo Workflow run in the workflow details view](screenshots/argo-workflow-succeeded.png)

@@ -12,7 +12,7 @@ check the two registration paths, selected model/profile, deterministic predicti
 and propagation of logging, registration and deployment failures. Backend CI runs
 them separately from backend dependencies.
 
-## Live Minikube review — 2026-11-14
+## Live integration test results — 2026-11-14
 
 The reviewed scripts were executed in the development workspace against real
 MLflow/S3 and Triton deployments using isolated test names, plugin wheels

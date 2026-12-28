@@ -43,15 +43,11 @@ cannot scale. Governed targets require their assigned approval workflow.
 
 ## Use an operator-prepared startup release
 
-A trusted cluster operator prepares a development startup release and a
-[versioned materialization plan](immutable-materialization.md). Use
-`apiVersion: serving.triton-control/v1alpha1` and `kind: DevelopmentStartupRelease`.
-Its `spec` contains `image` pinned by digest, `repository`, `models`, and
-`resourcesPerReplica` in the same format as a [ServingRelease](serving-metadata-contracts.md).
-An existing ServingRelease can also be used. Select the desired models and versions explicitly. The prepared inventory must contain
-exactly those model directories and version directories. Configure a
-namespace-local read-only S3 credential Secret, a qualified materializer, and any
-required pull credentials before rolling out.
+Use a versioned, read-only S3 folder containing the exact model names and versions to load.
+A cluster operator can provide a `DevelopmentStartupRelease` or a direct S3
+[ServingRelease](serving-metadata-contracts.md). Pin the Triton image by digest.
+Each replica verifies the S3 folder before startup. Triton reads directly from S3 by default.
+Backends that need local engine or tokenizer paths use a [read-only local copy](shared-models.md#what-runs-on-each-replica).
 
 Create an **immutable** ConfigMap in the workload namespace named
 `<deployment-name>.startup.<first 32 hex characters of the release digest>`.
@@ -60,10 +56,9 @@ Set its `data["startup.json"]` to a JSON object with these fields:
 | Field | Value |
 | --- | --- |
 | `release` | DevelopmentStartupRelease or ServingRelease. Its canonical SHA-256 digest is the startup release digest. |
-| `plan` | MaterializationPlan with the versioned source and prepared inventories. |
-| `policy` | MaterializerPolicy with the pinned helper and qualification. |
-| `storage` | StorageBinding for the named repository and its read-only Secret. |
-| `limits` | Explicit materialization budget, including `max_bytes`, `max_file_bytes` and `deadline_seconds`. |
+| `plan` | The published inventory and S3 object versions. Source and prepared files must match. |
+| `storage` | The bucket, prefix and read-only Secret for that folder. |
+| `limits` | Optional file, byte and timeout limits. |
 
 For a `ServingRelease` with a security reference, or when
 `TRITON_GATE_POLICY_FILE` is configured, include an `approval` object with
@@ -74,7 +69,7 @@ verifies it before creating ConfigMaps or patching the workload.
 Restrict writes to this namespace's deployments, autoscalers, Secrets and
 ConfigMaps to trusted provisioning identities. The ConfigMap is the development
 operator's approved input. It is not production evidence admission or a
-production release. Keep the owned materialization ConfigMaps and the saved
+production release. Keep the saved
 interactive template available for the deployment's lifetime.
 
 ## Roll out and change replicas
@@ -83,7 +78,7 @@ An operator can submit a prepared release using the instance model-state API
 (`POST /api/instances/{id}/model-state/declare`). The transition replaces the current single pod, so
 expect a serving interruption. The Deployment uses a recreate strategy so the
 transition works without a spare GPU. The replacement uses pod-local readiness
-checks for the frozen materialization receipt and every declared model version.
+checks for the exact set of declared model versions.
 Wait for the rollout to become stable before applying a replica count above one.
 The replica change only updates desired capacity and keeps the frozen template.
 

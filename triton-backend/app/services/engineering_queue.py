@@ -104,7 +104,12 @@ def _entries(session: Session, claims: dict[str, Any], rows: list[TaskDTO],
                 source.location = instances[origins[task.id]]
             if source.kind == "s3_repository":
                 model = handoff_repositories.single_model(f["file"]["path"] for f in captured["files"])
-                if model:
+                selection = request["source"]
+                if selection.get("additional_models"):
+                    source.models = [m["name"] for m in [selection["model"], *selection["additional_models"]]]
+                elif selection.get("additional_model"):
+                    source.models = [selection[key]["name"] for key in ("model", "additional_model")]
+                elif model:
                     source.models = [model[0]]
                     source.model_version = model[1][-1]
                 if task.id in origins:

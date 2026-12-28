@@ -16,6 +16,7 @@ export function releaseProgress(
   const skipped = receipt
     ? receipt.validation === "not_tested"
     : (state?.validationRequired ?? item.validation_required) === false;
+  const together = (choice?.manifest.startup.models.length ?? 0) > 1;
   const handoff = !!item.source.handoff_id;
   const waiting =
     handoff &&
@@ -105,18 +106,41 @@ export function releaseProgress(
         : "Waiting for the assigned engineer to review the answers.";
     else if (!skipped && running && !passed) next = "Validation in progress.";
     else if (!skipped && failed && !passed)
-      next = "Validation failed. Review the result and run Validate Model again.";
+      next = together
+        ? "The models did not pass together. Check the results below before trying again."
+        : "Validation failed. Review the result and run Validate Model again.";
     else if (!destination)
       next = item.actions.select_destination
         ? "Choose a publish destination."
         : "Waiting for a publish destination.";
     else if (state?.missing.length) next = state.missing.join(" ");
+    else if (
+      skipped &&
+      state?.untestedChoices?.length === 1 &&
+      (state.untestedChoices[0].models?.length ?? 0) > 1 &&
+      item.actions.select_destination
+    )
+      next = "Ready to publish together.";
+    else if (together && passed && item.actions.select_destination)
+      next = "All models passed together.";
+    else if (together && item.actions.submit_validation && !skipped)
+      next = "Test all models on one instance.";
     else if (skipped || passed)
       next = item.actions.open_workspace
         ? "Choose Publish model in the task workspace."
         : "Ready for the engineer to publish.";
     else if (!state && item.actions.read_validation) next = "";
+    else if (choice && item.actions.submit_validation)
+      next = "Choose Validate model to run the test.";
     else next = "The assigned engineer validates the model in the task workspace.";
   }
-  return { steps, waiting, completed: steps.filter((step) => step.done).length, skipped, next };
+  return {
+    steps,
+    passed,
+    waiting,
+    running,
+    completed: steps.filter((step) => step.done).length,
+    skipped,
+    next,
+  };
 }
