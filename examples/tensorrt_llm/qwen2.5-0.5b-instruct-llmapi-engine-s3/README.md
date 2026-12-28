@@ -24,16 +24,19 @@ Create them with the notebook before deploying.
 
 ## 1. Create Development Workspace
 
-In Triton Control, open **Development → Workspaces** and create the workspace:
+Open **Development → Workspaces**. If you have only task workspaces, select
+**Create personal workspace**. In the **Create Workspace** form, enter a
+**Workspace name** and use the following settings.
 
 | Field | Value |
 | --- | --- |
-| Image | `nvcr.io/nvidia/tritonserver:26.06-trtllm-python-py3` |
+| Triton development image | `nvcr.io/nvidia/tritonserver:26.06-trtllm-python-py3` |
 | Use preinstalled code-server | Disabled |
 | Workspace storage | At least `30Gi` |
-| GPU count | `1` |
+| Advanced Settings → Resources → GPU count | `1` |
 
-When the workspace is ready, select **Open in new tab** on the **Workspaces** page.
+Select **Create Workspace**. Once the workspace is **Ready**, select its name
+under **Development → Workspaces** and choose **Open in new tab** in the toolbar.
 
 Install the Jupyter extension if needed. Prefer kernel from Triton virtual
 environment:
@@ -57,31 +60,32 @@ image tag for preparation and deployment.
 
 ## 2. Create the Repository and Engine
 
-Choose one repository folder. The repository folder is the folder you upload
-and deploy with Triton Control.
+Keep the notebook and model folder together in one example directory.
 
 ### Option A: Use the Example Repository
 
-Put this example at one path only:
+Copy `examples/tensorrt_llm/qwen2.5-0.5b-instruct-llmapi-engine-s3` into `/workspace`.
+Check the repository path in **Explorer**.
 
 ```text
-<repository-folder>/
+/workspace/qwen2.5-0.5b-instruct-llmapi-engine-s3/
 ```
 
 Do not copy the folder into itself.
 
 ### Option B: Create the Structure with the Plugin
 
-1. In code-server, run **New Model Repository** from the Triton Control plugin.
+1. In code-server, right-click the destination in **Explorer** and choose
+   **Triton Control: New Model Repository**.
 2. Choose **Single model**.
 3. Enter `qwen2.5-0.5b-instruct-llmapi-engine-s3` as the repository target
    folder name.
 4. Enter `qwen2_5_0_5b_instruct_llmapi_engine` as the model name.
-5. Choose the TensorRT-LLM backend model template.
+5. Choose **TensorRT-LLM** under **Model template**.
 6. Copy this example's notebook, README, client, and `config.pbtxt` into the
    repository folder.
 
-Then open and run:
+Open the notebook in **Explorer**, select the kernel and choose **Run All**.
 
 ```text
 prepare_qwen2_5_0_5b_llmapi_engine_s3.ipynb
@@ -111,23 +115,24 @@ test -f qwen2_5_0_5b_instruct_llmapi_engine/1/tokenizer.json
 
 ## 3. Deploy
 
-Use these deployment settings:
+Use these deployment settings with the [code-server deployment form](../../README.md#deployment-screenshots).
 
 | Field | Value |
 | --- | --- |
-| Image | `nvcr.io/nvidia/tritonserver:26.06-trtllm-python-py3` |
-| GPU count | `1` |
-| Memory | At least `12Gi`; use `16Gi` if available |
-| Repository sync | Sidecar sync to `/models` |
-| Model control mode | Explicit |
+| Triton image | `nvcr.io/nvidia/tritonserver:26.06-trtllm-python-py3` |
+| Resources → GPU count | `1` |
+| Resources → RAM | At least `12Gi`; use `16Gi` if available |
+| Repository sync (automatic) | Sidecar sync to `/models` |
+| Model control → Load mode | Explicit mode |
 
-1. In the opened code-server Explorer, right-click the repository folder for
-   this example. It must be the folder that directly contains
-   `qwen2_5_0_5b_instruct_llmapi_engine/config.pbtxt`.
+1. In code-server **Explorer**, right-click `qwen2_5_0_5b_instruct_llmapi_engine`,
+   the model folder containing `config.pbtxt`.
 2. Select **Triton Control: Deploy Model Repository** from the context menu.
-3. Select S3 settings.
-4. Enter the deployment settings shown above.
-5. Deploy.
+3. Enter the **Deployment name** and **Triton image**. Choose the **S3 profile**
+   and **Repository prefix**. Check **S3 upload target** before continuing.
+4. Expand **Resources** and set **GPU count** and **RAM** as shown above.
+   Under **Model control → Load mode**, select **Explicit mode**.
+5. Select **Upload and Deploy**.
 
 The code-server deployment extension detects the native `tensorrtllm` backend
 and selects sidecar repository sync. Triton Control downloads the repository to
@@ -147,6 +152,12 @@ reports `OOMKilled` with exit code `137`, increase the Triton deployment memory
 and redeploy.
 
 ## 4. Test Inference
+
+1. Open **Serving → Instances** and select **Details** on your deployment.
+2. In **Overview → Models**, find `qwen2_5_0_5b_instruct_llmapi_engine` and check that the
+   version you want is **Ready**.
+3. Select **Infer** on that row. In **Inference**, check the model and version.
+4. Paste the JSON from the curl command into **JSON Body** and click **Send / Infer**.
 
 Native backend accepts token IDs. Replace `localhost:8000` with instance HTTP
 endpoint unless port-forwarding locally. Following request uses example token

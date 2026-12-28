@@ -15,7 +15,8 @@ Only the training script needs to be uploaded to S3.
 
 1. Enable MLflow with an S3 artifact store and Argo Workflows in Triton Control.
 2. Link the same S3 profile under **Development → Argo Workflows → Configure S3 Secrets**.
-3. Upload `train.py` to `workflows/mlflow-iris-auto-versioning-on-log/train.py`.
+3. In [code-server Explorer](../sklearn-iris-training/README.md#3-upload-the-training-script),
+   upload `train.py` to `workflows/mlflow-iris-auto-versioning-on-log/train.py`.
 4. In `workflow.yaml`, set `s3-script-key` to the full uploaded script key,
    including any profile prefix.
    Choose unused workflow and deployment names. The default deployment name is
@@ -23,7 +24,9 @@ Only the training script needs to be uploaded to S3.
 5. If multiple S3 profiles are linked, add the annotation
    `triton-control.ai/mlflow-s3-profile-name` with the selected profile name.
 6. In **Development → Argo Workflows → Submit New Workflow → Edit using full workflow options**,
-   submit the complete `workflow.yaml`, including `spec.arguments.parameters`.
+   choose **Upload File** or paste the complete `workflow.yaml` in **Manifest**,
+   including `spec.arguments.parameters`. Click **Create**. See the
+   [Argo submission screenshots](../sklearn-iris-training/README.md#6-submit-the-workflow).
 
 Argo downloads the script as an S3 input artifact. The training container
 installs both plugin wheels and the pinned training dependencies from PyPI. Deployment runs inside `train.py`.
@@ -33,7 +36,11 @@ installs both plugin wheels and the pinned training dependencies from PyPI. Depl
 Wait for **train → Succeeded**. The logs show the registered model URI,
 example predictions, and the ready deployment.
 
-In MLflow, open the `triton-iris-autodeploy` experiment and this workflow's run.
+In **Development → MLflow**, select **Model training → Experiments**.
+Open `triton-iris-autodeploy` and select the run for this workflow.
+
+![MLflow experiment list filtered to triton-iris-autodeploy](../../screenshots/mlflow-experiments.png)
+
 The logged model and registered model are both named `automatic-triton-versions`.
 The Triton artifact directory is `model_repository/automatic-triton-versions/`.
 Release 0.4.6 creates a new MLflow Registry version for each registration.
@@ -42,12 +49,15 @@ repository; each new logged model also keeps its own serving copy. Native
 weights of earlier registered models remain unchanged. If `config.pbtxt` changes,
 a new repository starts at `1/`. Registry and Triton versions can therefore differ.
 
-Open the deployment's **Models → automatic-triton-versions → Infer** and use the
-generated `request.json` from the model artifacts. Expected output: `[0, 2]`.
+Open **Serving → Instances** and select **Details** on the deployment.
+In **Overview → Models**, select **Infer** for the **Ready** version of
+`automatic-triton-versions`. Paste the generated `request.json` from the model
+artifacts into **JSON Body** and select **Send / Infer**. Expected output: `[0, 2]`.
 
 ## Run in code-server
 
-Copy `train.py` into a workspace directory. From that directory:
+Open **Development → Workspaces**, select the **Ready** workspace and choose
+**Open in new tab**. Copy `train.py` into a workspace directory. From that directory:
 
 ```bash
 python3 -m pip install --user \

@@ -17,16 +17,19 @@ and `joblib` before Triton starts.
 
 ## 1. Create Development Workspace
 
-In Triton Control, open **Development → Workspaces** and create the workspace:
+Open **Development → Workspaces**. If you have only task workspaces, select
+**Create personal workspace**. In the **Create Workspace** form, enter a
+**Workspace name** and use the following settings.
 
 | Field | Value |
 | --- | --- |
-| Image | `nvcr.io/nvidia/tritonserver:26.06-py3` |
+| Triton development image | `nvcr.io/nvidia/tritonserver:26.06-py3` |
 | Use preinstalled code-server | Disabled |
 | Workspace storage | At least `20Gi` |
-| GPU count | `0` |
+| Advanced Settings → Resources → GPU count | `0` |
 
-When the workspace is ready, select **Open in new tab** on the **Workspaces** page.
+Select **Create Workspace**. Once the workspace is **Ready**, select its name
+under **Development → Workspaces** and choose **Open in new tab** in the toolbar.
 
 Install the Jupyter extension if needed. If the Python notebook kernel is
 missing, run:
@@ -41,19 +44,21 @@ Choose one path:
 
 ### Option A: Use the Example Repository
 
-Copy or upload this example folder into `/workspace`.
+Copy `examples/python/iris-classifier` into `/workspace`.
+Open `/workspace/iris-classifier` in **Explorer**.
 
 ### Option B: Create the Structure with the Plugin
 
-1. In code-server, run **New Model Repository** from the Triton Control plugin.
+1. In code-server, right-click the destination in **Explorer** and choose
+   **Triton Control: New Model Repository**.
 2. Choose **Single model**.
-3. Enter `model` as the model repository folder.
+3. Enter `model` for **Repository target folder name**.
 4. Enter `iris_classifier` as the model name.
-5. Choose the Python backend model template.
+5. Choose **Python backend** under **Model template**.
 6. Upload and replace this example's `config.pbtxt`, `model.py`, and notebook into the
    generated repository with the context menu.
 
-Then open and run:
+Open the notebook in **Explorer**, select the kernel and choose **Run All**.
 
 ```text
 create_iris_classifier.ipynb
@@ -67,29 +72,33 @@ iris_classifier/1/model.joblib
 
 ## 3. Deploy
 
-Use these deployment settings:
+Use these deployment settings with the [code-server deployment form](../../README.md#deployment-screenshots).
 
 | Field | Value |
 | --- | --- |
-| Image | `nvcr.io/nvidia/tritonserver:26.06-py3` |
-| GPU count | `0`; `config.pbtxt` uses `KIND_CPU` |
+| Triton image | `nvcr.io/nvidia/tritonserver:26.06-py3` |
+| Resources → GPU count | `0`; `config.pbtxt` uses `KIND_CPU` |
 | Extra Python Packages | `scikit-learn` and `joblib` |
 
-1. In the opened code-server Explorer, right-click this repository folder.
+1. In code-server **Explorer**, right-click `iris_classifier`,
+   the model folder containing `config.pbtxt`.
 2. Select **Triton Control: Deploy Model Repository** from the context menu.
-3. Select S3 settings.
-4. Enter the deployment settings shown above.
-5. Deploy.
+3. Enter the **Deployment name** and **Triton image**. Choose the **S3 profile**
+   and **Repository prefix**. Check **S3 upload target** before continuing.
+4. Expand **Resources** and set **GPU count** as shown above.
+   Enter the listed dependencies under **Extra Python Packages**, one per line.
+5. Select **Upload and Deploy**.
 
 ## 4. Test Inference
 
 Use the Triton Control instance inference view first:
 
-1. In Triton Control, open the deployed Triton instance.
-2. Select model `iris_classifier`.
-3. Open **Inference** and use the manual input view.
-4. Paste the JSON request body from the curl command below.
-5. Run inference.
+1. Open **Serving → Instances** and select **Details** on your deployment.
+2. In **Overview → Models**, find `iris_classifier` and check that the
+   version you want is **Ready**.
+3. Select **Infer** on that row. In **Inference**, check the model and version.
+4. Paste only the JSON from the curl command below into **JSON Body**.
+5. Click **Send / Infer** and read **Response**.
 
 For terminal testing, replace `localhost:8000` with the instance HTTP endpoint
 unless you are port-forwarding it locally.
