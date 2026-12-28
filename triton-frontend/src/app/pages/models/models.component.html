@@ -290,7 +290,11 @@
         }
       }
       <ng-container [ngTemplateOutlet]="summary" [ngTemplateOutletContext]="{ $implicit: entry }" />
-      @if (!requiresReview(entry) && (catalog.role === "member" || catalog.role === "admin")) {
+      @if (
+        !requiresReview(entry) &&
+        !readOnlyReview(entry) &&
+        (catalog.role === "member" || catalog.role === "admin")
+      ) {
         @if (entry.release.spec.repositoryAccess !== "direct-s3") {
           <p>Republish this model in Development for direct S3 loading before serving it.</p>
         } @else if (catalog.role !== "admin" && hasSharedInstance(entry)) {
@@ -313,7 +317,7 @@
           <button mat-stroked-button (click)="serving = entry">{{ servingLabel(entry) }}</button>
         }
       }
-      @if (pending && catalog.role !== "member") {
+      @if (pending && (catalog.role !== "member" || readOnlyReview(entry))) {
         <p>Waiting for another member of {{ entry.target }} to approve.</p>
       }
       @if (requiresReview(entry) && catalog.role === "member" && !isLive(entry)) {

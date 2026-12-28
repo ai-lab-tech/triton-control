@@ -6,11 +6,11 @@
     </button>
   </div>
   @if (loading()) {
-    <p role="status">Loading use cases…</p>
+    <p role="status">Loading access groups…</p>
   } @else if (error()) {
     <p role="alert">{{ error() }}</p>
     <button mat-button type="button" (click)="load()">Retry</button>
-  } @else if (groups().length) {
+  } @else if (useCases().length) {
     <table aria-label="Use cases">
       <thead>
         <tr>
@@ -21,7 +21,7 @@
         </tr>
       </thead>
       <tbody>
-        @for (group of groups(); track group.id) {
+        @for (group of useCases(); track group.id) {
           <tr>
             <th scope="row">{{ group.name }}</th>
             <td>{{ memberNames(group) }}</td>
@@ -43,5 +43,40 @@
     </table>
   } @else {
     <p>Add a use case to give a team access to its models.</p>
+  }
+</mat-card>
+
+<mat-card class="groups-card">
+  <div class="groups-heading">
+    <h2>Viewer access groups</h2>
+    <button
+      mat-flat-button
+      type="button"
+      (click)="open(undefined, false)"
+      [disabled]="usersLoading()"
+    >
+      Add viewer group
+    </button>
+  </div>
+  @if (!loading() && !error()) {
+    @for (group of viewerGroups(); track group.id) {
+      <div class="groups-heading">
+        <div>
+          <strong>{{ group.name }}</strong> · {{ group.instance_ids.length }} instances
+          <p>Viewers: {{ memberNames(group) }}</p>
+        </div>
+        <button
+          mat-button
+          type="button"
+          (click)="open(group)"
+          [attr.aria-label]="'Edit ' + group.name"
+          [disabled]="usersLoading()"
+        >
+          Edit
+        </button>
+      </div>
+    } @empty {
+      <p>Add a group to give viewers read-only access to assigned instances.</p>
+    }
   }
 </mat-card>

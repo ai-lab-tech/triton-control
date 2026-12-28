@@ -2,6 +2,7 @@ import { HostListener } from "@angular/core";
 import { TitleCasePipe } from "@angular/common";
 import { MatSlideToggleModule } from "@angular/material/slide-toggle";
 import { MatSnackBar } from "@angular/material/snack-bar";
+import { AccessGroupsDialogComponent } from "./access-groups/access-groups-dialog.component";
 import { AccessGroupsPanelComponent } from "./access-groups/access-groups-panel.component";
 import { InstancePickerComponent } from "./instance-picker.component";
 import { Injector, Component, computed, inject, signal, TemplateRef } from "@angular/core";
@@ -164,6 +165,13 @@ export class UsersPageComponent {
     } finally {
       this.engineeringBusy.set(false);
     }
+  }
+
+  showInstanceAccess(account: UserRow) {
+    this.dialog.open(AccessGroupsDialogComponent, {
+      data: { users: this.users(), account },
+      width: "36rem",
+    });
   }
 
   readonly roles = ["viewer", "member", "admin"];

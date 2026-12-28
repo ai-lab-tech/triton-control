@@ -68,6 +68,9 @@ def save_destination(session: Session, key: UUID | None, fields: dict[str, Any])
         raise NotFoundError("Publish destination not found")
     if row.team_id != fields["team_id"]:
         raise ConflictError("Create a separate destination for another team")
+    # Preserve the original pointer on edits, including the per-task default (None).
+    if key:
+        fields["location"]["pointer_name"] = row.location.get("pointer_name", row.location.get("target_name"))
     row.sqlmodel_update(fields)
     session.add(row)
     try:

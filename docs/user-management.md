@@ -196,7 +196,7 @@ Members manage [external access and passwords](production-import.md#model-access
 
 ### Viewer access
 
-Existing viewer groups and individual assignments still grant read access. Removing one assignment leaves any other grants in place.
+In **User Management → Viewer access groups**, edit a group to change its viewers or assigned instances, or delete it to revoke all grants from that group. Choose **Instance access** on a viewer’s row to see direct and group assignments. Removing one assignment leaves any other grants in place.
 
 ### Team API
 

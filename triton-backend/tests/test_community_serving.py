@@ -82,59 +82,183 @@ class CommunityTests(unittest.TestCase):
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()
 
-    def test_use_case_approval_requires_a_second_member_only_when_enabled(self):
+    def arrange_review(self):
         group = self.assign_case()
         row = store.release(self.db, "production", FIRST)
         row.actor_id = 2
         self.db.add(row)
         self.db.commit()
+        return group
+
+    def test_only_a_different_assigned_member_can_approve(self):
+        # Arrange
+        self.arrange_review()
         for uid in (1, 2, 3):
-            self.case.uid = uid
-            self.assertEqual(self.submit(approve_deployment=True).status_code, 403)
+            with self.subTest(uid=uid):
+                self.case.uid = uid
+
+                # Act
+                response = self.submit(approve_deployment=True)
+
+                # Assert
+                self.assertEqual(response.status_code, 403)
+
+    def test_review_requires_explicit_approval(self):
+        # Arrange
+        self.arrange_review()
         self.case.uid = 4
-        self.assertEqual(self.submit().status_code, 409)
-        self.case.uid = 1
+
+        # Act
+        response = self.submit()
+
+        # Assert
+        self.assertEqual(response.status_code, 409)
+
+    def test_disabling_review_allows_the_importer_to_deploy(self):
+        # Arrange
+        group = self.arrange_review()
         self.api.put("/api/access-groups/" + group["id"], json={
             **group, "endpoints": {"iris": "team"},
         }).raise_for_status()
         self.case.uid = 2
-        self.assertEqual(self.submit().status_code, 202)
+
+        # Act
+        response = self.submit()
+
+        # Assert
+        self.assertEqual(response.status_code, 202)
 
     def test_assigned_member_can_approve_another_members_release(self):
-        self.assign_case()
-        row = store.release(self.db, "production", FIRST)
-        row.actor_id = 2
-        self.db.add(row)
-        self.db.commit()
+        # Arrange
+        self.arrange_review()
         self.case.uid = 4
-        self.assertEqual(self.submit(approve_deployment=True).status_code, 202)
 
-    def test_model_access_is_independent_of_approval_and_rechecks_membership(self):
+        # Act
+        response = self.submit(approve_deployment=True)
+
+        # Assert
+        self.assertEqual(response.status_code, 202)
+
+    access_path = "/api/models/targets/iris/access"
+    internal = {"access_mode": "internal"}
+    access_result = {**internal, "url": "http://iris", "internal_url": "http://iris"}
+
+    def arrange_access(self, *, retiring=0):
         target, _ = self.active_target()
         target.service_uid = "service-id"
+        target.retiring = retiring
         store.save(self.db, target)
         group = self.assign_case()
-        path = "/api/models/targets/iris/access"
-        internal = {"access_mode": "internal"}
-        for uid in (1, 3):
-            self.case.uid = uid
-            self.assertEqual(self.api.put(path, json=internal).status_code, 403)
         self.case.uid = 4
-        self.assertTrue(self.api.get("/api/models/targets").json()[0]["can_manage_access"])
-        with patch.object(admission.access, "apply_access", return_value={
-            **internal, "url": "http://iris", "internal_url": "http://iris",
-        }) as apply:
-            self.assertEqual(self.api.put(path, json={"ingress_host": "another"}).status_code, 400)
-            self.assertEqual(self.api.put(path, json=internal).status_code, 200)
-            apply.assert_called_once()
-            self.assertEqual(apply.call_args.args[2].service_uid, "service-id")
+        return group
+
+    def test_access_requires_an_assigned_member(self):
+        # Arrange
+        self.arrange_access()
+        for uid in (1, 3):
+            with self.subTest(uid=uid):
+                self.case.uid = uid
+
+                # Act
+                result = self.api.put(self.access_path, json=self.internal)
+
+                # Assert
+                self.assertEqual(result.status_code, 403)
+
+    def test_member_cannot_choose_another_hostname(self):
+        # Arrange
+        self.arrange_access()
+
+        # Act
+        result = self.api.put(self.access_path, json={"ingress_host": "another"})
+
+        # Assert
+        self.assertEqual(result.status_code, 400)
+
+    def test_member_can_manage_access_while_an_old_revision_retires(self):
+        # Arrange
+        self.arrange_access(retiring=2)
+        apply = self.enterContext(patch.object(admission.access, "apply_access", return_value=self.access_result))
+        lock = self.enterContext(patch.object(store, "lock", wraps=store.lock))
+
+        # Act
+        result = self.api.put(self.access_path, json=self.internal)
+
+        # Assert
+        self.assertEqual(result.status_code, 200, result.text)
+        lock.assert_called_once()
+        apply.assert_called_once()
+        self.assertEqual(apply.call_args.args[2].service_uid, "service-id")
+
+    def test_access_read_during_cleanup_does_not_lock_the_target(self):
+        # Arrange
+        self.arrange_access(retiring=2)
+        lock = self.enterContext(patch.object(store, "lock", wraps=store.lock))
+        self.enterContext(patch.object(admission.access, "read_instance_access", return_value=self.access_result))
+
+        # Act
+        result = self.api.get(self.access_path)
+
+        # Assert
+        self.assertEqual(result.status_code, 200, result.text)
+        lock.assert_not_called()
+
+    def test_access_status_remains_editable_while_draining(self):
+        # Arrange
+        self.arrange_access(retiring=2)
+
+        # Act
+        status = self.api.get("/api/models/targets").json()[0]
+
+        # Assert
+        self.assertTrue(status["can_manage_access"])
+
+    def arrange_stop(self):
+        self.arrange_access()
+        self.case.uid = 1
+        token = self.api.get("/api/models/targets").json()[0]["token"]
+        self.api.post("/api/models/targets/manage", json={
+            "name": "iris", "revision": 1, "action": "stop", "token": token,
+        }).raise_for_status()
+        self.case.uid = 4
+
+    def test_stop_blocks_access_edits_before_service_deletion(self):
+        # Arrange
+        self.arrange_stop()
+        apply = self.enterContext(patch.object(admission.access, "apply_access"))
+
+        # Act
+        result = self.api.put(self.access_path, json=self.internal)
+
+        # Assert
+        self.assertEqual(result.status_code, 409)
+        apply.assert_not_called()
+
+    def test_stopping_endpoint_does_not_offer_access_edits(self):
+        # Arrange
+        self.arrange_stop()
+
+        # Act
+        status = self.api.get("/api/models/targets").json()[0]
+
+        # Assert
+        self.assertFalse(status["can_manage_access"])
+
+    def test_revocation_removes_model_access(self):
+        # Arrange
+        group = self.arrange_access()
         self.case.uid = 1
         self.api.put("/api/access-groups/" + group["id"], json={
             **group, "user_ids": [2],
         }).raise_for_status()
         self.case.uid = 4
-        self.assertEqual(self.api.put(path, json=internal).status_code, 403)
-        self.assertEqual(self.api.get(path).status_code, 403)
+        for method, data in (("GET", None), ("PUT", self.internal)):
+            with self.subTest(method=method):
+                # Act
+                result = self.api.request(method, self.access_path, json=data)
+
+                # Assert
+                self.assertEqual(result.status_code, 403)
 
     def test_monitor_requires_target_grant_and_owned_revision(self):
         self.submit().raise_for_status()

@@ -125,21 +125,30 @@ class ImportTests(unittest.TestCase):
         return api, current, {**request, "approve": True, "review": result.json()["review"]}
 
     def test_only_another_member_of_the_group_can_review_and_approve(self):
+        # Arrange
         api, _, approval = self.arrange_approval()
         request = {key: approval[key] for key in ("target", "digest")}
         for self.uid in (1, 2, 3):
-            with self.subTest(uid=self.uid):
-                self.assertEqual(self.api.post("/api/models/review", json=request).status_code, 403)
-                self.assertEqual(self.api.post("/api/models/approve", json=approval).status_code, 403)
-        api.patch_namespaced_deployment.assert_not_called()
+            for action, payload in (("review", request), ("approve", approval)):
+                with self.subTest(uid=self.uid, action=action):
+                    # Act
+                    result = self.api.post("/api/models/" + action, json=payload)
+
+                    # Assert
+                    self.assertEqual(result.status_code, 403)
+                    api.patch_namespaced_deployment.assert_not_called()
 
     def test_revoked_member_cannot_approve_with_a_previous_review(self):
+        # Arrange
         api, _, approval = self.arrange_approval()
         self.uid = 1
-        response = self.api.put("/api/access-groups/" + self.group["id"], json={**self.group, "user_ids": [2]})
-        self.assertEqual(response.status_code, 200, response.text)
+        self.api.put("/api/access-groups/" + self.group["id"], json={**self.group, "user_ids": [2]}).raise_for_status()
         self.uid = 4
+
+        # Act
         result = self.api.post("/api/models/approve", json={**approval, "accept_breaking_change": True})
+
+        # Assert
         self.assertEqual(result.status_code, 403)
         api.patch_namespaced_deployment.assert_not_called()
 

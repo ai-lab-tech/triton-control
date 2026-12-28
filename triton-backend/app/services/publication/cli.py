@@ -86,7 +86,7 @@ def main() -> int:
             plan = load_task_plan(args.task_id)
             destination = plan.destination
             require_versions = destination.require_s3_versioning
-            target_name = destination.target_name
+            target_name = destination.publication_target
             bucket, prefix = destination.models.bucket, destination.models.prefix
             client = writer_client(plan.model_writer, args.model_profile, resources)
             if destination.metadata:

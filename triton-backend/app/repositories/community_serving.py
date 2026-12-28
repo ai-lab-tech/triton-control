@@ -15,6 +15,10 @@ def targets(db: Session) -> list[ServingTargetEntity]:
     return list(db.exec(select(ServingTargetEntity).order_by(col(ServingTargetEntity.name))))
 
 
+def get(db: Session, name: str) -> ServingTargetEntity | None:
+    return db.get(ServingTargetEntity, name, populate_existing=True)
+
+
 def lock(db: Session, name: str, *, skip: bool = False) -> ServingTargetEntity | None:
     query = select(ServingTargetEntity).where(ServingTargetEntity.name == name)
     return db.exec(query.with_for_update(skip_locked=skip).execution_options(populate_existing=True)).first()

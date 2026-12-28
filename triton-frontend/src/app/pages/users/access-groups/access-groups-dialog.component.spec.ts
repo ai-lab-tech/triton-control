@@ -1,7 +1,9 @@
 import { HttpErrorResponse } from "@angular/common/http";
 import { TestBed } from "@angular/core/testing";
+import { By } from "@angular/platform-browser";
 import { MAT_DIALOG_DATA, MatDialogRef } from "@angular/material/dialog";
 import { of, throwError } from "rxjs";
+import { ModelImportService } from "../../../api/generated";
 import { AccessGroupsApiService } from "./access-groups-api.service";
 import { AccessGroupsDialogComponent } from "./access-groups-dialog.component";
 
@@ -28,6 +30,105 @@ describe("AccessGroupsDialogComponent", () => {
       ],
     });
   });
+
+  async function useCase(editing = false) {
+    const existing = {
+      ...group,
+      user_ids: [1, 2],
+      instance_ids: [],
+      use_case: "vision",
+      endpoints: { iris: "review" as const },
+    };
+    api.list.and.returnValue(of(editing ? [existing] : []));
+    api.save.and.returnValue(of(existing));
+    TestBed.overrideProvider(MAT_DIALOG_DATA, {
+      useValue: { users: [], useCase: true, groupId: editing ? group.id : undefined },
+    });
+    TestBed.overrideProvider(ModelImportService, {
+      useValue: {
+        catalogApiModelsGet: () =>
+          of({
+            bindings: [],
+            targets: [
+              { name: "iris", catalog: "vision" },
+              { name: "other", catalog: "other" },
+              { name: "managed", catalog: "vision", governed: true },
+            ],
+          }),
+      },
+    });
+    const fixture = TestBed.createComponent(AccessGroupsDialogComponent);
+    await fixture.whenStable();
+    return { fixture, component: fixture.componentInstance, existing };
+  }
+
+  it("derives the use case key from the display name", async () => {
+    // Arrange
+    const { component } = await useCase();
+    component.name = "  Vision & Quality!! ";
+
+    // Act
+    await component.save();
+
+    // Assert
+    expect(api.save).toHaveBeenCalledWith(
+      jasmine.objectContaining({ use_case: "vision-quality" }),
+      undefined,
+    );
+  });
+
+  it("requires two members when enabling review", async () => {
+    // Arrange
+    const { component, fixture } = await useCase();
+    component.name = "Vision";
+    component.userIds = [1];
+    component.setMode("iris", "review");
+
+    // Act
+    fixture.detectChanges();
+    await component.save();
+
+    // Assert
+    expect(fixture.nativeElement.textContent).toContain("Select at least two members");
+    expect(api.save).not.toHaveBeenCalled();
+  });
+
+  it("permits revocation down to one member on an existing review endpoint", async () => {
+    // Arrange
+    const { component, existing } = await useCase(true);
+    component.userIds = [2];
+
+    // Act
+    await component.save();
+
+    // Assert
+    expect(api.save).toHaveBeenCalledWith(
+      jasmine.objectContaining({ user_ids: [2], endpoints: { iris: "review" } }),
+      existing,
+    );
+  });
+
+  for (const mode of ["team", "review"] as const) {
+    it("binds the matching Community endpoint in " + mode + " mode", async () => {
+      // Arrange
+      const { component, fixture } = await useCase();
+      component.name = "Vision";
+      component.userIds = [1, 2];
+      fixture.detectChanges();
+      const endpoint = fixture.debugElement.query(By.css("mat-select:not([multiple])"));
+
+      // Act
+      endpoint.triggerEventHandler("ngModelChange", mode);
+      await component.save();
+
+      // Assert
+      expect(component.endpoints.map((t) => t.name)).toEqual(["iris"]);
+      expect(api.save).toHaveBeenCalledWith(
+        jasmine.objectContaining({ endpoints: { iris: mode } }),
+        undefined,
+      );
+    });
+  }
 
   it("preserves an edited grant when the server rejects a stale revision", async () => {
     // Arrange

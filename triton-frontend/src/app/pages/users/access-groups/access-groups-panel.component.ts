@@ -1,4 +1,4 @@
-import { Component, DestroyRef, inject, input, output, signal } from "@angular/core";
+import { Component, computed, DestroyRef, inject, input, output, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { MatButtonModule } from "@angular/material/button";
 import { MatCardModule } from "@angular/material/card";
@@ -25,6 +25,8 @@ export class AccessGroupsPanelComponent {
   readonly changed = output<void>();
   readonly usersLoading = input(false);
   readonly groups = signal<AccessGroup[]>([]);
+  readonly useCases = computed(() => this.groups().filter((group) => group.use_case));
+  readonly viewerGroups = computed(() => this.groups().filter((group) => !group.use_case));
   readonly loading = signal(false);
   readonly error = signal("");
 
@@ -40,7 +42,7 @@ export class AccessGroupsPanelComponent {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (groups) => {
-          this.groups.set(groups.filter((g) => !!g.use_case));
+          this.groups.set(groups);
           this.loading.set(false);
         },
         error: (error) => {
@@ -66,12 +68,12 @@ export class AccessGroupsPanelComponent {
     );
   }
 
-  open(group?: AccessGroup): void {
+  open(group?: AccessGroup, useCase = group ? !!group.use_case : true): void {
     this.dialog
       .open<AccessGroupsDialogComponent, AccessGroupsDialogData, boolean>(
         AccessGroupsDialogComponent,
         {
-          data: { users: this.users(), groupId: group?.id, useCase: true },
+          data: { users: this.users(), groupId: group?.id, useCase },
           width: "36rem",
           maxWidth: "95vw",
           closePredicate: (result, _config, component) =>

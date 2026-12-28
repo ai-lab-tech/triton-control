@@ -110,6 +110,11 @@ def changes_for(db: Session, target: ServingTargetEntity, active: str) -> Releas
     return release_changes(rows, active, {r.digest for r in rows if matches(target, r.snapshot)})
 
 
+def access_available(target: ServingTargetEntity, latest: ServingOperationEntity | None) -> bool:
+    # Old revisions may still be draining while the stable Service serves traffic.
+    return bool(target.applied and target.service_uid and latest and latest.phase != "Stopping")
+
+
 def status(db: Session, target: ServingTargetEntity, role: str, uid: int | None = None) -> TargetStatus:
     first = store.operation(db, target.name, 1) if target.revision else None
     current = store.operation(db, target.name, target.applied)
@@ -154,7 +159,7 @@ def status(db: Session, target: ServingTargetEntity, role: str, uid: int | None 
     return TargetStatus(
         **controls,
         peer_review=review,
-        can_manage_access=bool(community and reviewer and current and target.service_uid and not target.retiring),
+        can_manage_access=bool(community and reviewer and current and access_available(target, latest)),
         **info,
         active_models=active_models,
         requested_models=composition.models(db, target, latest),
@@ -194,13 +199,13 @@ def endpoint_access(
     db: Session, claims: Claims, name: str, request: DeploymentAccessRequest | None = None,
 ) -> DeploymentAccessResponse:
     uid, role = actor(db, claims)
-    target = store.lock(db, name)
+    target = store.get(db, name) if request is None else store.lock(db, name)
     if not target or not owned(target) or not permitted(db, target, uid, role):
         raise ForbiddenError("You do not have access to this endpoint.")
     if request and (not team_mode(db, target) or role != "member"
                     or uid not in access_groups.use_case_members(db, target.catalog)):
         raise ForbiddenError("Only members assigned to this endpoint can manage model access.")
-    if not target.applied or not target.service_uid or target.retiring:
+    if not target.service_uid or not access_available(target, store.operation(db, name, target.revision)):
         raise ConflictError("Start this endpoint before changing access.")
     endpoint = access.ServingEndpoint(target.namespace, service_name(target), target.service_uid)
     if request is None:

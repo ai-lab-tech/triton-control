@@ -176,7 +176,7 @@ export class ModelsComponent implements OnInit {
             .join(" ")
             .toLowerCase()
             .includes(term);
-        const pending = governed ? candidates : [];
+        const pending = governed ? candidates : candidates.filter((e) => this.needsPeer(e));
         const primary = [...active, ...candidates].filter(
           (e) =>
             matches(e) &&
@@ -228,11 +228,17 @@ export class ModelsComponent implements OnInit {
     return versions.length === 1 ? versions[0].release.metadata.name : "";
   }
 
+  readOnlyReview(entry: Entry) {
+    const targets = this.deployments().filter((t) => accepts(t, entry));
+    return targets.some((t) => t.peer_review) && !targets.some((t) => t.writable);
+  }
+
   needsPeer(entry: Entry) {
-    const targets = this.deployments().filter(
-      (t) => t.writable && accepts(t, entry) && t.active !== entry.digest,
-    );
-    return targets.length > 0 && targets.every((t) => t.peer_review);
+    const targets = this.deployments().filter((t) => accepts(t, entry));
+    const writable = targets.filter((t) => t.writable);
+    const options = writable.length ? writable : targets.filter((t) => t.peer_review);
+    const candidates = options.filter((t) => t.active !== entry.digest);
+    return candidates.length > 0 && candidates.every((t) => t.peer_review);
   }
 
   get editableInstances() {

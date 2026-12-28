@@ -134,14 +134,24 @@ def delete_destination(session: Session, claims: Claims, key: UUID) -> None:
     registry.delete_unused(session, row)
 
 
-def destination(row: PublishDestinationEntity, profiles: dict[UUID, int]) -> Destination:
+def destination(
+    row: PublishDestinationEntity, profiles: dict[UUID, int], *,
+    task_id: UUID | None = None, inherited: str | None = None,
+) -> Destination:
+    location = dict(row.location)
+    pointer = location.pop("pointer_name", location.get("target_name")) or inherited
+    endpoint = location.pop("target_name", None) or inherited
+    if task_id and endpoint and not pointer:
+        pointer = "task-" + task_id.hex
     return Destination(
         id=row.id,
         team_id=row.team_id,
         name=row.name,
         model_connection=profiles.get(row.model_connection, row.model_connection),
         metadata_connection=profiles.get(row.metadata_connection, row.metadata_connection),
-        **row.location,
+        target_name=endpoint,
+        pointer_name=pointer if pointer != endpoint else None,
+        **location,
     )
 
 
@@ -163,13 +173,13 @@ def choices(session: Session, claims: Claims, task_id: UUID | None, *, lock: boo
         selected = registry.selected(session, task_id)
     entities = registry.destinations(session, team)
     profiles = registry.profile_ids(session, entities)
-    rows = [destination(row, profiles) for row in entities]
+    inherited = None
     if task_id is not None:
         receipts = handoffs.for_tasks(session, [task_id])
         target_id = receipts[0].payload.get("api_target_id") if receipts else None
         if target_id:
-            target = "task-" + UUID(target_id).hex
-            rows = [row.model_copy(update={"target_name": row.target_name or target}) for row in rows]
+            inherited = "task-" + UUID(target_id).hex
+    rows = [destination(row, profiles, task_id=task_id, inherited=inherited) for row in entities]
     return Choices(
         destinations=rows, selected=selected if any(d.id == selected for d in rows) else None, can_manage=admin
     )
@@ -293,7 +303,7 @@ def preview_destination(session: Session, claims: Claims, task_id: UUID, key: UU
     if not selected:
         raise ForbiddenError("Ask the assigned team administrator for this destination")
     target = selected.target_name
-    filename = target_document_name(target or "task-" + task_id.hex)
+    filename = target_document_name(selected.publication_target or "task-" + task_id.hex)
     metadata = selected.metadata
     if metadata:
         metadata_uri = "/".join(filter(None, ("s3://" + metadata.bucket, metadata.prefix, filename)))

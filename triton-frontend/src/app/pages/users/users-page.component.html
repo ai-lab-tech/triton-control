@@ -191,6 +191,11 @@
                   } @else {
                     Loading access…
                   }
+                  @if (row.role === "viewer") {
+                    <button mat-button type="button" (click)="showInstanceAccess(row)">
+                      Instance access
+                    </button>
+                  }
                 } @else if (role === "admin") {
                   All instances
                 } @else {

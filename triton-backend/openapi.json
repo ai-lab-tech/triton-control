@@ -14995,6 +14995,20 @@
             ],
             "title": "Branch"
           },
+          "pointer_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 63,
+                "minLength": 1,
+                "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pointer Name"
+          },
           "id": {
             "type": "string",
             "format": "uuid",

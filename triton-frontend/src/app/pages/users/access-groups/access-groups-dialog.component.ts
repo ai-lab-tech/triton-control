@@ -140,12 +140,13 @@ export class AccessGroupsDialogComponent {
       const { groups, instances } = await firstValueFrom(
         forkJoin({ groups: this.api.list(), instances: this.api.instances() }),
       );
-      const group = groups.find((group) => group.id === this.data.groupId);
+      const viewers = groups.filter((group) => !group.use_case);
+      const group = viewers.find((group) => group.id === this.data.groupId);
       if (this.data.groupId && !group) {
         this.error.set("This group was deleted. Close the dialog to refresh the list.");
         return;
       }
-      this.groups.set(groups);
+      this.groups.set(viewers);
       this.instances.set(instances);
       this.choose(group);
       this.loaded.set(true);
@@ -168,6 +169,8 @@ export class AccessGroupsDialogComponent {
       ...(this.data.useCase ? { use_case: this.useCase, endpoints: this.modes } : {}),
     };
     if (!this.loaded() || !assignment.name || !this.hasEdits || this.busy()) return;
+    if (this.data.useCase && (!this.useCase || (this.enablingReview && this.userIds.length < 2)))
+      return;
     await this.run(async () => {
       await firstValueFrom(this.api.save(assignment, this.selected));
       this.dialog.close(true);

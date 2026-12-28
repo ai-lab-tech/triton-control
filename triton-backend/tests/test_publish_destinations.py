@@ -288,6 +288,52 @@ class DestinationTests(TestCase):
         self.assertEqual(result.json()["name"], "Renamed")
         self.assertNotIn(PASSWORD, result.text)
 
+    def test_renaming_endpoint_preserves_original_publication_pointer(self):
+        # Arrange
+        self.enterContext(patch.object(connections, "check_s3"))
+        data = {**self.payload(self.register()), "target_name": "iris-prod"}
+        key = self.client.post(API, json=data).json()["id"]
+        for name in ("renamed", "renamed-again"):
+            self.client.put(f"{API}/{key}", json={**data, "target_name": name}).raise_for_status()
+
+        # Act
+        preview = self.client.put(f"{API}/tasks/{self.task}/selection", json={"destination_id": key}).json()
+
+        # Assert
+        self.assertEqual(preview["target"], "renamed-again")
+        self.assertTrue(preview["metadata_location"].endswith("/target-iris-prod.json"))
+
+    def test_task_runner_receives_original_pointer_after_rename(self):
+        # Arrange
+        self.enterContext(patch.object(connections, "check_s3"))
+        data = {**self.payload(self.register()), "target_name": "original"}
+        key = self.client.post(API, json=data).json()["id"]
+        self.client.put(f"{API}/{key}", json={**data, "target_name": "renamed"}).raise_for_status()
+        url = f"{API}/tasks/{self.task}"
+        self.client.put(url + "/selection", json={"destination_id": key}).raise_for_status()
+
+        # Act
+        result = self.client.get(url + "/publication-plan")
+        plan = PublicationPlan.model_validate_json(result.content)
+
+        # Assert
+        self.assertEqual(plan.destination.target_name, "renamed")
+        self.assertEqual(plan.destination.publication_target, "original")
+
+    def test_adding_endpoint_name_preserves_task_pointer(self):
+        # Arrange
+        self.enterContext(patch.object(connections, "check_s3"))
+        data = self.payload(self.register())
+        key = self.client.post(API, json=data).json()["id"]
+        self.client.put(f"{API}/{key}", json={**data, "target_name": "iris-prod"}).raise_for_status()
+
+        # Act
+        preview = self.client.put(f"{API}/tasks/{self.task}/selection", json={"destination_id": key}).json()
+
+        # Assert
+        self.assertEqual(preview["target"], "iris-prod")
+        self.assertTrue(preview["metadata_location"].endswith(f"/target-task-{self.task.hex}.json"))
+
     def test_release_target_survives_task_changes_and_cancelled_tasks_release_the_destination(self):
         # Arrange
         data = {**self.payload(self.register()), "target_name": "iris-prod"}

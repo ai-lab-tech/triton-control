@@ -210,7 +210,7 @@ def write_bundle(
         {
             "apiVersion": API_VERSION,
             "kind": "ServingTarget",
-            "metadata": {"name": config.target_name or "task-" + task.hex},
+            "metadata": {"name": config.publication_target or "task-" + task.hex},
             "spec": {
                 "release": {"uri": "release.json", "digest": load_metadata(release).digest},
                 "replicas": 1,

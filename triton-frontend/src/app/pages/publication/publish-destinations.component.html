@@ -156,6 +156,11 @@
           maxlength="63"
           placeholder="Name only, without domain"
         />
+        @if (editingId) {
+          <small
+            >Changing the endpoint name keeps the existing release history and target file.</small
+          >
+        }
         @if (invalidEndpoint) {
           <small role="alert">Use lowercase letters, numbers and hyphens only.</small>
         }
@@ -275,10 +280,6 @@
     </details>
     <details [open]="storageOptionsOpen">
       <summary>Storage folders</summary>
-      <label
-        >Release target name (optional)
-        <input [(ngModel)]="form.target_name" placeholder="iris-classifier" />
-      </label>
       <label>Model bucket <input [(ngModel)]="form.models.bucket" /></label>
       <label>Model folder <input [(ngModel)]="form.models.prefix" /></label>
       @if (metadataKind() === "s3") {
