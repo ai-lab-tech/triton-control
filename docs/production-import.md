@@ -19,8 +19,8 @@ worker before importing releases with the new summary.
 ## Serve a model in Community
 
 1. On a Direct S3 release, choose **Start serving**.
-2. Select an endpoint. For the first deployment, an admin chooses **New endpoint**, checks the name from Dev and chooses **Create endpoint**. Before serving, choose **Access and approvals** to configure [use case members and deployment approval](user-management.md#production-use-cases).
-3. Check the version and test results. Choose **Confirm start serving**. If approval is enabled, another member selects **Review deployment → Approve and deploy**.
+2. Select an endpoint. For the first deployment, an admin chooses **New endpoint**, checks the name from Dev and chooses **Create endpoint**. Before serving, choose **Manage access** to configure [use case members and endpoint permissions](user-management.md#production-use-cases).
+3. Check the version and test results. Choose **Confirm start serving**. An authorized member or admin can start, update or restore a Community release directly, including one they imported.
 4. Open **Instances → View details** for health, resources, logs and inference URLs.
 
 To switch versions, choose **Update** or **Restore** on the desired release.

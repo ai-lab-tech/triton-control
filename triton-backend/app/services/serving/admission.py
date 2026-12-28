@@ -55,9 +55,9 @@ def owned(target: ServingTargetEntity) -> bool:
     )
 
 
-def team_mode(db: Session, target: ServingTargetEntity) -> str | None:
+def team_access(db: Session, target: ServingTargetEntity) -> bool:
     case = db.get(UseCaseEntity, target.catalog, populate_existing=True)
-    return case.endpoints.get(target.identity.hex) if case else None
+    return bool(case and case.endpoints.get(target.identity.hex) == "team")
 
 
 def permitted(db: Session, target: ServingTargetEntity, uid: int, role: str) -> bool:
@@ -67,7 +67,7 @@ def permitted(db: Session, target: ServingTargetEntity, uid: int, role: str) -> 
     if grant and uid not in grant.user_ids:
         return False
     return uid in target.users or bool(
-        role == "member" and team_mode(db, target) and uid in access_groups.use_case_members(db, target.catalog)
+        role == "member" and team_access(db, target) and uid in access_groups.use_case_members(db, target.catalog)
     )
 
 
@@ -145,9 +145,9 @@ def status(db: Session, target: ServingTargetEntity, role: str, uid: int | None 
     elif (community and role == "member" and current and current.workload_uid and current.generation
           and current.phase == "Ready" and not target.retiring and phase in {"Ready", "Degraded", "Failed"}):
         controls["token"] = management(db, target)["token"]
-    mode = team_mode(db, target)
-    review = mode == "review"
-    reviewer = bool(mode and role == "member" and uid in access_groups.use_case_members(db, target.catalog))
+    team_member = (
+        role == "member" and team_access(db, target) and uid in access_groups.use_case_members(db, target.catalog)
+    )
     changes = changes_for(db, target, current.digest) if community and current else ReleaseChanges()
     active_models = composition.models(db, target, current)
     info = summary(db, target.catalog, current.digest if current else None)
@@ -158,8 +158,7 @@ def status(db: Session, target: ServingTargetEntity, role: str, uid: int | None 
         }
     return TargetStatus(
         **controls,
-        peer_review=review,
-        can_manage_access=bool(community and reviewer and current and access_available(target, latest)),
+        can_manage_access=bool(community and team_member and current and access_available(target, latest)),
         **info,
         active_models=active_models,
         requested_models=composition.models(db, target, latest),
@@ -183,7 +182,7 @@ def status(db: Session, target: ServingTargetEntity, role: str, uid: int | None 
         breaking_releases=list(changes.paths),
         breaking_paths=changes.paths,
         blocked_releases=changes.blocked,
-        writable=community and role != "viewer" and (not review or reviewer),
+        writable=community and role != "viewer",
         source=target.source,
         repository=target.repository,
         storage=target.storage,
@@ -202,7 +201,7 @@ def endpoint_access(
     target = store.get(db, name) if request is None else store.lock(db, name)
     if not target or not owned(target) or not permitted(db, target, uid, role):
         raise ForbiddenError("You do not have access to this endpoint.")
-    if request and (not team_mode(db, target) or role != "member"
+    if request and (not team_access(db, target) or role != "member"
                     or uid not in access_groups.use_case_members(db, target.catalog)):
         raise ForbiddenError("Only members assigned to this endpoint can manage model access.")
     if not target.service_uid or not access_available(target, store.operation(db, name, target.revision)):
@@ -324,14 +323,6 @@ def submit(db: Session, claims: Claims, data: ServeRelease) -> TargetStatus:
     target = store.lock(db, data.name)
     if not target or role == "viewer" or not owned(target) or not permitted(db, target, uid, role):
         raise ForbiddenError("Serving requires a Community target grant and a member or administrator account.")
-    if team_mode(db, target) == "review":
-        if role != "member" or uid not in access_groups.use_case_members(db, target.catalog):
-            raise ForbiddenError("Only a member of this use case can approve deployment.")
-        release = store.release(db, target.catalog, data.digest)
-        if not release or release.actor_id == uid:
-            raise ForbiddenError("Another member of this use case must approve deployment.")
-        if not data.approve_deployment:
-            raise ConflictError("Review and approve this deployment first.")
     previous = store.current_operation(db, target)
     if (previous and previous.phase not in {"Stopped", "Scaling"} and previous.digest == data.digest
             and data.revision + 1 == target.revision):
@@ -442,7 +433,7 @@ def access_summary(db: Session, claims: Claims) -> dict[int, dict[str, list[str]
             if case.name in reviewed:
                 add(uid, case.name, "endpoints", case.name)
             for endpoint in store.targets(db):
-                if endpoint.catalog == case.name and endpoint.identity.hex in case.endpoints:
+                if endpoint.catalog == case.name and case.endpoints.get(endpoint.identity.hex) == "team":
                     add(uid, case.name, "endpoints", endpoint.name)
     for profile in bindings(db):
         for uid in profile.scope["users"]:

@@ -58,11 +58,7 @@ export class AccessGroupsPanelComponent {
     );
   }
   endpointNames(group: AccessGroup) {
-    return (
-      Object.entries(group.endpoints ?? {})
-        .map(([name, mode]) => (mode === "review" ? name + " (two-person approval)" : name))
-        .join(", ") || "—"
-    );
+    return Object.keys(group.endpoints ?? {}).join(", ") || "—";
   }
 
   open(group?: AccessGroup, useCase = group ? !!group.use_case : true): void {

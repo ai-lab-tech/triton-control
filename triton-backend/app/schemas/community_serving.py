@@ -33,7 +33,6 @@ class ManageTarget(Strict):
 
 
 class ServeRelease(Strict):
-    approve_deployment: bool = Field(default=False, strict=True)
     accept_breaking_change: bool = Field(default=False, strict=True)
     name: Name
     digest: Digest
@@ -90,7 +89,6 @@ class ConfirmModels(Strict):
 
 class TargetStatus(Strict):
     can_manage_access: bool = False
-    peer_review: bool = False
     active_models: list[ModelPin] = Field(default_factory=list)
     requested_models: list[ModelPin] = Field(default_factory=list)
     retained: list[RevisionModels] = Field(default_factory=list)

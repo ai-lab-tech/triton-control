@@ -92,10 +92,8 @@
       <button mat-stroked-button (click)="newTarget()">New endpoint</button>
     }
     @if (admin() && selected) {
-      <p>Set who can deploy to {{ selected.name }} and whether a second member must approve.</p>
-      <button mat-stroked-button type="button" (click)="manageAccess.emit()">
-        Access and approvals
-      </button>
+      <p>Set who can deploy to {{ selected.name }}.</p>
+      <button mat-stroked-button type="button" (click)="manageAccess.emit()">Manage access</button>
     }
     @if (selected; as t) {
       @if (stale) {
@@ -106,8 +104,6 @@
         <p>Already serving this release.</p>
       } @else if (blocked) {
         <p role="alert">Cannot verify release history. Check for missing or duplicate releases.</p>
-      } @else if (t.peer_review && entry().imported_by_self) {
-        <p>Ask another member of {{ entry().target }} to approve this release.</p>
       } @else {
         <section>
           <h3>{{ action }} · {{ t.name }}</h3>
@@ -157,7 +153,7 @@
             >
           }
           <button mat-flat-button [disabled]="breaking && !acknowledged" (click)="confirm()">
-            {{ t.peer_review ? "Approve and deploy" : "Confirm " + action.toLowerCase() }}
+            {{ "Confirm " + action.toLowerCase() }}
           </button>
         </section>
       }

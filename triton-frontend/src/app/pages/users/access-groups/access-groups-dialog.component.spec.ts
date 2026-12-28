@@ -37,7 +37,7 @@ describe("AccessGroupsDialogComponent", () => {
       user_ids: [1, 2],
       instance_ids: [],
       use_case: "vision",
-      endpoints: { iris: "review" as const },
+      endpoints: { iris: "team" as const },
     };
     api.list.and.returnValue(of(editing ? [existing] : []));
     api.save.and.returnValue(of(existing));
@@ -80,12 +80,12 @@ describe("AccessGroupsDialogComponent", () => {
         expect(fixture.nativeElement.textContent).not.toContain("Delete use case");
         expect(component.endpoints.map((t) => t.name)).toEqual(["iris"]);
         component.userIds = [1, 2];
-        component.setMode("iris", editing ? "team" : "review");
+        component.setMode("iris", editing ? "" : "team");
         await component.save();
         expect(api.save).toHaveBeenCalledWith(
           jasmine.objectContaining({
             use_case: "vision",
-            endpoints: { iris: editing ? "team" : "review" },
+            endpoints: editing ? {} : { iris: "team" },
           }),
           editing ? existing : undefined,
         );
@@ -121,59 +121,34 @@ describe("AccessGroupsDialogComponent", () => {
     );
   });
 
-  it("requires two members when enabling review", async () => {
+  it("requires a pair only for a governed use case", async () => {
+    const { component } = await useCase();
+    component.name = "Vision";
+    component.governed = ["vision"];
+    component.userIds = [1];
+    await component.save();
+    expect(api.save).not.toHaveBeenCalled();
+  });
+
+  it("allows one member to deploy to a Community endpoint", async () => {
     // Arrange
     const { component, fixture } = await useCase();
     component.name = "Vision";
     component.userIds = [1];
-    component.setMode("iris", "review");
-
-    // Act
     fixture.detectChanges();
-    await component.save();
-
-    // Assert
-    expect(fixture.nativeElement.textContent).not.toContain("Create an endpoint in Models");
-    expect(fixture.nativeElement.textContent).toContain("Select at least two members");
-    expect(api.save).not.toHaveBeenCalled();
-  });
-
-  it("permits revocation down to one member on an existing review endpoint", async () => {
-    // Arrange
-    const { component, existing } = await useCase(true);
-    component.userIds = [2];
+    const endpoint = fixture.debugElement.query(By.css("mat-select:not([multiple])"));
 
     // Act
+    endpoint.triggerEventHandler("ngModelChange", "team");
     await component.save();
 
     // Assert
+    expect(component.endpoints.map((t) => t.name)).toEqual(["iris"]);
     expect(api.save).toHaveBeenCalledWith(
-      jasmine.objectContaining({ user_ids: [2], endpoints: { iris: "review" } }),
-      existing,
+      jasmine.objectContaining({ endpoints: { iris: "team" } }),
+      undefined,
     );
   });
-
-  for (const mode of ["team", "review"] as const) {
-    it("binds the matching Community endpoint in " + mode + " mode", async () => {
-      // Arrange
-      const { component, fixture } = await useCase();
-      component.name = "Vision";
-      component.userIds = [1, 2];
-      fixture.detectChanges();
-      const endpoint = fixture.debugElement.query(By.css("mat-select:not([multiple])"));
-
-      // Act
-      endpoint.triggerEventHandler("ngModelChange", mode);
-      await component.save();
-
-      // Assert
-      expect(component.endpoints.map((t) => t.name)).toEqual(["iris"]);
-      expect(api.save).toHaveBeenCalledWith(
-        jasmine.objectContaining({ endpoints: { iris: mode } }),
-        undefined,
-      );
-    });
-  }
 
   it("preserves an edited grant when the server rejects a stale revision", async () => {
     // Arrange

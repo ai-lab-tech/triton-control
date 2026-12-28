@@ -237,7 +237,7 @@ describe("Community serving", () => {
     );
   });
 
-  it("opens approval settings for a new endpoint and refreshes the policy before serving", async () => {
+  it("opens access settings for a new endpoint and refreshes the policy before serving", async () => {
     const { api, click, host, fixture } = await setup([], "admin");
     await click("Start serving");
     await click("New endpoint");
@@ -250,25 +250,25 @@ describe("Community serving", () => {
         role: "admin",
         entries: [entry],
         bindings: [],
-        targets: [{ ...idle, peer_review: true }],
+        targets: [idle],
         namespace: "serve",
       }),
     );
-    await click("Access and approvals");
+    await click("Manage access");
     expect(open.calls.mostRecent().args[1]?.data).toEqual(
       jasmine.objectContaining({ catalog: "lab", useCase: true }),
     );
     expect(api.serveRelease).not.toHaveBeenCalled();
     expect(fixture.componentInstance.serving).toBeUndefined();
     expect(host.textContent).not.toContain("Confirm start serving");
-    expect(host.textContent).toContain("Access and approvals saved");
+    expect(host.textContent).toContain("Access saved");
   });
 
   it("keeps use case settings out of member deployment controls", async () => {
     const { host, click, select } = await setup([idle]);
     await click("Start serving");
     await select();
-    expect(host.textContent).not.toContain("Access and approvals");
+    expect(host.textContent).not.toContain("Manage access");
   });
 
   it("creates an isolated target before requesting confirmation", async () => {

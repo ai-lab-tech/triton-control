@@ -11,7 +11,7 @@ from uuid import uuid4
 from sqlalchemy import text
 from sqlmodel import Session, create_engine
 
-from app.db.entities import CatalogReleaseEntity, ServingTargetEntity
+from app.db.entities import CatalogReleaseEntity, ServingTargetEntity, UseCaseEntity
 from app.db.schema import create_tables
 from app.exceptions import ConflictError
 from app.repositories import community_serving as store
@@ -74,70 +74,51 @@ class CommunityTests(unittest.TestCase):
     def submit(self, **overrides):
         return self.api.post("/api/models/serve", json={**START, **overrides})
 
-    def assign_case(self, mode="review"):
+    def assign_case(self, users=(2, 4)):
         response = self.api.post("/api/access-groups", json={
             "name": "Production", "use_case": "production",
-            "user_ids": [2, 4], "endpoints": {"iris": mode},
+            "user_ids": list(users), "endpoints": {"iris": "team"},
         })
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()
 
-    def arrange_review(self):
-        group = self.assign_case()
+    def test_single_team_member_can_deploy_own_import(self):
+        self.assign_case(users=(4,))
         row = store.release(self.db, "production", FIRST)
-        row.actor_id = 2
+        row.actor_id = 4
         self.db.add(row)
         self.db.commit()
-        return group
-
-    def test_only_a_different_assigned_member_can_approve(self):
-        # Arrange
-        self.arrange_review()
-        for uid in (1, 2, 3):
-            with self.subTest(uid=uid):
-                self.case.uid = uid
-
-                # Act
-                response = self.submit(approve_deployment=True)
-
-                # Assert
-                self.assertEqual(response.status_code, 403)
-
-    def test_review_requires_explicit_approval(self):
-        # Arrange
-        self.arrange_review()
         self.case.uid = 4
 
-        # Act
         response = self.submit()
 
-        # Assert
-        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.status_code, 202, response.text)
+        self.assertNotIn("peer_review", response.json())
 
-    def test_disabling_review_allows_the_importer_to_deploy(self):
-        # Arrange
-        group = self.arrange_review()
-        self.api.put("/api/access-groups/" + group["id"], json={
-            **group, "endpoints": {"iris": "team"},
-        }).raise_for_status()
-        self.case.uid = 2
+    def test_community_rejects_removed_approval_options(self):
+        group = self.api.post("/api/access-groups", json={
+            "name": "Production", "use_case": "production",
+            "user_ids": [2, 4], "endpoints": {"iris": "review"},
+        })
+        self.assertEqual(group.status_code, 422)
+        self.assertEqual(self.submit(approve_deployment=True).status_code, 422)
 
-        # Act
-        response = self.submit()
+    def test_legacy_review_assignment_does_not_grant_direct_team_access(self):
+        group = self.assign_case()
+        case = self.db.get(UseCaseEntity, "production")
+        case.endpoints = {key: "review" for key in case.endpoints}
+        self.db.add(case)
+        self.db.commit()
 
-        # Assert
-        self.assertEqual(response.status_code, 202)
-
-    def test_assigned_member_can_approve_another_members_release(self):
-        # Arrange
-        self.arrange_review()
+        listed = self.api.get("/api/access-groups").json()
+        self.assertEqual(next(g for g in listed if g["id"] == group["id"])["endpoints"], {})
         self.case.uid = 4
+        self.assertEqual(self.submit().status_code, 403)
 
-        # Act
-        response = self.submit(approve_deployment=True)
-
-        # Assert
-        self.assertEqual(response.status_code, 202)
+        self.case.uid = 1
+        self.api.put("/api/access-groups/" + group["id"], json=group).raise_for_status()
+        self.case.uid = 4
+        self.assertEqual(self.submit().status_code, 202)
 
     access_path = "/api/models/targets/iris/access"
     internal = {"access_mode": "internal"}

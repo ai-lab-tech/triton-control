@@ -2,7 +2,7 @@
   {{
     data.useCase
       ? data.catalog
-        ? "Use case access and approvals"
+        ? "Use case access"
         : data.groupId
           ? "Edit use case"
           : "Add use case"
@@ -75,8 +75,7 @@
       </mat-form-field>
       @if (useCase && !endpoints.length && !governed.includes(useCase)) {
         <p>
-          Create an endpoint in Models, then choose “Access and approvals” there to set who can
-          deploy.
+          Create an endpoint in Models, then choose “Manage access” there to set who can deploy.
         </p>
       }
       @for (endpoint of endpoints; track endpoint.name) {
@@ -89,7 +88,6 @@
           >
             <mat-option value="">Individual access only</mat-option>
             <mat-option value="team">Members can deploy directly</mat-option>
-            <mat-option value="review">A second member must approve</mat-option>
           </mat-select>
         </mat-form-field>
       }

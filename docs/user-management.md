@@ -188,9 +188,11 @@ responsibility. Changes are idempotent and retained in the audit history.
 
 1. As admin, open **User Management → Add use case**. Enter the use case name, select active members and choose **Create use case**.
 2. Share the release profile with the same use case. Create the endpoint in **Models**.
-3. In **Models**, choose **Access and approvals** for the use case. Check its members, choose how they can deploy to each endpoint and save. You can also edit the same settings in **User Management**.
+3. In **Models**, choose **Manage access** for the use case. Check its members, choose how they can deploy to each endpoint and save. You can also edit the same settings in **User Management**.
 
-**Members can deploy directly** lets one member deploy. **A second member must approve** requires a different member of the same use case. Viewers remain read-only.
+For Community endpoints, choose **Individual access only** to keep individual grants or **Members can deploy directly** to grant access to the team. Viewers remain read-only. Independent approval still applies to enrolled targets in the [separate rollout workflow](production-import.md#update-an-existing-endpoint).
+
+If you tested an earlier preview, previous review-only assignments do not grant direct team access. Select **Members can deploy directly** to grant that access explicitly. Existing individual grants remain in effect.
 
 Members manage [external access and passwords](production-import.md#model-access) separately.
 

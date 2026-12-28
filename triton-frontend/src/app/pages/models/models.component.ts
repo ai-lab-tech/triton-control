@@ -189,7 +189,7 @@ export class ModelsComponent implements OnInit {
             .join(" ")
             .toLowerCase()
             .includes(term);
-        const pending = governed ? candidates : candidates.filter((e) => this.needsPeer(e));
+        const pending = governed ? candidates : [];
         const primary = [...active, ...candidates].filter(
           (e) =>
             matches(e) &&
@@ -241,17 +241,8 @@ export class ModelsComponent implements OnInit {
     return versions.length === 1 ? versions[0].release.metadata.name : "";
   }
 
-  readOnlyReview(entry: Entry) {
-    const targets = this.deployments().filter((t) => accepts(t, entry));
-    return targets.some((t) => t.peer_review) && !targets.some((t) => t.writable);
-  }
-
-  needsPeer(entry: Entry) {
-    const targets = this.deployments().filter((t) => accepts(t, entry));
-    const writable = targets.filter((t) => t.writable);
-    const options = writable.length ? writable : targets.filter((t) => t.peer_review);
-    const candidates = options.filter((t) => t.active !== entry.digest);
-    return candidates.length > 0 && candidates.every((t) => t.peer_review);
+  get hasGovernedTargets() {
+    return !!this.catalog.review_targets?.length || Object.keys(this.catalog.live).length > 0;
   }
 
   get editableInstances() {
@@ -275,7 +266,6 @@ export class ModelsComponent implements OnInit {
     );
   }
   servingLabel(entry: Entry) {
-    if (this.needsPeer(entry)) return "Review deployment";
     const options = this.deployments().filter((t) => t.writable && accepts(t, entry));
     return options.length === 1 ? actionFor(options[0], entry.digest) : "Start serving";
   }
@@ -294,7 +284,7 @@ export class ModelsComponent implements OnInit {
       if (!saved || this.destroy.destroyed) return;
       this.serving = undefined;
       await this.load();
-      this.notice = "Access and approvals saved for " + catalog + ".";
+      this.notice = "Access saved for " + catalog + ".";
     });
   }
   updateTarget(target: TargetStatus) {

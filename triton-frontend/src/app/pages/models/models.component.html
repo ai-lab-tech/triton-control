@@ -208,9 +208,11 @@
     <mat-form-field appearance="outline" subscriptSizing="dynamic"
       ><mat-label>Status</mat-label>
       <mat-select [(ngModel)]="filter"
-        ><mat-option value="all">All releases</mat-option><mat-option value="live">Live</mat-option
-        ><mat-option value="approval">Needs approval</mat-option></mat-select
-      >
+        ><mat-option value="all">All releases</mat-option><mat-option value="live">Live</mat-option>
+        @if (hasGovernedTargets) {
+          <mat-option value="approval">Needs approval</mat-option>
+        }
+      </mat-select>
     </mat-form-field>
   </div>
   @for (group of groups; track group.name) {
@@ -225,9 +227,9 @@
         mat-stroked-button
         [disabled]="busy()"
         (click)="manageAccess(group.name)"
-        [attr.aria-label]="'Access and approvals for ' + group.name"
+        [attr.aria-label]="'Manage access for ' + group.name"
       >
-        Access and approvals
+        Manage access
       </button>
     }
     @for (item of group.primary; track item.digest) {
@@ -296,19 +298,13 @@
         }
       }
       <ng-container [ngTemplateOutlet]="summary" [ngTemplateOutletContext]="{ $implicit: entry }" />
-      @if (
-        !requiresReview(entry) &&
-        !readOnlyReview(entry) &&
-        (catalog.role === "member" || catalog.role === "admin")
-      ) {
+      @if (!requiresReview(entry) && (catalog.role === "member" || catalog.role === "admin")) {
         @if (entry.release.spec.repositoryAccess !== "direct-s3") {
           <p>Republish this model in Development for direct S3 loading before serving it.</p>
         } @else if (catalog.role !== "admin" && hasSharedInstance(entry)) {
           <p>Choose an instance above to review this release alongside its other models.</p>
         } @else if (!entry.release.spec.resourcesPerReplica) {
           <p>Publish with CPU and memory settings to start serving.</p>
-        } @else if (needsPeer(entry) && entry.imported_by_self) {
-          <p>Ask another member of {{ entry.target }} to approve this release.</p>
         } @else if (serving === entry) {
           <app-serving-panel
             [entries]="catalog.entries"
@@ -324,7 +320,7 @@
           <button mat-stroked-button (click)="serving = entry">{{ servingLabel(entry) }}</button>
         }
       }
-      @if (pending && (catalog.role !== "member" || readOnlyReview(entry))) {
+      @if (pending && catalog.role !== "member") {
         <p>Waiting for another member of {{ entry.target }} to approve.</p>
       }
       @if (requiresReview(entry) && catalog.role === "member" && !isLive(entry)) {

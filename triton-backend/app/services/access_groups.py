@@ -29,7 +29,7 @@ def list_groups(session: Session, claims: dict[str, Any]) -> list[AccessGroupDTO
     for group in access_groups.list_all(session):
         case = cases.get(group.id)
         modes = {t.name: case.endpoints[t.identity.hex] for t in endpoints
-                 if case and t.catalog == case.name and t.identity.hex in case.endpoints}
+                 if case and t.catalog == case.name and case.endpoints.get(t.identity.hex) == "team"}
         result.append(AccessGroupDTO.model_validate(dict(
             id=group.id, name=group.name, revision=group.revision,
             user_ids=access_groups.member_ids(session, group.id),
@@ -100,9 +100,6 @@ def _configure(session: Session, claims: dict[str, Any], group: AccessGroupEntit
         endpoint = community_serving.lock(session, name)
         if not endpoint or endpoint.catalog != request.use_case or endpoint.writer != "community":
             raise ConflictError("The endpoint changed. Reload this use case.")
-        if (mode == "review" and len(request.user_ids) < 2
-                and (not case or case.endpoints.get(endpoint.identity.hex) != "review")):
-            raise UnprocessableEntityError("Select two members so one can approve the other’s release.")
         modes[endpoint.identity.hex] = mode
     if not case:
         if session.get(UseCaseEntity, request.use_case):
@@ -144,8 +141,6 @@ def delete_group(session: Session, claims: dict[str, Any], group_id: UUID, revis
     if case:
         if actor(session, claims)[1] != "admin":
             raise ForbiddenError("Only an administrator can manage use cases.")
-        if "review" in case.endpoints.values():
-            raise ConflictError("Turn off team approval before deleting this group.")
         session.delete(case)
         session.flush()
     access_groups.clear_grants(session, group_id)

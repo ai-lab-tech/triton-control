@@ -21,7 +21,7 @@ describe("AccessGroupsPanelComponent", () => {
       name: "Vision",
       use_case: "vision",
       instance_ids: [],
-      endpoints: { iris: "review" },
+      endpoints: { iris: "team" },
     };
     const api = { list: jasmine.createSpy().and.returnValues(of([viewer, team]), of([team])) };
     const dialog = { open: jasmine.createSpy().and.returnValue({ afterClosed: () => of(true) }) };
@@ -56,7 +56,7 @@ describe("AccessGroupsPanelComponent", () => {
       }),
     );
     expect(host.textContent).not.toContain("Readers");
-    expect(host.textContent).toContain("iris (two-person approval)");
+    expect(host.textContent).toContain("iris");
     expect(changed).toHaveBeenCalledTimes(1);
   });
 

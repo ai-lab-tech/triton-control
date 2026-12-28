@@ -55,7 +55,7 @@ export class AccessGroupsDialogComponent {
   targets: TargetStatus[] = [];
   existing: string[] = [];
   governed: string[] = [];
-  modes: Record<string, "team" | "review"> = {};
+  modes: Record<string, "team"> = {};
   get useCase() {
     return (
       this.data.catalog ||
@@ -71,21 +71,13 @@ export class AccessGroupsDialogComponent {
     return this.targets.filter((t) => t.catalog === this.useCase && !t.governed);
   }
   get needsPair() {
-    return (
-      this.governed.includes(this.useCase) ||
-      this.endpoints.some((t) => this.modes[t.name] === "review")
-    );
+    return this.governed.includes(this.useCase);
   }
-  // Revoking access must stay possible even when it leaves too few members to approve.
+  // Existing governed groups must still allow revocation.
   get enablingReview() {
-    return (
-      (!this.selected && this.governed.includes(this.useCase)) ||
-      this.endpoints.some(
-        (t) => this.modes[t.name] === "review" && this.selected?.endpoints?.[t.name] !== "review",
-      )
-    );
+    return !this.selected && this.needsPair;
   }
-  setMode(name: string, mode: "team" | "review" | "") {
+  setMode(name: string, mode: "team" | "") {
     if (mode) this.modes[name] = mode;
     else delete this.modes[name];
   }

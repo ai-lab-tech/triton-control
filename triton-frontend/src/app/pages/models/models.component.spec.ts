@@ -203,7 +203,7 @@ describe("Production model imports", () => {
     expect(text).not.toContain("Review deployment");
   });
 
-  async function arrangePeerReview(role: string, active: string) {
+  async function arrangeCommunity(role: string, active: string) {
     const state = await setup(role);
     const { page } = state;
     Object.assign(page.catalog.entries[0].release.spec, {
@@ -221,72 +221,26 @@ describe("Production model imports", () => {
         repository: "image",
         storage: entry.storage,
         registry: entry.registry,
-        peer_review: true,
         writable: role === "member",
+        history: [active],
         active,
       } as TargetStatus,
     ]);
     return state;
   }
 
-  it("does not offer to start an already live review-only endpoint to an admin", async () => {
-    // Arrange
-    const { fixture } = await arrangePeerReview("admin", entry.digest);
-
-    // Act
+  it("lets a Community importer deploy directly without a second member", async () => {
+    const { fixture, page } = await arrangeCommunity("member", "prior");
+    page.catalog.entries[0].imported_by_self = true;
     fixture.detectChanges();
-
-    // Assert
-    const text = fixture.nativeElement.textContent;
-    expect(text).toContain("Live");
-    expect(text).not.toContain("Start serving");
-    expect(text).not.toContain("Waiting for another member");
-  });
-
-  it("keeps an admin's direct endpoint available alongside read-only review", async () => {
-    // Arrange
-    const { fixture, page } = await arrangePeerReview("admin", "prior");
-    const review = page.deployments()[0];
-
-    // Act
-    page.deployments.set([
-      review,
-      { ...review, name: "direct", peer_review: false, writable: true, active: entry.digest },
-    ]);
-    fixture.detectChanges();
-
-    // Assert
-    expect(fixture.nativeElement.textContent).toContain("Already serving");
-    expect(fixture.nativeElement.textContent).not.toContain("Review deployment");
-  });
-
-  it("offers peer review to the assigned member", async () => {
-    // Arrange
-    const { fixture } = await arrangePeerReview("member", "prior");
-
-    // Act
-    fixture.detectChanges();
-
-    // Assert
-    expect(fixture.nativeElement.textContent).toContain("Review deployment");
+    expect(page.hasGovernedTargets).toBeFalse();
+    expect(fixture.nativeElement.textContent).toContain("Update");
+    expect(fixture.nativeElement.textContent).not.toContain("approve");
+    page.filter = "approval";
+    expect(page.groups).toEqual([]);
   });
 
   for (const role of ["viewer", "admin"]) {
-    it("includes Community candidates in the read-only approval filter for " + role, async () => {
-      // Arrange
-      const { fixture, page } = await arrangePeerReview(role, "prior");
-
-      // Act
-      page.filter = "approval";
-      fixture.detectChanges();
-
-      // Assert
-      const text = fixture.nativeElement.textContent;
-      expect(text).toContain("Waiting for another member of prod to approve.");
-      expect(text).not.toContain("Review deployment");
-      expect(text).not.toContain("Start serving");
-    });
-
     it("keeps approval read-only for " + role, async () => {
       const { page, fixture } = await setup(role);
       page.catalog.review_targets = [entry.target];

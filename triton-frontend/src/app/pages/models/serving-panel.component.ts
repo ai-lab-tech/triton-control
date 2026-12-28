@@ -151,7 +151,6 @@ export class ServingPanelComponent {
   async confirm() {
     const target = this.selected;
     if (this.blocked || (this.breaking && !this.acknowledged)) return;
-    if (target?.peer_review && this.entry().imported_by_self) return;
     if (!target || this.busy() || this.stale || target.active === this.entry().digest) return;
     this.busy.set(true);
     this.error.set("");
@@ -161,7 +160,6 @@ export class ServingPanelComponent {
           name: target.name,
           digest: this.entry().digest,
           revision: target.revision,
-          ...(target.peer_review ? { approve_deployment: true } : {}),
           ...(this.breaking ? { accept_breaking_change: true } : {}),
         }),
       );

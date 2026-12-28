@@ -10933,10 +10933,7 @@
             "patternProperties": {
               "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$": {
                 "type": "string",
-                "enum": [
-                  "team",
-                  "review"
-                ]
+                "const": "team"
               }
             },
             "propertyNames": {
@@ -11029,10 +11026,7 @@
             "patternProperties": {
               "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$": {
                 "type": "string",
-                "enum": [
-                  "team",
-                  "review"
-                ]
+                "const": "team"
               }
             },
             "propertyNames": {
@@ -11093,10 +11087,7 @@
             "patternProperties": {
               "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$": {
                 "type": "string",
-                "enum": [
-                  "team",
-                  "review"
-                ]
+                "const": "team"
               }
             },
             "propertyNames": {
@@ -22336,11 +22327,6 @@
       },
       "ServeRelease": {
         "properties": {
-          "approve_deployment": {
-            "type": "boolean",
-            "title": "Approve Deployment",
-            "default": false
-          },
           "accept_breaking_change": {
             "type": "boolean",
             "title": "Accept Breaking Change",
@@ -23365,11 +23351,6 @@
           "can_manage_access": {
             "type": "boolean",
             "title": "Can Manage Access",
-            "default": false
-          },
-          "peer_review": {
-            "type": "boolean",
-            "title": "Peer Review",
             "default": false
           },
           "active_models": {
