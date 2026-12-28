@@ -157,9 +157,9 @@
           placeholder="Name only, without domain"
         />
         @if (editingId) {
-          <small
-            >Changing the endpoint name keeps the existing release history and target file.</small
-          >
+          <small>Changing the endpoint name keeps the existing release history.</small>
+        } @else {
+          <small>Suggested endpoint name in Production.</small>
         }
         @if (invalidEndpoint) {
           <small role="alert">Use lowercase letters, numbers and hyphens only.</small>

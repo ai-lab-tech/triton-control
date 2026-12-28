@@ -115,6 +115,7 @@ describe("UsersPageComponent", () => {
     expect(fixture.nativeElement.textContent).toContain("Serving endpoints");
     expect(fixture.nativeElement.textContent).not.toContain("ML engineer");
     const grants = fixture.nativeElement.querySelector("details.grants");
+    expect(grants.querySelector("summary").textContent.trim()).toBe("1 use case · 1 endpoint");
     expect(grants.textContent).toContain("iris");
     expect(grants.textContent).toContain("blue");
     expect(fixture.nativeElement.textContent).not.toContain("View details");

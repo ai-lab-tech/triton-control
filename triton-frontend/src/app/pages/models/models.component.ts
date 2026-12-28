@@ -1,3 +1,4 @@
+import { trainingMetricLabel } from "../../shared/training-metric";
 import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatInputModule } from "@angular/material/input";
 import { MatSelectModule } from "@angular/material/select";
@@ -69,7 +70,12 @@ function values(entry: Entry) {
     "CPU request / limit": r ? [r.requests.cpu, r.limits.cpu].join(" / ") : "—",
     "RAM request / limit": r ? [r.requests.memory, r.limits.memory].join(" / ") : "—",
     GPUs: r ? String(r.gpuCount) : "—",
-    Validation: entry.validation,
+    Validation:
+      entry.validation === "not_tested"
+        ? "Not tested"
+        : entry.validation === "passed"
+          ? "Passed"
+          : entry.validation,
   };
 }
 
@@ -97,6 +103,7 @@ import { SharedModelsComponent } from "./shared-models.component";
   styleUrl: "./models.component.scss",
 })
 export class ModelsComponent implements OnInit {
+  readonly trainingMetricLabel = trainingMetricLabel;
   private api = inject(ModelImportService);
   catalog: Catalog = { role: "", bindings: [], entries: [], live: {} };
   busy = signal(false);
@@ -303,11 +310,12 @@ export class ModelsComponent implements OnInit {
   }
   review?: Review;
   acknowledge = false;
-  differences(change: Review, entry: Entry) {
-    const current = this.catalog.entries.find(
-      (e) => e.target === entry.target && e.digest === change.current,
+  currentRelease(change: Review) {
+    return this.catalog.entries.find(
+      (e) => e.target === change.target && e.digest === change.current,
     );
-    if (!current) return [];
+  }
+  differences(current: Entry, entry: Entry) {
     const before = values(current);
     const after = values(entry);
     return (Object.keys(before) as (keyof typeof before)[]).map((field) => ({
@@ -328,7 +336,7 @@ export class ModelsComponent implements OnInit {
         this.catalog.live[entry.target] = { digest: result.current, status: result.status };
         this.notice = "Current deployment · " + result.status;
       } else {
-        if (!this.differences(result, entry).length) {
+        if (!this.currentRelease(result)) {
           await this.load();
           this.notice = "The running release changed. Review the refreshed catalog.";
           return;

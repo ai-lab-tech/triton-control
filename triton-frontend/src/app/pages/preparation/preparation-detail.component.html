@@ -642,7 +642,8 @@
                     · Trained by {{ run.trained_by }}
                   }
                   @if (run.accuracy !== null && run.accuracy !== undefined) {
-                    · {{ +run.accuracy * 100 | number: "1.0-2" }}% accuracy
+                    · {{ trainingMetricLabel(run.metric) }}
+                    {{ +run.accuracy * 100 | number: "1.0-2" }}%
                   }
                   @if (item.source.previous_training; as previous) {
                     <details>
@@ -658,8 +659,8 @@
                             {{ $first ? "Previous run" : "Current run" }} ↗
                           </a>
                           @if (result.accuracy !== null && result.accuracy !== undefined) {
-                            · {{ +result.accuracy * 100 | number: "1.0-2" }}%
-                            {{ result.metric?.replace("_", " ") }}
+                            · {{ trainingMetricLabel(result.metric) }}
+                            {{ +result.accuracy * 100 | number: "1.0-2" }}%
                           }
                           @if (result.trained_by) {
                             · {{ result.trained_by }}

@@ -1,3 +1,4 @@
+import { trainingMetricLabel } from "../../shared/training-metric";
 import { HandoffPageComponent } from "../handoffs/handoff-page.component";
 import { verifiedInputs, hasUnversionedInputs } from "../handoffs/handoff-view";
 import { HandoffReceipt } from "../handoffs/handoffs-api.service";
@@ -59,6 +60,7 @@ import { TaskWorkspaceOptionsComponent } from "../handoffs/task-workspace-option
   styleUrls: ["./preparation.scss", "./preparation-detail.component.scss"],
 })
 export class PreparationDetailComponent {
+  readonly trainingMetricLabel = trainingMetricLabel;
   private readonly route = inject(ActivatedRoute);
   readonly verifiedInputs = verifiedInputs;
   readonly hasUnversionedInputs = hasUnversionedInputs;

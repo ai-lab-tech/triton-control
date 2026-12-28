@@ -62,6 +62,19 @@ describe("AccessGroupsDialogComponent", () => {
     return { fixture, component: fixture.componentInstance, existing };
   }
 
+  it("explains how to assign a new endpoint to a use case", async () => {
+    // Arrange
+    const { fixture, component } = await useCase();
+    component.name = "Fraud Detection";
+
+    // Act
+    fixture.detectChanges();
+
+    // Assert
+    expect(fixture.nativeElement.textContent).toContain("Use case ID · fraud-detection");
+    expect(fixture.nativeElement.textContent).toContain("Create an endpoint in Models");
+  });
+
   it("derives the use case key from the display name", async () => {
     // Arrange
     const { component } = await useCase();
@@ -89,6 +102,7 @@ describe("AccessGroupsDialogComponent", () => {
     await component.save();
 
     // Assert
+    expect(fixture.nativeElement.textContent).not.toContain("Create an endpoint in Models");
     expect(fixture.nativeElement.textContent).toContain("Select at least two members");
     expect(api.save).not.toHaveBeenCalled();
   });

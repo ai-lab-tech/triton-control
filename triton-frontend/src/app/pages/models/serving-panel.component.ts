@@ -17,9 +17,11 @@ export function changeNotes(entries: Entry[], entry: Entry, path?: string[]): st
     const handoff = version?.lineage?.handoff;
     const note = handoff?.source?.client_changes;
     if (!handoff?.breaking_api_change || !note) return [];
-    const label = handoff.revision
-      ? "Revision " + handoff.revision
-      : version?.release.metadata.name;
+    const revision = handoff.revision;
+    const label =
+      revision && /^\d{1,6}$/.test(revision)
+        ? "Revision " + revision
+        : version?.release.metadata.name;
     return [label + " · " + note];
   });
 }

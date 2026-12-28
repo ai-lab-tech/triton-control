@@ -220,12 +220,14 @@ describe("PublishDestinationsComponent", () => {
     await click("Edit");
     expect(root.querySelector<HTMLInputElement>("input[required]")?.value).toBe("Production");
     expect(root.querySelectorAll(".destination-form").length).toBe(1);
+    expect(root.textContent).toContain("keeps the existing release history.");
     await click("Save destination");
     expect(update).toHaveBeenCalledOnceWith(
       jasmine.objectContaining({ target_name: null, team_id: "team" }),
       "dest",
     );
     await click("Add destination");
+    expect(root.textContent).toContain("Suggested endpoint name in Production.");
     expect(root.querySelector<HTMLInputElement>("input[required]")?.value).toBe("");
     expect(root.querySelector(".fixed-team dd")?.textContent?.trim()).toBe("Team");
     await click("Cancel");

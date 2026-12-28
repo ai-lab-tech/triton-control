@@ -110,8 +110,6 @@
             <p>{{ model.name }} · v{{ model.versions.join(", ") }}</p>
           }
           <p>Use case · {{ result.entry.target }}</p>
-          <app-copy-value [value]="result.entry.release.metadata.release" label="release ID" />
-          <app-copy-value [value]="result.entry.digest" label="release digest" />
           @if (result.entry.lineage?.handoff; as handoff) {
             <span
               class="chip"
@@ -124,15 +122,13 @@
               </p>
             }
           }
-          @if (!editor) {
-            <details>
-              <summary>Release details</summary>
-              <ng-container
-                [ngTemplateOutlet]="summary"
-                [ngTemplateOutletContext]="{ $implicit: result.entry }"
-              />
-            </details>
-          }
+          <details>
+            <summary>Release details</summary>
+            <ng-container
+              [ngTemplateOutlet]="summary"
+              [ngTemplateOutletContext]="{ $implicit: result.entry }"
+            />
+          </details>
         </section>
       }
       @if (editor; as draft) {
@@ -334,66 +330,86 @@
             change.target === entry.target &&
             change.next === entry.digest
           ) {
-            <section>
-              <h3>
-                {{ change.action === "rollback" ? "Roll back" : "Update" }}
-                {{ change.namespace }}/{{ change.deployment }}
-              </h3>
-              <p>
-                Keep this endpoint and replace {{ change.current_name }} with
-                {{ entry.release.metadata.name }}.
-              </p>
-              <table>
-                <caption>
-                  Release comparison
-                </caption>
-                <thead>
-                  <tr>
-                    <th>Setting</th>
-                    <th>Current</th>
-                    <th>Proposed</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (row of differences(change, entry); track row.field) {
-                    <tr [class.changed]="row.changed">
-                      <th scope="row">{{ row.field }}</th>
-                      <td>{{ row.before }}</td>
-                      <td>{{ row.after }}</td>
+            @if (currentRelease(change); as current) {
+              <section>
+                <h3>
+                  {{ change.action === "rollback" ? "Roll back" : "Update" }}
+                  {{ current.release.metadata.name }} to {{ entry.release.metadata.name }}
+                </h3>
+                <p>This keeps the same endpoint.</p>
+
+                <table>
+                  <caption>
+                    Release comparison
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th>Setting</th>
+                      <th>Current</th>
+                      <th>Proposed</th>
                     </tr>
-                  }
-                </tbody>
-              </table>
-              @if (change.path?.length > 1) {
-                <p>
-                  This change crosses {{ change.path.length }} releases. Review the intermediate API
-                  changes.
-                </p>
-              }
-              <dl>
-                <dt>Current digest</dt>
-                <dd><app-copy-value [value]="change.current" label="digest" /></dd>
-                <dt>Proposed digest</dt>
-                <dd><app-copy-value [value]="change.next" label="digest" /></dd>
-              </dl>
-              @if (change.breaking) {
-                @for (note of reviewNotes(change, entry); track $index) {
-                  <p><strong>Note for app developers</strong><br />{{ note }}</p>
+                  </thead>
+                  <tbody>
+                    @for (row of differences(current, entry); track row.field) {
+                      <tr [class.changed]="row.changed">
+                        <th scope="row">{{ row.field }}</th>
+                        @if (row.field === "Image") {
+                          <td>{{ row.before.split("@")[0] }}</td>
+                          <td>
+                            {{ row.after.split("@")[0] }} {{ row.changed ? "(changed)" : "" }}
+                          </td>
+                        } @else {
+                          <td>{{ row.before }}</td>
+                          <td>{{ row.after }}</td>
+                        }
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+                @if (change.path?.length > 1) {
+                  <p>
+                    This change crosses {{ change.path.length }} releases. Review the intermediate
+                    API changes.
+                  </p>
                 }
-                <label class="problem"
-                  ><input type="checkbox" [(ngModel)]="acknowledge" /> I accept that this change may
-                  stop existing apps from working.</label
+                <details>
+                  <summary>Advanced details</summary>
+                  <dl>
+                    <dt>Deployment</dt>
+                    <dd>{{ change.namespace }}/{{ change.deployment }}</dd>
+                    <dt>Current digest</dt>
+                    <dd><app-copy-value [value]="change.current" label="digest" /></dd>
+                    <dt>Proposed digest</dt>
+                    <dd><app-copy-value [value]="change.next" label="digest" /></dd>
+                    <dt>Current image</dt>
+                    <dd>
+                      <app-copy-value [value]="current.release.spec.image" label="current image" />
+                    </dd>
+                    <dt>Proposed image</dt>
+                    <dd>
+                      <app-copy-value [value]="entry.release.spec.image" label="proposed image" />
+                    </dd>
+                  </dl>
+                </details>
+                @if (change.breaking) {
+                  @for (note of reviewNotes(change, entry); track $index) {
+                    <p><strong>Note for app developers</strong><br />{{ note }}</p>
+                  }
+                  <label class="problem"
+                    ><input type="checkbox" [(ngModel)]="acknowledge" /> I accept that this change
+                    may stop existing apps from working.</label
+                  >
+                }
+                <button
+                  mat-flat-button
+                  [disabled]="busy() || (change.breaking && !acknowledge)"
+                  (click)="approve(change)"
                 >
-              }
-              <button
-                mat-flat-button
-                [disabled]="busy() || (change.breaking && !acknowledge)"
-                (click)="approve(change)"
-              >
-                {{ change.action === "rollback" ? "Approve rollback" : "Approve update" }}
-              </button>
-              <button mat-button (click)="review = undefined">Cancel</button>
-            </section>
+                  {{ change.action === "rollback" ? "Approve rollback" : "Approve update" }}
+                </button>
+                <button mat-button (click)="review = undefined">Cancel</button>
+              </section>
+            }
           }
         }
       }
@@ -412,17 +428,7 @@
             <dd>{{ training.trained_by }}</dd>
           }
           @if (training.accuracy !== null && training.accuracy !== undefined) {
-            <dt>
-              {{
-                training.metric === "holdout_accuracy"
-                  ? "Holdout accuracy"
-                  : training.metric === "test_accuracy"
-                    ? "Test accuracy"
-                    : training.metric === "val_accuracy"
-                      ? "Validation accuracy"
-                      : "Accuracy"
-              }}
-            </dt>
+            <dt>{{ trainingMetricLabel(training.metric) }}</dt>
             <dd>{{ +training.accuracy * 100 | number: "1.0-2" }}%</dd>
           }
         }
@@ -536,7 +542,7 @@
       <dt>Model bucket</dt>
       <dd>{{ entry.release.spec.repository.uri.split("/")[2] }}</dd>
       <dt>Release ID</dt>
-      <dd>{{ entry.release.metadata.release }}</dd>
+      <dd><app-copy-value [value]="entry.release.metadata.release" label="release ID" /></dd>
       <dt>Pinned image</dt>
       <dd><app-copy-value [value]="entry.release.spec.image" label="digest" /></dd>
       <dt>Model files</dt>
@@ -546,7 +552,7 @@
       <dt>Metadata hash</dt>
       <dd><app-copy-value [value]="entry.object.content_hash" label="digest" /></dd>
       <dt>Release digest</dt>
-      <dd><app-copy-value [value]="entry.digest" label="digest" /></dd>
+      <dd><app-copy-value [value]="entry.digest" label="release digest" /></dd>
     </dl>
   </details>
 </ng-template>
