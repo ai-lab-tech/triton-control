@@ -311,6 +311,28 @@ describe("WorkspacesPageComponent", () => {
     expect(canCreate).toBeFalse();
   });
 
+  it("keeps the active editor mounted while another workspace starts", async () => {
+    const other = { ...creatingWorkspace, id: 4, name: "another" };
+    codeServersApi.listCodeServersApiDevelopmentGet.and.returnValue(
+      of([readyWorkspace, other]) as any,
+    );
+    const fixture = TestBed.createComponent(WorkspacesPageComponent);
+    const component = fixture.componentInstance;
+    await component.load();
+    const editor = component.embeddedWorkspaceUrl();
+    expect(editor).toBeTruthy();
+    codeServersApi.getCodeServerApiDevelopmentCodeServerIdGet.and.returnValue(
+      of({ ...other, status: "ready" }) as any,
+    );
+    authService.refreshSession.calls.reset();
+
+    await (component as any).pollPendingWorkspaces();
+
+    expect(component.workspaces().find((w) => w.id === 4)?.status).toBe("ready");
+    expect(component.embeddedWorkspaceUrl()).toBe(editor);
+    expect(authService.refreshSession).not.toHaveBeenCalled();
+  });
+
   it("Load_ReadyWorkspaceReturned_SelectsAndEmbedsWorkspace", async () => {
     // Arrange
     codeServersApi.listCodeServersApiDevelopmentGet.and.returnValue(of([readyWorkspace]) as any);

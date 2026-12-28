@@ -188,7 +188,7 @@ responsibility. Changes are idempotent and retained in the audit history.
 
 1. As admin, open **User Management → Add use case**. Enter the use case name, select active members and choose **Create use case**.
 2. Share the release profile with the same use case. Create the endpoint in **Models**.
-3. In **User Management**, edit the use case and choose how members can deploy to each endpoint.
+3. In **Models**, choose **Access and approvals** for the use case. Check its members, choose how they can deploy to each endpoint and save. You can also edit the same settings in **User Management**.
 
 **Members can deploy directly** lets one member deploy. **A second member must approve** requires a different member of the same use case. Viewers remain read-only.
 

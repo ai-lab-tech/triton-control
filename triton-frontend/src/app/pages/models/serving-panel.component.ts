@@ -58,6 +58,7 @@ export class ServingPanelComponent {
   readonly targets = input.required<TargetStatus[]>();
   readonly namespace = input.required<string>();
   readonly admin = input(false);
+  readonly manageAccess = output<void>();
   readonly changed = output<TargetStatus>();
   readonly closed = output<void>();
   private readonly api = inject(ModelImportService);

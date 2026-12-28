@@ -220,6 +220,16 @@
         <span class="chip" data-state="review">Two-person approval</span>
       }
     </h2>
+    @if (catalog.role === "admin" && serving?.target !== group.name) {
+      <button
+        mat-stroked-button
+        [disabled]="busy()"
+        (click)="manageAccess(group.name)"
+        [attr.aria-label]="'Access and approvals for ' + group.name"
+      >
+        Access and approvals
+      </button>
+    }
     @for (item of group.primary; track item.digest) {
       <ng-container
         [ngTemplateOutlet]="releaseCard"
@@ -306,6 +316,7 @@
             [targets]="deployments()"
             [admin]="catalog.role === 'admin'"
             [namespace]="catalog.namespace || ''"
+            (manageAccess)="manageAccess(entry.target)"
             (changed)="updateTarget($event)"
             (closed)="serving = undefined"
           />

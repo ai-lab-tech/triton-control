@@ -20,12 +20,16 @@ import {
   ElementRef,
 } from "@angular/core";
 import { FormsModule } from "@angular/forms";
+import { MatDialog } from "@angular/material/dialog";
+import { openAccessGroupsDialog } from "../users/access-groups/access-groups-dialog.component";
+import { toUserRow } from "../../state/users/user-row";
 import { MatButtonModule } from "@angular/material/button";
 import { firstValueFrom } from "rxjs";
 import { ServingPanelComponent, accepts, actionFor, changeNotes } from "./serving-panel.component";
 export type { CatalogEntry as Entry } from "../../api/generated";
 import {
   ModelImportService,
+  UsersService,
   TargetStatus,
   CatalogEntry as Entry,
   ImportCheck as Check,
@@ -105,6 +109,8 @@ import { SharedModelsComponent } from "./shared-models.component";
 export class ModelsComponent implements OnInit {
   readonly trainingMetricLabel = trainingMetricLabel;
   private api = inject(ModelImportService);
+  private readonly dialog = inject(MatDialog);
+  private readonly directory = inject(UsersService);
   catalog: Catalog = { role: "", bindings: [], entries: [], live: {} };
   busy = signal(false);
   error = "";
@@ -272,6 +278,24 @@ export class ModelsComponent implements OnInit {
     if (this.needsPeer(entry)) return "Review deployment";
     const options = this.deployments().filter((t) => t.writable && accepts(t, entry));
     return options.length === 1 ? actionFor(options[0], entry.digest) : "Start serving";
+  }
+  async manageAccess(catalog: string) {
+    if (this.catalog.role !== "admin") return;
+    await this.run(async () => {
+      const users = await firstValueFrom(this.directory.listUsersApiAuthUsersGet());
+      if (this.destroy.destroyed) return;
+      const saved = await firstValueFrom(
+        openAccessGroupsDialog(this.dialog, {
+          users: users.map(toUserRow),
+          useCase: true,
+          catalog,
+        }),
+      );
+      if (!saved || this.destroy.destroyed) return;
+      this.serving = undefined;
+      await this.load();
+      this.notice = "Access and approvals saved for " + catalog + ".";
+    });
   }
   updateTarget(target: TargetStatus) {
     this.notice =

@@ -91,6 +91,12 @@
     @if (admin()) {
       <button mat-stroked-button (click)="newTarget()">New endpoint</button>
     }
+    @if (admin() && selected) {
+      <p>Set who can deploy to {{ selected.name }} and whether a second member must approve.</p>
+      <button mat-stroked-button type="button" (click)="manageAccess.emit()">
+        Access and approvals
+      </button>
+    }
     @if (selected; as t) {
       @if (stale) {
         <p role="alert">Endpoint changed. Select it again to review the latest revision.</p>

@@ -8,6 +8,8 @@ import {
   provideRouter,
 } from "@angular/router";
 import { InstallationService } from "./installation.service";
+import { RouterTestingHarness } from "@angular/router/testing";
+import { InstallationRestrictedComponent } from "./installation-restricted.component";
 import { installationGuard } from "./installation.guard";
 
 describe("Installation policy", () => {
@@ -42,6 +44,39 @@ describe("Installation policy", () => {
         expect(TestBed.inject(Router).serializeUrl(decision as never)).toContain(
           "installation-restricted",
         );
+    });
+  }
+
+  for (const [mode, productionOnly, reason, message] of [
+    ["development", false, "development-jobs", "Member or Admin"],
+    ["development", true, "production-only", "only in a Production installation"],
+    ["production", false, "production-policy", "Use Development"],
+    [null, true, "policy-unavailable", "Check your connection"],
+  ] as const) {
+    it("explains the restriction for " + reason, async () => {
+      const policy = TestBed.inject(InstallationService);
+      if (mode) policy.snapshot.set({ mode, capabilities: {}, explanation: mode });
+      spyOn(policy, "load").and.resolveTo(!!mode);
+      const router = TestBed.inject(Router);
+      router.resetConfig([
+        {
+          path: "",
+          canActivateChild: [installationGuard],
+          children: [
+            {
+              path: "restricted",
+              component: InstallationRestrictedComponent,
+              data: { productionOnly, capability: "development_jobs" },
+            },
+            { path: "installation-restricted", component: InstallationRestrictedComponent },
+          ],
+        },
+      ]);
+      const harness = await RouterTestingHarness.create("/restricted");
+      expect(router.url).toBe("/installation-restricted?reason=" + reason);
+      const text = harness.routeNativeElement?.textContent;
+      expect(text).toContain(message);
+      if (reason === "development-jobs") expect(text).not.toContain("Production");
     });
   }
 

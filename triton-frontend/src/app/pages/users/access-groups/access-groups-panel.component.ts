@@ -6,10 +6,7 @@ import { MatDialog } from "@angular/material/dialog";
 import { mapApiErrorMessage } from "../../../shared/api-error-message";
 import { UserRow } from "../../../state/users/users.reducer";
 import { AccessGroup, AccessGroupsApiService } from "./access-groups-api.service";
-import {
-  AccessGroupsDialogComponent,
-  AccessGroupsDialogData,
-} from "./access-groups-dialog.component";
+import { openAccessGroupsDialog } from "./access-groups-dialog.component";
 
 @Component({
   selector: "app-access-groups-panel",
@@ -69,18 +66,7 @@ export class AccessGroupsPanelComponent {
   }
 
   open(group?: AccessGroup, useCase = group ? !!group.use_case : true): void {
-    this.dialog
-      .open<AccessGroupsDialogComponent, AccessGroupsDialogData, boolean>(
-        AccessGroupsDialogComponent,
-        {
-          data: { users: this.users(), groupId: group?.id, useCase },
-          width: "36rem",
-          maxWidth: "95vw",
-          closePredicate: (result, _config, component) =>
-            component instanceof AccessGroupsDialogComponent && component.canClose(result),
-        },
-      )
-      .afterClosed()
+    openAccessGroupsDialog(this.dialog, { users: this.users(), groupId: group?.id, useCase })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((changed) => {
         if (changed || group) this.load();

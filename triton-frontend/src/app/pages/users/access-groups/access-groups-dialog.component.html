@@ -1,9 +1,11 @@
 <h2 mat-dialog-title>
   {{
     data.useCase
-      ? data.groupId
-        ? "Edit use case"
-        : "Add use case"
+      ? data.catalog
+        ? "Use case access and approvals"
+        : data.groupId
+          ? "Edit use case"
+          : "Add use case"
       : data.account
         ? "Instance access for " + data.account.name
         : data.groupId
@@ -47,7 +49,7 @@
           list="existing-cases"
           [(ngModel)]="name"
           (ngModelChange)="modes = {}"
-          [disabled]="busy() || !!selected"
+          [disabled]="busy() || !!selected || !!data.catalog"
           maxlength="63"
         />
         <datalist id="existing-cases">
@@ -73,8 +75,8 @@
       </mat-form-field>
       @if (useCase && !endpoints.length && !governed.includes(useCase)) {
         <p>
-          Create an endpoint in Models, then return here to choose whether members can deploy
-          directly or need a second member’s approval.
+          Create an endpoint in Models, then choose “Access and approvals” there to set who can
+          deploy.
         </p>
       }
       @for (endpoint of endpoints; track endpoint.name) {
@@ -136,7 +138,7 @@
         </mat-select>
       </mat-form-field>
     }
-    @if (selected; as group) {
+    @if (!data.catalog && selected; as group) {
       @if (confirmingDelete) {
         <p>Delete {{ group.name }} and remove access granted by this group?</p>
         <button mat-button type="button" (click)="remove(group)" [disabled]="busy()">

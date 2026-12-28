@@ -1,7 +1,12 @@
 import { Component, inject, Injector, signal } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { MatButtonModule } from "@angular/material/button";
-import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from "@angular/material/dialog";
+import {
+  MAT_DIALOG_DATA,
+  MatDialog,
+  MatDialogModule,
+  MatDialogRef,
+} from "@angular/material/dialog";
 import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatInputModule } from "@angular/material/input";
 import { MatSelectModule } from "@angular/material/select";
@@ -21,6 +26,7 @@ export interface AccessGroupsDialogData {
   account?: UserRow;
   groupId?: string;
   useCase?: boolean;
+  catalog?: string;
 }
 
 function sameSelection(current: number[], saved: number[]): boolean {
@@ -52,6 +58,7 @@ export class AccessGroupsDialogComponent {
   modes: Record<string, "team" | "review"> = {};
   get useCase() {
     return (
+      this.data.catalog ||
       this.selected?.use_case ||
       this.name
         .trim()
@@ -130,7 +137,11 @@ export class AccessGroupsDialogComponent {
             ...this.governed,
           ]),
         ].filter((key) => !groups.some((g) => g.use_case === key));
-        const group = groups.find((g) => g.id === this.data.groupId && g.use_case);
+        const group = groups.find((g) =>
+          this.data.catalog
+            ? g.use_case === this.data.catalog
+            : g.id === this.data.groupId && g.use_case,
+        );
         if (this.data.groupId && !group) throw new Error("This use case no longer exists.");
         this.choose(group);
         this.modes = { ...group?.endpoints };
@@ -155,7 +166,7 @@ export class AccessGroupsDialogComponent {
 
   private choose(group?: AccessGroup): void {
     this.selected = group;
-    this.name = group?.name ?? "";
+    this.name = group?.name ?? this.data.catalog ?? "";
     this.userIds = [...(group?.user_ids ?? [])];
     this.instanceIds = [...(group?.instance_ids ?? [])];
     this.confirmingDelete = false;
@@ -196,4 +207,19 @@ export class AccessGroupsDialogComponent {
       this.busy.set(false);
     }
   }
+}
+
+export function openAccessGroupsDialog(dialog: MatDialog, data: AccessGroupsDialogData) {
+  return dialog
+    .open<AccessGroupsDialogComponent, AccessGroupsDialogData, boolean>(
+      AccessGroupsDialogComponent,
+      {
+        data,
+        width: "36rem",
+        maxWidth: "95vw",
+        closePredicate: (result, _config, component) =>
+          component instanceof AccessGroupsDialogComponent && component.canClose(result),
+      },
+    )
+    .afterClosed();
 }

@@ -1,4 +1,5 @@
 import { provideRouter } from "@angular/router";
+import { MatDialog, MatDialogRef } from "@angular/material/dialog";
 import { TestBed } from "@angular/core/testing";
 import { of } from "rxjs";
 import { ModelImportService, UsersService } from "../../api/generated";
@@ -234,6 +235,40 @@ describe("Community serving", () => {
     expect(host.querySelector<HTMLInputElement>("app-serving-panel input[required]")?.value).toBe(
       "iris-live",
     );
+  });
+
+  it("opens approval settings for a new endpoint and refreshes the policy before serving", async () => {
+    const { api, click, host, fixture } = await setup([], "admin");
+    await click("Start serving");
+    await click("New endpoint");
+    await click("Create endpoint");
+    const open = spyOn(TestBed.inject(MatDialog), "open").and.returnValue({
+      afterClosed: () => of(true),
+    } as MatDialogRef<unknown>);
+    api.catalogApiModelsGet.and.returnValue(
+      of({
+        role: "admin",
+        entries: [entry],
+        bindings: [],
+        targets: [{ ...idle, peer_review: true }],
+        namespace: "serve",
+      }),
+    );
+    await click("Access and approvals");
+    expect(open.calls.mostRecent().args[1]?.data).toEqual(
+      jasmine.objectContaining({ catalog: "lab", useCase: true }),
+    );
+    expect(api.serveRelease).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.serving).toBeUndefined();
+    expect(host.textContent).not.toContain("Confirm start serving");
+    expect(host.textContent).toContain("Access and approvals saved");
+  });
+
+  it("keeps use case settings out of member deployment controls", async () => {
+    const { host, click, select } = await setup([idle]);
+    await click("Start serving");
+    await select();
+    expect(host.textContent).not.toContain("Access and approvals");
   });
 
   it("creates an isolated target before requesting confirmation", async () => {

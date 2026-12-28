@@ -31,7 +31,7 @@ describe("AccessGroupsDialogComponent", () => {
     });
   });
 
-  async function useCase(editing = false) {
+  async function useCase(editing = false, catalog?: string) {
     const existing = {
       ...group,
       user_ids: [1, 2],
@@ -42,7 +42,12 @@ describe("AccessGroupsDialogComponent", () => {
     api.list.and.returnValue(of(editing ? [existing] : []));
     api.save.and.returnValue(of(existing));
     TestBed.overrideProvider(MAT_DIALOG_DATA, {
-      useValue: { users: [], useCase: true, groupId: editing ? group.id : undefined },
+      useValue: {
+        users: [],
+        useCase: true,
+        catalog,
+        groupId: editing && !catalog ? group.id : undefined,
+      },
     });
     TestBed.overrideProvider(ModelImportService, {
       useValue: {
@@ -60,6 +65,32 @@ describe("AccessGroupsDialogComponent", () => {
     const fixture = TestBed.createComponent(AccessGroupsDialogComponent);
     await fixture.whenStable();
     return { fixture, component: fixture.componentInstance, existing };
+  }
+
+  for (const editing of [true, false]) {
+    it(
+      "scopes the Models dialog to " + (editing ? "an existing" : "a new") + " use case",
+      async () => {
+        const { fixture, component, existing } = await useCase(editing, "vision");
+        fixture.detectChanges();
+        await fixture.whenStable();
+        expect(component.useCase).toBe("vision");
+        expect(component.userIds).toEqual(editing ? [1, 2] : []);
+        expect(fixture.nativeElement.querySelector("input").disabled).toBeTrue();
+        expect(fixture.nativeElement.textContent).not.toContain("Delete use case");
+        expect(component.endpoints.map((t) => t.name)).toEqual(["iris"]);
+        component.userIds = [1, 2];
+        component.setMode("iris", editing ? "team" : "review");
+        await component.save();
+        expect(api.save).toHaveBeenCalledWith(
+          jasmine.objectContaining({
+            use_case: "vision",
+            endpoints: { iris: editing ? "team" : "review" },
+          }),
+          editing ? existing : undefined,
+        );
+      },
+    );
   }
 
   it("explains how to assign a new endpoint to a use case", async () => {
