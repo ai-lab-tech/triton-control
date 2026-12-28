@@ -73,7 +73,7 @@ length bounds and allowed values.
 
 | Kind | Required payload |
 | --- | --- |
-| `ServingRelease` | Release name and version, pinned runtime image, repository, model versions, resources, lineage reference and validation status or evidence. |
+| `ServingRelease` | Release name and version, optional short endpoint name (`metadata.endpointName`), pinned runtime image, repository, model versions, resources, lineage reference and validation status or evidence. |
 | `ServingTarget` | `metadata.name` is the target ID. `spec.release` selects a URI and exact release digest. `replicas` is a positive integer; `capacityOwner` defaults to `source`. `credentials.modelStorage` and `.imageRegistry` are local logical bindings. `rollout` contains integer `maxSurge` and `maxUnavailable`. |
 | `MetadataSource` | `metadata.name` is the stable source ID. `spec.location` discriminates Git (`type`, HTTPS `repository`, `ref`, relative `path`) from S3 (`type`, `bucket`, relative `key`). `readCredential` is separate from target bindings. `allowedTargets` is a nonempty explicit list. |
 

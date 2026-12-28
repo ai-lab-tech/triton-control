@@ -210,23 +210,6 @@
       "title": "Evidence",
       "type": "object"
     },
-    "Metadata": {
-      "additionalProperties": false,
-      "properties": {
-        "name": {
-          "maxLength": 63,
-          "minLength": 1,
-          "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
-          "title": "Name",
-          "type": "string"
-        }
-      },
-      "required": [
-        "name"
-      ],
-      "title": "Metadata",
-      "type": "object"
-    },
     "NotTested": {
       "additionalProperties": false,
       "properties": {
@@ -265,6 +248,38 @@
       "title": "Origin",
       "type": "object"
     },
+    "PublishedMetadata": {
+      "additionalProperties": false,
+      "properties": {
+        "endpointName": {
+          "anyOf": [
+            {
+              "maxLength": 63,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Endpointname"
+        },
+        "name": {
+          "maxLength": 63,
+          "minLength": 1,
+          "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "PublishedMetadata",
+      "type": "object"
+    },
     "PublishedRelease": {
       "additionalProperties": false,
       "description": "Human-readable publication format. Keep integrity fields together in the same file.",
@@ -291,7 +306,7 @@
           "type": "string"
         },
         "metadata": {
-          "$ref": "#/$defs/Metadata"
+          "$ref": "#/$defs/PublishedMetadata"
         },
         "spec": {
           "$ref": "#/$defs/PublishedSettings"
@@ -505,6 +520,17 @@
           "minLength": 1,
           "title": "Revision",
           "type": "string"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReleaseSource"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -637,6 +663,21 @@
     "ReleaseMetadata": {
       "additionalProperties": false,
       "properties": {
+        "endpointName": {
+          "anyOf": [
+            {
+              "maxLength": 63,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Endpointname"
+        },
         "name": {
           "maxLength": 63,
           "minLength": 1,
@@ -657,6 +698,79 @@
         "release"
       ],
       "title": "ReleaseMetadata",
+      "type": "object"
+    },
+    "ReleaseSource": {
+      "additionalProperties": false,
+      "properties": {
+        "client_changes": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Changes"
+        },
+        "engineer": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Engineer"
+        },
+        "model_page": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "pattern": "^https://[a-zA-Z0-9][a-zA-Z0-9.-]*/[a-zA-Z0-9_./~%+-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model Page"
+        },
+        "submitted_by": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Submitted By"
+        },
+        "training": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TrainingSummary"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "ReleaseSource",
       "type": "object"
     },
     "ReleaseSpec": {
@@ -899,6 +1013,73 @@
         "versions"
       ],
       "title": "StartupModel",
+      "type": "object"
+    },
+    "TrainingSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "accuracy": {
+          "anyOf": [
+            {
+              "maxLength": 340,
+              "pattern": "^(0(\\.[0-9]+)?|1(\\.0+)?)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Accuracy"
+        },
+        "experiment_id": {
+          "pattern": "^[a-zA-Z0-9_-]{1,128}$",
+          "title": "Experiment Id",
+          "type": "string"
+        },
+        "metric": {
+          "anyOf": [
+            {
+              "enum": [
+                "accuracy",
+                "holdout_accuracy",
+                "test_accuracy",
+                "val_accuracy"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Metric"
+        },
+        "run_id": {
+          "pattern": "^[a-zA-Z0-9_-]{1,128}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "trained_by": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Trained By"
+        }
+      },
+      "required": [
+        "experiment_id",
+        "run_id"
+      ],
+      "title": "TrainingSummary",
       "type": "object"
     },
     "WorkspaceIntegrity": {

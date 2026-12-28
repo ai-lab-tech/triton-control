@@ -16,6 +16,7 @@ from sqlmodel import Session
 from app.core.canonical import digest
 from app.db.entities import CatalogReleaseEntity
 from app.exceptions import AppError, BadGatewayError, ConflictError, ForbiddenError, NotFoundError
+from app.repositories import access_groups
 from app.repositories import model_import as repository
 from app.schemas.lineage import Contract, Digest
 from app.schemas.materialization import StorageBinding
@@ -26,7 +27,7 @@ from app.services import kubernetes_client, model_import
 from app.services.candidates.artifacts import CaptureLimits
 from app.services.contract_io import MetadataError
 from app.services.gate_evidence import verify_release_evidence
-from app.services.import_bindings import Claims, actor, authorize, resolve
+from app.services.import_bindings import Claims, actor, authorize, granted_targets, resolve
 from app.services.materialization.kubernetes import ReleaseApproval, manifests
 from app.services.release_reader.published import read_published
 from app.services.storage.repository_pod import add_check
@@ -267,10 +268,16 @@ def transition(api: Any, config: Endpoint, data: RolloutReview, uid: int, templa
     return {**review, "status": status(updated)}
 
 
-def rollout(session: Session, claims: Claims, data: RolloutReview) -> dict[str, Any]:
+def _reviewer(session: Session, claims: Claims, target: str) -> int:
     uid, role = actor(session, claims)
-    if role != "admin":
-        raise ForbiddenError("Only a production administrator can review a rollout.")
+    if (role == "member" and uid in access_groups.use_case_members(session, target)
+            and target in granted_targets(session, uid, target)):
+        return uid
+    raise ForbiddenError("Only members of this use case can review deployments.")
+
+
+def rollout(session: Session, claims: Claims, data: RolloutReview) -> dict[str, Any]:
+    uid = _reviewer(session, claims, data.target)
     config = endpoint(data.target)
     entry = repository.release(session, data.target, data.digest)
     if not entry:
@@ -286,9 +293,9 @@ def rollout(session: Session, claims: Claims, data: RolloutReview) -> dict[str, 
             if active is None:
                 raise ConflictError("Import the live release into this target before updating.")
             if entry.digest != active.digest and entry.actor_id == uid:
-                raise ForbiddenError("A different administrator must approve the imported release.")
+                raise ForbiddenError("Ask another member of this use case to approve the release.")
             template = {} if entry.digest == active.digest else render(session, claims, entry, config)
-            if actor(session, claims) != (uid, "admin"):
+            if _reviewer(session, claims, data.target) != uid:
                 raise ForbiddenError("Production access changed.")
             return transition(api, config, data, uid, template, current, active, entry,
                               repository.releases(session, {data.target}))

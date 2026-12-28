@@ -573,7 +573,12 @@
           >
             <div class="panel-card endpoint-summary">
               @let instance = this.instance();
-              @let endpoint = endpointAccess();
+              @let endpoint =
+                production
+                  ? production.access.error()
+                    ? null
+                    : production.access.value()
+                  : endpointAccess();
               <div class="card-head-row">
                 <h2>Serving endpoint</h2>
                 @if (endpoint || target?.endpoint) {
@@ -599,12 +604,20 @@
                   class="compact-card-btn"
                   (click)="selectedDetailTabIndex.set(settingsIndex())"
                 >
-                  {{ !production && canWriteInstances() ? "Manage endpoint" : "View endpoint" }}
+                  {{
+                    target?.can_manage_access || (!production && canWriteInstances())
+                      ? "Manage endpoint"
+                      : "View endpoint"
+                  }}
                 </button>
               </div>
 
               @let url =
-                target ? target.endpoint : instance?.isSelfDeployed ? endpoint?.url : instance?.url;
+                target
+                  ? endpoint?.url || target.endpoint
+                  : instance?.isSelfDeployed
+                    ? endpoint?.url
+                    : instance?.url;
               @if (url) {
                 <div class="endpoint-url-box">
                   <code class="network-url" [title]="url">{{ url }}</code>
@@ -863,17 +876,28 @@
         @if (target && production) {
           <div class="settings-stack">
             <section class="settings-card">
-              <header><h2>Endpoint &amp; access</h2></header>
-              <div class="setting-row">
-                <span>Endpoint</span>
-                @if (target.endpoint) {
-                  <app-copy-value [value]="target.endpoint" label="endpoint URL" />
-                } @else {
-                  <span>{{
-                    target.governed ? "Kubernetes Service" : "No active serving endpoint"
-                  }}</span>
-                }
-              </div>
+              @if (target.endpoint && !target.governed) {
+                <app-deployment-access
+                  [instanceId]="target.name"
+                  [access]="production.access.error() ? null : production.access.value()"
+                  [canWrite]="!!target.can_manage_access"
+                  [servingUpdate]="production.updateAccess"
+                  (saved)="production.access.set($event)"
+                  (reload)="production.access.reload()"
+                />
+              } @else {
+                <header><h2>Endpoint &amp; access</h2></header>
+                <div class="setting-row">
+                  <span>Endpoint</span>
+                  @if (target.endpoint) {
+                    <app-copy-value [value]="target.endpoint" label="endpoint URL" />
+                  } @else {
+                    <span>{{
+                      target.governed ? "Kubernetes Service" : "No active serving endpoint"
+                    }}</span>
+                  }
+                </div>
+              }
               @if (target.governed) {
                 <p class="panel-hint">Deployment changes require independent approval in Models.</p>
               } @else if (canManageEndpoint() && production.managing() !== target.name) {

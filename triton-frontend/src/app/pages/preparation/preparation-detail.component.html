@@ -47,7 +47,7 @@
             >
           }
           @if (item.source.breaking_api_change) {
-            <strong>Breaking API change</strong>
+            <strong>Apps need an update</strong>
           }
         </div>
         <div class="hero-meta">
@@ -65,11 +65,14 @@
             <a [routerLink]="['/instances', item.source.instance_id]"
               >Instance · {{ item.source.location }}</a
             >
-          } @else {
-            <span
-              >{{ item.source.mlflow_model || sourceLabel(item.source.kind) }} ·
-              {{ item.source.location }}</span
+          } @else if (item.source.mlflow_model; as model) {
+            <a routerLink="/mlflow" [queryParams]="{ model }" target="_blank" rel="noopener"
+              >Open in MLflow ↗</a
             >
+          } @else if (item.source.model_page; as url) {
+            <a [href]="url" target="_blank" rel="noopener noreferrer">View original model ↗</a>
+          } @else {
+            <span>{{ sourceLabel(item.source.kind) }} · {{ item.source.location }}</span>
           }
           @if (item.publish_destination) {
             <span class="hero-meta-sep" aria-hidden="true">·</span>
@@ -163,17 +166,24 @@
             @if (item.release_current !== false && item.workspace_state === "deleted") {
               <p>Task workspace deleted.</p>
             }
+            @if (item.release_current !== false) {
+              <p>Share the release link with the production team.</p>
+            }
             <div class="release-link">
               @if (release.release_link.startsWith("https://")) {
                 <a [href]="release.release_link" target="_blank" rel="noopener noreferrer"
                   >Open release</a
                 >
-              } @else {
-                <code>{{ release.release_link }}</code>
               }
               <button mat-stroked-button type="button" [cdkCopyToClipboard]="release.release_link">
                 Copy release link
               </button>
+              @if (!release.release_link.startsWith("https://")) {
+                <details>
+                  <summary class="app-disclosure">View link</summary>
+                  <code>{{ release.release_link }}</code>
+                </details>
+              }
             </div>
           }
           @if (!item.published_release || item.release_current === false) {
@@ -591,7 +601,15 @@
           </div>
           <dl class="source-meta">
             <dt>Source</dt>
-            <dd>{{ sourceLabel(item.source.kind) }}</dd>
+            <dd>
+              {{
+                item.source.mlflow_model
+                  ? "MLflow"
+                  : item.source.model_page
+                    ? "Pretrained model"
+                    : sourceLabel(item.source.kind)
+              }}
+            </dd>
             @if (item.source.previous_handoff_id; as previous) {
               <dt>Previous version</dt>
               <dd>
@@ -600,17 +618,80 @@
                 }}</a>
               </dd>
             }
-            @if (item.source.breaking_api_change) {
-              <dt>API compatibility</dt>
-              <dd>Breaking change · production approval required</dd>
+            @if (item.source.breaking_api_change && item.source.client_changes) {
+              <dt>App changes</dt>
+              <dd>
+                <details>
+                  <summary class="app-disclosure">Note for app developers</summary>
+                  <p>{{ item.source.client_changes }}</p>
+                </details>
+              </dd>
             }
             @if (item.source.mlflow_model; as model) {
-              <dt>MLflow model</dt>
-              <dd>{{ model }}</dd>
+              <dt>Training</dt>
+              <dd>
+                <a
+                  routerLink="/mlflow"
+                  [queryParams]="{ model, view: 'run' }"
+                  target="_blank"
+                  rel="noopener"
+                  >View training run ↗</a
+                >
+                @if (item.source.training; as run) {
+                  @if (run.trained_by) {
+                    · Trained by {{ run.trained_by }}
+                  }
+                  @if (run.accuracy !== null && run.accuracy !== undefined) {
+                    · {{ trainingMetricLabel(run.metric) }}
+                    {{ +run.accuracy * 100 | number: "1.0-2" }}%
+                  }
+                  @if (item.source.previous_training; as previous) {
+                    <details>
+                      <summary class="app-disclosure">Compare training runs</summary>
+                      @for (result of [previous, run]; track $index) {
+                        <p>
+                          <a
+                            routerLink="/mlflow"
+                            [queryParams]="{ run: result.run_id }"
+                            target="_blank"
+                            rel="noopener"
+                          >
+                            {{ $first ? "Previous run" : "Current run" }} ↗
+                          </a>
+                          @if (result.accuracy !== null && result.accuracy !== undefined) {
+                            · {{ trainingMetricLabel(result.metric) }}
+                            {{ +result.accuracy * 100 | number: "1.0-2" }}%
+                          }
+                          @if (result.trained_by) {
+                            · {{ result.trained_by }}
+                          }
+                        </p>
+                      }
+                    </details>
+                  }
+                }
+                <details>
+                  <summary class="app-disclosure">Model reference</summary>
+                  <code>{{ model }}</code>
+                </details>
+              </dd>
+            } @else if (item.source.model_page; as url) {
+              <dt>Original model</dt>
+              <dd>
+                <a [href]="url" target="_blank" rel="noopener noreferrer">View original model ↗</a>
+              </dd>
             }
             @if (item.source.previous_mlflow_model; as previousModel) {
               <dt>Previous MLflow serving model</dt>
-              <dd>{{ previousModel }}</dd>
+              <dd>
+                <a
+                  routerLink="/mlflow"
+                  [queryParams]="{ model: previousModel }"
+                  target="_blank"
+                  rel="noopener"
+                  >Open previous model ↗</a
+                >
+              </dd>
             }
             @if (item.source.models.length) {
               <dt>Models</dt>

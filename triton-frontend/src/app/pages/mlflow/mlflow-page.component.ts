@@ -4,7 +4,7 @@ import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { HttpClient } from "@angular/common/http";
 import { DomSanitizer, SafeResourceUrl } from "@angular/platform-browser";
 import { FormsModule } from "@angular/forms";
-import { RouterLink } from "@angular/router";
+import { ActivatedRoute, ParamMap, RouterLink } from "@angular/router";
 import { firstValueFrom, interval } from "rxjs";
 
 import { MatButtonModule } from "@angular/material/button";
@@ -94,10 +94,22 @@ export class MlflowPageComponent implements OnDestroy {
   private statusEpoch = 0;
   private pendingStatusEpoch: number | null = null;
   private reloadNonce = 0;
+  private query?: ParamMap;
+  private destination = "";
 
   constructor() {
     this.chrome.hideTopbar();
-    void this.load();
+    inject(ActivatedRoute)
+      .queryParamMap.pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((query) => {
+        this.query = query;
+        this.statusEpoch++;
+        this.destination = "";
+        this.frameRawUrl.set(null);
+        this.frameUrl.set(null);
+        this.message.set("");
+        void this.load();
+      });
     interval(5000)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => {
@@ -137,7 +149,20 @@ export class MlflowPageComponent implements OnDestroy {
         await this.loadS3Profiles();
       }
       if (status.installed && status.ready) {
-        this.openFrame(status.base_path || "/api/mlflow/proxy/");
+        const path = status.base_path || "/api/mlflow/proxy/";
+        this.destination = "";
+        try {
+          const destination = await this.trainingDestination(path, this.query);
+          if (epoch !== this.statusEpoch || this.destroyRef.destroyed) return;
+          this.destination = destination;
+        } catch {
+          if (epoch !== this.statusEpoch || this.destroyRef.destroyed) return;
+          this.setMessage(
+            "This training record is unavailable here. You can still browse MLflow.",
+            "error",
+          );
+        }
+        if (epoch === this.statusEpoch && !this.destroyRef.destroyed) this.openFrame(path);
       } else {
         this.frameUrl.set(null);
         this.frameRawUrl.set(null);
@@ -152,7 +177,7 @@ export class MlflowPageComponent implements OnDestroy {
       }
     } finally {
       if (this.pendingStatusEpoch === epoch) this.pendingStatusEpoch = null;
-      if (!silent) {
+      if (!silent && epoch === this.statusEpoch) {
         this.loading.set(false);
       }
     }
@@ -282,15 +307,52 @@ export class MlflowPageComponent implements OnDestroy {
     this.s3Profiles.set(profiles);
   }
 
+  // Resolve only exact IDs through the authenticated Dev proxy. Never use a
+  // handoff URL as the iframe source.
+  private async trainingDestination(path: string, query?: ParamMap): Promise<string> {
+    const model = query?.get("model");
+    let run = query?.get("run");
+    if (!model && !run) return "";
+    const root = this.basePath + path.replace(/\/?$/, "/") + "api/2.0/mlflow/";
+    const id = (value: string | undefined | null) => {
+      if (!value || !/^[a-zA-Z0-9_-]{1,128}$/.test(value)) throw Error("Invalid MLflow ID");
+      return value;
+    };
+    if (model?.startsWith("models:/m-")) {
+      const key = id(model.slice(8));
+      const data = await firstValueFrom(
+        this.http.get<{
+          model: { info: { experiment_id: string; source_run_id?: string; model_id: string } };
+        }>(root + "logged-models/" + key),
+      );
+      const info = data.model.info;
+      if (info.model_id !== key) throw Error("Unknown model");
+      if (query?.get("view") !== "run" || !info.source_run_id)
+        return "#/experiments/" + id(info.experiment_id) + "/models/" + key;
+      run = id(info.source_run_id);
+    } else if (model) {
+      run = id(/^runs:\/([a-zA-Z0-9_-]+)\/.+/.exec(model)?.[1]);
+    }
+    const key = id(run);
+    const data = await firstValueFrom(
+      this.http.get<{ run: { info: { experiment_id: string; run_id: string } } }>(
+        root + "runs/get",
+        { params: { run_id: key } },
+      ),
+    );
+    if (data.run.info.run_id !== key) throw Error("Unknown run");
+    return "#/experiments/" + id(data.run.info.experiment_id) + "/runs/" + key;
+  }
+
   private openFrame(path: string): void {
     this.reloadNonce += 1;
     const normalized = path.startsWith("/") ? path : `/${path}`;
     const separator = normalized.includes("?") ? "&" : "?";
     this.frameLoading.set(true);
-    this.frameRawUrl.set(`${this.basePath}${normalized}`);
+    this.frameRawUrl.set(`${this.basePath}${normalized}${this.destination}`);
     this.frameUrl.set(
       this.sanitizer.bypassSecurityTrustResourceUrl(
-        `${this.basePath}${normalized}${separator}_tc_reload=${this.reloadNonce}`,
+        `${this.basePath}${normalized}${separator}_tc_reload=${this.reloadNonce}${this.destination}`,
       ),
     );
   }

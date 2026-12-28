@@ -193,8 +193,13 @@ function registerServingBuild(context, vscode) {
     const choices = captured ? state.choices.filter(choice => choice.candidateDigest === captured) : state.choices;
     const options = choices.map(({ label, manifest, identity, passingAttempt }) => ({
       label, identity, description: (passingAttempt ? "Passed · " : "") + manifest.startup.models.map(m => m.name + " v" + m.versions.join(", ")).join(" · "),
-      detail: [manifest.image, manifest.dataset.uri, manifest.expectedOutputs.uri,
-        ...manifest.criteria.map(c => [c.metric, c.operator, c.threshold, c.unit].join(" "))].join(" · "),
+      detail: manifest.criteria.map(c => {
+        if (c.metric === "accuracy" && c.operator === "gte" && c.unit === "ratio") {
+          return "Match at least " + Number((Number(c.threshold) * 100).toFixed(6)) + "% of the expected answers";
+        }
+        const operator = {gte: "≥", lte: "≤", eq: "="}[c.operator] || c.operator;
+        return [c.metric, operator, c.threshold, c.unit].join(" ");
+      }).join(" · "),
     }));
     for (const run of captured ? [] : state.attempts) {
       const passing = state.choices.find(choice => choice.passingAttempt === run.id);
@@ -207,7 +212,7 @@ function registerServingBuild(context, vscode) {
       if (!state.missing.length) await vscode.window.showInformationMessage("No evaluation is configured for this model.");
       return;
     }
-    const chosen = await vscode.window.showQuickPick(options, {title: "Validate a model or inspect an attempt"});
+    const chosen = await vscode.window.showQuickPick(options, {title: "Choose a model test or view past results"});
     if (!chosen) return;
     output.show(true);
     if (chosen.run) {
@@ -220,7 +225,7 @@ function registerServingBuild(context, vscode) {
     await context.workspaceState.update(stateKey, key);
     const run = await request(connection, route, {method: "POST", body: {identity: chosen.identity}, key});
     await context.workspaceState.update(stateKey, undefined);
-    output.appendLine(`Validation ${run.id}: ${run.state}. Open the task in Triton Control to see the result and review open answers.`);
+    output.appendLine(`Open the task in Triton Control to see the results. Test ${run.id}: ${run.state}`);
   }
   const guard = fn => async (...args) => { try { await fn(...args); } catch (error) { await vscode.window.showErrorMessage(error.message); } };
   context.subscriptions.push(output,

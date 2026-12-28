@@ -104,6 +104,10 @@
     @if (admin()) {
       <button mat-stroked-button (click)="newTarget()">New endpoint</button>
     }
+    @if (admin() && selected) {
+      <p>Set who can deploy to {{ selected.name }}.</p>
+      <button mat-stroked-button type="button" (click)="manageAccess.emit()">Manage access</button>
+    }
     @if (selected; as t) {
       @if (stale) {
         <p role="alert">Endpoint changed. Select it again to review the latest revision.</p>
@@ -111,13 +115,14 @@
         <p>Wait for the current operation to finish.</p>
       } @else if (t.active === entry().digest) {
         <p>Already serving this release.</p>
+      } @else if (blocked) {
+        <p role="alert">Cannot verify release history. Check for missing or duplicate releases.</p>
       } @else {
         <section>
           <h3>{{ action }} · {{ t.name }}</h3>
           <p>
-            Release {{ entry().release.metadata.release }} · {{ t.replicas }}
-            {{ t.replicas === 1 ? "copy" : "copies" }} in
-            {{ t.namespace }}
+            {{ entry().release.metadata.name }} · Release {{ entry().release.metadata.release }} ·
+            {{ t.replicas }} {{ t.replicas === 1 ? "copy" : "copies" }} in {{ t.namespace }}
           </p>
           @if (entry().validation === "not_tested") {
             <p class="problem" role="note">
@@ -151,13 +156,23 @@
             </p>
           }
           @if (breaking) {
+            <p class="problem" role="alert">
+              @if (action === "Restore") {
+                Restoring this version changes the inputs or outputs used by live apps.
+              } @else {
+                Existing apps may stop working.
+              }
+            </p>
+            @for (note of notes; track $index) {
+              <p><strong>Note for app developers</strong><br />{{ note }}</p>
+            }
             <label class="problem"
-              ><input type="checkbox" [(ngModel)]="acknowledged" /> I accept this breaking API
-              change. Existing clients may fail.</label
+              ><input type="checkbox" [(ngModel)]="acknowledged" /> I accept that this change may
+              stop existing apps from working.</label
             >
           }
           <button mat-flat-button [disabled]="breaking && !acknowledged" (click)="confirm()">
-            Confirm {{ action.toLowerCase() }}
+            {{ "Confirm " + action.toLowerCase() }}
           </button>
         </section>
       }

@@ -113,6 +113,91 @@ class DeploymentAccessTests(unittest.TestCase):
         )[-2] if authenticated else {}
         return ingress
 
+    def serving_credentials(self):
+        endpoint = access.ServingEndpoint("control", "model", "service-uid")
+        self.core.read_namespaced_service.return_value.metadata.uid = endpoint.service_uid
+        self.custom.create_namespaced_custom_object.return_value = {"metadata": {"uid": "middleware-uid"}}
+        self.custom.get_namespaced_custom_object.return_value = {
+            "metadata": {"uid": "middleware-uid", "ownerReferences": [endpoint.owner()]},
+        }
+        request = self.request(basic_auth_enabled=True, basic_auth_username="alice", basic_auth_password="sample")
+        return endpoint, request
+
+    def test_serving_internal_route_uses_triton_http_port(self):
+        # Arrange
+        endpoint, _ = self.serving_credentials()
+
+        # Act
+        result = access.read_instance_access(endpoint)
+
+        # Assert
+        self.assertEqual(result.url, "http://model.control.svc.cluster.local:8000")
+        self.assertEqual(result.internal_url, result.url)
+
+    def test_serving_credentials_are_owned_by_the_service_through_middleware(self):
+        # Arrange
+        endpoint, request = self.serving_credentials()
+
+        # Act
+        access.apply_access(request, Mock(), endpoint)
+
+        # Assert
+        middleware = self.custom.create_namespaced_custom_object.call_args.args[-1]
+        secret = self.core.create_namespaced_secret.call_args.args[-1]
+        ingress = self.net.create_namespaced_ingress.call_args.args[-1]
+        self.assertEqual(ingress["metadata"]["ownerReferences"], [endpoint.owner()])
+        self.assertEqual(middleware["metadata"]["ownerReferences"], [endpoint.owner()])
+        self.assertEqual(secret["metadata"]["ownerReferences"], [{
+            "apiVersion": "traefik.io/v1alpha1", "kind": "Middleware",
+            "name": middleware["metadata"]["name"], "uid": "middleware-uid",
+        }])
+        self.core.read_namespaced_secret.assert_not_called()
+        self.core.delete_namespaced_secret.assert_not_called()
+
+    def test_failed_serving_secret_creation_rolls_back_owned_middleware(self):
+        # Arrange
+        endpoint, request = self.serving_credentials()
+        self.core.create_namespaced_secret.side_effect = ApiException(status=403)
+
+        # Act
+        with self.assertRaises(BadGatewayError):
+            access.apply_access(request, Mock(), endpoint)
+
+        # Assert
+        name = self.custom.create_namespaced_custom_object.call_args.args[-1]["metadata"]["name"]
+        self.custom.delete_namespaced_custom_object.assert_called_once_with(
+            "traefik.io", "v1alpha1", "control", "middlewares", name,
+            body={"preconditions": {"uid": "middleware-uid"}},
+        )
+        self.net.create_namespaced_ingress.assert_not_called()
+        self.core.delete_namespaced_secret.assert_not_called()
+
+    def test_serving_cleanup_preserves_middleware_owned_by_another_service(self):
+        # Arrange
+        endpoint, _ = self.serving_credentials()
+        self.custom.get_namespaced_custom_object.return_value["metadata"]["ownerReferences"][0]["uid"] = "other"
+
+        # Act
+        access._remove_credentials(Mock(), endpoint, "old-auth")
+
+        # Assert
+        self.custom.delete_namespaced_custom_object.assert_not_called()
+        self.core.delete_namespaced_secret.assert_not_called()
+
+    def test_serving_write_rejects_replaced_service_before_creating_credentials(self):
+        # Arrange
+        endpoint, request = self.serving_credentials()
+        self.core.read_namespaced_service.return_value.metadata.uid = "replacement"
+
+        # Act
+        with self.assertRaises(ConflictError):
+            access.apply_access(request, Mock(), endpoint)
+
+        # Assert
+        self.custom.create_namespaced_custom_object.assert_not_called()
+        self.core.create_namespaced_secret.assert_not_called()
+        self.net.create_namespaced_ingress.assert_not_called()
+
     def test_internal_to_ingress_uses_central_tls_and_keeps_management_internal(self):
         with patch.dict(os.environ, {"TRITON_DEPLOY_INGRESS_TLS_SECRET": "central-cert"}):
             self.core.read_namespaced_secret.return_value = client.V1Secret(

@@ -1,5 +1,14 @@
 @use "./task-status";
 
+.source-link {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 12px;
+  color: var(--app-primary, #00695c);
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  font-weight: 600;
+}
+
 :host {
   display: block;
 }
@@ -242,6 +251,13 @@ small {
   overflow-wrap: anywhere;
   font-size: 0.9rem;
   color: var(--ink-700);
+}
+
+.source-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
 }
 
 .previous {

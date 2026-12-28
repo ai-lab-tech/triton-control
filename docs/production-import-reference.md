@@ -6,11 +6,17 @@ For routine imports and deployments, see [Import a published model](production-i
 
 Upgrade the serving worker and its namespace Role together. Scaling requires
 `patch` on `deployments/scale`. Stopping requires `delete` on `services`.
-The hub needs only read access in the Community serving namespace.
+The hub manages Ingress routes and Traefik middleware in the serving namespace.
+It can create Basic Auth Secrets. It only needs read access to a named TLS Secret if configured.
+
+For external access, set `tritonDeployments.ingressEnabled` and `baseDomain`.
+Point wildcard DNS at Traefik. Configure `certManagerClusterIssuer` or provide
+`ingressTlsSecretName` in the serving namespace. Basic Auth requires HTTPS
+and applies to the external route only.
 
 ## Link a breaking API change
 
-In Dev, link the previous handoff and select **Breaking API change**.
+In Dev, link the previous handoff and select **Apps need an update to use this version**.
 The MLflow adapter accepts `breaking_api_change: true` and the previous
 handoff UUID in `previous_handoff_id`. An exact `lineage.previous_serving_model`
 selects the most recent visible revision for the installation and pinned
@@ -22,6 +28,10 @@ destination, metadata location and target. The release records the change
 under `advanced.lineage.handoff`.
 
 ## Enroll the existing Deployment once
+
+The use case in the UI is the catalog target. Grant at least two active members
+access to its profiles. One imports the release and a different member approves.
+Check access to the metadata, model storage and any registry profiles for both.
 
 The administrator configures one dedicated Triton Deployment per production
 target. Import the verified live release first. Compare it with the running

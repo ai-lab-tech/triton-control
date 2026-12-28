@@ -149,6 +149,22 @@
     }
     <div class="destination-identity">
       <label>Destination name <input [(ngModel)]="form.name" required /></label>
+      <label
+        >Endpoint name (optional)
+        <input
+          [(ngModel)]="form.target_name"
+          maxlength="63"
+          placeholder="Name only, without domain"
+        />
+        @if (editingId) {
+          <small>Changing the endpoint name keeps the existing release history.</small>
+        } @else {
+          <small>Suggested endpoint name in Production.</small>
+        }
+        @if (invalidEndpoint) {
+          <small role="alert">Use lowercase letters, numbers and hyphens only.</small>
+        }
+      </label>
       @if (team() || editingId || teams().length <= 1) {
         <dl class="fixed-team">
           <dt>Team</dt>
@@ -264,10 +280,6 @@
     </details>
     <details [open]="storageOptionsOpen">
       <summary>Storage folders</summary>
-      <label
-        >Release target name (optional)
-        <input [(ngModel)]="form.target_name" placeholder="iris-classifier" />
-      </label>
       <label>Model bucket <input [(ngModel)]="form.models.bucket" /></label>
       <label>Model folder <input [(ngModel)]="form.models.prefix" /></label>
       @if (metadataKind() === "s3") {

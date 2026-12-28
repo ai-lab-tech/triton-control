@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch
 from botocore.exceptions import ClientError
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from sqlmodel import select
 
 from app.api.handoffs_api import router
@@ -73,6 +74,30 @@ class HandoffFixture(PreparationFixture):
 
 
 class HandoffTests(HandoffFixture, unittest.TestCase):
+    def test_rejects_model_page_alongside_mlflow(self):
+        # Arrange
+        origin = {"installation_id": "dev", "record_id": "models:/m-123"}
+        source = {"kind": "s3_repository", "profile_id": 1, "path": "iris"}
+
+        # Act
+        with self.assertRaises(ValidationError) as error:
+            self.request(origin=origin, lineage={"origin": origin}, source=source,
+                         model_page="https://example.org/model")
+
+        # Assert
+        self.assertIn("either an MLflow model or a public model page", str(error.exception))
+
+    def test_rejects_client_changes_on_compatible_release(self):
+        # Arrange
+        note = "The input format has changed."
+
+        # Act
+        with self.assertRaises(ValidationError) as error:
+            self.request(client_changes=note)
+
+        # Assert
+        self.assertIn("only for a breaking API change", str(error.exception))
+
     def seed(self):
         super().seed()
         self.allow_untested_handoffs()

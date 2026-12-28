@@ -11,7 +11,7 @@ from uuid import uuid4
 from sqlalchemy import text
 from sqlmodel import Session, create_engine
 
-from app.db.entities import CatalogReleaseEntity, ServingTargetEntity
+from app.db.entities import CatalogReleaseEntity, ServingTargetEntity, UseCaseEntity
 from app.db.schema import create_tables
 from app.exceptions import ConflictError
 from app.repositories import community_serving as store
@@ -73,6 +73,173 @@ class CommunityTests(unittest.TestCase):
 
     def submit(self, **overrides):
         return self.api.post("/api/models/serve", json={**START, **overrides})
+
+    def assign_case(self, users=(2, 4)):
+        response = self.api.post("/api/access-groups", json={
+            "name": "Production", "use_case": "production",
+            "user_ids": list(users), "endpoints": {"iris": "team"},
+        })
+        self.assertEqual(response.status_code, 201, response.text)
+        return response.json()
+
+    def test_single_team_member_can_deploy_own_import(self):
+        self.assign_case(users=(4,))
+        row = store.release(self.db, "production", FIRST)
+        row.actor_id = 4
+        self.db.add(row)
+        self.db.commit()
+        self.case.uid = 4
+
+        response = self.submit()
+
+        self.assertEqual(response.status_code, 202, response.text)
+        self.assertNotIn("peer_review", response.json())
+
+    def test_community_rejects_removed_approval_options(self):
+        group = self.api.post("/api/access-groups", json={
+            "name": "Production", "use_case": "production",
+            "user_ids": [2, 4], "endpoints": {"iris": "review"},
+        })
+        self.assertEqual(group.status_code, 422)
+        self.assertEqual(self.submit(approve_deployment=True).status_code, 422)
+
+    def test_legacy_review_assignment_does_not_grant_direct_team_access(self):
+        group = self.assign_case()
+        case = self.db.get(UseCaseEntity, "production")
+        case.endpoints = {key: "review" for key in case.endpoints}
+        self.db.add(case)
+        self.db.commit()
+
+        listed = self.api.get("/api/access-groups").json()
+        self.assertEqual(next(g for g in listed if g["id"] == group["id"])["endpoints"], {})
+        self.case.uid = 4
+        self.assertEqual(self.submit().status_code, 403)
+
+        self.case.uid = 1
+        self.api.put("/api/access-groups/" + group["id"], json=group).raise_for_status()
+        self.case.uid = 4
+        self.assertEqual(self.submit().status_code, 202)
+
+    access_path = "/api/models/targets/iris/access"
+    internal = {"access_mode": "internal"}
+    access_result = {**internal, "url": "http://iris", "internal_url": "http://iris"}
+
+    def arrange_access(self, *, retiring=0):
+        target, _ = self.active_target()
+        target.service_uid = "service-id"
+        target.retiring = retiring
+        store.save(self.db, target)
+        group = self.assign_case()
+        self.case.uid = 4
+        return group
+
+    def test_access_requires_an_assigned_member(self):
+        # Arrange
+        self.arrange_access()
+        for uid in (1, 3):
+            with self.subTest(uid=uid):
+                self.case.uid = uid
+
+                # Act
+                result = self.api.put(self.access_path, json=self.internal)
+
+                # Assert
+                self.assertEqual(result.status_code, 403)
+
+    def test_member_cannot_choose_another_hostname(self):
+        # Arrange
+        self.arrange_access()
+
+        # Act
+        result = self.api.put(self.access_path, json={"ingress_host": "another"})
+
+        # Assert
+        self.assertEqual(result.status_code, 400)
+
+    def test_member_can_manage_access_while_an_old_revision_retires(self):
+        # Arrange
+        self.arrange_access(retiring=2)
+        apply = self.enterContext(patch.object(admission.access, "apply_access", return_value=self.access_result))
+        lock = self.enterContext(patch.object(store, "lock", wraps=store.lock))
+
+        # Act
+        result = self.api.put(self.access_path, json=self.internal)
+
+        # Assert
+        self.assertEqual(result.status_code, 200, result.text)
+        lock.assert_called_once()
+        apply.assert_called_once()
+        self.assertEqual(apply.call_args.args[2].service_uid, "service-id")
+
+    def test_access_read_during_cleanup_does_not_lock_the_target(self):
+        # Arrange
+        self.arrange_access(retiring=2)
+        lock = self.enterContext(patch.object(store, "lock", wraps=store.lock))
+        self.enterContext(patch.object(admission.access, "read_instance_access", return_value=self.access_result))
+
+        # Act
+        result = self.api.get(self.access_path)
+
+        # Assert
+        self.assertEqual(result.status_code, 200, result.text)
+        lock.assert_not_called()
+
+    def test_access_status_remains_editable_while_draining(self):
+        # Arrange
+        self.arrange_access(retiring=2)
+
+        # Act
+        status = self.api.get("/api/models/targets").json()[0]
+
+        # Assert
+        self.assertTrue(status["can_manage_access"])
+
+    def arrange_stop(self):
+        self.arrange_access()
+        self.case.uid = 1
+        token = self.api.get("/api/models/targets").json()[0]["token"]
+        self.api.post("/api/models/targets/manage", json={
+            "name": "iris", "revision": 1, "action": "stop", "token": token,
+        }).raise_for_status()
+        self.case.uid = 4
+
+    def test_stop_blocks_access_edits_before_service_deletion(self):
+        # Arrange
+        self.arrange_stop()
+        apply = self.enterContext(patch.object(admission.access, "apply_access"))
+
+        # Act
+        result = self.api.put(self.access_path, json=self.internal)
+
+        # Assert
+        self.assertEqual(result.status_code, 409)
+        apply.assert_not_called()
+
+    def test_stopping_endpoint_does_not_offer_access_edits(self):
+        # Arrange
+        self.arrange_stop()
+
+        # Act
+        status = self.api.get("/api/models/targets").json()[0]
+
+        # Assert
+        self.assertFalse(status["can_manage_access"])
+
+    def test_revocation_removes_model_access(self):
+        # Arrange
+        group = self.arrange_access()
+        self.case.uid = 1
+        self.api.put("/api/access-groups/" + group["id"], json={
+            **group, "user_ids": [2],
+        }).raise_for_status()
+        self.case.uid = 4
+        for method, data in (("GET", None), ("PUT", self.internal)):
+            with self.subTest(method=method):
+                # Act
+                result = self.api.request(method, self.access_path, json=data)
+
+                # Assert
+                self.assertEqual(result.status_code, 403)
 
     def test_monitor_requires_target_grant_and_owned_revision(self):
         self.submit().raise_for_status()
@@ -356,19 +523,152 @@ class CommunityTests(unittest.TestCase):
         self.manage("delete").raise_for_status()
         self.assertEqual(self.api.get("/api/models/targets").json(), [])
 
-    def test_breaking_update_requires_explicit_acknowledgement(self):
-        self.submit().raise_for_status()
+    def record_version(self, version, parent=None, *, breaking=False, origin=None):
+        key = "sha256:" + str(version) * 64
+        row = store.release(self.db, "production", key) or release(key)
+        row.snapshot = {**row.snapshot, "lineage": {
+            "origin": {"record_id": str(origin or version)},
+            "replaces_release": {"record_id": str(parent)} if parent else None,
+            "handoff": {"breaking_api_change": breaking},
+        }}
+        self.db.add(row)
+        self.db.commit()
+        return key
+
+    def live_version(self, key):
+        self.submit(digest=key).raise_for_status()
         target = store.lock(self.db, "iris")
         target.applied = 1
-        first = store.operation(self.db, "iris", 1)
-        first.phase = "Ready"
-        store.save(self.db, target, first)
+        operation = store.operation(self.db, "iris", 1)
+        operation.phase = "Ready"
+        store.save(self.db, target, operation)
+
+    def test_legacy_breaking_update_requires_explicit_acknowledgement(self):
+        # Arrange
+        self.active_target()
         entry = store.release(self.db, "production", SECOND)
         entry.snapshot = {**entry.snapshot, "lineage": {"handoff": {"breaking_api_change": True}}}
         self.db.add(entry)
         self.db.commit()
-        self.assertEqual(self.submit(revision=1, digest=SECOND).status_code, 409)
-        self.submit(revision=1, digest=SECOND, accept_breaking_change=True).raise_for_status()
+
+        # Act
+        result = self.submit(revision=1, digest=SECOND)
+
+        # Assert
+        self.assertEqual(result.status_code, 409)
+
+    def test_restore_requires_consent(self):
+        # Arrange
+        self.record_version(1)
+        self.record_version(2, 1, breaking=True)
+        self.live_version(SECOND)
+
+        # Act
+        result = self.submit(revision=1, digest=FIRST)
+
+        # Assert
+        self.assertEqual(result.status_code, 409)
+
+    def test_restore_with_consent_is_accepted(self):
+        # Arrange
+        self.record_version(1)
+        self.record_version(2, 1, breaking=True)
+        self.live_version(SECOND)
+
+        # Act
+        result = self.submit(revision=1, digest=FIRST, accept_breaking_change=True)
+
+        # Assert
+        self.assertEqual(result.status_code, 202, result.text)
+
+    def test_breaking_boundary_in_either_direction_and_across_sibling_branches(self):
+        # Arrange
+        root = self.record_version(1)
+        changed = self.record_version(2, 1, breaking=True)
+        hotfix = self.record_version(3, 2)
+        patch_a = self.record_version(4, 1)
+        patch_b = self.record_version(5, 1)
+        other = self.record_version(6, 1, breaking=True)
+        target = store.lock(self.db, "iris")
+
+        # Act
+        paths = {key: admission.changes_for(self.db, target, key).paths
+                 for key in (root, changed, hotfix, patch_a)}
+
+        # Assert
+        self.assertEqual(paths[root][hotfix], [changed])
+        self.assertEqual(paths[hotfix][root], [changed])
+        self.assertEqual(paths[changed][patch_a], [changed])
+        self.assertEqual(paths[patch_a][hotfix], [changed])
+        self.assertEqual(paths[hotfix][other], [changed, other])
+        self.assertNotIn(patch_b, paths[patch_a])
+        self.assertNotIn(changed, paths[hotfix])
+
+    def test_target_status_includes_the_crossed_release_for_the_restore_note(self):
+        # Arrange
+        self.record_version(1)
+        self.record_version(2, 1, breaking=True)
+        self.live_version(SECOND)
+
+        # Act
+        status = self.api.get("/api/models/targets").json()[0]
+
+        # Assert
+        self.assertEqual(status["breaking_releases"], [FIRST])
+        self.assertEqual(status["breaking_paths"], {FIRST: [SECOND]})
+
+    def test_submit_cannot_bypass_consent_on_a_different_branch(self):
+        # Arrange
+        self.record_version(1)
+        self.record_version(2, 1, breaking=True)
+        patch_version = self.record_version(3, 1)
+        self.live_version(SECOND)
+
+        # Act
+        result = self.submit(revision=1, digest=patch_version)
+
+        # Assert
+        self.assertEqual(result.status_code, 409)
+        self.assertIn("breaking", result.json()["detail"])
+
+    def test_missing_intermediate_release_blocks_even_an_acknowledged_switch(self):
+        # Arrange
+        self.record_version(1)
+        third = self.record_version(3, 2)
+        self.live_version(FIRST)
+
+        # Act
+        result = self.submit(revision=1, digest=third, accept_breaking_change=True)
+
+        # Assert
+        self.assertEqual(result.status_code, 409)
+        self.assertIn(third, self.api.get("/api/models/targets").json()[0]["blocked_releases"])
+
+    def test_duplicate_origin_cannot_resolve_a_predecessor(self):
+        # Arrange
+        self.record_version(1)
+        self.record_version(2, 1, breaking=True)
+        self.record_version(3, 1, origin=2)
+        fourth = self.record_version(4, 2)
+        self.live_version(FIRST)
+
+        # Act
+        result = self.submit(revision=1, digest=fourth, accept_breaking_change=True)
+
+        # Assert
+        self.assertEqual(result.status_code, 409)
+
+    def test_cycle_is_not_a_valid_path(self):
+        # Arrange
+        self.record_version(1, 2)
+        self.record_version(2, 1)
+        self.live_version(FIRST)
+
+        # Act
+        result = self.submit(revision=1, digest=SECOND)
+
+        # Assert
+        self.assertEqual(result.status_code, 409)
 
     def test_admin_sees_new_governed_target_before_first_import(self):
         with patch.object(admission, "review_targets", return_value={"new"}):

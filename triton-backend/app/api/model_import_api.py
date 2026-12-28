@@ -19,6 +19,7 @@ from app.schemas.community_serving import (
     ServeRelease,
     TargetStatus,
 )
+from app.schemas.deployment_access import DeploymentAccessRequest, DeploymentAccessResponse
 from app.schemas.model_import import (
     ImportBinding,
     ImportCheck,
@@ -113,6 +114,20 @@ def create_target(data: CreateTarget, session: Database, claims: Claims) -> Targ
 @translate_app_errors
 def manage_target(data: ManageTarget, session: Database, claims: Claims) -> TargetStatus | None:
     return admission.manage(session, claims, data)
+
+
+@router.get("/targets/{name}/access", operation_id="getServingAccess")
+@translate_app_errors
+def get_serving_access(name: str, session: Database, claims: Claims) -> DeploymentAccessResponse:
+    return admission.endpoint_access(session, claims, name)
+
+
+@router.put("/targets/{name}/access", operation_id="updateServingAccess")
+@translate_app_errors
+def update_serving_access(
+    name: str, data: DeploymentAccessRequest, session: Database, claims: Claims,
+) -> DeploymentAccessResponse:
+    return admission.endpoint_access(session, claims, name, data)
 
 
 @router.post("/targets/preview", operation_id="previewTargetModels")

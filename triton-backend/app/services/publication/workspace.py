@@ -161,7 +161,7 @@ def export(
         prior_target.digest if prior_target else None,
         prior_release=prior_release,
         embed_lineage=True,
-        target_name=destination.target_name,
+        target_name=destination.publication_target,
         metadata_only=source_client is None,
         source_client=source_client,
         allow_untested=allow_untested,

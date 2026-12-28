@@ -1,10 +1,11 @@
 """Version one tool-independent provenance contracts. No I/O."""
 
+from decimal import Decimal
 from typing import Annotated, Literal
 from unicodedata import normalize
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from typing_extensions import Self
 
 DIGEST_PATTERN = r"^sha256:[0-9a-f]{64}$"
@@ -97,7 +98,41 @@ class ServingCandidateV1(Contract):
         return self
 
 
+# Only immutable, public model pages. Signed download URLs and credentials
+# must never travel with a release.
+ModelPage = Annotated[str, Field(
+    max_length=512, pattern=r"^https://[a-zA-Z0-9][a-zA-Z0-9.-]*/[a-zA-Z0-9_./~%+-]+$",
+)]
+TrackingId = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,128}$")]
+
+
+class TrainingSummary(Contract):
+    experiment_id: TrackingId
+    run_id: TrackingId
+    trained_by: Identity | None = None
+    metric: Literal["accuracy", "holdout_accuracy", "test_accuracy", "val_accuracy"] | None = None
+    # Release documents forbid floating-point JSON numbers. Preserve MLflow's
+    # decimal value without rounding the score to a whole percentage.
+    accuracy: str | None = Field(default=None, pattern=r"^(0(\.[0-9]+)?|1(\.0+)?)$", max_length=340)
+
+    @field_validator("accuracy", mode="before")
+    @classmethod
+    def decimal_score(cls, value: object) -> object:
+        if isinstance(value, float):
+            return "0.0" if value == 0 else format(Decimal(str(value)), "f")
+        return value
+
+
+class ReleaseSource(Contract):
+    submitted_by: Identity | None = None
+    engineer: Identity | None = None
+    training: TrainingSummary | None = None
+    model_page: ModelPage | None = None
+    client_changes: str | None = Field(default=None, max_length=500)
+
+
 class ReleaseHandoff(Contract):
+    source: ReleaseSource | None = Field(default=None, exclude_if=lambda value: value is None)
     handoff_id: UUID
     previous_handoff_id: UUID | None = None
     revision: Identity

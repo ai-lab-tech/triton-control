@@ -476,6 +476,33 @@ class WorkspacePublication(PublicationFixtures, CandidateFixture, unittest.TestC
         self.assertEqual(updated.embedded_lineage.task_id, case.task.id)
         self.assertEqual(updated.embedded_lineage.candidate.installation_id, "fixture-dev")
 
+    def test_endpoint_rename_keeps_the_prior_release_in_lineage(self):
+        # Arrange
+        from app.schemas.publish_destinations import DestinationInput
+        from app.services import publish_destinations
+        case = self.arrange_publication(untested=True)
+        result = case.http.post(case.url, json=self.upload_selection(case)).json()
+        original = ServingRelease.model_validate(self.metadata(case, result["version"]))
+        saved = publish_destinations.publication_plan(self.session, case.claims, case.task.id).destination
+        data = DestinationInput.model_validate({
+            **saved.model_dump(by_alias=True, exclude={"id", "pointer_name"}), "target_name": "iris-renamed",
+        })
+        with patch.object(publish_destinations.connections, "check_s3"):
+            publish_destinations.save(self.session, self.admin, data, saved.id)
+        preview = publish_destinations.preview_destination(self.session, case.claims, case.task.id, saved.id)
+        payload = case.selection.model_dump(mode="json", by_alias=True)
+        payload["destination_revision"] = preview.destination_revision
+
+        # Act
+        result = case.http.post(case.url, json=payload)
+
+        # Assert
+        result.raise_for_status()
+        release = self.metadata(case, result.json()["version"])
+        self.assertEqual(release["metadata"]["endpointName"], "iris-renamed")
+        updated = ServingRelease.model_validate(release)
+        self.assertEqual(updated.embedded_lineage.replaces_release, original.embedded_lineage.origin)
+
     def test_policy_change_blocks_untested_retry(self):
         # Arrange
         from app.schemas.preparation_settings import PreparationLimits

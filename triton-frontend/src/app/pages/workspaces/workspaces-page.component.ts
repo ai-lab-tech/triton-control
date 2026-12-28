@@ -712,7 +712,8 @@ export class WorkspacesPageComponent implements OnDestroy {
         if (this.workspaces().some((item) => item.id === workspace.id))
           this.directory.upsert(workspace);
       });
-      await this.ensureSelectedWorkspace();
+      // Polling another workspace must not reload the active editor.
+      if (!this.embeddedWorkspaceUrl()) await this.ensureSelectedWorkspace();
     } catch {
       // Keep manual refresh as the visible error path; transient startup polls can fail briefly.
     } finally {

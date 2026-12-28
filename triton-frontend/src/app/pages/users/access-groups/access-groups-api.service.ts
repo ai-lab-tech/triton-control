@@ -4,6 +4,8 @@ import { BASE_PATH } from "../../../api/generated";
 
 export interface GroupAssignment {
   name: string;
+  use_case?: string | null;
+  endpoints?: Record<string, "team">;
   user_ids: number[];
   instance_ids: number[];
 }

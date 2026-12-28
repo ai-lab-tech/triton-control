@@ -92,6 +92,190 @@ describe("HandoffPageComponent", () => {
   }
   afterEach(() => http.verify());
 
+  async function repositoryForm() {
+    const fixture = await setup();
+    http.expectOne("/api/s3-profiles").flush([{ id: 1, name: "Team", bucket: "lab", prefix: "" }]);
+    await fixture.whenStable();
+    const page = fixture.componentInstance;
+    page.sourcePath = "repository/iris";
+    page.title = "Flowers";
+    page.profileId = 1;
+    fixture.detectChanges();
+    const history = fixture.nativeElement.querySelector(".model-history") as HTMLElement;
+    return { fixture, page, history, button: history.querySelector("button")! };
+  }
+
+  it("disables repeat requests while training runs load", async () => {
+    // Arrange
+    const { fixture, button } = await repositoryForm();
+
+    // Act
+    button.click();
+    fixture.detectChanges();
+    http.expectOne("/api/mlflow").flush({ ready: false });
+
+    // Assert
+    expect(button.disabled).toBeTrue();
+    expect(button.textContent).toContain("Loading training runs");
+  });
+
+  it("keeps file submission available while MLflow is offline", async () => {
+    // Arrange
+    const { fixture, button, history } = await repositoryForm();
+
+    // Act
+    button.click();
+    http.expectOne("/api/mlflow").flush({ ready: false });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(history.textContent).toContain("You can still submit your files.");
+    expect(button.textContent).toContain("Try MLflow again");
+    expect(history.textContent).toContain("Add model page link");
+  });
+
+  it("allows another lookup after retrying with no recent models", async () => {
+    // Arrange
+    const { fixture, button, history } = await repositoryForm();
+    button.click();
+    http.expectOne("/api/mlflow").flush({ ready: false });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Act
+    button.click();
+    http.expectOne("/api/mlflow").flush({ ready: true, base_path: "/api/mlflow/proxy/" });
+    await Promise.resolve();
+    http.expectOne("/api/mlflow/proxy/api/2.0/mlflow/experiments/search").flush({});
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(history.textContent).toContain("No models found in recent runs.");
+    expect(button.disabled).toBeFalse();
+    expect(history.querySelector('[name="modelPage"]')).toBeNull();
+  });
+
+  it("opens the optional model page field", async () => {
+    // Arrange
+    const { fixture, history } = await repositoryForm();
+
+    // Act
+    history.querySelectorAll("button")[1].click();
+    fixture.detectChanges();
+
+    // Assert
+    expect(history.querySelector('[name="modelPage"]')).not.toBeNull();
+    expect(history.textContent).not.toContain("Find a training run");
+  });
+
+  it("restores the training run choice when cancelling the model page", async () => {
+    // Arrange
+    const { fixture, history, page } = await repositoryForm();
+    page.addingModelPage = true;
+    fixture.detectChanges();
+
+    // Act
+    history.querySelector("button")!.click();
+    fixture.detectChanges();
+
+    // Assert
+    expect(history.textContent).toContain("Find a training run");
+  });
+
+  it("blocks an invalid model link on keyboard submission", async () => {
+    // Arrange
+    const { fixture, page } = await repositoryForm();
+    page.addingModelPage = true;
+    page.modelPage = "https://example.org/model?token=private";
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    // Act
+    fixture.nativeElement
+      .querySelector("form.submission-form")
+      .dispatchEvent(new Event("submit", { cancelable: true }));
+    fixture.detectChanges();
+
+    // Assert
+    http.expectNone("/api/preparation/handoff-captures");
+    expect(fixture.nativeElement.textContent).toContain("Use an https:// link");
+  });
+
+  it("clears the training run when switching to a single file", async () => {
+    // Arrange
+    const { page } = await repositoryForm();
+    page.selectedTraining = "models:/m-training";
+
+    // Act
+    page.chooseSource("s3");
+
+    // Assert
+    expect(page.selectedTraining).toBe("");
+  });
+
+  async function recentRuns(page: HandoffPageComponent, runs: object[], sourceRun?: string) {
+    const pending = page.chooseTraining();
+    http.expectOne("/api/mlflow").flush({ ready: true, base_path: "/api/mlflow/proxy/" });
+    await Promise.resolve();
+    http
+      .expectOne("/api/mlflow/proxy/api/2.0/mlflow/experiments/search")
+      .flush({ experiments: [{ experiment_id: "2", name: "Iris" }] });
+    await Promise.resolve();
+    http.expectOne("/api/mlflow/proxy/api/2.0/mlflow/runs/search").flush({ runs });
+    if (sourceRun) {
+      await Promise.resolve();
+      http
+        .expectOne("/api/mlflow/proxy/api/2.0/mlflow/logged-models/m-training")
+        .flush({ model: { info: { model_id: "m-training", source_run_id: sourceRun } } });
+    }
+    await pending;
+  }
+
+  it("lists repeated models once and labels unnamed runs by ID", async () => {
+    // Arrange
+    const { page } = await repositoryForm();
+    const outputs = { model_outputs: [{ model_id: "m-training" }] };
+
+    // Act
+    await recentRuns(
+      page,
+      [
+        { info: { experiment_id: "2", run_id: "r2", run_name: "Evaluation" }, outputs },
+        { info: { experiment_id: "2", run_id: "r1" }, outputs },
+      ],
+      "r1",
+    );
+
+    // Assert
+    expect(page.trainingOptions().map((m) => m.name)).toEqual(["r1"]);
+  });
+
+  it("links a recent MLflow run by its exact logged model ID", async () => {
+    // Arrange
+    const { page } = await repositoryForm();
+    await recentRuns(page, [
+      {
+        info: { experiment_id: "2", run_name: "Flowers" },
+        outputs: { model_outputs: [{ model_id: "m-training" }] },
+      },
+    ]);
+    const model = page.trainingOptions()[0];
+    page.selectedTraining = model.uri;
+
+    // Act
+    const submit = page.submit();
+    const request = http.expectOne("/api/preparation/handoff-captures");
+    request.flush({ id: "capture", state: "failed", message: "fixture", result: {} });
+    await submit;
+
+    // Assert
+    expect(model.name).toBe("Flowers");
+    expect(request.request.body.lineage.origin).toEqual(request.request.body.origin);
+    expect(request.request.body.origin.record_id).toBe("models:/m-training");
+  });
+
   it("prefills the serving instance and submits only its selected ready version on confirmation", async () => {
     // Arrange
     const fixture = await setup(null, "member", false, "", "16");
@@ -486,6 +670,15 @@ describe("HandoffPageComponent", () => {
     page.linkPrevious(previous.id, previous.title);
     page.breakingApiChange = true;
     fixture.detectChanges();
+    const steps = fixture.nativeElement.querySelectorAll(
+      ".release-flow li",
+    ) as NodeListOf<HTMLElement>;
+    expect(Array.from(steps, (step) => step.textContent?.trim())).toEqual([
+      "You submit",
+      "ML engineer checks and publishes",
+      "Production team deploys",
+    ]);
+    expect(fixture.nativeElement.textContent).not.toContain("Production approval");
 
     // Act
     page.sourcePath = "";

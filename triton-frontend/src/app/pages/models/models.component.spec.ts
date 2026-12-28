@@ -2,7 +2,7 @@ import { Router, provideRouter } from "@angular/router";
 import { TestBed } from "@angular/core/testing";
 import { of, throwError } from "rxjs";
 import { HttpErrorResponse } from "@angular/common/http";
-import { UsersService, ModelImportService } from "../../api/generated";
+import { UsersService, ModelImportService, TargetStatus } from "../../api/generated";
 import { ImportProfileEditorComponent } from "./import-profile-editor.component";
 import { TargetAdminComponent } from "./target-admin.component";
 import { ModelsComponent } from "./models.component";
@@ -117,8 +117,61 @@ describe("Production model imports", () => {
     expect(service.testImportApiModelsTestPost).not.toHaveBeenCalled();
   });
 
+  async function trainingRecord() {
+    const { page, fixture } = await setup("member");
+    Object.assign(page.catalog.entries[0], {
+      lineage: {
+        handoff: {
+          revision: "3",
+          breaking_api_change: true,
+          source: {
+            training: {
+              trained_by: "Dana",
+              metric: "holdout_accuracy",
+              accuracy: "0.947368",
+              run_id: "run3",
+            },
+            engineer: "Morgan",
+            client_changes: "Send two values.",
+          },
+        },
+      },
+    });
+    return fixture;
+  }
+
+  it("shows the recorded training facts without connecting production to MLflow", async () => {
+    // Arrange
+    const fixture = await trainingRecord();
+
+    // Act
+    fixture.detectChanges();
+
+    // Assert
+    const host = fixture.nativeElement as HTMLElement;
+    for (const text of ["94.74%", "Dana", "Morgan", "Apps need an update", "run3"])
+      expect(host.textContent).toContain(text);
+    expect(host.querySelector('a[href*="mlflow"]')).toBeNull();
+    expect(host.querySelector<HTMLDetailsElement>("details.app-note")!.open).toBeFalse();
+  });
+
+  it("reveals client changes on demand", async () => {
+    // Arrange
+    const fixture = await trainingRecord();
+    fixture.detectChanges();
+    const note = fixture.nativeElement.querySelector("details.app-note") as HTMLDetailsElement;
+
+    // Act
+    note.querySelector("summary")!.click();
+
+    // Assert
+    expect(note.open).toBeTrue();
+    expect(note.textContent).toContain("Send two values.");
+  });
+
   it("shows revision history and independent approval before review", async () => {
-    const { page, fixture } = await setup("admin");
+    // Arrange
+    const { page, fixture } = await setup("member");
     page.catalog.review_targets = ["prod"];
     Object.assign(page.catalog.entries[0], {
       imported_by_self: true,
@@ -132,22 +185,77 @@ describe("Production model imports", () => {
         replaces_release: { record_id: "old-release" },
       },
     });
+
+    // Act
     fixture.detectChanges();
+
+    // Assert
     const text = fixture.nativeElement.textContent;
     for (const value of [
       "Handoff revision",
-      "Breaking API change",
+      "Apps need an update",
       "old-handoff",
       "iris:1",
       "old-release",
-      "awaiting independent admin approval",
+      "Ask another member of prod to approve this release",
     ])
       expect(text).toContain(value);
     expect(text).not.toContain("Review deployment");
   });
 
+  async function arrangeCommunity(role: string, active: string) {
+    const state = await setup(role);
+    const { page } = state;
+    Object.assign(page.catalog.entries[0].release.spec, {
+      repositoryAccess: "direct-s3",
+      resourcesPerReplica: {
+        requests: { cpu: "1", memory: "1Gi" },
+        limits: { cpu: "1", memory: "1Gi" },
+      },
+    });
+    page.deployments.set([
+      {
+        name: "iris",
+        catalog: entry.target,
+        source: entry.metadata,
+        repository: "image",
+        storage: entry.storage,
+        registry: entry.registry,
+        writable: role === "member",
+        history: [active],
+        active,
+      } as TargetStatus,
+    ]);
+    return state;
+  }
+
+  it("lets a Community importer deploy directly without a second member", async () => {
+    const { fixture, page } = await arrangeCommunity("member", "prior");
+    page.catalog.entries[0].imported_by_self = true;
+    fixture.detectChanges();
+    expect(page.hasGovernedTargets).toBeFalse();
+    expect(fixture.nativeElement.textContent).toContain("Update");
+    expect(fixture.nativeElement.textContent).not.toContain("approve");
+    page.filter = "approval";
+    expect(page.groups).toEqual([]);
+  });
+
+  for (const role of ["viewer", "admin"]) {
+    it("keeps approval read-only for " + role, async () => {
+      const { page, fixture } = await setup(role);
+      page.catalog.review_targets = [entry.target];
+      fixture.detectChanges();
+      const host = fixture.nativeElement as HTMLElement;
+      expect(host.textContent).toContain("Waiting for another member of prod to approve.");
+      expect(host.textContent).not.toContain("Review deployment");
+      page.catalog.live[entry.target] = { digest: entry.digest, status: "ready" };
+      fixture.detectChanges();
+      expect(host.textContent).not.toContain("Waiting for another member");
+    });
+  }
+
   it("keeps an enrolled target on review when cluster status is unavailable", async () => {
-    const { fixture, page } = await setup("admin");
+    const { fixture, page } = await setup("member");
     page.catalog.review_targets = [entry.target];
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain("Review deployment");
@@ -155,11 +263,12 @@ describe("Production model imports", () => {
     expect(fixture.nativeElement.textContent).not.toContain("Republish this model");
   });
   async function arrangeReview() {
-    const state = await setup("admin");
+    const state = await setup("member");
     const { fixture, service, page } = state;
     const candidate = page.catalog.entries[0];
     const current = structuredClone(candidate);
     current.digest = "r2";
+    current.release.metadata.name = "iris-v0";
     current.release.spec.image = "image@sha256:old";
     current.release.spec.models = [{ name: "iris", versions: ["2"] }];
     current.validation = "passed";
@@ -170,6 +279,8 @@ describe("Production model imports", () => {
         target: "prod",
         next: "r3",
         current: "r2",
+        namespace: "production",
+        deployment: "iris-live",
         action: "update",
         breaking: true,
         review: "token",
@@ -178,6 +289,36 @@ describe("Production model imports", () => {
     await page.reviewRelease(candidate);
     fixture.detectChanges();
     return state;
+  }
+
+  for (const action of ["update", "rollback"]) {
+    it("shows the intermediate API note in the governed " + action + " review", async () => {
+      // Arrange
+      const { fixture, page } = await arrangeReview();
+      const intermediate = structuredClone(page.catalog.entries[0]);
+      intermediate.digest = "middle";
+      intermediate.release.metadata.name = "iris-intermediate";
+      intermediate.lineage = {
+        handoff: {
+          revision: "cb98876c-8a27-423e-ac0b-9a9bdcb73221",
+          breaking_api_change: true,
+          source: { client_changes: "New response format." },
+        },
+      };
+      page.catalog.entries.push(intermediate);
+      page.review = { ...page.review!, action, path: ["middle"] };
+
+      // Act
+      fixture.detectChanges();
+
+      // Assert
+      const consent = fixture.nativeElement.querySelector(
+        'label.problem input[type="checkbox"]',
+      ) as HTMLInputElement;
+      expect(consent.parentElement!.previousElementSibling!.textContent).toContain(
+        "iris-intermediate · New response format.",
+      );
+    });
   }
 
   it("marks the running version and highlights release differences", async () => {
@@ -190,7 +331,15 @@ describe("Production model imports", () => {
     // Assert
     expect(articles[0].textContent).toContain("Live");
     expect(articles[1].querySelectorAll("tr.changed").length).toBe(3);
-    expect(articles[1].textContent).toContain("image@sha256:old");
+    const review = articles[1].querySelector("section");
+    expect(review.querySelector("h3").textContent.trim()).toBe("Update iris-v0 to iris-v1");
+    expect(review.querySelector("table").textContent).not.toContain("sha256:");
+    const advanced = review.querySelector("details");
+    expect(advanced.open).toBeFalse();
+    expect(advanced.textContent).toContain("production/iris-live");
+    expect(advanced.textContent).toContain("Current digest");
+    expect(advanced.textContent).toContain("Proposed digest");
+    expect(advanced.textContent).toContain("image@sha256:old");
     expect(articles[1].textContent).toContain("iris · 2");
   });
 
@@ -259,6 +408,26 @@ describe("Production model imports", () => {
     expect(article.querySelector("h3").textContent.trim()).toBe("iris-v1");
     expect(details.open).toBeFalse();
     expect(details.textContent).toContain("r-abcdef");
+  });
+
+  it("keeps copyable release identifiers inside the import preview details", async () => {
+    // Arrange
+    const { fixture, service, page } = await setup("member");
+    page.importing = true;
+    page.link = entry.link;
+    service.testImportApiModelsTestPost.and.returnValue(of({ entry, errors: {} }));
+
+    // Act
+    await page.test();
+    fixture.detectChanges();
+
+    // Assert
+    const preview = fixture.nativeElement.querySelector("fieldset section") as HTMLElement;
+    expect(preview.querySelector("h3")?.textContent).toContain("iris-v1");
+    for (const label of ["release ID", "release digest"]) {
+      const copy = preview.querySelector('[aria-label="Copy ' + label + '"]');
+      expect(copy?.closest("details")?.open).toBeFalse();
+    }
   });
 
   it("asks for container image access only when the image needs credentials", async () => {

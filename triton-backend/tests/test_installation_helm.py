@@ -38,7 +38,7 @@ class InstallationHelmTests(unittest.TestCase):
         self.assertIn({"name": "TRITON_CONTROL_MODE", "value": "production"}, env)
         self.assertFalse(any(item["name"].startswith(("MLFLOW_", "DEVELOPMENT_", "ARGO_WORKFLOWS_")) for item in env))
 
-    def test_only_community_worker_can_write_in_the_serving_namespace(self):
+    def test_community_worker_and_hub_have_separate_serving_permissions(self):
         # Arrange
         args = ["-f", str(CHART / "values-production.yaml"), "--namespace", "hub"]
 
@@ -72,18 +72,58 @@ class InstallationHelmTests(unittest.TestCase):
         self.assertEqual(binding["metadata"]["namespace"], namespace)
         self.assertEqual(binding["subjects"], [{"kind": "ServiceAccount", "name": WORKER, "namespace": "hub"}])
 
-        reader, = [role for role in roles if role["metadata"]["name"] == WORKER + "-read"]
-        self.assertEqual(reader["metadata"]["namespace"], namespace)
-        resources = {resource for rule in reader["rules"] for resource in rule["resources"]}
-        self.assertEqual(resources, {"pods", "pods/log", "replicasets", "deployments", "resourcequotas"})
-        quota, = [rule for rule in reader["rules"] if "resourcequotas" in rule["resources"]]
-        self.assertEqual(quota["verbs"], ["list"])
+        hub_role, = [role for role in roles if role["metadata"]["name"] == WORKER + "-read"]
+        self.assertEqual(hub_role["kind"], "Role")
+        self.assertEqual(hub_role["metadata"]["namespace"], namespace)
+        hub_binding, = [doc for doc in docs if doc["kind"] in {"RoleBinding", "ClusterRoleBinding"}
+                        and doc["roleRef"]["name"] == WORKER + "-read"]
+        self.assertEqual(hub_binding["kind"], "RoleBinding")
+        self.assertEqual(hub_binding["roleRef"]["kind"], "Role")
+        self.assertEqual(hub_binding["metadata"]["namespace"], namespace)
+        self.assertEqual(hub_binding["subjects"], [{"kind": "ServiceAccount", "name": HUB, "namespace": "hub"}])
+
         roles.remove(worker_role)
+        roles.remove(hub_role)
         self.assertIn(HUB, [role["metadata"]["name"] for role in roles])
         for role in roles:
             for rule in role["rules"]:
                 self.assertLessEqual(set(rule["verbs"]), {"get", "list", "watch"})
                 self.assertNotIn("pods/exec", rule["resources"])
+
+    def test_hub_serving_permissions_follow_ingress_settings(self):
+        # The hub can still inspect and remove existing routes when ingress is disabled.
+        base_rules = [
+            {"apiGroups": [""], "resources": ["resourcequotas"], "verbs": ["list"]},
+            {"apiGroups": ["apps"], "resources": ["deployments"], "verbs": ["get"]},
+            {"apiGroups": ["apps"], "resources": ["replicasets"], "verbs": ["get", "list"]},
+            {"apiGroups": [""], "resources": ["pods"], "verbs": ["get", "list"]},
+            {"apiGroups": [""], "resources": ["pods/log"], "verbs": ["get"]},
+            {"apiGroups": ["metrics.k8s.io"], "resources": ["pods"], "verbs": ["list"]},
+            {"apiGroups": [""], "resources": ["services"], "verbs": ["get"]},
+            {"apiGroups": ["networking.k8s.io"], "resources": ["ingresses"], "verbs": ["get", "delete"]},
+            {"apiGroups": ["traefik.io"], "resources": ["middlewares"], "verbs": ["get", "delete"]},
+        ]
+        ingress_rules = [
+            {"apiGroups": ["networking.k8s.io"], "resources": ["ingresses"], "verbs": ["create", "update"]},
+            {"apiGroups": ["traefik.io"], "resources": ["middlewares"], "verbs": ["create"]},
+            {"apiGroups": [""], "resources": ["secrets"], "verbs": ["create"]},
+        ]
+        tls_rule = {"apiGroups": [""], "resources": ["secrets"], "resourceNames": ["route-tls"], "verbs": ["get"]}
+        tls = ["--set", "tritonDeployments.ingressTlsSecretName=route-tls"]
+        for settings, expected in [
+            ([], base_rules + ingress_rules),
+            (tls, base_rules + ingress_rules + [tls_rule]),
+            (["--set", "tritonDeployments.ingressEnabled=false", *tls], base_rules),
+        ]:
+            with self.subTest(settings=settings):
+                result = self.render(
+                    "-f", str(CHART / "values-production.yaml"), "--namespace", "hub",
+                    "--show-only", "templates/serving-worker.yaml", *settings,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                role, = [doc for doc in yaml.safe_load_all(result.stdout)
+                         if doc and doc["kind"] == "Role" and doc["metadata"]["name"] == WORKER + "-read"]
+                self.assertCountEqual(role["rules"], expected)
 
     def test_production_mode_survives_an_environment_overlay(self):
         result = self.render(

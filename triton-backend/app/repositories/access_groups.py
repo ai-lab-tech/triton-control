@@ -9,6 +9,7 @@ from app.db.entities import (
     AccessGroupInstanceEntity,
     AccessGroupMemberEntity,
     TritonInstanceEntity,
+    UseCaseEntity,
     UserEntity,
 )
 
@@ -90,3 +91,36 @@ def replace_grants(session: Session, group_id: UUID, user_ids: set[int], instanc
     session.add_all(
         AccessGroupInstanceEntity(group_id=group_id, instance_id=instance_id) for instance_id in instance_ids
     )
+
+
+def use_cases(session: Session, user_id: int | None = None) -> list[UseCaseEntity]:
+    query = select(UseCaseEntity).order_by(UseCaseEntity.name).execution_options(populate_existing=True)
+    if user_id is not None:
+        query = query.join(
+            AccessGroupMemberEntity, col(AccessGroupMemberEntity.group_id) == UseCaseEntity.group_id,
+        ).join(UserEntity, col(UserEntity.id) == AccessGroupMemberEntity.user_id).where(
+            UserEntity.id == user_id, col(UserEntity.is_active).is_(True),
+            func.lower(func.trim(UserEntity.role)) == "member",
+        )
+    return list(session.exec(query))
+
+
+def use_case_for_group(session: Session, group_id: UUID) -> UseCaseEntity | None:
+    return session.exec(select(UseCaseEntity).where(UseCaseEntity.group_id == group_id)).first()
+
+
+def use_case_members(session: Session, name: str) -> set[int]:
+    statement = select(AccessGroupMemberEntity.user_id).join(
+        UseCaseEntity, col(UseCaseEntity.group_id) == AccessGroupMemberEntity.group_id,
+    ).join(UserEntity, col(UserEntity.id) == AccessGroupMemberEntity.user_id).where(
+        UseCaseEntity.name == name, col(UserEntity.is_active).is_(True),
+        func.lower(func.trim(UserEntity.role)) == "member",
+    )
+    return set(session.exec(statement))
+
+
+def active_members(session: Session, user_ids: set[int]) -> set[int]:
+    return {uid for uid in session.exec(select(UserEntity.id).where(
+        col(UserEntity.id).in_(user_ids), col(UserEntity.is_active).is_(True),
+        func.lower(func.trim(UserEntity.role)) == "member",
+    )) if uid is not None}

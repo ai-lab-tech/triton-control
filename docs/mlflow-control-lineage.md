@@ -5,6 +5,32 @@ to `POST /api/preparation/handoff-captures`. Plain MLflow logging remains unchan
 This endpoint requires an interactive, active member/admin and an idempotency key;
 existing development-mode and source-profile authorization still applies.
 
+## Find the training run
+
+In Development, select **Submit model** on the dashboard. Choose the folder
+with the model files. Use **Find a training run in MLflow** to select the
+run that produced the files. The list shows logged models from the 50 most
+recent runs across up to 100 experiments. This selection records the origin
+you supply. It does not compare the training artifacts with the selected folder.
+
+For a pretrained model, choose **Add model page link** and enter its public HTTPS
+address in **Model page link (optional)**.
+Leave out credentials, query strings and private download links. When a new
+version changes what existing clients must send or expect, select **Apps need an update to use this version**
+and describe what changed. The note appears before deployment.
+
+In **Engineering queue**, select **MLflow** to open the model, or open the task
+and select **View training run**. If the model has no run, the link opens the model. **Compare training runs** shows the recorded
+scores and opens either run when you have access to both submissions. These
+links use your own Development session. If the run is unavailable locally, the
+handoff can still proceed with its original reference.
+
+At capture, Dev saves only the experiment and run identifiers, the submitter's
+display name if it matches the run author, and an available accuracy score.
+The score is the first available fraction from `holdout_accuracy`, `test_accuracy`,
+`val_accuracy` or `accuracy`, in that order. The score describes training or
+evaluation in MLflow. The release validation result comes from a separate test.
+
 ## Contract and identity
 
 `HandoffRequest.lineage` and `CreateDeploymentRequest.lineage` optionally carry the

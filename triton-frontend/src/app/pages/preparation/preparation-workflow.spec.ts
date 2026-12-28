@@ -615,6 +615,39 @@ describe("Engineering preparation workflow", () => {
     }
     fixture.destroy();
   });
+  it("labels training comparisons with the same metric names as Production", async () => {
+    // Arrange
+    const fixture = TestBed.createComponent(PreparationDetailComponent);
+    const training = {
+      experiment_id: "1",
+      run_id: "now",
+      accuracy: "0.9474",
+      metric: "val_accuracy",
+    };
+    await finishDetailLoad({
+      ...entry,
+      source: {
+        ...entry.source,
+        mlflow_model: "models:/m-1",
+        training,
+        previous_training: {
+          ...training,
+          run_id: "previous",
+          metric: "test_accuracy",
+          accuracy: 0,
+        },
+      },
+    });
+
+    // Act
+    fixture.detectChanges();
+
+    // Assert
+    const text = fixture.nativeElement.querySelector(".source-meta details").textContent;
+    expect(text).toContain("Validation accuracy 94.74%");
+    expect(text).toContain("Test accuracy 0%");
+  });
+
   const verifiedInputs = {
     model_files: [{ path: "classifier/2/model.py", size: 543 }],
     dataset: { path: "evaluation/input.json", size: 52 },
@@ -916,7 +949,15 @@ describe("Engineering preparation workflow", () => {
     // Assert
     expect(status.textContent).toContain("6 of 6 complete");
     expect(status.textContent).toContain("Not tested");
-    expect(status.textContent).toContain("s3://dev/releases/iris.json");
+    expect(status.textContent).toContain("Share the release link with the production team.");
+    expect(status.querySelector(".release-link > button")?.textContent).toContain(
+      "Copy release link",
+    );
+    const link = status.querySelector(".release-link details") as HTMLDetailsElement;
+    expect(link.open).toBeFalse();
+    link.querySelector("summary")!.click();
+    expect(link.open).toBeTrue();
+    expect(link.textContent).toContain("s3://dev/releases/iris.json");
     fixture.destroy();
   });
   for (const state of ["cancelled", "awaiting_information"] as const) {

@@ -1,3 +1,4 @@
+import { trainingMetricLabel } from "../../shared/training-metric";
 import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatInputModule } from "@angular/material/input";
 import { MatSelectModule } from "@angular/material/select";
@@ -7,7 +8,7 @@ import { MatCardModule } from "@angular/material/card";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { HttpErrorResponse } from "@angular/common/http";
-import { NgTemplateOutlet } from "@angular/common";
+import { NgTemplateOutlet, DecimalPipe } from "@angular/common";
 import {
   Component,
   inject,
@@ -19,12 +20,16 @@ import {
   ElementRef,
 } from "@angular/core";
 import { FormsModule } from "@angular/forms";
+import { MatDialog } from "@angular/material/dialog";
+import { openAccessGroupsDialog } from "../users/access-groups/access-groups-dialog.component";
+import { toUserRow } from "../../state/users/user-row";
 import { MatButtonModule } from "@angular/material/button";
 import { firstValueFrom } from "rxjs";
-import { ServingPanelComponent, accepts, actionFor } from "./serving-panel.component";
+import { ServingPanelComponent, accepts, actionFor, changeNotes } from "./serving-panel.component";
 export type { CatalogEntry as Entry } from "../../api/generated";
 import {
   ModelImportService,
+  UsersService,
   TargetStatus,
   CatalogEntry as Entry,
   ImportCheck as Check,
@@ -69,7 +74,12 @@ function values(entry: Entry) {
     "CPU request / limit": r ? [r.requests.cpu, r.limits.cpu].join(" / ") : "—",
     "RAM request / limit": r ? [r.requests.memory, r.limits.memory].join(" / ") : "—",
     GPUs: r ? String(r.gpuCount) : "—",
-    Validation: entry.validation,
+    Validation:
+      entry.validation === "not_tested"
+        ? "Not tested"
+        : entry.validation === "passed"
+          ? "Passed"
+          : entry.validation,
   };
 }
 
@@ -88,6 +98,7 @@ import { SharedModelsComponent } from "./shared-models.component";
     ServingPanelComponent,
     SharedModelsComponent,
     NgTemplateOutlet,
+    DecimalPipe,
     FormsModule,
     MatButtonModule,
     ImportProfileEditorComponent,
@@ -96,7 +107,10 @@ import { SharedModelsComponent } from "./shared-models.component";
   styleUrl: "./models.component.scss",
 })
 export class ModelsComponent implements OnInit {
+  readonly trainingMetricLabel = trainingMetricLabel;
   private api = inject(ModelImportService);
+  private readonly dialog = inject(MatDialog);
+  private readonly directory = inject(UsersService);
   catalog: Catalog = { role: "", bindings: [], entries: [], live: {} };
   busy = signal(false);
   error = "";
@@ -207,6 +221,30 @@ export class ModelsComponent implements OnInit {
       !!this.catalog.live[entry.target] || !!this.catalog.review_targets?.includes(entry.target)
     );
   }
+  reviewNotes(change: Review, entry: Entry) {
+    const path: string[] = change.path ?? [];
+    return changeNotes(
+      this.catalog.entries,
+      entry,
+      change.action === "update" ? [...path].reverse() : path,
+    );
+  }
+  previousVersion(entry: Entry) {
+    const prior = entry.lineage?.replaces_release;
+    if (!prior) return "";
+    const versions = this.catalog.entries.filter(
+      (item) =>
+        item.target === entry.target &&
+        item.lineage?.origin?.installation_id === prior.installation_id &&
+        item.lineage?.origin?.record_id === prior.record_id,
+    );
+    return versions.length === 1 ? versions[0].release.metadata.name : "";
+  }
+
+  get hasGovernedTargets() {
+    return !!this.catalog.review_targets?.length || Object.keys(this.catalog.live).length > 0;
+  }
+
   get editableInstances() {
     return this.deployments().filter(
       (t) =>
@@ -230,6 +268,24 @@ export class ModelsComponent implements OnInit {
   servingLabel(entry: Entry) {
     const options = this.deployments().filter((t) => t.writable && accepts(t, entry));
     return options.length === 1 ? actionFor(options[0], entry.digest) : "Start serving";
+  }
+  async manageAccess(catalog: string) {
+    if (this.catalog.role !== "admin") return;
+    await this.run(async () => {
+      const users = await firstValueFrom(this.directory.listUsersApiAuthUsersGet());
+      if (this.destroy.destroyed) return;
+      const saved = await firstValueFrom(
+        openAccessGroupsDialog(this.dialog, {
+          users: users.map(toUserRow),
+          useCase: true,
+          catalog,
+        }),
+      );
+      if (!saved || this.destroy.destroyed) return;
+      this.serving = undefined;
+      await this.load();
+      this.notice = "Access saved for " + catalog + ".";
+    });
   }
   updateTarget(target: TargetStatus) {
     this.notice =
@@ -268,11 +324,12 @@ export class ModelsComponent implements OnInit {
   }
   review?: Review;
   acknowledge = false;
-  differences(change: Review, entry: Entry) {
-    const current = this.catalog.entries.find(
-      (e) => e.target === entry.target && e.digest === change.current,
+  currentRelease(change: Review) {
+    return this.catalog.entries.find(
+      (e) => e.target === change.target && e.digest === change.current,
     );
-    if (!current) return [];
+  }
+  differences(current: Entry, entry: Entry) {
     const before = values(current);
     const after = values(entry);
     return (Object.keys(before) as (keyof typeof before)[]).map((field) => ({
@@ -293,7 +350,7 @@ export class ModelsComponent implements OnInit {
         this.catalog.live[entry.target] = { digest: result.current, status: result.status };
         this.notice = "Current deployment · " + result.status;
       } else {
-        if (!this.differences(result, entry).length) {
+        if (!this.currentRelease(result)) {
           await this.load();
           this.notice = "The running release changed. Review the refreshed catalog.";
           return;
@@ -316,7 +373,7 @@ export class ModelsComponent implements OnInit {
         }),
       );
       this.catalog.live[change.target] = { digest: change.next, status: result.status };
-      this.notice = "Deployment " + result.status + ". Use Review deployment to check progress.";
+      this.notice = "Deployment " + result.status + ". Check the status on this release.";
     });
   }
   ngOnInit() {
@@ -354,7 +411,10 @@ export class ModelsComponent implements OnInit {
     if (!this.target) this.target = this.targets.length === 1 ? this.targets[0] : "";
   }
   get targets() {
-    const existing = this.catalog.bindings.map((b) => b.target);
+    const existing = [
+      ...this.catalog.bindings.map((b) => b.target),
+      ...(this.catalog.use_cases ?? []),
+    ];
     return [
       ...new Set<string>(
         this.catalog.role === "admin"
@@ -475,8 +535,8 @@ export class ModelsComponent implements OnInit {
       if (targets.length === 1) this.target = targets[0];
       else {
         this.error = this.targets.length
-          ? "Choose a catalog group."
-          : "Ask an administrator for access to a catalog group.";
+          ? "Choose a use case."
+          : "Ask an administrator for access to a use case.";
         return;
       }
     }

@@ -94,9 +94,15 @@ class DestinationInput(Contract):
 
 
 class Destination(DestinationInput):
+    # Only emit an override when the release pointer differs from the endpoint.
+    pointer_name: Name | None = Field(default=None, exclude_if=lambda value: value is None)
     id: UUID
     model_connection: UUID | int
     metadata_connection: UUID | int
+
+    @property
+    def publication_target(self) -> str | None:
+        return self.pointer_name or self.target_name
 
 
 class GitProfileUpdate(Contract):

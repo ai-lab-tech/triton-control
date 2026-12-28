@@ -173,6 +173,13 @@
       </section>
     }
   }
+  @if (canSubmit() && !editingEvaluation && !capture() && !detail()) {
+    <ol class="release-flow" aria-label="Release workflow">
+      <li>You submit</li>
+      <li>ML engineer checks and publishes</li>
+      <li>Production team deploys</li>
+    </ol>
+  }
   @if (canSubmit() && !originalId && !capture() && !detail()) {
     <fieldset class="source-choices" [disabled]="busy()">
       <legend>Where is your model?</legend>
@@ -237,7 +244,7 @@
     !draftLoadFailed()
   ) {
     <div class="submission-layout">
-      <form #form="ngForm" (ngSubmit)="submit()" class="submission-form">
+      <form #form="ngForm" (ngSubmit)="form.valid && submit()" class="submission-form">
         @if (editingEvaluation ? null : original(); as previous) {
           <p class="notice">
             Based on
@@ -665,17 +672,106 @@
                     <p>Keep unversioned files unchanged until preparation is complete.</p>
                   }
                 }
+              </details>
+              <div class="model-history">
                 @if (originalId || previousHandoffId) {
                   <mat-checkbox name="breakingApiChange" [(ngModel)]="breakingApiChange">
-                    Breaking API change
+                    Apps need an update to use this version
                   </mat-checkbox>
+                  @if (breakingApiChange) {
+                    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                      <mat-label>Note for app developers (optional)</mat-label>
+                      <textarea
+                        matInput
+                        name="clientChanges"
+                        rows="3"
+                        [(ngModel)]="clientChanges"
+                        maxlength="500"
+                      ></textarea>
+                    </mat-form-field>
+                  }
                 }
-              </details>
-              @if (breakingApiChange) {
-                <p class="approval-note">
-                  Production approval required to replace the current API.
-                </p>
-              }
+                @let canLinkPage =
+                  !original()?.request?.lineage && !servingInstance && !selectedTraining;
+                @let showPage =
+                  canLinkPage && (addingModelPage || modelPage || sourceKind === "s3");
+                @let canLinkRun = sourceKind === "s3_repository" && !servingInstance && !showPage;
+                @if (canLinkRun && trainingOptions().length) {
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>MLflow training run (optional)</mat-label>
+                    <mat-select name="selectedTraining" [(ngModel)]="selectedTraining">
+                      <mat-option value="">Skip linking a run</mat-option>
+                      @for (model of trainingOptions(); track model.uri) {
+                        <mat-option [value]="model.uri">
+                          {{ model.name }}
+                          @if (model.experiment) {
+                            · {{ model.experiment }}
+                          }
+                          @if (model.started !== undefined && model.started !== null) {
+                            · {{ model.started | date: "medium" }}
+                          }
+                        </mat-option>
+                      }
+                    </mat-select>
+                    @if (!selectedTraining) {
+                      <mat-hint>Choose the run that produced these files.</mat-hint>
+                    }
+                  </mat-form-field>
+                }
+                @if (!showPage && (canLinkPage || (canLinkRun && !trainingOptions().length))) {
+                  <div class="origin-actions">
+                    @if (canLinkRun && !trainingOptions().length) {
+                      <button
+                        type="button"
+                        mat-stroked-button
+                        [disabled]="loadingTraining()"
+                        (click)="chooseTraining()"
+                      >
+                        {{
+                          loadingTraining()
+                            ? "Loading training runs…"
+                            : trainingNotice()
+                              ? "Try MLflow again"
+                              : "Find a training run in MLflow"
+                        }}
+                      </button>
+                    }
+                    @if (canLinkPage) {
+                      <button type="button" mat-button (click)="addingModelPage = true">
+                        Add model page link
+                      </button>
+                    }
+                  </div>
+                  @if (trainingNotice()) {
+                    <p role="status">{{ trainingNotice() }}</p>
+                  }
+                }
+                @if (showPage) {
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Model page link (optional)</mat-label>
+                    <input
+                      matInput
+                      name="modelPage"
+                      type="url"
+                      [(ngModel)]="modelPage"
+                      maxlength="512"
+                      [pattern]="modelPagePattern"
+                      placeholder="https://huggingface.co/owner/model"
+                    />
+                    @if (sourceKind === "s3_repository") {
+                      <button
+                        type="button"
+                        mat-button
+                        matSuffix
+                        (click)="modelPage = ''; addingModelPage = false"
+                      >
+                        {{ modelPage ? "Remove" : "Cancel" }}
+                      </button>
+                    }
+                    <mat-error>Use an https:// link to the model page without a ? or #.</mat-error>
+                  </mat-form-field>
+                }
+              </div>
             }
           </fieldset>
         }

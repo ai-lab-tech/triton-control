@@ -16,8 +16,12 @@ import { MatCheckboxModule } from "@angular/material/checkbox";
 import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatInputModule } from "@angular/material/input";
 import { MatSelectModule } from "@angular/material/select";
-import { firstValueFrom } from "rxjs";
-import { DeploymentAccessResponse, DeploymentsService } from "../../../api/generated";
+import { firstValueFrom, Observable } from "rxjs";
+import {
+  DeploymentAccessRequest,
+  DeploymentAccessResponse,
+  DeploymentsService,
+} from "../../../api/generated";
 import { mapApiErrorMessage } from "../../../shared/api-error-message";
 
 @Component({
@@ -38,6 +42,8 @@ import { mapApiErrorMessage } from "../../../shared/api-error-message";
 export class DeploymentAccessComponent implements OnInit, OnChanges {
   readonly instanceId = input.required<string>();
   readonly canWrite = input(false);
+  readonly servingUpdate =
+    input<(body: DeploymentAccessRequest, name: string) => Observable<DeploymentAccessResponse>>();
   readonly saved = output<DeploymentAccessResponse>();
   readonly reload = output<void>();
   readonly changingCredentials = signal(false);
@@ -87,9 +93,12 @@ export class DeploymentAccessComponent implements OnInit, OnChanges {
     const access = this.access();
     if (!access || !this.canWrite() || this.busy()) return;
     this.mode = access.access_mode;
-    this.host = access.hostname || access.ingress_host?.split(".")[0] || "";
+    this.host = this.servingUpdate()
+      ? this.instanceId()
+      : access.hostname || access.ingress_host?.split(".")[0] || "";
     this.scheme = access.ingress_scheme || "https";
-    this.authEnabled = !!access.basic_auth_enabled;
+    this.authEnabled =
+      this.servingUpdate() && this.mode === "internal" ? true : !!access.basic_auth_enabled;
     this.username = "";
     this.password = "";
     this.message.set("");
@@ -115,6 +124,7 @@ export class DeploymentAccessComponent implements OnInit, OnChanges {
   valid(): boolean {
     if (this.mode === "internal") return true;
     if (!this.ingressEnabled() || !isEndpointHostname(this.host)) return false;
+    if (this.servingUpdate() && !this.baseDomain()) return false;
     if (
       this.scheme === "http" &&
       !this.allowHttp() &&
@@ -143,25 +153,26 @@ export class DeploymentAccessComponent implements OnInit, OnChanges {
     const id = this.instanceId();
     const ingress = this.mode === "ingress";
     try {
+      const body: DeploymentAccessRequest = {
+        access_mode: this.mode,
+        ingress_host: ingress ? this.host.trim() : undefined,
+        ingress_scheme: ingress ? this.scheme : undefined,
+        basic_auth_enabled: ingress && this.authEnabled,
+        basic_auth_username: ingress && this.authEnabled ? this.username || undefined : undefined,
+        basic_auth_password: ingress && this.authEnabled ? this.password || undefined : undefined,
+      };
+      const update = this.servingUpdate();
       const response = await firstValueFrom(
-        this.api.updateDeploymentAccessApiDeploymentsInstanceIdAccessPut(
-          {
-            access_mode: this.mode,
-            ingress_host: ingress ? this.host.trim() : undefined,
-            ingress_scheme: ingress ? this.scheme : undefined,
-            basic_auth_enabled: ingress && this.authEnabled,
-            basic_auth_username:
-              ingress && this.authEnabled ? this.username || undefined : undefined,
-            basic_auth_password:
-              ingress && this.authEnabled ? this.password || undefined : undefined,
-          },
-          id,
-        ),
+        update
+          ? update(body, id)
+          : this.api.updateDeploymentAccessApiDeploymentsInstanceIdAccessPut(body, id),
       );
       if (this.instanceId() !== id) return;
       this.cancel();
       this.message.set(
-        "Endpoint saved. The ingress controller may take a moment to apply the changes.",
+        update
+          ? "Endpoint saved."
+          : "Endpoint saved. The ingress controller may take a moment to apply the changes.",
       );
       this.saved.emit(response);
     } catch (error) {

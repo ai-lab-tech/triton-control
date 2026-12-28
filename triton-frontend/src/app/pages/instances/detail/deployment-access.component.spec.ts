@@ -49,6 +49,78 @@ describe("DeploymentAccessComponent", () => {
     return fixture;
   }
 
+  async function arrangeProduction() {
+    const fixture = create();
+    const update = jasmine.createSpy().and.returnValue(of(ingress));
+    fixture.componentRef.setInput("instanceId", "model");
+    fixture.componentRef.setInput("servingUpdate", update);
+    fixture.componentRef.setInput("access", { access_mode: "internal", url: ingress.internal_url });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const component = fixture.componentInstance;
+    component.baseDomain.set("example.com");
+    return { fixture, component, update };
+  }
+
+  it("starts production access with the assigned name and required credentials", async () => {
+    // Arrange
+    const { fixture, component } = await arrangeProduction();
+
+    // Act
+    component.edit();
+    component.mode = "ingress";
+    fixture.detectChanges();
+
+    // Assert
+    expect(component.endpointPreview()).toBe(ingress.url);
+    expect(component.authEnabled).toBeTrue();
+    expect(component.valid()).toBeFalse();
+    expect(fixture.nativeElement.textContent).not.toContain("Hostname");
+  });
+
+  it("saves production credentials through the serving endpoint and clears the password", async () => {
+    // Arrange
+    const { component, update } = await arrangeProduction();
+    component.edit();
+    component.mode = "ingress";
+    component.username = "member";
+    component.password = "sample";
+
+    // Act
+    await component.save();
+
+    // Assert
+    expect(update).toHaveBeenCalledWith(
+      jasmine.objectContaining({
+        ingress_host: "model",
+        basic_auth_enabled: true,
+        basic_auth_username: "member",
+      }),
+      "model",
+    );
+    expect(component.password).toBe("");
+    expect(api.updateDeploymentAccessApiDeploymentsInstanceIdAccessPut).not.toHaveBeenCalled();
+  });
+
+  it("leaves a Dev hostname editable and authentication optional", () => {
+    // Arrange
+    const fixture = create();
+    fixture.componentRef.setInput("access", { access_mode: "internal", url: ingress.internal_url });
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+
+    // Act
+    component.edit();
+    component.mode = "ingress";
+    component.host = "my-model";
+    fixture.detectChanges();
+
+    // Assert
+    expect(fixture.nativeElement.textContent).toContain("Hostname");
+    expect(component.authEnabled).toBeFalse();
+    expect(component.valid()).toBeTrue();
+  });
+
   it("requests a reload from the page when access is unavailable", () => {
     // Arrange
     const fixture = create();

@@ -1,6 +1,7 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { DOCUMENT } from "@angular/common";
+import { firstValueFrom } from "rxjs";
 import { HttpClient } from "@angular/common/http";
 import { inject, Injectable } from "@angular/core";
 import { BASE_PATH, CodeServerDTO, ControlLineage } from "../../api/generated";
@@ -72,6 +73,8 @@ export interface HandoffRequest extends Partial<Requirements> {
   schema_version: 1;
   origin: { installation_id: string; record_id: string };
   breaking_api_change?: boolean;
+  client_changes?: string;
+  model_page?: string;
   new_model?: boolean;
   previous_handoff_id?: string | null;
   revision: string;
@@ -134,6 +137,75 @@ export class HandoffsApiService {
   private readonly http = inject(HttpClient);
   private readonly document = inject(DOCUMENT);
   private readonly base = `${inject(BASE_PATH, { optional: true }) ?? ""}`.replace(/\/$/, "");
+  async recentModels() {
+    // Only load the Dev tracking data on request. Normal file submissions
+    // also work when MLflow is absent.
+    const status = await firstValueFrom(
+      this.http.get<{ ready: boolean; base_path: string }>(this.base + "/api/mlflow"),
+    );
+    if (!status.ready) throw Error("MLflow is unavailable");
+    const root = this.base + status.base_path.replace(/\/?$/, "/") + "api/2.0/mlflow/";
+    const experiments = await firstValueFrom(
+      this.http.post<{ experiments?: { experiment_id: string; name: string }[] }>(
+        root + "experiments/search",
+        { max_results: 100 },
+      ),
+    );
+    const names = new Map(experiments.experiments?.map((e) => [e.experiment_id, e.name]));
+    if (!names.size) return [];
+    type Run = {
+      info: { run_name?: string; run_id: string; experiment_id: string; start_time: number };
+      outputs?: { model_outputs?: { model_id: string }[] };
+    };
+    const results = await firstValueFrom(
+      this.http.post<{ runs?: Run[] }>(root + "runs/search", {
+        experiment_ids: Array.from(names.keys()),
+        max_results: 50,
+        order_by: ["attributes.start_time DESC"],
+      }),
+    );
+    const byModel = new Map<string, Run[]>();
+    for (const run of results.runs ?? []) {
+      const ids = new Set(run.outputs?.model_outputs?.map((m) => m.model_id));
+      for (const id of ids) {
+        if (!/^m-[a-zA-Z0-9_-]+$/.test(id)) continue;
+        const runs = byModel.get(id) ?? [];
+        runs.push(run);
+        byModel.set(id, runs);
+      }
+    }
+
+    return Promise.all(
+      Array.from(byModel, async ([id, runs]) => {
+        // An evaluation can list the same output as the training run.
+        const source = runs.length === 1 ? runs[0].info.run_id : await this.sourceRun(root, id);
+        const run = runs.find((r) => r.info.run_id === source);
+        const name = run?.info.run_name?.trim() || source || id;
+        return {
+          uri: "models:/" + id,
+          name: (run?.outputs?.model_outputs?.length ?? 0) > 1 ? name + " · " + id : name,
+          experiment: run && names.get(run.info.experiment_id),
+          started: run?.info.start_time,
+        };
+      }),
+    );
+  }
+
+  private async sourceRun(root: string, id: string) {
+    try {
+      const response = await firstValueFrom(
+        this.http.get<{ model: { info: { model_id: string; source_run_id?: string } } }>(
+          root + "logged-models/" + id,
+        ),
+      );
+      const info = response.model.info;
+      return info.model_id === id ? info.source_run_id : undefined;
+    } catch {
+      // Keep the model selectable by ID without attributing it to the wrong run.
+      return undefined;
+    }
+  }
+
   checkSource(source: RepositoryInput | SourceInput, versioning?: boolean) {
     return this.http.post<{
       versioned: boolean;

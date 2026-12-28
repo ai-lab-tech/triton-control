@@ -10,12 +10,12 @@
         profiles.
       </p>
       <mat-form-field appearance="outline">
-        <mat-label>Import into catalog group</mat-label>
+        <mat-label>Import into use case</mat-label>
         @if (catalog.role === "admin") {
           <input
             matInput
             [matAutocomplete]="choices"
-            placeholder="Choose or enter a group"
+            placeholder="Choose or enter a use case"
             [(ngModel)]="target"
             (ngModelChange)="switchTarget()"
           />
@@ -61,7 +61,7 @@
         <code>s3://bucket/prefix/release-iris.r-123.json</code>
       </details>
       @if (!sources.length && !editor && !check) {
-        <p>Save a Git or S3 metadata profile for this group to browse releases.</p>
+        <p>Save a Git or S3 metadata profile for this use case to browse releases.</p>
       }
       @if (sources.length && !editor && !check) {
         <details>
@@ -109,25 +109,26 @@
           @for (model of result.entry.release.spec.models; track model.name) {
             <p>{{ model.name }} · v{{ model.versions.join(", ") }}</p>
           }
-          <p>Catalog group · {{ result.entry.target }}</p>
-          <app-copy-value [value]="result.entry.release.metadata.release" label="release ID" />
-          <app-copy-value [value]="result.entry.digest" label="release digest" />
+          <p>Use case · {{ result.entry.target }}</p>
           @if (result.entry.lineage?.handoff; as handoff) {
             <span
               class="chip"
               [attr.data-state]="handoff.breaking_api_change ? 'Failed' : 'Ready'"
-              >{{ handoff.breaking_api_change ? "Breaking API change" : "Compatible" }}</span
+              >{{ handoff.breaking_api_change ? "Apps need an update" : "Compatible" }}</span
             >
+            @if (handoff.source?.client_changes) {
+              <p>
+                <strong>Note for app developers</strong><br />{{ handoff.source.client_changes }}
+              </p>
+            }
           }
-          @if (!editor) {
-            <details>
-              <summary>Release details</summary>
-              <ng-container
-                [ngTemplateOutlet]="summary"
-                [ngTemplateOutletContext]="{ $implicit: result.entry }"
-              />
-            </details>
-          }
+          <details>
+            <summary>Release details</summary>
+            <ng-container
+              [ngTemplateOutlet]="summary"
+              [ngTemplateOutletContext]="{ $implicit: result.entry }"
+            />
+          </details>
         </section>
       }
       @if (editor; as draft) {
@@ -193,12 +194,12 @@
   <div class="filters">
     <mat-form-field appearance="outline" subscriptSizing="dynamic"
       ><mat-label>Search releases</mat-label>
-      <input matInput type="search" placeholder="Model, group or release" [(ngModel)]="query" />
+      <input matInput type="search" placeholder="Model, use case or release" [(ngModel)]="query" />
     </mat-form-field>
     <mat-form-field appearance="outline" subscriptSizing="dynamic"
-      ><mat-label>Catalog group</mat-label>
+      ><mat-label>Use case</mat-label>
       <mat-select [(ngModel)]="groupFilter"
-        ><mat-option value="">All groups</mat-option>
+        ><mat-option value="">All use cases</mat-option>
         @for (name of groupNames; track name) {
           <mat-option [value]="name">{{ name }}</mat-option>
         }
@@ -207,18 +208,30 @@
     <mat-form-field appearance="outline" subscriptSizing="dynamic"
       ><mat-label>Status</mat-label>
       <mat-select [(ngModel)]="filter"
-        ><mat-option value="all">All releases</mat-option><mat-option value="live">Live</mat-option
-        ><mat-option value="approval">Needs approval</mat-option></mat-select
-      >
+        ><mat-option value="all">All releases</mat-option><mat-option value="live">Live</mat-option>
+        @if (hasGovernedTargets) {
+          <mat-option value="approval">Needs approval</mat-option>
+        }
+      </mat-select>
     </mat-form-field>
   </div>
   @for (group of groups; track group.name) {
     <h2 class="group">
       {{ group.name }}
       @if (group.governed) {
-        <span class="chip" data-state="review">Independent approval</span>
+        <span class="chip" data-state="review">Two-person approval</span>
       }
     </h2>
+    @if (catalog.role === "admin" && serving?.target !== group.name) {
+      <button
+        mat-stroked-button
+        [disabled]="busy()"
+        (click)="manageAccess(group.name)"
+        [attr.aria-label]="'Manage access for ' + group.name"
+      >
+        Manage access
+      </button>
+    }
     @for (item of group.primary; track item.digest) {
       <ng-container
         [ngTemplateOutlet]="releaseCard"
@@ -242,7 +255,7 @@
         {{
           query || filter !== "all" || groupFilter
             ? "No matching releases."
-            : "No imported releases are visible for your catalog groups."
+            : "No imported releases are visible for your use cases."
         }}
       </p>
     }
@@ -294,10 +307,12 @@
           <p>Publish with CPU and memory settings to start serving.</p>
         } @else if (serving === entry) {
           <app-serving-panel
+            [entries]="catalog.entries"
             [entry]="entry"
             [targets]="deployments()"
             [admin]="catalog.role === 'admin'"
             [namespace]="catalog.namespace || ''"
+            (manageAccess)="manageAccess(entry.target)"
             (changed)="updateTarget($event)"
             (closed)="serving = undefined"
           />
@@ -305,73 +320,103 @@
           <button mat-stroked-button (click)="serving = entry">{{ servingLabel(entry) }}</button>
         }
       }
-      @if (requiresReview(entry) && catalog.role === "admin") {
-        @if (entry.imported_by_self && !isLive(entry)) {
-          <p>Imported by you — awaiting independent admin approval</p>
+      @if (pending && catalog.role !== "member") {
+        <p>Waiting for another member of {{ entry.target }} to approve.</p>
+      }
+      @if (requiresReview(entry) && catalog.role === "member" && !isLive(entry)) {
+        @if (entry.imported_by_self) {
+          <p>Ask another member of {{ entry.target }} to approve this release.</p>
         } @else {
           <button mat-stroked-button [disabled]="busy()" (click)="reviewRelease(entry)">
             Review deployment
           </button>
         }
         @if (review; as change) {
-          @if (change.target === entry.target && change.next === entry.digest) {
-            <section>
-              <h3>
-                {{ change.action === "rollback" ? "Roll back" : "Update" }}
-                {{ change.namespace }}/{{ change.deployment }}
-              </h3>
-              <p>
-                Keep this endpoint and replace {{ change.current_name }} with
-                {{ entry.release.metadata.name }}.
-              </p>
-              <table>
-                <caption>
-                  Release comparison
-                </caption>
-                <thead>
-                  <tr>
-                    <th>Setting</th>
-                    <th>Current</th>
-                    <th>Proposed</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (row of differences(change, entry); track row.field) {
-                    <tr [class.changed]="row.changed">
-                      <th scope="row">{{ row.field }}</th>
-                      <td>{{ row.before }}</td>
-                      <td>{{ row.after }}</td>
+          @if (
+            !entry.imported_by_self &&
+            change.target === entry.target &&
+            change.next === entry.digest
+          ) {
+            @if (currentRelease(change); as current) {
+              <section>
+                <h3>
+                  {{ change.action === "rollback" ? "Roll back" : "Update" }}
+                  {{ current.release.metadata.name }} to {{ entry.release.metadata.name }}
+                </h3>
+                <p>This keeps the same endpoint.</p>
+
+                <table>
+                  <caption>
+                    Release comparison
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th>Setting</th>
+                      <th>Current</th>
+                      <th>Proposed</th>
                     </tr>
+                  </thead>
+                  <tbody>
+                    @for (row of differences(current, entry); track row.field) {
+                      <tr [class.changed]="row.changed">
+                        <th scope="row">{{ row.field }}</th>
+                        @if (row.field === "Image") {
+                          <td>{{ row.before.split("@")[0] }}</td>
+                          <td>
+                            {{ row.after.split("@")[0] }} {{ row.changed ? "(changed)" : "" }}
+                          </td>
+                        } @else {
+                          <td>{{ row.before }}</td>
+                          <td>{{ row.after }}</td>
+                        }
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+                @if (change.path?.length > 1) {
+                  <p>
+                    This change crosses {{ change.path.length }} releases. Review the intermediate
+                    API changes.
+                  </p>
+                }
+                <details>
+                  <summary>Advanced details</summary>
+                  <dl>
+                    <dt>Deployment</dt>
+                    <dd>{{ change.namespace }}/{{ change.deployment }}</dd>
+                    <dt>Current digest</dt>
+                    <dd><app-copy-value [value]="change.current" label="digest" /></dd>
+                    <dt>Proposed digest</dt>
+                    <dd><app-copy-value [value]="change.next" label="digest" /></dd>
+                    <dt>Current image</dt>
+                    <dd>
+                      <app-copy-value [value]="current.release.spec.image" label="current image" />
+                    </dd>
+                    <dt>Proposed image</dt>
+                    <dd>
+                      <app-copy-value [value]="entry.release.spec.image" label="proposed image" />
+                    </dd>
+                  </dl>
+                </details>
+                @if (change.breaking) {
+                  @for (note of reviewNotes(change, entry); track $index) {
+                    <p><strong>Note for app developers</strong><br />{{ note }}</p>
                   }
-                </tbody>
-              </table>
-              @if (change.path?.length > 1) {
-                <p>
-                  This change crosses {{ change.path.length }} releases. Review the intermediate API
-                  changes.
-                </p>
-              }
-              <dl>
-                <dt>Current digest</dt>
-                <dd><app-copy-value [value]="change.current" label="digest" /></dd>
-                <dt>Proposed digest</dt>
-                <dd><app-copy-value [value]="change.next" label="digest" /></dd>
-              </dl>
-              @if (change.breaking) {
-                <label class="problem"
-                  ><input type="checkbox" [(ngModel)]="acknowledge" /> I accept this breaking API
-                  change. Existing clients may fail.</label
+                  <label class="problem"
+                    ><input type="checkbox" [(ngModel)]="acknowledge" /> I accept that this change
+                    may stop existing apps from working.</label
+                  >
+                }
+                <button
+                  mat-flat-button
+                  [disabled]="busy() || (change.breaking && !acknowledge)"
+                  (click)="approve(change)"
                 >
-              }
-              <button
-                mat-flat-button
-                [disabled]="busy() || (change.breaking && !acknowledge)"
-                (click)="approve(change)"
-              >
-                {{ change.action === "rollback" ? "Approve rollback" : "Approve update" }}
-              </button>
-              <button mat-button (click)="review = undefined">Cancel</button>
-            </section>
+                  {{ change.action === "rollback" ? "Approve rollback" : "Approve update" }}
+                </button>
+                <button mat-button (click)="review = undefined">Cancel</button>
+              </section>
+            }
           }
         }
       }
@@ -380,62 +425,131 @@
 </ng-template>
 <ng-template #summary let-entry>
   <dl>
-    <dt>Catalog group</dt>
+    <dt>Use case</dt>
     <dd>{{ entry.target }}</dd>
     @if (entry.lineage?.handoff; as h) {
-      <dt>Handoff revision</dt>
-      <dd>{{ h.revision }}</dd>
-      <dt>API compatibility</dt>
+      @if (h.source; as source) {
+        @if (source.training; as training) {
+          @if (training.trained_by) {
+            <dt>Trained by</dt>
+            <dd>{{ training.trained_by }}</dd>
+          }
+          @if (training.accuracy !== null && training.accuracy !== undefined) {
+            <dt>{{ trainingMetricLabel(training.metric) }}</dt>
+            <dd>{{ +training.accuracy * 100 | number: "1.0-2" }}%</dd>
+          }
+        }
+        @if (source.submitted_by && source.submitted_by !== source.training?.trained_by) {
+          <dt>Submitted by</dt>
+          <dd>{{ source.submitted_by }}</dd>
+        }
+        @if (source.engineer) {
+          <dt>Release engineer</dt>
+          <dd>{{ source.engineer }}</dd>
+        }
+        @if (source.model_page; as page) {
+          <dt>Source</dt>
+          <dd>
+            <a class="model-page" [href]="page" target="_blank" rel="noopener noreferrer"
+              >View original model ↗</a
+            >
+          </dd>
+        }
+      }
+      @if (previousVersion(entry); as version) {
+        <dt>Previous version</dt>
+        <dd>{{ version }}</dd>
+      }
+      <dt>Version change</dt>
       <dd>
         @if (h.breaking_api_change) {
-          <span class="chip" data-state="Failed">Breaking API change</span>
+          <span class="chip" data-state="Failed">Apps need an update</span>
+          @if (h.source?.client_changes) {
+            <details class="app-note">
+              <summary>Note for app developers</summary>
+              <p>{{ h.source.client_changes }}</p>
+            </details>
+          }
+        } @else if (h.previous_handoff_id || entry.lineage?.replaces_release) {
+          Compatible with previous version
         } @else {
-          Compatible
+          First submission
         }
       </dd>
-      @if (h.mlflow_origin; as origin) {
-        <dt>MLflow model</dt>
-        <dd>{{ origin.record_id }}</dd>
-      }
-      @if (h.previous_handoff_id) {
-        <dt>Previous handoff</dt>
-        <dd>{{ h.previous_handoff_id }}</dd>
-      }
     }
-    @if (entry.lineage?.replaces_release; as previous) {
-      <dt>Previous release</dt>
-      <dd>{{ previous.record_id }}</dd>
-    }
-    <dt>Validation</dt>
-    <dd>{{ entry.validation }}</dd>
-    <dt>Image</dt>
-    <dd>{{ entry.release.spec.image.split("@")[0] }}</dd>
-    <dt>Model bucket</dt>
-    <dd>{{ entry.release.spec.repository.uri.split("/")[2] }}</dd>
-    <dt>Startup</dt>
+    <dt>Model tests</dt>
     <dd>
       {{
-        entry.release.spec.repositoryAccess === "direct-s3"
-          ? "Load directly from S3"
-          : "Requires a new release for direct S3 loading"
+        entry.validation === "passed"
+          ? "Passed"
+          : entry.validation === "not_tested"
+            ? "Not tested"
+            : entry.validation
       }}
+    </dd>
+    <dt>Model</dt>
+    <dd>
       @for (model of entry.release.spec.models; track model.name) {
-        <div>{{ model.name }} · versions {{ model.versions.join(", ") }}</div>
+        <div>
+          {{ model.name }} · {{ model.versions.length === 1 ? "version" : "versions" }}
+          {{ model.versions.join(", ") }}
+        </div>
       }
     </dd>
     @if (entry.release.spec.resourcesPerReplica; as r) {
       <dt>Published per copy</dt>
       <dd>
-        {{ r.gpuCount }} GPU · CPU {{ r.requests.cpu }} to {{ r.limits.cpu }} · Memory
-        {{ r.requests.memory }} to {{ r.limits.memory }}
+        {{ r.requests.cpu }}
+        @if (r.requests.cpu !== r.limits.cpu) {
+          to {{ r.limits.cpu }}
+        }
+        CPU · {{ r.requests.memory }}
+        @if (r.requests.memory !== r.limits.memory) {
+          to {{ r.limits.memory }}
+        }
+        RAM · {{ r.gpuCount }} GPU
       </dd>
     }
   </dl>
   <details>
     <summary>Advanced details</summary>
     <dl>
+      @if (entry.lineage?.handoff; as h) {
+        <dt>Handoff revision</dt>
+        <dd>{{ h.revision }}</dd>
+        @if (h.mlflow_origin; as origin) {
+          <dt>MLflow model</dt>
+          <dd>{{ origin.record_id }}</dd>
+        }
+        @if (h.source?.training; as training) {
+          <dt>Training run</dt>
+          <dd>{{ training.run_id }}</dd>
+        }
+        @if (h.previous_handoff_id) {
+          <dt>Previous handoff</dt>
+          <dd>{{ h.previous_handoff_id }}</dd>
+        }
+      }
+      @if (entry.lineage?.replaces_release; as previous) {
+        <dt>Previous release</dt>
+        <dd>{{ previous.record_id }}</dd>
+      }
+      <dt>Startup</dt>
+      <dd>
+        {{
+          entry.release.spec.repositoryAccess === "direct-s3"
+            ? "Load directly from S3"
+            : "Local repository · catalog only"
+        }}
+      </dd>
+      <dt>Validation</dt>
+      <dd>{{ entry.validation }}</dd>
+      <dt>Image</dt>
+      <dd>{{ entry.release.spec.image.split("@")[0] }}</dd>
+      <dt>Model bucket</dt>
+      <dd>{{ entry.release.spec.repository.uri.split("/")[2] }}</dd>
       <dt>Release ID</dt>
-      <dd>{{ entry.release.metadata.release }}</dd>
+      <dd><app-copy-value [value]="entry.release.metadata.release" label="release ID" /></dd>
       <dt>Pinned image</dt>
       <dd><app-copy-value [value]="entry.release.spec.image" label="digest" /></dd>
       <dt>Model files</dt>
@@ -445,7 +559,7 @@
       <dt>Metadata hash</dt>
       <dd><app-copy-value [value]="entry.object.content_hash" label="digest" /></dd>
       <dt>Release digest</dt>
-      <dd><app-copy-value [value]="entry.digest" label="digest" /></dd>
+      <dd><app-copy-value [value]="entry.digest" label="release digest" /></dd>
     </dl>
   </details>
 </ng-template>

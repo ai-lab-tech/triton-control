@@ -186,6 +186,29 @@ export class HandoffPageComponent {
   }
   private checkedFolder = "";
   breakingApiChange = false;
+  clientChanges = "";
+  readonly modelPagePattern = /^https:\/\/[a-zA-Z0-9][a-zA-Z0-9.-]*\/[a-zA-Z0-9_./~%+-]+$/;
+  modelPage = "";
+  addingModelPage = false;
+  selectedTraining = "";
+  readonly trainingOptions = signal<Awaited<ReturnType<HandoffsApiService["recentModels"]>>>([]);
+  readonly loadingTraining = signal(false);
+  readonly trainingNotice = signal("");
+
+  async chooseTraining() {
+    this.loadingTraining.set(true);
+    this.trainingNotice.set("");
+    try {
+      const models = await this.api.recentModels();
+      this.trainingOptions.set(models);
+      if (!models.length)
+        this.trainingNotice.set("No models found in recent runs. You can still submit your files.");
+    } catch {
+      this.trainingNotice.set("MLflow is unavailable. You can still submit your files.");
+    } finally {
+      this.loadingTraining.set(false);
+    }
+  }
   previousHandoffId = "";
   previousTitle = "";
   readonly candidates = signal<PreviousHandoff[]>([]);
@@ -296,6 +319,8 @@ export class HandoffPageComponent {
   newModel = false;
   chooseSource(kind: "instance" | "s3" | "s3_repository") {
     this.error.set("");
+    this.addingModelPage = false;
+    this.selectedTraining = "";
     ++this.instanceGeneration;
     this.instanceMode = kind === "instance";
     if (kind === "instance") {
@@ -403,6 +428,11 @@ export class HandoffPageComponent {
           this.sourceKind = "s3_repository";
           this.checkSource();
           this.breakingApiChange = false;
+          this.clientChanges = "";
+          this.modelPage = "";
+          this.addingModelPage = false;
+          this.selectedTraining = "";
+          this.trainingNotice.set("");
           this.openHelp.set(null);
           this.submissionId = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
         }
@@ -460,6 +490,7 @@ export class HandoffPageComponent {
         this.sourceKind = request.source.kind;
         this.profileId = request.source.profile_id;
         this.sourcePath = request.source.path;
+        this.modelPage = request.model_page ?? "";
         this.datasetPath = request.dataset?.path ?? "";
         this.datasetProfileId = request.dataset?.profile_id ?? null;
         this.baselinePath = request.baseline?.path ?? "";
@@ -689,6 +720,8 @@ export class HandoffPageComponent {
   }
   async submit() {
     if (
+      this.modelPage.length > 512 ||
+      (this.modelPage && !this.modelPagePattern.test(this.modelPage)) ||
       this.busy() ||
       this.sourceBlocked ||
       this.lookupBlocked ||
@@ -710,6 +743,10 @@ export class HandoffPageComponent {
     const path = this.sourcePath.trim();
     const sameSource = this.sameSource(profileId, path);
     const source = this.modelSource(profileId, path);
+    const training =
+      this.sourceKind === "s3_repository" && !this.servingInstance && !this.modelPage.trim()
+        ? this.selectedTraining
+        : "";
     const models =
       source.kind === "s3_repository" && source.model
         ? [
@@ -741,13 +778,20 @@ export class HandoffPageComponent {
           ? null
           : this.previousHandoffId.trim() || null),
       ...(this.breakingApiChange && (original || this.previousHandoffId.trim())
-        ? { breaking_api_change: true }
+        ? {
+            breaking_api_change: true,
+            ...(this.clientChanges.trim() ? { client_changes: this.clientChanges.trim() } : {}),
+          }
         : {}),
       ...(this.newModel && !original ? { new_model: true } : {}),
       revision: this.revision,
       title: this.title.trim() || this.suggestedTitle,
       source,
-      ...(sameSource && previous?.lineage ? { lineage: previous.lineage } : {}),
+      ...(sameSource && previous?.lineage
+        ? { lineage: previous.lineage }
+        : this.modelPage.trim()
+          ? { model_page: this.modelPage.trim() }
+          : {}),
       dataset:
         this.includeTestData && this.datasetPath.trim()
           ? this.objectInput(
@@ -773,6 +817,11 @@ export class HandoffPageComponent {
           ? "human-review == 1"
           : this.criteria.trim() || null,
     };
+    if (training && (!sameSource || training !== previous?.lineage?.origin.record_id)) {
+      draft.origin = { installation_id: draft.origin.installation_id, record_id: training };
+      draft.lineage = { origin: draft.origin };
+      delete draft.new_model;
+    }
     this.busy.set(true);
     this.error.set("");
     try {

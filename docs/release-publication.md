@@ -11,7 +11,7 @@
 
 **Release metadata goes to S3 or Git**, as configured in the destination. Triton loads the selected models from S3. The pod becomes ready when the released model versions are ready.
 
-For a breaking API change, link the previous handoff and select **Breaking API change**.
+For a breaking API change, link the previous handoff and select **Apps need an update to use this version**.
 Keep the same publish destination. Follow [Update an existing endpoint](production-import.md#update-an-existing-endpoint)
 to import, approve and roll back a release.
 
@@ -19,7 +19,8 @@ to import, approve and roll back a release.
 
 1. In **S3 Profiles**, create a **Publication only** profile for the production model bucket.
 2. Open **Settings → Publish destinations → Add destination**. Enter a name, select the team and choose the S3 profile.
-3. Under **Release metadata**, choose S3 or a saved Git profile and branch. Click **Save destination** to test access.
+3. Optionally enter an **Endpoint name** such as `iris-live`. Prod suggests this name for new endpoints and supplies its own domain.
+4. Under **Release metadata**, choose S3 or a saved Git profile and branch. Click **Save destination** to test access.
 
 For an unversioned bucket, clear **Require bucket versioning**. Give the serving image read-only access to the published model folder.
 

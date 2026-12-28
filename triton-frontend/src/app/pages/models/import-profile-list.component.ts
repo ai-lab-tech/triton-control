@@ -57,7 +57,7 @@ import { Profile, newProfile } from "./import-profiles";
               matInput
               type="search"
               [(ngModel)]="query"
-              placeholder="Name, group or location"
+              placeholder="Name, use case or location"
             />
           </mat-form-field>
           @for (p of filtered; track p.target + ":" + p.name) {
@@ -79,7 +79,7 @@ import { Profile, newProfile } from "./import-profiles";
           <mat-card class="panel">
             @if (!draft.revision && admin) {
               <mat-form-field appearance="outline"
-                ><mat-label>Catalog group</mat-label>
+                ><mat-label>Use case</mat-label>
                 <input matInput [(ngModel)]="draft.target" [matAutocomplete]="groups" />
                 <mat-autocomplete #groups="matAutocomplete">
                   @for (t of targets; track t) {
@@ -89,7 +89,7 @@ import { Profile, newProfile } from "./import-profiles";
               </mat-form-field>
             } @else if (!draft.revision && targets.length > 1) {
               <mat-form-field appearance="outline"
-                ><mat-label>Catalog group</mat-label
+                ><mat-label>Use case</mat-label
                 ><mat-select [(ngModel)]="draft.target">
                   @for (t of targets; track t) {
                     <mat-option [value]="t">{{ t }}</mat-option>
@@ -116,7 +116,7 @@ import { Profile, newProfile } from "./import-profiles";
                 {{ profile.in_use ? "In use" : "Unused" }}
               </p>
               <dl>
-                <dt>Catalog group</dt>
+                <dt>Use case</dt>
                 <dd>{{ profile.target }}</dd>
                 <dt>{{ profile.bucket ? "S3 endpoint" : "Repository" }}</dt>
                 <dd>{{ profile.endpoint }}</dd>
@@ -253,6 +253,7 @@ export class ImportProfileListComponent implements OnInit {
           : [
               ...new Set<string>([
                 ...profiles.map((p) => p.target),
+                ...(catalog.use_cases ?? []),
                 ...(this.admin ? (catalog.review_targets ?? []) : []),
               ]),
             ];

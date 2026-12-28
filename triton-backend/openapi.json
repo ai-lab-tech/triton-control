@@ -46,7 +46,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/ReleaseSource"
+                    "$ref": "#/components/schemas/app__schemas__release_sources__ReleaseSource"
                   },
                   "type": "array",
                   "title": "Response List Release Sources Api Release Sources Get"
@@ -83,7 +83,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ReleaseSource"
+                  "$ref": "#/components/schemas/app__schemas__release_sources__ReleaseSource"
                 }
               }
             }
@@ -138,7 +138,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ReleaseSource"
+                  "$ref": "#/components/schemas/app__schemas__release_sources__ReleaseSource"
                 }
               }
             }
@@ -196,7 +196,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ReleaseSource"
+                  "$ref": "#/components/schemas/app__schemas__release_sources__ReleaseSource"
                 }
               }
             }
@@ -803,6 +803,108 @@
             "HTTPBearer": []
           }
         ]
+      }
+    },
+    "/api/models/targets/{name}/access": {
+      "get": {
+        "tags": [
+          "model-import"
+        ],
+        "summary": "Get Serving Access",
+        "operationId": "getServingAccess",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentAccessResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "model-import"
+        ],
+        "summary": "Update Serving Access",
+        "operationId": "updateServingAccess",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeploymentAccessRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentAccessResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/models/targets/preview": {
@@ -10813,6 +10915,34 @@
     "schemas": {
       "AccessGroupDTO": {
         "properties": {
+          "use_case": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 63,
+                "minLength": 1,
+                "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Use Case"
+          },
+          "endpoints": {
+            "patternProperties": {
+              "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$": {
+                "type": "string",
+                "const": "team"
+              }
+            },
+            "propertyNames": {
+              "maxLength": 63,
+              "minLength": 1
+            },
+            "type": "object",
+            "title": "Endpoints"
+          },
           "name": {
             "type": "string",
             "maxLength": 64,
@@ -10878,6 +11008,34 @@
       },
       "AccessGroupRequest": {
         "properties": {
+          "use_case": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 63,
+                "minLength": 1,
+                "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Use Case"
+          },
+          "endpoints": {
+            "patternProperties": {
+              "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$": {
+                "type": "string",
+                "const": "team"
+              }
+            },
+            "propertyNames": {
+              "maxLength": 63,
+              "minLength": 1
+            },
+            "type": "object",
+            "title": "Endpoints"
+          },
           "name": {
             "type": "string",
             "maxLength": 64,
@@ -10911,6 +11069,34 @@
       },
       "AccessGroupUpdate": {
         "properties": {
+          "use_case": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 63,
+                "minLength": 1,
+                "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Use Case"
+          },
+          "endpoints": {
+            "patternProperties": {
+              "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$": {
+                "type": "string",
+                "const": "team"
+              }
+            },
+            "propertyNames": {
+              "maxLength": 63,
+              "minLength": 1
+            },
+            "type": "object",
+            "title": "Endpoints"
+          },
           "name": {
             "type": "string",
             "maxLength": 64,
@@ -12463,7 +12649,7 @@
           "lineage": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ReleaseLineageV1"
+                "$ref": "#/components/schemas/ReleaseLineageV1-Output"
               },
               {
                 "type": "null"
@@ -14807,6 +14993,20 @@
             ],
             "title": "Branch"
           },
+          "pointer_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 63,
+                "minLength": 1,
+                "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pointer Name"
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -16198,6 +16398,16 @@
       },
       "HandoffReceipt": {
         "properties": {
+          "training": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrainingSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "inferred_handoff_id": {
             "anyOf": [
               {
@@ -16405,6 +16615,32 @@
                 "type": "null"
               }
             ]
+          },
+          "model_page": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512,
+                "pattern": "^https://[a-zA-Z0-9][a-zA-Z0-9.-]*/[a-zA-Z0-9_./~%+-]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Page"
+          },
+          "client_changes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Changes"
           },
           "dataset": {
             "anyOf": [
@@ -18033,6 +18269,13 @@
       },
       "ModelCatalog": {
         "properties": {
+          "use_cases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Use Cases"
+          },
           "namespace": {
             "type": "string",
             "title": "Namespace"
@@ -20387,8 +20630,18 @@
         ],
         "title": "RegistryUpdate"
       },
-      "ReleaseHandoff": {
+      "ReleaseHandoff-Input": {
         "properties": {
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReleaseSource-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "handoff_id": {
             "type": "string",
             "format": "uuid",
@@ -20436,12 +20689,138 @@
         ],
         "title": "ReleaseHandoff"
       },
-      "ReleaseLineageV1": {
+      "ReleaseHandoff-Output": {
+        "properties": {
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/app__schemas__lineage__ReleaseSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "handoff_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Handoff Id"
+          },
+          "previous_handoff_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Handoff Id"
+          },
+          "revision": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Revision"
+          },
+          "breaking_api_change": {
+            "type": "boolean",
+            "title": "Breaking Api Change"
+          },
+          "mlflow_origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Origin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "handoff_id",
+          "revision",
+          "breaking_api_change"
+        ],
+        "title": "ReleaseHandoff"
+      },
+      "ReleaseLineageV1-Input": {
         "properties": {
           "handoff": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ReleaseHandoff"
+                "$ref": "#/components/schemas/ReleaseHandoff-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "schema_version": {
+            "type": "integer",
+            "const": 1,
+            "title": "Schema Version",
+            "default": 1
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/Origin"
+          },
+          "candidate": {
+            "$ref": "#/components/schemas/Origin"
+          },
+          "candidate_digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Candidate Digest"
+          },
+          "runtime_image": {
+            "type": "string",
+            "pattern": "^[^\\s@]+@sha256:[0-9a-f]{64}$",
+            "title": "Runtime Image"
+          },
+          "replaces_release": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Origin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "origin",
+          "candidate",
+          "candidate_digest",
+          "runtime_image"
+        ],
+        "title": "ReleaseLineageV1"
+      },
+      "ReleaseLineageV1-Output": {
+        "properties": {
+          "handoff": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReleaseHandoff-Output"
               },
               {
                 "type": "null"
@@ -20512,6 +20891,20 @@
             "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
             "title": "Name"
           },
+          "endpointName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 63,
+                "minLength": 1,
+                "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endpointname"
+          },
           "release": {
             "type": "string",
             "maxLength": 63,
@@ -20528,37 +20921,72 @@
         ],
         "title": "ReleaseMetadata"
       },
-      "ReleaseSource": {
+      "ReleaseSource-Input": {
         "properties": {
-          "source": {
-            "$ref": "#/components/schemas/MetadataSource"
-          },
-          "provenance": {
-            "type": "string",
-            "enum": [
-              "database",
-              "environment",
-              "file"
+          "submitted_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Provenance"
+            "title": "Submitted By"
           },
-          "revision": {
-            "type": "integer",
-            "exclusiveMinimum": 0.0,
-            "title": "Revision"
+          "engineer": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engineer"
           },
-          "editable": {
-            "type": "boolean",
-            "title": "Editable"
+          "training": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrainingSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model_page": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512,
+                "pattern": "^https://[a-zA-Z0-9][a-zA-Z0-9.-]*/[a-zA-Z0-9_./~%+-]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Page"
+          },
+          "client_changes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Changes"
           }
         },
+        "additionalProperties": false,
         "type": "object",
-        "required": [
-          "source",
-          "provenance",
-          "revision",
-          "editable"
-        ],
         "title": "ReleaseSource"
       },
       "ReleaseSourceUpdate": {
@@ -20651,7 +21079,7 @@
           "lineage": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ReleaseLineageV1"
+                "$ref": "#/components/schemas/ReleaseLineageV1-Input"
               },
               {
                 "type": "null"
@@ -20759,7 +21187,7 @@
           "lineage": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ReleaseLineageV1"
+                "$ref": "#/components/schemas/ReleaseLineageV1-Output"
               },
               {
                 "type": "null"
@@ -22981,6 +23409,11 @@
       },
       "TargetStatus": {
         "properties": {
+          "can_manage_access": {
+            "type": "boolean",
+            "title": "Can Manage Access",
+            "default": false
+          },
           "active_models": {
             "items": {
               "$ref": "#/components/schemas/ModelPin"
@@ -23215,6 +23648,30 @@
             },
             "type": "array",
             "title": "History"
+          },
+          "breaking_paths": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Breaking Paths"
+          },
+          "blocked_releases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Blocked Releases"
+          },
+          "breaking_releases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Breaking Releases"
           },
           "writable": {
             "type": "boolean",
@@ -23780,6 +24237,48 @@
             ],
             "title": "Mlflow Model"
           },
+          "model_page": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Page"
+          },
+          "client_changes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Changes"
+          },
+          "training": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrainingSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "previous_training": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrainingSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "previous_mlflow_model": {
             "anyOf": [
               {
@@ -24075,6 +24574,70 @@
           "valid"
         ],
         "title": "TokenInspectionResponse"
+      },
+      "TrainingSummary": {
+        "properties": {
+          "experiment_id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]{1,128}$",
+            "title": "Experiment Id"
+          },
+          "run_id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]{1,128}$",
+            "title": "Run Id"
+          },
+          "trained_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trained By"
+          },
+          "metric": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "accuracy",
+                  "holdout_accuracy",
+                  "test_accuracy",
+                  "val_accuracy"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metric"
+          },
+          "accuracy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 340,
+                "pattern": "^(0(\\.[0-9]+)?|1(\\.0+)?)$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accuracy"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "experiment_id",
+          "run_id"
+        ],
+        "title": "TrainingSummary"
       },
       "TritonInstanceDTO": {
         "properties": {
@@ -25534,6 +26097,107 @@
           "identity_endpoint"
         ],
         "title": "WriterOptions"
+      },
+      "app__schemas__lineage__ReleaseSource": {
+        "properties": {
+          "submitted_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted By"
+          },
+          "engineer": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engineer"
+          },
+          "training": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrainingSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model_page": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512,
+                "pattern": "^https://[a-zA-Z0-9][a-zA-Z0-9.-]*/[a-zA-Z0-9_./~%+-]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Page"
+          },
+          "client_changes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Changes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ReleaseSource"
+      },
+      "app__schemas__release_sources__ReleaseSource": {
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/MetadataSource"
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "database",
+              "environment",
+              "file"
+            ],
+            "title": "Provenance"
+          },
+          "revision": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Revision"
+          },
+          "editable": {
+            "type": "boolean",
+            "title": "Editable"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "provenance",
+          "revision",
+          "editable"
+        ],
+        "title": "ReleaseSource"
       }
     },
     "securitySchemes": {

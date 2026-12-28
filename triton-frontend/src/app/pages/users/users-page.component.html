@@ -33,6 +33,13 @@
     </mat-card>
   }
 
+  @if (production()) {
+    <app-access-groups-panel
+      [users]="users()"
+      [usersLoading]="blocked()"
+      (changed)="loadGrants()"
+    />
+  }
   <mat-card class="card users-panel">
     @if (loading()) {
       <p>Loading users...</p>
@@ -167,22 +174,29 @@
               <td>
                 @if (production()) {
                   @if (role === "admin") {
-                    All catalog groups and serving endpoints
+                    All use cases and serving endpoints
                   } @else if (grantsError()) {
                     <span role="alert">Production access unavailable</span>
                   } @else if (grants(); as access) {
                     <details class="grants">
                       <summary>
-                        {{ access[row.id]?.groups?.length ?? 0 }} groups ·
-                        {{ access[row.id]?.endpoints?.length ?? 0 }} endpoints
+                        @let cases = access[row.id]?.groups?.length ?? 0;
+                        @let endpoints = access[row.id]?.endpoints?.length ?? 0;
+                        {{ cases }} {{ cases === 1 ? "use case" : "use cases" }} · {{ endpoints }}
+                        {{ endpoints === 1 ? "endpoint" : "endpoints" }}
                       </summary>
-                      <strong>Catalog groups</strong>
+                      <strong>Use cases</strong>
                       <div>{{ access[row.id]?.groups?.join(", ") || "None granted" }}</div>
                       <strong>Serving endpoints</strong>
                       <div>{{ access[row.id]?.endpoints?.join(", ") || "None granted" }}</div>
                     </details>
                   } @else {
                     Loading access…
+                  }
+                  @if (row.role === "viewer") {
+                    <button mat-button type="button" (click)="showInstanceAccess(row)">
+                      Instance access
+                    </button>
                   }
                 } @else if (role === "admin") {
                   All instances

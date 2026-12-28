@@ -151,6 +151,40 @@ describe("Serving target details", () => {
     http.verify();
   });
 
+  it("tracks replica readiness instead of treating revision zero as healthy", () => {
+    list.and.returnValue(of([{ ...governed, ready: 0, replicas: 1, phase: "Progressing" }]));
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    fixture.detectChanges();
+    const overview: HTMLElement = fixture.nativeElement.querySelector("app-instance-overview");
+    const status = () => overview.querySelector("tbody td:last-child")!;
+    expect(overview.textContent).toContain("0 / 1 ready");
+    expect(status().textContent).toContain("Not ready");
+    expect(status().querySelector(".dot.ready")).toBeNull();
+
+    const serving = fixture.componentInstance.production!.serving;
+    for (const [ready, phase, label] of [
+      [0, "Ready", "Not ready"],
+      [1, "Ready", "Degraded"],
+      [2, "Ready", "Ready"],
+      [0, "Failed", "Failed"],
+      [0, "Stopped", "Stopped"],
+      [2, "Unknown", "Unknown"],
+    ] as const) {
+      serving.items.update(([target]) => [
+        {
+          ...target,
+          ready,
+          replicas: 2,
+          phase,
+          active_models: [{ name: "iris", versions: ["1"] }],
+        },
+      ]);
+      fixture.detectChanges();
+      expect(status().textContent?.trim()).toBe(label);
+      expect(!!status().querySelector(".dot.ready")).toBe(label === "Ready");
+    }
+  });
+
   it("shows grouped versions without calling development model APIs or exposing controls", async () => {
     list.and.returnValue(of([{ ...governed, models: ["iris v1, 2", "other v7"] }]));
     const fixture = TestBed.createComponent(InstanceDetailPageComponent);
@@ -406,6 +440,7 @@ describe("Serving target details", () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).not.toContain("triton repeatedly failed.");
     expect(fixture.nativeElement.querySelector("tbody").textContent).toContain("v1");
+    expect(fixture.nativeElement.querySelector("tbody .dot.ready")).toBeTruthy();
     expect(fixture.nativeElement.textContent).toContain("123 m");
     expect(fixture.nativeElement.querySelector(".detail-stats")).toBeNull();
     fixture.componentInstance.selectedDetailTabIndex.set(fixture.componentInstance.tabs.metrics);

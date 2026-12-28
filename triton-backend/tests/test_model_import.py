@@ -44,7 +44,9 @@ class ImportTests(unittest.TestCase):
         self.session.commit()
         self.uid = 1
         self.enterContext(patch.dict(app.dependency_overrides, {
-            get_session: lambda: self.session, get_claims: lambda: {"email": f"{self.uid}@example.org"},
+            get_session: lambda: self.session, get_claims: lambda: {
+                "email": f"{self.uid}@example.org", "role": {1: "admin", 3: "viewer"}.get(self.uid, "member"),
+            },
         }))
         self.api = TestClient(app)
         self.addCleanup(self.api.close)
@@ -57,7 +59,17 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertNotIn("secret-token", response.text)
 
+    def create_use_case(self):
+        response = self.api.post("/api/access-groups", json={
+            "name": "Iris", "use_case": "iris", "user_ids": [2, 4],
+        })
+        self.assertEqual(response.status_code, 201, response.text)
+        self.group = response.json()
+
     def arrange_rollout(self):
+        self.create_use_case()
+        self.save({**self.binding, "target": "iris", "users": [2, 3, 4]})
+        self.uid = 4
         active, candidate = entry(2), entry(3)
         self.session.add_all([active, candidate, entry(5)])
         self.session.commit()
@@ -84,6 +96,7 @@ class ImportTests(unittest.TestCase):
     def test_rollout_rejects_importer_even_as_admin(self):
         # Arrange
         api, _, request = self.arrange_rollout()
+        self.uid = 1
         self.session.get(type(entry(3)), ("iris", request["digest"])).actor_id = 1
         self.session.commit()
 
@@ -110,6 +123,34 @@ class ImportTests(unittest.TestCase):
         result = self.api.post("/api/models/review", json=request)
         result.raise_for_status()
         return api, current, {**request, "approve": True, "review": result.json()["review"]}
+
+    def test_only_another_member_of_the_group_can_review_and_approve(self):
+        # Arrange
+        api, _, approval = self.arrange_approval()
+        request = {key: approval[key] for key in ("target", "digest")}
+        for self.uid in (1, 2, 3):
+            for action, payload in (("review", request), ("approve", approval)):
+                with self.subTest(uid=self.uid, action=action):
+                    # Act
+                    result = self.api.post("/api/models/" + action, json=payload)
+
+                    # Assert
+                    self.assertEqual(result.status_code, 403)
+                    api.patch_namespaced_deployment.assert_not_called()
+
+    def test_revoked_member_cannot_approve_with_a_previous_review(self):
+        # Arrange
+        api, _, approval = self.arrange_approval()
+        self.uid = 1
+        self.api.put("/api/access-groups/" + self.group["id"], json={**self.group, "user_ids": [2]}).raise_for_status()
+        self.uid = 4
+
+        # Act
+        result = self.api.post("/api/models/approve", json={**approval, "accept_breaking_change": True})
+
+        # Assert
+        self.assertEqual(result.status_code, 403)
+        api.patch_namespaced_deployment.assert_not_called()
 
     def test_rollout_requires_break_consent(self):
         # Arrange

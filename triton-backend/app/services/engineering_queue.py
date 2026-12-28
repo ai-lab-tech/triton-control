@@ -47,6 +47,7 @@ def _entries(session: Session, claims: dict[str, Any], rows: list[TaskDTO],
         session, set(previous.values()), actor, [] if admin else list(tasks.eligible_members(session, actor_id=actor)),
         admin=admin,
     ) if previous else []
+    prior_training = {row.id: row.payload.get("training") for row in prior_sources}
     labels = {}
     for prior_source in prior_sources:
         inventory = prior_source.payload["source"].get("files", [])
@@ -88,7 +89,12 @@ def _entries(session: Session, claims: dict[str, Any], rows: list[TaskDTO],
                 previous_handoff_id=prior if prior in labels else None,
                 previous_label=labels.get(prior) if prior else None,
                 breaking_api_change=request.get("breaking_api_change", False),
-                mlflow_model=lineage.get("origin", {}).get("record_id"),
+                mlflow_model=((lineage.get("source") or {}).get("model_uri")
+                              or lineage.get("origin", {}).get("record_id")),
+                model_page=request.get("model_page"),
+                client_changes=request.get("client_changes"),
+                training=handoff.payload.get("training"),
+                previous_training=prior_training.get(prior) if prior else None,
                 previous_mlflow_model=(lineage.get("previous_serving_model") or {}).get("model_uri"),
             )
             captured = handoff.payload["source"]

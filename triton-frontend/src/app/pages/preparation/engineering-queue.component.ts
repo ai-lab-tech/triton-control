@@ -93,8 +93,8 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
               }
             </select>
             <label
-              ><input type="checkbox" (change)="breaking.set($any($event.target).checked)" />
-              Breaking API</label
+              ><input type="checkbox" (change)="breaking.set($any($event.target).checked)" /> Apps
+              need an update</label
             >
           </div>
         </div>
@@ -127,7 +127,7 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
             <table>
               <thead>
                 <tr>
-                  <th scope="col">Model &amp; lineage</th>
+                  <th scope="col">Model &amp; source</th>
 
                   <th scope="col">Stage</th>
                   <th scope="col">Validation</th>
@@ -153,17 +153,38 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
                       ) {
                         <small class="task-meta">{{ entry.task.title }}</small>
                       }
-                      <small class="task-meta">{{ kind(entry) }} {{ entry.source.location }}</small>
-                      @if (entry.source.previous_handoff_id; as previous) {
-                        <small class="task-meta">
-                          <a class="previous" [routerLink]="['/preparation/handoffs', previous]"
-                            >Previous version ·
-                            {{ entry.source.previous_label || "View submission" }}</a
+                      <small class="task-meta source-links">
+                        @if (entry.source.mlflow_model; as model) {
+                          <a
+                            class="source-link"
+                            routerLink="/mlflow"
+                            [queryParams]="{ model }"
+                            target="_blank"
+                            rel="noopener"
+                            >MLflow ↗</a
                           >
-                        </small>
-                      }
+                        } @else if (entry.source.model_page; as url) {
+                          <a
+                            class="source-link"
+                            [href]="url"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            >Original model ↗</a
+                          >
+                        } @else {
+                          {{ kind(entry) }} {{ entry.source.location }}
+                        }
+                        @if (entry.source.previous_handoff_id; as previous) {
+                          <a class="previous" [routerLink]="['/preparation/handoffs', previous]"
+                            >Previous version
+                            @if (entry.source.previous_label) {
+                              · {{ entry.source.previous_label }}
+                            }
+                          </a>
+                        }
+                      </small>
                       @if (entry.source.breaking_api_change) {
-                        <small class="missing">Breaking API change</small>
+                        <small class="missing">Apps need an update</small>
                       }
                     </th>
                     <td class="state-cell">

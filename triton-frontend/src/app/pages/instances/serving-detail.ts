@@ -2,7 +2,12 @@ import { Injectable, computed, effect, inject, signal, untracked } from "@angula
 import { rxResource, takeUntilDestroyed, toSignal } from "@angular/core/rxjs-interop";
 import { ActivatedRoute, Router } from "@angular/router";
 import { interval, map } from "rxjs";
-import { CatalogEntry, ModelImportService, TargetStatus } from "../../api/generated";
+import {
+  CatalogEntry,
+  DeploymentAccessRequest,
+  ModelImportService,
+  TargetStatus,
+} from "../../api/generated";
 import { ServingTargets } from "./serving-targets";
 
 @Injectable()
@@ -24,6 +29,16 @@ export class ServingDetail {
   readonly target = computed(() =>
     this.serving.items().find((t) => t.name === this.params()?.get("name")),
   );
+  readonly access = rxResource({
+    params: () => {
+      const t = this.target();
+      return t?.endpoint && !t.governed ? t.name : undefined;
+    },
+    stream: ({ params }) => this.api.getServingAccess(params),
+  });
+  readonly updateAccess = (body: DeploymentAccessRequest, name: string) =>
+    this.api.updateServingAccess(body, name);
+
   private readonly selected = signal<{ name: string; revision: number } | null>(null);
   readonly revision = computed(() => {
     const t = this.target();
@@ -97,6 +112,27 @@ export class ServingDetail {
         ) ?? []
     );
   });
+  // The applied revision can still have no serving replicas. During an update,
+  // the latest phase describes the candidate, not the previously applied revision.
+  private readonly modelState = computed(() => {
+    const target = this.target();
+    if (!target || this.serving.error()) return "Unknown";
+    const phase = target.phase;
+    if (!this.isActive()) return phase || "Requested";
+    const latest = target.revision === target.applied;
+    if (
+      latest &&
+      ["Stopped", "Stopping", "Failed", "Unknown", "Externally managed"].includes(phase)
+    )
+      return phase;
+    const { ready, replicas } = target;
+    if (!Number.isInteger(ready) || !Number.isInteger(replicas) || ready < 0 || replicas < 1)
+      return "Unknown";
+    if (ready === 0) return "Not ready";
+    if (ready < replicas) return "Degraded";
+    return latest ? phase || "Unknown" : "Ready";
+  });
+
   // TargetStatus groups versions as "name v1, 2". Keep each version in its own row.
   readonly modelRows = computed(() => {
     const structured = this.selectedModels();
@@ -108,7 +144,7 @@ export class ServingDetail {
         m.versions.map((version) => ({
           name: m.name,
           version,
-          state: this.isActive() ? "Active" : this.target()?.phase || "Requested",
+          state: this.modelState(),
           reason: "",
         })),
       );
@@ -119,7 +155,7 @@ export class ServingDetail {
       return versions.map((version) => ({
         name: match?.[1] ?? label,
         version,
-        state: this.isActive() ? "Active" : this.target()?.phase || "Requested",
+        state: this.modelState(),
         reason: "",
       }));
     });
@@ -139,6 +175,7 @@ export class ServingDetail {
   refresh() {
     this.serving.refresh();
     this.release.reload();
+    this.access.reload();
   }
   constructor() {
     effect(() => {

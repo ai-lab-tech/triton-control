@@ -13,6 +13,7 @@ from app.core.identity import require_user_entity
 from app.core.tls import create_default_context_with_extra_ca
 from app.db.entities import ImportBindingEntity
 from app.exceptions import BadRequestError, ConflictError, ForbiddenError
+from app.repositories import access_groups
 from app.repositories import model_import as repository
 from app.repositories.release_sources import lock_registry
 from app.schemas.local_bindings import BindingPolicy
@@ -41,11 +42,9 @@ def policy_for(session: Session) -> BindingPolicy:
 def granted_targets(session: Session, uid: int, target: str | None = None) -> set[str]:
     """Only an administrator's shared grant can establish access to a target."""
     policy = policy_for(session)
-    return {
-        row.target for row in repository.bindings(session, target)
-        if uid in row.scope["users"]
-        and (row.target not in policy.targets or uid in policy.targets[row.target].user_ids)
-    }
+    names = {row.target for row in repository.bindings(session, target) if uid in row.scope["users"]}
+    names.update(case.name for case in access_groups.use_cases(session, uid) if target is None or case.name == target)
+    return {name for name in names if name not in policy.targets or uid in policy.targets[name].user_ids}
 
 
 def _permitted(row: ImportBindingEntity, uid: int, role: str, targets: set[str]) -> bool:
@@ -77,11 +76,13 @@ def catalog(session: Session, claims: Claims) -> dict[str, Any]:
         bindings.append({**scope, "revision": row.revision, "editable": editable,
                          "in_use": (row.target, row.name) in used})
     targets = None if role == "admin" else granted_targets(session, uid)
+    cases = [case.name for case in access_groups.use_cases(session, None if role == "admin" else uid)
+             if targets is None or case.name in targets]
     releases = repository.releases(session, targets)
     names = repository.importer_names(session, {r.actor_id for r in releases}) if role == "admin" else {}
     entries = [{**r.snapshot, "imported_by_self": r.actor_id == uid, "imported_by": names.get(r.actor_id)}
                for r in releases]
-    return {"role": role, "bindings": bindings if role != "viewer" else [], "entries": entries}
+    return {"use_cases": cases, "role": role, "bindings": bindings if role != "viewer" else [], "entries": entries}
 
 
 def save(session: Session, claims: Claims, data: ImportBinding) -> dict[str, int]:

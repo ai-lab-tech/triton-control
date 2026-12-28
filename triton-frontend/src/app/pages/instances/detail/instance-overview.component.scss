@@ -64,6 +64,9 @@ tbody th {
 .ready {
   background: #008b46;
 }
+.unavailable {
+  background: #b42318;
+}
 .columns {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

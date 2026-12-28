@@ -1,4 +1,5 @@
 import { provideRouter } from "@angular/router";
+import { MatDialog, MatDialogRef } from "@angular/material/dialog";
 import { TestBed } from "@angular/core/testing";
 import { of } from "rxjs";
 import { ModelImportService, UsersService } from "../../api/generated";
@@ -43,7 +44,12 @@ describe("Community serving", () => {
     history: [],
     active: null,
   };
-  async function setup(targets: object[], role = "member", validation = "passed") {
+  async function setup(
+    targets: object[],
+    role = "member",
+    validation = "passed",
+    release = entry.release,
+  ) {
     const api = jasmine.createSpyObj("ModelImportService", [
       "catalogApiModelsGet",
       "listServingTargets",
@@ -51,7 +57,13 @@ describe("Community serving", () => {
       "createServingTarget",
     ]);
     api.catalogApiModelsGet.and.returnValue(
-      of({ role, entries: [{ ...entry, validation }], bindings: [], targets, namespace: "serve" }),
+      of({
+        role,
+        entries: [{ ...entry, release, validation }],
+        bindings: [],
+        targets,
+        namespace: "serve",
+      }),
     );
     api.listServingTargets.and.returnValue(of(targets));
     api.serveRelease.and.returnValue(of({ ...idle, revision: 1, phase: "Queued" }));
@@ -93,23 +105,97 @@ describe("Community serving", () => {
     return { api, host, click, select, render, fixture };
   }
 
-  it("requires explicit consent for a breaking update", async () => {
-    const { api, click, select, fixture, host, render } = await setup([
+  async function breakingSwitch(restore: boolean) {
+    const state = await setup([
+      {
+        ...idle,
+        phase: "Ready",
+        revision: 3,
+        active: restore ? "v3" : "v1",
+        history: restore ? ["v3", "v2"] : ["v1"],
+        breaking_releases: ["v2"],
+        breaking_paths: { v2: [restore ? "v3" : "middle"] },
+      },
+    ]);
+    const entries = state.fixture.componentInstance.catalog.entries;
+    const boundary = structuredClone(entries[0]);
+    boundary.digest = restore ? "v3" : "middle";
+    boundary.lineage = {
+      handoff: {
+        breaking_api_change: true,
+        revision: "3",
+        source: { client_changes: "The response format changed." },
+      },
+    };
+    entries.push(boundary);
+    await state.click(restore ? "Restore" : "Update");
+    await state.select();
+    return state;
+  }
+
+  for (const action of ["restore", "update"]) {
+    it("shows the crossed API change before " + action, async () => {
+      // Arrange
+      const { host, click, api } = await breakingSwitch(action === "restore");
+
+      // Act
+      await click("Confirm " + action);
+
+      // Assert
+      const panel = host.querySelector("app-serving-panel")!;
+      expect(panel.textContent).toContain(
+        action === "restore" ? "Restoring this version" : "Existing apps may stop working.",
+      );
+      expect(panel.textContent).toContain("Revision 3 · The response format changed.");
+      expect(api.serveRelease).not.toHaveBeenCalled();
+    });
+
+    it("sends explicit consent for the breaking " + action, async () => {
+      // Arrange
+      const { host, click, api, render } = await breakingSwitch(action === "restore");
+      (host.querySelector('app-serving-panel input[type="checkbox"]') as HTMLInputElement).click();
+      await render();
+
+      // Act
+      await click("Confirm " + action);
+
+      // Assert
+      expect(api.serveRelease).toHaveBeenCalledWith(
+        jasmine.objectContaining({ digest: "v2", accept_breaking_change: true }),
+      );
+    });
+  }
+
+  it("still warns when an older server only supplies the release flag", async () => {
+    // Arrange
+    const { click, select, fixture, host } = await setup([
       { ...idle, phase: "Ready", revision: 1, active: "v1" },
     ]);
     fixture.componentInstance.catalog.entries[0].lineage = {
       handoff: { breaking_api_change: true },
     };
     await click("Update");
+
+    // Act
     await select();
-    await click("Confirm update");
-    expect(api.serveRelease).not.toHaveBeenCalled();
-    (host.querySelector('app-serving-panel input[type="checkbox"]') as HTMLInputElement).click();
-    await render();
-    await click("Confirm update");
-    expect(api.serveRelease).toHaveBeenCalledWith(
-      jasmine.objectContaining({ accept_breaking_change: true }),
-    );
+
+    // Assert
+    expect(host.textContent).toContain("Existing apps may stop working.");
+  });
+
+  it("blocks confirmation for missing or duplicate history", async () => {
+    // Arrange
+    const { click, select, host } = await setup([
+      { ...idle, phase: "Ready", revision: 1, active: "v1", blocked_releases: ["v2"] },
+    ]);
+    await click("Update");
+
+    // Act
+    await select();
+
+    // Assert
+    expect(host.textContent).toContain("Cannot verify release history");
+    expect(host.textContent).not.toContain("Confirm update");
   });
 
   it("keeps serving endpoint names out of catalog group choices", async () => {
@@ -136,6 +222,53 @@ describe("Community serving", () => {
     expect(links.length).toBe(1);
     expect(links[0].getAttribute("href")).toBe("/instances/serving/failed");
     expect(host.textContent).not.toContain("Manage endpoint");
+  });
+
+  it("suggests the short endpoint name from Dev when creating a new endpoint", async () => {
+    const release = {
+      ...entry.release,
+      metadata: { ...entry.release.metadata, endpointName: "iris-live" },
+    };
+    const { click, host } = await setup([], "admin", "passed", release);
+    await click("Start serving");
+    await click("New endpoint");
+    expect(host.querySelector<HTMLInputElement>("app-serving-panel input[required]")?.value).toBe(
+      "iris-live",
+    );
+  });
+
+  it("opens access settings for a new endpoint and refreshes the policy before serving", async () => {
+    const { api, click, host, fixture } = await setup([], "admin");
+    await click("Start serving");
+    await click("New endpoint");
+    await click("Create endpoint");
+    const open = spyOn(TestBed.inject(MatDialog), "open").and.returnValue({
+      afterClosed: () => of(true),
+    } as MatDialogRef<unknown>);
+    api.catalogApiModelsGet.and.returnValue(
+      of({
+        role: "admin",
+        entries: [entry],
+        bindings: [],
+        targets: [idle],
+        namespace: "serve",
+      }),
+    );
+    await click("Manage access");
+    expect(open.calls.mostRecent().args[1]?.data).toEqual(
+      jasmine.objectContaining({ catalog: "lab", useCase: true }),
+    );
+    expect(api.serveRelease).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.serving).toBeUndefined();
+    expect(host.textContent).not.toContain("Confirm start serving");
+    expect(host.textContent).toContain("Access saved");
+  });
+
+  it("keeps use case settings out of member deployment controls", async () => {
+    const { host, click, select } = await setup([idle]);
+    await click("Start serving");
+    await select();
+    expect(host.textContent).not.toContain("Manage access");
   });
 
   it("hides totals above the Community copy limit", async () => {
@@ -201,7 +334,7 @@ describe("Community serving", () => {
 
       // Assert
       expect(review).toContain("iris · versions 2");
-      expect(review).toContain("2 copies");
+      expect(review?.replace(/\s+/g, " ")).toContain("iris · Release second · 2 copies in serve");
       expect(review).toContain("1 GPU");
       expect(review).toContain("1Gi–2Gi");
       expect(review).toContain("Total for 2 copies");

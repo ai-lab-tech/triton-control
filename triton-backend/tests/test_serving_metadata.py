@@ -69,9 +69,17 @@ class ServingMetadataTests(unittest.TestCase):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 StartupModel(name=name, versions=("1",))
 
+    def test_endpoint_hint_is_a_short_name_and_never_a_domain_or_url(self):
+        data = fixture("release-manual")
+        for value in ("iris.example.com", "*.example.com", "https://iris", "iris:8000", "-iris", "a" * 64):
+            data["metadata"]["endpointName"] = value
+            with self.subTest(value=value):
+                self.reject(data)
+
     def test_published_release_recovers_inventory_from_the_model_path(self):
         # Arrange
         data = fixture("release-manual")
+        data["metadata"]["endpointName"] = "iris-live"
         spec = data["spec"]
         del spec["lineage"]
         ref = spec["lineageManifest"]
@@ -88,6 +96,7 @@ class ServingMetadataTests(unittest.TestCase):
         loaded = load_metadata(raw)
 
         # Assert
+        self.assertEqual(published["metadata"]["endpointName"], "iris-live")
         self.assertEqual(loaded.document, release)
         self.assertEqual(loaded.digest, load_metadata(json.dumps(data).encode()).digest)
         self.assertEqual(raw.count(inventory[7:].encode()), 1)
