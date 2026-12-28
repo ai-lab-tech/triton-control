@@ -1,3 +1,4 @@
+import { copyProgress } from "../../../shared/capacity";
 import { NgTemplateOutlet, DatePipe, DecimalPipe } from "@angular/common";
 import { HttpClient, HttpErrorResponse, HttpParams } from "@angular/common/http";
 import {
@@ -50,6 +51,7 @@ import { mapApiErrorMessage } from "../../../shared/api-error-message";
   styleUrl: "./workload-panel.component.scss",
 })
 export class WorkloadPanelComponent implements OnChanges, AfterViewChecked {
+  readonly copyProgress = copyProgress;
   @Input({ required: true }) instanceId = "";
   @Input() servingRevision?: number;
   private get workloadUrl() {

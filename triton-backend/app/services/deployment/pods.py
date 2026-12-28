@@ -16,6 +16,7 @@ from app.exceptions import (
     NotFoundError,
     UnprocessableEntityError,
 )
+from app.repositories import deployment_intents, operations
 from app.schemas.pods import InstancePods, PodLogs, PodLogStream
 from app.services.access import get_instance_or_404
 from app.services.deployment import pod_provider
@@ -55,7 +56,16 @@ def get_pods(session: Session, claims: dict[str, Any], instance_id: int) -> Inst
         result.message = "External endpoint: Kubernetes pod state is unavailable"
         return result
     namespace, name = _target(instance)
-    result.deployment, result.pods = pod_provider.read_snapshot(namespace, name)
+    try:
+        result.deployment, result.pods = pod_provider.read_snapshot(namespace, name)
+    except NotFoundError:
+        intent = deployment_intents.for_instance(session, instance_id)
+        if not intent or intent.delete_requested:
+            raise
+        operation = operations.get(session, intent.operation_id)
+        if operation.cancel_requested or operation.state not in {"pending", "running"}:
+            raise
+        result.message = "Creating deployment. Waiting for Kubernetes to report pod status."
     return result
 
 

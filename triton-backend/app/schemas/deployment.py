@@ -18,9 +18,10 @@ from typing import Any, List, Literal, Optional
 from urllib.parse import urlsplit
 
 from packaging.requirements import Requirement
-from pydantic import field_validator, model_validator
+from pydantic import StrictInt, field_validator, model_validator
 from sqlmodel import Field, SQLModel
 
+from app.schemas.capacity import DEVELOPMENT_MAX_COPIES
 from app.schemas.control_lineage import ControlLineage
 from app.schemas.deployment_access import DeploymentAccessRequest
 from app.schemas.lineage import Digest
@@ -76,6 +77,7 @@ class CreateDeploymentRequest(DeploymentAccessRequest):
     example_request: Optional[dict[str, Any]] = None
     allow_metrics: bool = True
     requirements_txt: Optional[str] = None
+    replicas: StrictInt = Field(default=1, ge=1, le=DEVELOPMENT_MAX_COPIES)
     gpu_count: Optional[int] = None
     cpu: Optional[str] = None
     cpu_limit: Optional[str] = None
@@ -161,6 +163,18 @@ class CreateDeploymentRequest(DeploymentAccessRequest):
     @classmethod
     def normalize_profile_text(cls, value: str | None) -> str | None:
         return (value or "").strip() or None
+
+    @field_validator("cpu", "cpu_limit")
+    @classmethod
+    def validate_cpu(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        quantity = value.strip()
+        if not re.fullmatch(r"(?:[0-9]+(?:\.[0-9]{1,3})?|\.[0-9]{1,3}|[0-9]+m)", quantity) or not re.search(
+            "[1-9]", quantity
+        ):
+            raise ValueError("Enter a positive CPU amount such as 0.5 or 500m")
+        return quantity
 
     @field_validator("memory", "memory_limit", mode="before")
     @classmethod

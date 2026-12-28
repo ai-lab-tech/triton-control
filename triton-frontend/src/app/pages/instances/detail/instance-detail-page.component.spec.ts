@@ -241,7 +241,14 @@ describe("InstanceDetailPageComponent", () => {
       deploymentRuntime: "kubernetes",
     });
     podsApiMock.instanceModelStateApiInstancesInstanceIdModelStateGet.and.returnValue(
-      of({ ...DECLARED_STATE, replicas, can_scale_above_one: canScale }) as any,
+      of({
+        ...DECLARED_STATE,
+        replicas,
+        cpu_request: "500m",
+        memory_request: "2Gi",
+        gpu_request: 0,
+        can_scale_above_one: canScale,
+      }) as any,
     );
     const fixture = TestBed.createComponent(InstanceDetailPageComponent);
     fixture.detectChanges();
@@ -256,6 +263,50 @@ describe("InstanceDetailPageComponent", () => {
     return fixture;
   }
 
+  it("previews resource totals before changing the number of copies", fakeAsync(() => {
+    // Arrange
+    const fixture = renderStepper(2, null);
+    // Act
+    fixture.componentInstance.desiredReplicas = 3;
+    fixture.detectChanges();
+    // Assert
+    const summary = fixture.nativeElement.querySelector("app-resource-summary");
+    expect(summary.textContent).toContain("Total for 3 copies");
+    expect(summary.textContent).toContain("1.5");
+    expect(summary.textContent).toContain("6 GiB");
+    fixture.destroy();
+  }));
+
+  it("shows the pending count even when an earlier edit exists", fakeAsync(() => {
+    // Arrange
+    const fixture = renderStepper(1, 2);
+    const component = fixture.componentInstance;
+    // Act
+    component.deploymentModelState.update((state) => ({ ...state!, pending_replicas: 3 }));
+    fixture.detectChanges();
+    // Assert
+    expect(fixture.nativeElement.querySelector("app-resource-summary").textContent).toContain(
+      "Total for 3 copies",
+    );
+    fixture.destroy();
+  }));
+
+  it("steps from four to three and permits two when only two are ready", fakeAsync(() => {
+    // Arrange
+    const fixture = renderStepper(4, null, false);
+    const component = fixture.componentInstance;
+    const state = component.deploymentModelState()!;
+    // Act
+    fixture.nativeElement.querySelector('button[aria-label="Decrease number of copies"]').click();
+    const first = component.desiredReplicas;
+    component.stepReplicas(-1, state);
+    // Assert
+    expect(first).toBe(3);
+    expect(component.desiredReplicas).toBe(2);
+    expect(component.validReplicaChange(state)).toBeTrue();
+    fixture.destroy();
+  }));
+
   for (const [replicas, pending, canScale, direction] of [
     [1, null, true, "Decrease"],
     [1, 100, true, "Increase"],
@@ -266,7 +317,7 @@ describe("InstanceDetailPageComponent", () => {
       const fixture = renderStepper(replicas, pending, canScale);
       // Act
       const button = fixture.nativeElement.querySelector(
-        `button[aria-label="${direction} desired replicas"]`,
+        `button[aria-label="${direction} number of copies"]`,
       );
       // Assert
       expect(button.disabled).toBeTrue();
@@ -283,7 +334,7 @@ describe("InstanceDetailPageComponent", () => {
       // Arrange
       const fixture = renderStepper(replicas, pending);
       const button = fixture.nativeElement.querySelector(
-        `button[aria-label="${direction} desired replicas"]`,
+        `button[aria-label="${direction} number of copies"]`,
       );
       // Act
       button.click();

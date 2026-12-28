@@ -20,17 +20,29 @@
           pattern="[a-z0-9]([a-z0-9-]*[a-z0-9])?"
       /></mat-form-field>
       <mat-form-field appearance="outline"
-        ><mat-label>Replicas</mat-label
+        ><mat-label>Number of copies</mat-label
         ><input
           matInput
           [(ngModel)]="replicas"
           #count="ngModel"
           type="number"
           min="1"
-          max="32"
+          [max]="maxCopies"
+          pattern="[0-9]+"
           required
       /></mat-form-field>
     </div>
+    @if (count.valid && entry().release.spec.resourcesPerReplica; as resources) {
+      <app-resource-summary
+        [copies]="replicas"
+        [cpu]="resources.requests.cpu"
+        [memory]="resources.requests.memory"
+        [gpu]="resources.gpuCount"
+      />
+    }
+    @if (count.invalid) {
+      <p>Enter a whole number from 1 to {{ maxCopies }}.</p>
+    }
     @if (targetName.invalid) {
       <p>Use lowercase letters, digits and internal hyphens.</p>
     }
@@ -74,7 +86,8 @@
           <option [ngValue]="undefined">Choose an endpoint</option>
           @for (t of available; track t.name) {
             <option [ngValue]="t">
-              {{ t.name }} · {{ t.phase }} · {{ t.replicas }} replica(s)
+              {{ t.name }} · {{ t.phase }} · {{ t.replicas }}
+              {{ t.replicas === 1 ? "copy" : "copies" }}
             </option>
           }
         </select>
@@ -108,8 +121,8 @@
         <section>
           <h3>{{ action }} · {{ t.name }}</h3>
           <p>
-            {{ entry().release.metadata.name }} · {{ t.replicas }}
-            {{ t.replicas === 1 ? "replica (one running copy)" : "replicas (running copies)" }}
+            {{ entry().release.metadata.name }} · Release {{ entry().release.metadata.release }} ·
+            {{ t.replicas }} {{ t.replicas === 1 ? "copy" : "copies" }} in {{ t.namespace }}
           </p>
           @if (entry().validation === "not_tested") {
             <p class="problem" role="note">
@@ -124,16 +137,22 @@
           }
           @if (entry().release.spec.resourcesPerReplica; as r) {
             <p>
-              Per replica · {{ r.requests.cpu }}–{{ r.limits.cpu }} CPU · {{ r.requests.memory }}–{{
+              Per copy · {{ r.requests.cpu }}–{{ r.limits.cpu }} CPU · {{ r.requests.memory }}–{{
                 r.limits.memory
               }}
               RAM · {{ r.gpuCount }} GPU
             </p>
+            <app-resource-summary
+              [copies]="t.replicas"
+              [cpu]="r.requests.cpu"
+              [memory]="r.requests.memory"
+              [gpu]="r.gpuCount"
+            />
           }
           @if (t.active) {
             <p>
-              The existing release keeps serving until all new replicas are ready. Allow capacity
-              for both versions during the switch.
+              The existing release keeps serving until all new copies are ready. Allow capacity for
+              both versions during the switch.
             </p>
           }
           @if (breaking) {

@@ -82,6 +82,9 @@ def summary(db: Session, catalog: str, digest: str | None) -> dict[str, Any]:
     return {
         "models": [m["name"] + " v" + ", ".join(m["versions"]) for m in spec["models"]],
         "release_id": release["metadata"]["release"],
+        "cpu_request": resources.get("requests", {}).get("cpu"),
+        "memory_request": resources.get("requests", {}).get("memory"),
+        "gpu_request": resources.get("gpuCount"),
         "memory_floor": resources.get("requests", {}).get("memory"),
         "limits": (f"{limits['cpu']} CPU · {limits['memory']} RAM · {resources.get('gpuCount', 0)} GPU"
                    if limits else None),
@@ -155,6 +158,10 @@ def status(db: Session, target: ServingTargetEntity, role: str, uid: int | None 
         info = {
             "models": [m.name + " v" + ", ".join(m.versions) for m in active_models],
             "limits": current.model_set["resources"],
+            # Older revisions recorded only the formatted limits, not the combined requests.
+            "cpu_request": current.model_set.get("cpu_request"),
+            "memory_request": current.model_set.get("memory_request"),
+            "gpu_request": current.model_set.get("gpu_request"),
         }
     return TargetStatus(
         **controls,

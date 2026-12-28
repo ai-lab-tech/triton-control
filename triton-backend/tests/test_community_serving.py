@@ -395,6 +395,10 @@ class CommunityTests(unittest.TestCase):
         self.assertEqual(accepted.json()["phase"], "Scaling")
         self.assertEqual(conflict.status_code, 409)
         self.assertEqual((observed["phase"], observed["ready"], observed["replicas"]), ("Degraded", 2, 3))
+        resources = release(FIRST).snapshot["release"]["spec"]["resourcesPerReplica"]
+        self.assertEqual(observed["cpu_request"], resources["requests"]["cpu"])
+        self.assertEqual(observed["memory_request"], resources["requests"]["memory"])
+        self.assertEqual(observed["gpu_request"], resources["gpuCount"])
         self.assertIn("capacity", observed["detail"])
         self.assertEqual((observed["active"], observed["applied"]), (FIRST, 1))
         engine.apps.patch_namespaced_deployment_scale.assert_not_called()

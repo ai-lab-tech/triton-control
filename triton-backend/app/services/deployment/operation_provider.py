@@ -16,6 +16,7 @@ from app.services import gpu_capacity
 from app.services.deployment.hostname import validate_hostname_available
 from app.services.kubernetes_client import api_client
 
+CREATION_COPIES = "triton-control/creation-copies"
 OWNER = "triton-control.io/operation"
 KINDS = {
     "Secret": ("/api/v1", "secrets"), "Service": ("/api/v1", "services"),
@@ -157,6 +158,12 @@ class DeploymentProvider:
                     raise
         self.verify(actual, operation_id, uid)
         expected = copy.deepcopy(manifest)
+        if uid and manifest["kind"] == "Deployment":
+            # A reduction during initial scheduling is recorded in the same UID-fenced patch.
+            copies = actual["spec"]["replicas"]
+            approved = (actual["metadata"].get("annotations") or {}).get(CREATION_COPIES)
+            if approved == str(copies) and 1 <= copies < expected["spec"]["replicas"]:
+                expected["spec"]["replicas"] = copies
         if expected.get("stringData"):
             expected["data"] = {k: base64.b64encode(v.encode()).decode() for k, v in expected.pop("stringData").items()}
         if not subset(expected, actual):

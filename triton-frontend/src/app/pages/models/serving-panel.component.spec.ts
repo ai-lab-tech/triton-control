@@ -271,6 +271,21 @@ describe("Community serving", () => {
     expect(host.textContent).not.toContain("Manage access");
   });
 
+  it("hides totals above the Community copy limit", async () => {
+    // Arrange
+    const { click, host, render } = await setup([], "admin");
+    await click("Start serving");
+    await click("New endpoint");
+    const input = host.querySelector<HTMLInputElement>('app-serving-panel input[type="number"]')!;
+    // Act
+    input.value = "50";
+    input.dispatchEvent(new Event("input"));
+    await render();
+    // Assert
+    expect(host.querySelector("app-serving-panel app-resource-summary")).toBeNull();
+    expect(host.textContent).toContain("Enter a whole number from 1 to 32");
+  });
+
   it("creates an isolated target before requesting confirmation", async () => {
     // Arrange
     const { api, click, host } = await setup([], "admin");
@@ -319,9 +334,11 @@ describe("Community serving", () => {
 
       // Assert
       expect(review).toContain("iris · versions 2");
-      expect(review).toContain("2 replica");
+      expect(review?.replace(/\s+/g, " ")).toContain("iris · Release second · 2 copies in serve");
       expect(review).toContain("1 GPU");
       expect(review).toContain("1Gi–2Gi");
+      expect(review).toContain("Total for 2 copies");
+      expect(review).toContain("2 GiB");
       expect(api.serveRelease).toHaveBeenCalledOnceWith({ name: "blue", digest: "v2", revision });
       expect(host.textContent).toContain("Deployment requested for blue");
     });
