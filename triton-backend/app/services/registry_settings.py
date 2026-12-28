@@ -98,7 +98,8 @@ def _read_config(session: Session) -> dict[str, Any]:
     row = registry_config.get(session)
     if not row or not row.dockerconfigjson_enc:
         return {"auths": {}}
-    return json.loads(decrypt_registry_secret(row.dockerconfigjson_enc))
+    config: dict[str, Any] = json.loads(decrypt_registry_secret(row.dockerconfigjson_enc))
+    return config
 
 
 def change_registry(

@@ -22,7 +22,7 @@ def invalidate_checks(session: Session, key: UUID | int) -> None:
         ids = select(PublishConnectionEntity.id).where(PublishConnectionEntity.s3_profile_id == key)
         matches = col(dest.model_connection).in_(ids) | col(dest.metadata_connection).in_(ids)
     else:
-        matches = (dest.model_connection == key) | (dest.metadata_connection == key)
+        matches = (col(dest.model_connection) == key) | (col(dest.metadata_connection) == key)
     session.execute(update(dest).where(matches).values(last_check=None).execution_options(synchronize_session=False))
 
 
