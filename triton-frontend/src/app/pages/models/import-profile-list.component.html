@@ -1,0 +1,217 @@
+@if (!embedded()) {
+  <h1 class="page-title">{{ registry ? "Container Registries" : label + " Profiles" }}</h1>
+}
+<div class="profile-intro">
+  <p>
+    {{
+      registry
+        ? "Manage credentials for pulling container images during model import."
+        : provider() === "git"
+          ? "Read published releases from Git."
+          : "Read release metadata and model files from S3."
+    }}
+  </p>
+  @if ((admin || targets.length) && !editor) {
+    <button mat-flat-button [disabled]="busy()" (click)="add()">
+      <mat-icon fontIcon="add" />{{ registry ? "Add registry" : "Add " + label + " profile" }}
+    </button>
+  }
+</div>
+@if (error()) {
+  <p role="alert" class="message error">{{ error() }}</p>
+}
+@if (loading()) {
+  <p role="status">Loading profiles…</p>
+} @else {
+  @let active = current;
+  <div class="profile-layout" [class.empty]="!active && !editor">
+    <aside class="card profile-list" aria-label="Saved profiles">
+      <div class="pane-heading">
+        <h2>{{ registry ? "Registries" : "Profiles" }} ({{ profiles().length }})</h2>
+      </div>
+      @if (profiles().length > 1 || query) {
+        <input
+          type="search"
+          aria-label="Search profiles"
+          placeholder="Search profiles"
+          [(ngModel)]="query"
+          [disabled]="!!editor || busy()"
+        />
+      }
+      <div class="list">
+        @for (p of filtered; track key(p)) {
+          <button
+            type="button"
+            class="profile-entry"
+            [attr.aria-current]="active === p ? 'true' : null"
+            [disabled]="!!editor || busy()"
+            (click)="select(p)"
+          >
+            <strong class="profile-name">{{ p.name }}</strong>
+            <small>{{ p.target }}</small>
+            <small>{{ p.bucket ? "s3://" + p.bucket : p.endpoint }}</small>
+          </button>
+        } @empty {
+          <p>
+            {{
+              query
+                ? "No matching profiles."
+                : registry
+                  ? "No saved registries."
+                  : "No saved profiles."
+            }}
+          </p>
+        }
+      </div>
+    </aside>
+    @if (editor; as draft) {
+      <article class="card editor">
+        <div class="pane-heading">
+          <h2>
+            {{ draft.revision ? "Edit" : "New" }} {{ registry ? "registry" : label + " profile" }}
+          </h2>
+        </div>
+        @if (!draft.revision) {
+          <mat-form-field appearance="outline">
+            <mat-label>Profile name</mat-label>
+            <input matInput [(ngModel)]="draft.name" maxlength="63" required />
+            <mat-hint>Lowercase letters, numbers and hyphens</mat-hint>
+          </mat-form-field>
+        }
+        @if (!draft.revision && admin) {
+          <mat-form-field appearance="outline"
+            ><mat-label>Use case</mat-label>
+            <input matInput [(ngModel)]="draft.target" [matAutocomplete]="groups" />
+            <mat-autocomplete #groups="matAutocomplete">
+              @for (t of targets; track t) {
+                <mat-option [value]="t">{{ t }}</mat-option>
+              }
+            </mat-autocomplete>
+          </mat-form-field>
+        } @else if (!draft.revision && targets.length > 1) {
+          <mat-form-field appearance="outline"
+            ><mat-label>Use case</mat-label
+            ><mat-select [(ngModel)]="draft.target">
+              @for (t of targets; track t) {
+                <mat-option [value]="t">{{ t }}</mat-option>
+              }
+            </mat-select></mat-form-field
+          >
+        }
+        <app-import-profile-editor
+          [profile]="draft"
+          [testAfterSave]="!registry"
+          [admin]="admin"
+          (saved)="saved($event)"
+          (cancelled)="editor = undefined"
+        />
+      </article>
+    } @else if (active; as profile) {
+      <article class="card editor">
+        <div class="pane-heading">
+          <h2>{{ profile.name }}</h2>
+          @if (profile.editable) {
+            <div class="controls">
+              <button mat-stroked-button [disabled]="busy()" (click)="edit(profile)">
+                {{ registry ? "Edit credentials" : "Edit profile" }}
+              </button>
+              @if (!profile.in_use) {
+                <button
+                  mat-icon-button
+                  aria-label="Profile actions"
+                  [disabled]="busy()"
+                  [matMenuTriggerFor]="actions"
+                >
+                  <mat-icon fontIcon="more_vert" />
+                </button>
+                <mat-menu #actions="matMenu"
+                  ><button mat-menu-item (click)="action(profile, true)">
+                    Delete unused profile
+                  </button></mat-menu
+                >
+              }
+            </div>
+          }
+        </div>
+        <dl class="profile-usage">
+          <dt>Use case</dt>
+          <dd>{{ profile.target }}</dd>
+        </dl>
+        @if (!registry) {
+          @let result = observations().get(key(profile));
+          <div class="test">
+            <span
+              role="status"
+              class="badge"
+              [class.passed]="result?.ok"
+              [class.failed]="result?.ok === false"
+              >{{
+                busy()
+                  ? "Checking…"
+                  : result
+                    ? (result.ok ? "Test passed" : "Test failed") + " · " + result.time
+                    : "No test result"
+              }}</span
+            >
+            <button mat-stroked-button [disabled]="busy()" (click)="action(profile, false)">
+              Test connection
+            </button>
+          </div>
+          @if (result && !busy()) {
+            <p class="message" [class.error]="!result.ok">{{ result.message }}</p>
+          }
+        } @else {
+          <p>Image access is verified during model import.</p>
+        }
+        <dl class="profile-summary form-grid">
+          <div>
+            <dt>
+              {{ registry ? "Image host" : provider() === "s3" ? "S3 endpoint" : "Repository" }}
+            </dt>
+            <dd>{{ profile.endpoint }}</dd>
+          </div>
+          @if (profile.bucket) {
+            <div>
+              <dt>Location</dt>
+              <dd>s3://{{ profile.bucket }}/{{ profile.prefix || "" }}</dd>
+            </div>
+          }
+          @if (registry) {
+            <div>
+              <dt>Image repository</dt>
+              <dd>{{ profile.prefix }}</dd>
+            </div>
+          }
+          <div>
+            <dt>Purpose</dt>
+            <dd>
+              {{
+                registry
+                  ? "Pull container images"
+                  : profile.storage_only
+                    ? "Model files"
+                    : "Release metadata"
+              }}
+            </dd>
+          </div>
+          <div>
+            <dt>Access</dt>
+            <dd>{{ profile.share_target ? "Shared with use case" : "Restricted" }}</dd>
+          </div>
+          <div>
+            <dt>Usage</dt>
+            <dd>{{ profile.in_use ? "In use" : "Unused" }}</dd>
+          </div>
+        </dl>
+        <details>
+          <summary>Advanced details</summary>
+          <p>Revision {{ profile.revision }}</p>
+          @if (provider() === "s3") {
+            <p>Region · {{ profile.region }}</p>
+            <p>Addressing · {{ profile.path_style ? "Path style" : "Automatic" }}</p>
+          }
+        </details>
+      </article>
+    }
+  </div>
+}

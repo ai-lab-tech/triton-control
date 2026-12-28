@@ -1,0 +1,272 @@
+<div class="heading">
+  <h2>Image Builds</h2>
+  @if (settings()) {
+    <button mat-flat-button color="primary" [disabled]="busy()" (click)="open('add')">
+      <mat-icon>add</mat-icon>Add build destination
+    </button>
+  }
+</div>
+<section class="card">
+  @if (settings(); as current) {
+    @for (repo of repositories().length ? repositories() : [""]; track $index; let i = $index) {
+      <div class="line">
+        <div class="entry">
+          <mat-icon>{{ repo ? "cloud_upload" : "storage" }}</mat-icon>
+          <div>
+            <strong>{{
+              repo
+                ? name(repo.split("/")[0])
+                : current.destination
+                  ? "Local storage"
+                  : "Image builds not configured"
+            }}</strong>
+            @if (repo && i === 0 && repositories().length > 1) {
+              · Default
+            }
+            <small>{{
+              repo ||
+                (current.destination
+                  ? "Built images are saved in the cluster."
+                  : "Build container images from your workspaces.")
+            }}</small>
+          </div>
+        </div>
+        <span
+          class="state"
+          [class.good]="status() === 'Ready'"
+          [class.warn]="status() === 'Needs attention'"
+          [title]="current.status"
+          >{{ status() }}</span
+        >
+        <div class="row-actions">
+          <span [matTooltip]="current.destination ? '' : 'Configure a destination first'">
+            <button
+              mat-icon-button
+              matTooltip="Test destination"
+              [disabled]="busy() || !current.destination"
+              [attr.aria-label]="'Test destination for ' + (repo || 'local storage')"
+              (click)="test(repo)"
+            >
+              <mat-icon>sync</mat-icon>
+            </button>
+          </span>
+          <button
+            mat-icon-button
+            matTooltip="Edit destination"
+            [disabled]="busy()"
+            [attr.aria-label]="'Edit destination for ' + (repo || 'image builds')"
+            (click)="open('edit', i)"
+          >
+            <mat-icon>edit</mat-icon>
+          </button>
+          <button
+            mat-icon-button
+            matTooltip="More actions"
+            [disabled]="busy()"
+            [matMenuTriggerFor]="actions"
+            [attr.aria-label]="'More actions for ' + (repo || 'image builds')"
+          >
+            <mat-icon>more_vert</mat-icon>
+          </button>
+        </div>
+        <mat-menu #actions="matMenu">
+          <button mat-menu-item (click)="open('details', i)">
+            <mat-icon>info_outline</mat-icon>View details
+          </button>
+          <button
+            mat-menu-item
+            [disabled]="!i"
+            [matTooltip]="
+              i ? '' : repo ? 'Already the default' : 'Local storage is the only destination'
+            "
+            (click)="open('default', i)"
+          >
+            <mat-icon>star_outline</mat-icon>Set as default
+          </button>
+          <button
+            mat-menu-item
+            [disabled]="!current.has_override"
+            [matTooltip]="current.has_override ? '' : 'Already using installation defaults'"
+            (click)="open('reset')"
+          >
+            <mat-icon>restore</mat-icon>Restore defaults
+          </button>
+          <button
+            mat-menu-item
+            class="remove"
+            [disabled]="!repo"
+            [matTooltip]="repo ? '' : 'Only registry destinations can be removed'"
+            (click)="open('remove', i)"
+          >
+            <mat-icon>delete_outline</mat-icon>Remove destination
+          </button>
+        </mat-menu>
+      </div>
+    }
+  } @else if (busy()) {
+    <p>Loading image builds…</p>
+  } @else {
+    <button mat-button (click)="load()">Retry loading destination</button>
+  }
+</section>
+@if (message() && !panel.open) {
+  <p role="status">{{ message() }}</p>
+}
+<dialog #panel aria-labelledby="build-title" (cancel)="busy() ? $event.preventDefault() : close()">
+  <div class="bar">
+    <h2 id="build-title">{{ titles[action] }}</h2>
+    <button mat-icon-button aria-label="Close" [disabled]="busy()" (click)="close()">
+      <mat-icon>close</mat-icon>
+    </button>
+  </div>
+  @if (panel.open) {
+    @if (settings(); as current) {
+      @if (action === "details") {
+        <p>{{ repositories()[index] || "Local storage" }}</p>
+        <p>{{ current.status }}</p>
+        <p>Build namespace · {{ namespace }}</p>
+        @if (repositories().length) {
+          <p>
+            {{
+              current.reuse_pull_credentials
+                ? "Uses saved pull credentials"
+                : current.push_credentials_saved || current.destination?.push_secret
+                  ? "Separate push credentials"
+                  : current.has_override
+                    ? "Anonymous push"
+                    : "Installation authentication"
+            }}
+          </p>
+        }
+      } @else if (action === "reset") {
+        <p>Replace all custom destinations and push settings with the installation defaults?</p>
+      } @else if (action === "default") {
+        <p>Suggest {{ repositories()[index] }} first for new workspace builds?</p>
+      } @else if (action === "remove") {
+        <p>Remove {{ repositories()[index] }} from allowed build destinations?</p>
+        @if (repositories().length === 1) {
+          <p>Future builds will be saved in the cluster.</p>
+        }
+      }
+      <form (ngSubmit)="save()" ngNativeValidate autocomplete="off">
+        @if (action === "edit" || action === "add") {
+          <label for="target">Save built images to</label>
+          <select
+            id="target"
+            name="target"
+            [ngModel]="target"
+            (ngModelChange)="select($event); destination.value = target"
+            #destination
+          >
+            @if (!repositories().length || (action === "edit" && repositories().length === 1)) {
+              <option value="">Local storage</option>
+            }
+            @for (address of addresses(); track address) {
+              <option [value]="address">{{ name(address) }}</option>
+            }
+            <option value="custom">Other registry</option>
+            <option value="add">+ Add registry</option>
+          </select>
+          @if (target) {
+            <label for="repository">{{
+              target === "custom" ? "Registry and repository" : "Repository"
+            }}</label>
+            <input
+              id="repository"
+              required
+              name="path"
+              [placeholder]="
+                target === 'custom' ? 'ghcr.io/my-company/images' : 'my-company/images'
+              "
+              [(ngModel)]="path"
+            />
+            @if (target !== "custom") {
+              <small>{{ target }}/{{ path }}</small>
+            }
+            <small>{{
+              reusePull
+                ? "Using saved pull credentials. Write access required."
+                : !anonymous &&
+                    (current.push_credentials_saved ||
+                      current.destination?.push_secret ||
+                      pushCredentials)
+                  ? "Uses separate push credentials."
+                  : "Anonymous push."
+            }}</small>
+            @if (!repositories().length && current.destination) {
+              <small>Publishing replaces local storage.</small>
+            }
+          } @else {
+            <p>Built images are saved as image.tar in the cluster.</p>
+          }
+          @if (status() === "Setup required") {
+            <p>Cluster setup is still required. You can save the destination now.</p>
+          }
+          @if (!current.has_override && current.destination) {
+            <small>Saving overrides the installation defaults.</small>
+          }
+          <details>
+            <summary>Advanced build settings</summary>
+            <small
+              >Namespace and authentication apply to all build destinations. Changes may require
+              builder qualification.</small
+            >
+            <label for="namespace">Build namespace</label
+            ><input id="namespace" name="namespace" [(ngModel)]="namespace" />
+            <label for="authentication">Push credentials</label>
+            <select
+              id="authentication"
+              name="authentication"
+              [ngModel]="reusePull ? 'reuse' : anonymous ? 'anonymous' : 'separate'"
+              (ngModelChange)="
+                reusePull = $event === 'reuse';
+                anonymous = $event === 'anonymous';
+                pushCredentials = ''
+              "
+            >
+              <option value="reuse">Use saved pull credentials</option>
+              <option value="separate">Separate credentials</option>
+              <option value="anonymous">Anonymous (remove saved push credentials)</option>
+            </select>
+            @if (!reusePull && !anonymous) {
+              <label for="configPush">Docker config JSON</label
+              ><textarea
+                id="configPush"
+                name="configPush"
+                rows="3"
+                spellcheck="false"
+                [(ngModel)]="pushCredentials"
+              ></textarea>
+              <small>{{
+                current.push_credentials_saved || current.destination?.push_secret
+                  ? "Leave blank to keep existing push credentials."
+                  : "Without credentials, publishing is anonymous."
+              }}</small>
+            }
+            <ng-container [ngTemplateOutlet]="technical" />
+          </details>
+        }
+        @if (action === "details") {
+          <ng-container [ngTemplateOutlet]="technical" />
+        }
+        <ng-template #technical>
+          @if (current.builder; as builder) {
+            <p>Build executor: {{ builder.executor_image.split("@")[0] }} {{ builder.release }}</p>
+            <small>Image digest: {{ builder.executor_image.split("@")[1] }}</small>
+          }
+        </ng-template>
+        @if (action !== "details") {
+          <footer>
+            <button mat-button type="button" [disabled]="busy()" (click)="close()">Cancel</button>
+            <button mat-flat-button color="primary" type="submit" [disabled]="busy()">
+              {{ action === "edit" || action === "add" ? "Save" : titles[action] }}
+            </button>
+          </footer>
+        }
+      </form>
+      @if (message()) {
+        <p role="alert" class="problem">{{ message() }}</p>
+      }
+    }
+  }
+</dialog>

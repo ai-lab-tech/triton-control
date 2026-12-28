@@ -1,88 +1,202 @@
-<div class="registry-header">
-  <div class="registry-title">
-    <h2 class="card-title">Pull images for workloads</h2>
-    <span
-      class="chip"
-      role="status"
-      [attr.data-tone]="
-        configured() === true ? 'ok' : configured() === null && !busy() ? 'warn' : null
-      "
-    >
-      @if (configured() === true) {
-        <span aria-hidden="true">✓</span> Credentials saved
-      } @else if (configured() === false) {
-        No credentials saved
-      } @else if (busy()) {
-        Loading status…
-      } @else {
-        Status unavailable
-      }
-    </span>
-  </div>
-  @if (configured() === null) {
-    @if (!busy()) {
-      <button mat-stroked-button type="button" (click)="load()">Retry</button>
+<div class="heading">
+  <div>
+    <h1 class="page-title">Container Registries</h1>
+    @if (registryAddresses().length) {
+      <p>Manage access to private container images.</p>
     }
-  } @else if (!editing()) {
-    <button mat-stroked-button type="button" (click)="editing.set(true); message.set('')">
-      {{ configured() ? "Edit pull credentials" : "Add pull credentials" }}
+  </div>
+  @if (registryAddresses().length) {
+    <button mat-flat-button color="primary" [disabled]="busy()" (click)="open('add')">
+      <mat-icon>add</mat-icon>Add registry
     </button>
   }
 </div>
-<p>
-  New deployments, workspaces, MLflow installations and profiling jobs use these credentials to pull
-  private images.
-</p>
-@if (configured()) {
-  <div>
-    <p><strong>Registry addresses</strong></p>
-    @if (registryAddresses().length) {
-      <ul class="registry-addresses">
-        @for (address of registryAddresses(); track address) {
-          <li>
-            <code>{{ address }}</code>
-          </li>
-        }
-      </ul>
-    } @else {
-      <p>Registry addresses unavailable.</p>
-    }
-  </div>
-}
-@if (editing()) {
-  <form (ngSubmit)="save(false)">
-    <label for="registry-config">Pull credentials (Docker config JSON)</label>
-    <mat-form-field appearance="outline" subscriptSizing="dynamic">
-      <textarea
-        id="registry-config"
-        name="registry-config"
-        matInput
-        rows="8"
-        [(ngModel)]="draft"
-        autocomplete="off"
-        spellcheck="false"
-      ></textarea>
-      <mat-hint>Paste a Docker config JSON with read access to the private registry.</mat-hint>
-    </mat-form-field>
-    <div class="actions form-actions">
-      @if (configured()) {
-        <button
-          mat-stroked-button
-          type="button"
-          (click)="save(true)"
-          [disabled]="busy() || !configured()"
-          color="warn"
-        >
-          Remove pull credentials
-        </button>
+<section class="card">
+  @if (configured() === null) {
+    <div class="empty">
+      <span class="chip">{{ busy() ? "Loading status…" : "Status unavailable" }}</span>
+      @if (!busy()) {
+        <button mat-button (click)="load()">Retry</button>
       }
-      <button mat-button type="button" [disabled]="busy()" (click)="closeEditor()">Cancel</button>
-      <button mat-flat-button type="submit" [disabled]="busy() || !draft.trim()" color="primary">
-        Save pull credentials
+    </div>
+  } @else if (!configured()) {
+    <div class="empty">
+      <mat-icon>inventory_2</mat-icon>
+      <h2>No registries connected</h2>
+      <p>Add a registry to use private images.<br />Public images work without setup.</p>
+      <button mat-flat-button color="primary" (click)="open('add')">
+        <mat-icon>add</mat-icon>Add registry
       </button>
     </div>
-  </form>
-}
-@if (message()) {
+  } @else if (!registryAddresses().length) {
+    <div class="empty">
+      Saved registry addresses unavailable.<button mat-button (click)="open('recover')">
+        Replace all credentials
+      </button>
+    </div>
+  } @else {
+    <div class="line header">
+      <strong>Registry</strong><strong>Status</strong><strong class="action-title">Actions</strong>
+    </div>
+    @for (address of registryAddresses(); track address) {
+      @let status = checks().get(address)?.status;
+      <div class="line">
+        <div class="entry">
+          <mat-icon>inventory_2</mat-icon>
+          <div>
+            <strong>{{ name(address) }}</strong>
+            @if (name(address) !== address) {
+              <small>{{ address }}</small>
+            }
+          </div>
+        </div>
+        <span
+          class="state"
+          tabindex="0"
+          [matTooltip]="
+            checks().get(address)?.time
+              ? 'Last test: ' + checks().get(address)?.time
+              : 'Not tested this session'
+          "
+          [class.good]="status === 'Connected'"
+          [class.warn]="status === 'Needs attention'"
+          >{{ status || "Not verified" }}</span
+        >
+        <div class="row-actions">
+          <button
+            mat-icon-button
+            matTooltip="Test connection"
+            [attr.aria-label]="'Test connection for ' + address"
+            [disabled]="busy()"
+            (click)="test(address)"
+          >
+            <mat-icon>sync</mat-icon>
+          </button>
+          <button
+            mat-icon-button
+            matTooltip="Edit credentials"
+            [attr.aria-label]="'Edit credentials for ' + address"
+            [disabled]="busy()"
+            (click)="open('edit', address)"
+          >
+            <mat-icon>edit</mat-icon>
+          </button>
+          <button
+            mat-icon-button
+            matTooltip="Remove registry"
+            [attr.aria-label]="'Remove registry ' + address"
+            [disabled]="busy()"
+            (click)="open('remove', address)"
+          >
+            <mat-icon>delete_outline</mat-icon>
+          </button>
+        </div>
+      </div>
+    }
+  }
+</section>
+@if (message() && !panel.open) {
   <p role="status">{{ message() }}</p>
 }
+<dialog
+  #panel
+  aria-labelledby="registry-title"
+  (cancel)="busy() ? $event.preventDefault() : clear()"
+>
+  <div class="bar">
+    <h2 id="registry-title">{{ titles[mode] }}</h2>
+    <button mat-icon-button aria-label="Close" [disabled]="busy()" (click)="close()">
+      <mat-icon>close</mat-icon>
+    </button>
+  </div>
+  @if (panel.open) {
+    @if (mode === "remove") {
+      <p>
+        Remove credentials for <strong>{{ host }}</strong
+        >? New workloads may fail to pull private images.
+      </p>
+      @if (usedBy().includes(host)) {
+        <p class="problem">
+          Image builds also use these credentials. Change the build authentication first.
+        </p>
+      }
+      <footer>
+        <button mat-button [disabled]="busy()" (click)="close()">Cancel</button
+        ><button
+          mat-flat-button
+          color="warn"
+          [disabled]="busy() || usedBy().includes(host)"
+          (click)="save(true)"
+        >
+          Remove registry
+        </button>
+      </footer>
+    } @else {
+      <form (ngSubmit)="save()" ngNativeValidate autocomplete="off">
+        @if (mode === "recover") {
+          <p>This replaces all saved registry credentials.</p>
+        }
+        @if (!imported) {
+          <label for="host">Registry address</label
+          ><input
+            id="host"
+            name="host"
+            [(ngModel)]="host"
+            placeholder="ghcr.io"
+            required
+            [readOnly]="mode === 'edit'"
+            pattern="[a-zA-Z0-9.\-]+(:[0-9]{1,5})?"
+            title="Registry hostname with optional port"
+          />
+          <label for="username">Username</label
+          ><input id="username" name="user" required pattern="[^:]+" [(ngModel)]="user" />
+          <label for="token">Access token</label>
+          <div class="field">
+            <input
+              id="token"
+              [type]="reveal ? 'text' : 'password'"
+              name="token"
+              required
+              autocomplete="new-password"
+              [(ngModel)]="token"
+            />
+            <button
+              type="button"
+              mat-icon-button
+              [attr.aria-label]="reveal ? 'Hide token' : 'Show token'"
+              (click)="reveal = !reveal"
+            >
+              <mat-icon>{{ reveal ? "visibility_off" : "visibility" }}</mat-icon>
+            </button>
+          </div>
+        }
+        @if (mode !== "recover") {
+          <button type="button" mat-button (click)="imported = !imported; clear()">
+            <mat-icon>{{ imported ? "expand_less" : "chevron_right" }}</mat-icon
+            >{{ imported ? "Use username and token" : "Import Docker config JSON" }}
+          </button>
+        }
+        @if (imported) {
+          <label for="config">Docker config JSON {{ mode === "edit" ? "for " + host : "" }}</label>
+          <textarea
+            rows="6"
+            required
+            name="config"
+            id="config"
+            spellcheck="false"
+            [(ngModel)]="draft"
+          ></textarea>
+        }
+        <footer>
+          <button mat-button type="button" [disabled]="busy()" (click)="close()">Cancel</button>
+          <button mat-flat-button color="primary" type="submit" [disabled]="busy()">
+            {{ mode === "edit" ? "Save changes" : titles[mode] }}
+          </button>
+        </footer>
+      </form>
+    }
+    @if (message()) {
+      <p role="alert" class="problem">{{ message() }}</p>
+    }
+  }
+</dialog>

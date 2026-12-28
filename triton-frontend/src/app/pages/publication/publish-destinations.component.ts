@@ -1,4 +1,18 @@
-import { Component, inject, input, OnInit, output, signal } from "@angular/core";
+import { DatePipe, NgTemplateOutlet } from "@angular/common";
+import { ActivatedRoute } from "@angular/router";
+import { SettingsService } from "../../api/generated";
+import {
+  Component,
+  Injector,
+  ElementRef,
+  viewChild,
+  effect,
+  inject,
+  input,
+  OnInit,
+  output,
+  signal,
+} from "@angular/core";
 import { MatButtonModule } from "@angular/material/button";
 import { MatCheckboxModule } from "@angular/material/checkbox";
 import { MatIconModule } from "@angular/material/icon";
@@ -9,6 +23,7 @@ import { firstValueFrom } from "rxjs";
 import {
   ConnectionDetails,
   Destination,
+  DestinationCheck,
   DestinationInput,
   Preview,
   PublishDestinationsService,
@@ -24,6 +39,8 @@ import { ConnectionEditorComponent } from "./connection-editor.component";
   selector: "app-publish-destinations",
   standalone: true,
   imports: [
+    DatePipe,
+    NgTemplateOutlet,
     MatButtonModule,
     MatCheckboxModule,
     MatIconModule,
@@ -36,6 +53,173 @@ import { ConnectionEditorComponent } from "./connection-editor.component";
   styleUrl: "./publish-destinations.component.scss",
 })
 export class PublishDestinationsComponent implements OnInit {
+  readonly results = signal(new Map<string, DestinationCheck>());
+  readonly testing = signal("");
+  readonly activeId = signal("");
+  search = "";
+  matching() {
+    const term = this.search.trim().toLowerCase();
+    if (!term) return this.visibleEntries();
+    return this.visibleEntries().filter((d) =>
+      [
+        d.name,
+        this.teamName(d.team_id),
+        this.profileName(d.model_connection),
+        this.profileName(d.metadata_connection),
+      ].some((value) => value?.toLowerCase().includes(term)),
+    );
+  }
+  active(): Destination | undefined {
+    const rows = this.matching();
+    return rows.find((row) => row.id === this.activeId()) ?? rows[0];
+  }
+  statusLabel(id: string) {
+    if (this.testing() === id) return "Testing…";
+    const result = this.results().get(id);
+    return result ? (result.ok ? "Test passed" : "Test failed") : "No test result";
+  }
+  async copy(value: string) {
+    this.message.set("");
+    this.error.set("");
+    try {
+      await navigator.clipboard.writeText(value);
+      this.message.set("Copied to clipboard.");
+    } catch {
+      this.error.set("Could not copy. Select the text and copy it manually.");
+    }
+  }
+  async credentialsChanged() {
+    this.connectionEditor = false;
+    this.results.set(new Map());
+    await this.run(() => this.load());
+  }
+  private readonly injector = inject(Injector);
+  private readonly route = inject(ActivatedRoute, { optional: true });
+  readonly standalonePage = this.route?.snapshot?.routeConfig?.path === "connections/destinations";
+  readonly validation = signal("Loading…");
+  readonly steps = ["General", "Model storage", "Configuration", "Review"];
+  readonly dialog = viewChild<ElementRef<HTMLDialogElement>>("wizard");
+  constructor() {
+    effect(() => {
+      const dialog = this.dialog()?.nativeElement;
+      if (dialog && !dialog.open) dialog.showModal();
+    });
+  }
+  step = 0;
+  newStorage = false;
+  newGit = false;
+  git = this.emptyGit();
+  private emptyGit() {
+    return { name: "", kind: "github", endpoint: "", ca_pem: "", secret: "" };
+  }
+  cancelGit() {
+    this.newGit = false;
+    this.git = this.emptyGit();
+    this.error.set("");
+  }
+  async createGit() {
+    let created: ConnectionDetails | undefined;
+    await this.run(async () => {
+      const { secret, ...profile } = this.git;
+      const saved = await firstValueFrom(
+        this.api.createConnectionApiPublishDestinationsConnectionsPost({
+          ...profile,
+          credentials: { secret },
+        }),
+      );
+      this.connections.update((rows) => [...rows, saved]);
+      created = saved;
+      this.cancelGit();
+    });
+    if (created) await this.selectMetadata(created.id);
+  }
+  profilePath(id: string | number) {
+    if (this.profiles().some((p) => p.id === id)) return "/s3-profiles/publishing";
+    return this.repositories().some((p) => p.id === id) ? "/git-profiles" : null;
+  }
+  readonly linkedName = this.route?.snapshot?.queryParamMap?.get("destination");
+  readonly linkedProfile = this.route?.snapshot?.queryParamMap?.get("profile");
+  readonly filtered = signal(true);
+  visibleEntries() {
+    if (!this.standalonePage || !this.filtered() || !this.linkedName || !this.linkedProfile)
+      return this.entries();
+    return this.entries().filter(
+      (d) =>
+        d.name === this.linkedName &&
+        [d.model_connection, d.metadata_connection].some((id) => String(id) === this.linkedProfile),
+    );
+  }
+  storage = this.emptyStorage();
+  private emptyStorage() {
+    return {
+      name: "",
+      bucket: "",
+      endpoint: "",
+      access_key: "",
+      secret_key: "",
+      region: "us-east-1",
+      prefix: "",
+      ca_certificate: "",
+      force_path_style: true,
+      publication_only: true,
+    };
+  }
+  async createStorage() {
+    await this.run(async () => {
+      const saved = await firstValueFrom(
+        this.profilesApi.createS3ProfileApiS3ProfilesPost({ ...this.storage }),
+      );
+      this.profiles.update((rows) => [...rows, saved]);
+      this.selectStorage(saved.id);
+      this.cancelStorage();
+    });
+  }
+  cancelStorage() {
+    this.newStorage = false;
+    this.storage = this.emptyStorage();
+  }
+  move(delta: number) {
+    this.message.set("");
+    this.error.set("");
+    this.step += delta;
+    this.dialog()?.nativeElement.scrollTo(0, 0);
+  }
+  profileName(id: string | number) {
+    return (
+      this.profiles().find((p) => p.id === id)?.name ??
+      this.connections().find((p) => p.id === id)?.name ??
+      "S3"
+    );
+  }
+  async testSaved(item: Destination) {
+    await this.run(async () => {
+      this.testing.set(item.id);
+      try {
+        const result = await firstValueFrom(
+          this.api.checkSavedDestinationApiPublishDestinationsKeyTestPost(item.id),
+        );
+        this.results.update((previous) => new Map(previous).set(item.id, result));
+      } finally {
+        this.testing.set("");
+      }
+    });
+  }
+  private checkMessage(storage: boolean) {
+    return storage
+      ? "Temporary S3 objects verified. Release file permissions were not tested."
+      : "Temporary model storage and Git branch checks passed.";
+  }
+  private async loadValidation() {
+    try {
+      const data = await firstValueFrom(
+        this.injector.get(SettingsService).readApiSettingsModelPreparationGet(),
+      );
+      const rule = data.limits.require_model_validation;
+      this.validation.set(rule === true ? "Required" : rule === false ? "Disabled" : "Per handoff");
+    } catch {
+      this.validation.set("Unavailable");
+    }
+  }
   readonly task = input<string>();
   readonly destinationChosen = output<string>();
   readonly team = input<string>();
@@ -78,7 +262,13 @@ export class PublishDestinationsComponent implements OnInit {
   }
 
   ngOnInit() {
-    void this.run(() => this.load());
+    void this.run(() => this.load()).then(() => {
+      if (!this.task() && this.canManage() && !this.error()) {
+        void this.loadValidation();
+        if (this.standalonePage && this.route?.snapshot.queryParamMap.get("add") === "true")
+          void this.edit();
+      }
+    });
   }
   private async load() {
     const task = this.task();
@@ -88,6 +278,9 @@ export class PublishDestinationsComponent implements OnInit {
         : this.api.listDestinationsApiPublishDestinationsGet(),
     );
     this.entries.set(choices.destinations);
+    this.results.set(
+      new Map((choices.checks ?? []).map((r: DestinationCheck) => [r.destination_id, r])),
+    );
     this.canManage.set(choices.can_manage);
     this.selected = choices.selected ?? "";
     if (choices.can_manage) {
@@ -116,6 +309,8 @@ export class PublishDestinationsComponent implements OnInit {
       if (!saved) return;
       item = saved;
     }
+    this.step = 0;
+    this.cancelStorage();
     this.editingId = item?.id ?? "";
     this.form = item ? { ...item, models: { ...item.models } } : this.blank();
     this.serving = structuredClone(
@@ -204,6 +399,10 @@ export class PublishDestinationsComponent implements OnInit {
     return this.connections().find((c) => c.id === this.metadataId)?.kind ?? "s3";
   }
   closeEditor() {
+    this.cancelGit();
+    this.cancelStorage();
+    this.error.set("");
+    this.message.set("");
     this.editing = false;
   }
   get invalidEndpoint() {
@@ -240,6 +439,7 @@ export class PublishDestinationsComponent implements OnInit {
       model_connection,
       models,
       require_s3_versioning: this.form.require_s3_versioning ?? true,
+      materializer_image: this.form.materializer_image,
       model_storage_binding: this.form.model_storage_binding,
       registry_binding: this.form.registry_binding,
       serving_resources: this.serving.requests.cpu.trim() ? this.serving : null,
@@ -259,11 +459,7 @@ export class PublishDestinationsComponent implements OnInit {
           this.api.testDestinationApiPublishDestinationsTestPost(body),
         );
         this.form.branch = verified.branch;
-        this.message.set(
-          body.metadata
-            ? "Temporary S3 objects verified. Release file permissions were not tested."
-            : "Temporary model storage and Git branch checks passed.",
-        );
+        this.message.set(this.checkMessage(!!body.metadata));
         return;
       }
       const result = await firstValueFrom(
@@ -271,6 +467,10 @@ export class PublishDestinationsComponent implements OnInit {
           ? this.api.updateDestinationApiPublishDestinationsKeyPut(body, this.editingId)
           : this.api.createDestinationApiPublishDestinationsPost(body),
       );
+      // Both create and update run the destination probe before persisting.
+      this.activeId.set(result.id);
+      this.search = "";
+      this.filtered.set(false);
       this.closeEditor();
       this.preview.set(null);
       await this.load();
@@ -282,6 +482,8 @@ export class PublishDestinationsComponent implements OnInit {
     if (!window.confirm(`Delete destination "${item.name}"?`)) return;
     await this.run(async () => {
       await firstValueFrom(this.api.deleteDestinationApiPublishDestinationsKeyDelete(item.id));
+      this.filtered.set(false);
+      this.search = "";
       if (this.selected === item.id) this.selected = "";
       await this.load();
       this.message.set("Destination deleted.");

@@ -48,6 +48,7 @@ export class ImportProfileEditorComponent {
   valid() {
     const d = this.profile();
     if (
+      !/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(d.name) ||
       !d.target.trim() ||
       !d.endpoint.trim() ||
       (!d.revision && !this.username.trim()) ||

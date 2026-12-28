@@ -390,7 +390,7 @@ Perf Analyzer endpoint notes:
 
 Image pull secrets:
 
-- Administrators save Docker registry authentication JSON under **Settings → Registries**.
+- Administrators save Docker registry authentication JSON under **Connections → Container Registries**.
 - New Triton deployments, development workspaces, MLflow installations, and
   performance Jobs use the central secret automatically. Per-workload overrides
   are rejected. Recreate existing workloads to apply credential changes.
@@ -437,8 +437,7 @@ tritonDeployments:
 
 S3 deployment profiles:
 
-- Administrators manage reusable S3 profiles through the existing **S3 Profiles**
-  account menu entry. Profiles store endpoint, bucket, prefix, region, addressing
+- Administrators manage reusable S3 profiles under **Connections → S3 Profiles**. Profiles store endpoint, bucket, prefix, region, addressing
   mode, CA certificate, access key, and secret key.
 - All profiles are global and available to administrators and members, including
   existing profiles. Only administrators can create, edit, or delete them.

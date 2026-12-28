@@ -182,6 +182,24 @@ describe("ShellComponent", () => {
     expect(component.fleetHealthPercentage()).toBe(50);
   });
 
+  it("groups development connections for administrators only", () => {
+    const shell = TestBed.createComponent(ShellComponent).componentInstance;
+    const paths = () =>
+      shell
+        .navItems()
+        .filter((item) => item.section === "Connections")
+        .map((item) => item.path);
+    authState.setAuthenticatedUser({ name: "Admin", role: "admin", accessAllowed: true });
+    expect(paths()).toEqual([
+      "/s3-profiles",
+      "/git-profiles",
+      "/connections/registries",
+      "/connections/destinations",
+    ]);
+    authState.setAuthenticatedUser({ name: "Member", role: "member", accessAllowed: true });
+    expect(paths()).toEqual([]);
+  });
+
   it("shows production profiles to members without direct deployment access", () => {
     const installation = TestBed.inject(InstallationService);
     const current = installation.snapshot()!;
@@ -198,10 +216,15 @@ describe("ShellComponent", () => {
     expect(shell.navItems().find((item) => item.label === "Import model")).toEqual(
       jasmine.objectContaining({ path: "/models", icon: "add", queryParams: { import: true } }),
     );
-    expect(shell.navItems().map((item) => item.path)).not.toContain("/registry-profiles");
+    expect(
+      shell
+        .navItems()
+        .filter((item) => item.section === "Connections")
+        .map((item) => item.path),
+    ).toEqual(["/s3-profiles", "/git-profiles", "/connections/registries"]);
     expect(shell.navItems().map((item) => item.path)).not.toContain("/deployments/new");
     authState.setAuthenticatedUser({ name: "Viewer", role: "viewer", accessAllowed: true });
-    expect(shell.navItems().some((item) => item.section === "Profiles")).toBeFalse();
+    expect(shell.navItems().some((item) => item.section === "Connections")).toBeFalse();
     expect(shell.navItems().some((item) => item.label === "Import model")).toBeFalse();
   });
 

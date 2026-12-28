@@ -6,7 +6,7 @@ import { installationGuard } from "./shared/installation/installation.guard";
 import { InstallationRestrictedComponent } from "./shared/installation/installation-restricted.component";
 import { TaskBuildsPageComponent } from "./pages/builds/task-builds-page.component";
 import { HandoffPageComponent } from "./pages/handoffs/handoff-page.component";
-import { Routes } from "@angular/router";
+import { Router, Routes } from "@angular/router";
 import { adminGuard, authGuard } from "./shared/auth/auth.guard";
 import { ShellComponent } from "./shell/shell.component";
 import { DashboardPageComponent } from "./pages/dashboard/dashboard-page.component";
@@ -26,6 +26,12 @@ import { S3ProfilesPageComponent } from "./pages/s3-profiles/s3-profiles-page.co
 import { WorkflowsPageComponent } from "./pages/workflows/workflows-page.component";
 import { MlflowPageComponent } from "./pages/mlflow/mlflow-page.component";
 import { AccountLifecyclePageComponent } from "./pages/account-lifecycle/account-lifecycle-page.component";
+
+const productionProfiles = async () => {
+  const installation = inject(InstallationService);
+  if (!installation.snapshot()) await installation.load();
+  return installation.snapshot()?.mode === "production";
+};
 
 export const APP_ROUTES: Routes = [
   { path: "signin", component: LoginPageComponent },
@@ -117,13 +123,7 @@ export const APP_ROUTES: Routes = [
       { path: "instances/:id/s3", component: InstanceS3BrowserPageComponent },
       {
         path: "git-profiles",
-        canMatch: [
-          async () => {
-            const installation = inject(InstallationService);
-            if (!installation.snapshot()) await installation.load();
-            return installation.snapshot()?.mode === "production";
-          },
-        ],
+        canMatch: [productionProfiles],
         data: { productionOnly: true },
         loadComponent: () =>
           import("./pages/models/import-profile-list.component").then(
@@ -137,6 +137,13 @@ export const APP_ROUTES: Routes = [
         data: { capability: "development_jobs" },
       },
       {
+        path: "s3-profiles/publishing",
+        component: S3ProfilesPageComponent,
+        canActivate: [adminGuard],
+        data: { capability: "development_jobs", publishing: true },
+        canDeactivate: [(page: S3ProfilesPageComponent) => page.canLeave()],
+      },
+      {
         path: "s3-profiles",
         component: S3ProfilesPageComponent,
         canDeactivate: [(page: S3ProfilesPageComponent) => page.canLeave()],
@@ -148,7 +155,51 @@ export const APP_ROUTES: Routes = [
         canDeactivate: [(page: UsersPageComponent) => page.canLeave()],
       },
       { path: "teams", redirectTo: "users", pathMatch: "full" },
-      { path: "settings", component: SettingsPageComponent, canActivate: [adminGuard] },
+      {
+        path: "connections",
+        pathMatch: "full",
+        redirectTo: "s3-profiles",
+      },
+      {
+        path: "connections/registries",
+        canMatch: [productionProfiles],
+        data: { productionOnly: true, capability: "artifact_read", registryProfiles: true },
+        loadComponent: () =>
+          import("./pages/models/import-profile-list.component").then(
+            (m) => m.ImportProfileListComponent,
+          ),
+      },
+      {
+        path: "connections/registries",
+        canActivate: [adminGuard],
+        data: { capability: "trust_admin" },
+        loadComponent: () =>
+          import("./pages/connections/registries.component").then((m) => m.RegistriesComponent),
+      },
+      {
+        path: "connections/destinations",
+        canActivate: [adminGuard],
+        data: { capability: "development_jobs" },
+        loadComponent: () =>
+          import("./pages/publication/publish-destinations.component").then(
+            (m) => m.PublishDestinationsComponent,
+          ),
+      },
+      {
+        path: "settings",
+        component: SettingsPageComponent,
+        runGuardsAndResolvers: "paramsOrQueryParamsChange",
+        canActivate: [
+          adminGuard,
+          (route) => {
+            const tab = route.queryParamMap.get("tab");
+            if (tab === "registries") return inject(Router).parseUrl("/connections/registries");
+            if (tab === "destinations" || tab === "publish-destinations")
+              return inject(Router).parseUrl("/connections/destinations");
+            return true;
+          },
+        ],
+      },
       { path: "error-logs", component: ErrorLogsPageComponent, canActivate: [adminGuard] },
     ],
   },

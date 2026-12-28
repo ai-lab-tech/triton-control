@@ -9,6 +9,7 @@ from sqlmodel import Session, col, select
 
 from app.db.entities import S3ProfileEntity
 from app.exceptions import ConflictError
+from app.repositories.publish_destinations import invalidate_checks
 
 
 def get(session: Session, profile_id: int) -> S3ProfileEntity | None:
@@ -34,6 +35,9 @@ def save(session: Session, profile: S3ProfileEntity, *, refresh: bool = True) ->
     name, profile_id = profile.name, profile.id
     session.add(profile)
     try:
+        if profile_id is not None:
+            session.flush()
+            invalidate_checks(session, profile_id)
         session.commit()
     except IntegrityError:
         session.rollback()

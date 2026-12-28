@@ -1,5 +1,6 @@
 """Development-side publication contracts. Writer secrets are input-only."""
 
+from datetime import datetime
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -123,7 +124,15 @@ class PublishSelection(Contract):
     destination_id: UUID
 
 
+class DestinationCheck(Contract):
+    destination_id: UUID
+    checked_at: datetime
+    ok: bool
+    detail: str = ""
+
+
 class Choices(Contract):
+    checks: list[DestinationCheck] = Field(default_factory=list)
     destinations: list[Destination]
     selected: UUID | None = None
     can_manage: bool

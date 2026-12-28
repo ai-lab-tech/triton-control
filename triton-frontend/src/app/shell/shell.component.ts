@@ -25,17 +25,19 @@ import { Store } from "@ngrx/store";
 import { selectDashboardFleetHealthPercentage } from "../state/dashboard/dashboard.selectors";
 import { dashboardRefreshRequested } from "../state/dashboard/dashboard.actions";
 
+import { ConnectionChecks, developmentLinks } from "../pages/connections/connections";
 type NavItem = {
   label: string;
   icon: string;
   path: string;
   queryParams?: { import: boolean };
   disabledReason?: string;
-  section?: "Serving" | "Development" | "Profiles";
+  section?: "Serving" | "Development" | "Connections";
 };
 
 @Component({
   selector: "app-shell",
+  providers: [ConnectionChecks],
   standalone: true,
   imports: [
     HandoffNotificationsComponent,
@@ -91,8 +93,6 @@ export class ShellComponent {
         section: "Serving",
       },
       { label: "Instances", icon: "dns", path: "/instances", section: "Serving" },
-      { label: "S3 Profiles", icon: "storage", path: "/s3-profiles", section: "Profiles" },
-      { label: "Git Profiles", icon: "source", path: "/git-profiles", section: "Profiles" },
       {
         label: "Add deployment",
         icon: "add",
@@ -132,13 +132,27 @@ export class ShellComponent {
         disabledReason: kubernetesActionDisabledReason,
       },
     ];
+    if (
+      this.installation.snapshot()?.mode === "production" &&
+      this.installation.allows("artifact_read") &&
+      this.auth.canWriteInstances()
+    ) {
+      items.push(
+        { label: "S3 Profiles", icon: "storage", path: "/s3-profiles", section: "Connections" },
+        { label: "Git Profiles", icon: "source", path: "/git-profiles", section: "Connections" },
+        {
+          label: "Container Registries",
+          icon: "inventory_2",
+          path: "/connections/registries",
+          section: "Connections",
+        },
+      );
+    } else if (this.isAdmin()) {
+      const links = developmentLinks(this.installation);
+      for (const { label, icon, path } of links)
+        items.push({ label, icon, path, section: "Connections" });
+    }
     return items.filter((item) => {
-      if (item.section === "Profiles")
-        return (
-          this.installation.snapshot()?.mode === "production" &&
-          this.installation.allows("artifact_read") &&
-          this.auth.canWriteInstances()
-        );
       if (item.path === "/models")
         return (
           this.installation.snapshot()?.mode === "production" &&

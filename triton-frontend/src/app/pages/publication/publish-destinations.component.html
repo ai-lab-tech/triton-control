@@ -1,8 +1,10 @@
-@if (error()) {
-  <p role="alert">{{ error() }}</p>
-}
-@if (message()) {
-  <p role="status">{{ message() }}</p>
+@if (!editing) {
+  @if (error()) {
+    <p role="alert">{{ error() }}</p>
+  }
+  @if (message()) {
+    <p role="status">{{ message() }}</p>
+  }
 }
 @if (!editing) {
   @if (preview(); as plan) {
@@ -12,7 +14,7 @@
         Model files <code>{{ plan.model_location }}</code>
       </p>
       <p>
-        Release metadata <code>{{ plan.metadata_location }}</code>
+        Deployment configuration <code>{{ plan.metadata_location }}</code>
       </p>
       @if (plan.ref) {
         <p>
@@ -28,7 +30,10 @@
   @if (!task() || canManage()) {
     <header class="overview-header">
       @if (!task()) {
-        <h2>Publish destinations</h2>
+        <div>
+          <h2>Publish Destinations</h2>
+          <p>Choose where model files and deployment configuration are published.</p>
+        </div>
       }
       @if (canManage()) {
         <button mat-flat-button [disabled]="connectionEditor || busy()" (click)="edit()">
@@ -37,11 +42,241 @@
       }
     </header>
   }
-  @if (entries().length) {
+  @if (standalonePage && filtered() && linkedName && linkedProfile) {
+    <p>
+      Showing {{ linkedName }} for the selected profile.
+      <button mat-button (click)="filtered.set(false)">Show all destinations</button>
+    </p>
+  }
+  @if (!task() && visibleEntries().length) {
+    <ng-template #status let-id>
+      @let result = results().get(id);
+      <span
+        class="check"
+        [class.ok]="testing() !== id && result?.ok"
+        [class.failed]="testing() !== id && result?.ok === false"
+      >
+        {{ statusLabel(id) }}
+      </span>
+    </ng-template>
+    <ng-template #profile let-key>
+      @if (standalonePage && profilePath(key); as path) {
+        <a [routerLink]="path" [queryParams]="{ profile: key }">{{ profileName(key) }} ↗</a>
+      } @else {
+        <strong>{{ profileName(key) }}</strong>
+      }
+    </ng-template>
+    <ng-template #location let-path let-label="label">
+      <div class="path">
+        <div>
+          <small>{{ label }}</small
+          ><code>{{ path }}</code>
+        </div>
+        <button
+          mat-icon-button
+          [attr.aria-label]="'Copy ' + label"
+          [title]="'Copy ' + label"
+          (click)="copy(path)"
+        >
+          <mat-icon fontIcon="content_copy" />
+        </button>
+      </div>
+    </ng-template>
+    @let current = active();
+    <div class="destination-layout">
+      <aside class="card picker" aria-label="Saved destinations">
+        <h3>Destinations ({{ visibleEntries().length }})</h3>
+        @if (visibleEntries().length > 1 || search) {
+          <input
+            type="search"
+            aria-label="Search destinations"
+            placeholder="Search destinations"
+            [disabled]="busy()"
+            [(ngModel)]="search"
+          />
+        }
+        @for (d of matching(); track d.id) {
+          <button
+            type="button"
+            class="choice"
+            [attr.aria-pressed]="current?.id === d.id"
+            (click)="activeId.set(d.id)"
+            [disabled]="busy()"
+          >
+            <strong>{{ d.name }}</strong
+            ><small>{{ teamName(d.team_id) || "Team unavailable" }}</small>
+            <ng-container *ngTemplateOutlet="status; context: { $implicit: d.id }" />
+          </button>
+        } @empty {
+          <p>No matching destinations.</p>
+          <button mat-button (click)="search = ''">Clear search</button>
+        }
+      </aside>
+      @if (current; as item) {
+        @let result = results().get(item.id);
+        @let same = item.metadata && item.model_connection === item.metadata_connection;
+        @let modelPath =
+          "s3://" +
+          item.models.bucket +
+          (item.models.prefix ? "/" + item.models.prefix : "") +
+          "/models";
+        <article class="card detail">
+          <header class="identity">
+            <div class="name">
+              <mat-icon fontIcon="rocket_launch" />
+              <div>
+                <h3>{{ item.name }}</h3>
+                <span class="team"
+                  ><mat-icon fontIcon="group" />{{
+                    teamName(item.team_id) || "Team unavailable"
+                  }}</span
+                >
+              </div>
+            </div>
+            @if (canManage()) {
+              <div class="actions">
+                <button
+                  mat-stroked-button
+                  aria-label="Edit destination"
+                  [disabled]="connectionEditor || busy()"
+                  (click)="edit(item)"
+                >
+                  Edit
+                </button>
+                <button
+                  mat-icon-button
+                  [attr.aria-label]="'More actions for ' + item.name"
+                  [disabled]="busy()"
+                  [matMenuTriggerFor]="actions"
+                >
+                  <mat-icon fontIcon="more_vert" />
+                </button>
+                <mat-menu #actions="matMenu"
+                  ><button mat-menu-item (click)="removeDestination(item)">
+                    Delete destination
+                  </button></mat-menu
+                >
+              </div>
+            }
+          </header>
+          <div class="probe">
+            <div aria-live="polite">
+              <ng-container *ngTemplateOutlet="status; context: { $implicit: item.id }" />
+              @if (result && !testing()) {
+                <time [attr.datetime]="result.checked_at">{{
+                  result.checked_at | date: "medium"
+                }}</time>
+              }
+            </div>
+            @if (canManage()) {
+              <button mat-stroked-button [disabled]="busy()" (click)="testSaved(item)">
+                {{ testing() ? "Testing…" : result ? "Test again" : "Test destination" }}
+              </button>
+            }
+          </div>
+          @let passed = result?.ok && !testing();
+          @if (result && !result.ok && !testing()) {
+            <p class="failed">{{ result.detail || "Check the profiles and test again." }}</p>
+          }
+          <h4>Publishing targets</h4>
+          <div class="locations targets">
+            <div class="target">
+              <div class="target-title">
+                <mat-icon fontIcon="storage" /><strong>{{
+                  same ? "S3 storage" : "Model files · S3"
+                }}</strong
+                ><ng-container
+                  *ngTemplateOutlet="profile; context: { $implicit: item.model_connection }"
+                />
+              </div>
+              <ng-container
+                *ngTemplateOutlet="
+                  location;
+                  context: { $implicit: modelPath, label: same ? 'Model files' : 'Storage path' }
+                "
+              />
+              @if (same) {
+                <ng-container
+                  *ngTemplateOutlet="
+                    location;
+                    context: {
+                      $implicit: metadataLocation(item),
+                      label: 'Deployment configuration',
+                    }
+                  "
+                />
+              }
+              @if (passed) {
+                <p class="scope">
+                  ✓
+                  {{
+                    same
+                      ? "Temporary S3 objects verified in both locations."
+                      : "Temporary S3 object verified."
+                  }}
+                </p>
+              }
+            </div>
+            @if (!same) {
+              <div class="target">
+                <div class="target-title">
+                  <mat-icon [fontIcon]="item.metadata ? 'storage' : 'account_tree'" /><strong
+                    >Deployment configuration · {{ item.metadata ? "S3" : "Git" }}</strong
+                  ><ng-container
+                    *ngTemplateOutlet="profile; context: { $implicit: item.metadata_connection }"
+                  />
+                </div>
+                @if (item.metadata || item.branch) {
+                  <ng-container
+                    *ngTemplateOutlet="
+                      location;
+                      context: {
+                        $implicit: item.metadata ? metadataLocation(item) : item.branch,
+                        label: item.metadata ? 'Storage path' : 'Branch',
+                      }
+                    "
+                  />
+                } @else {
+                  <p>Default branch</p>
+                }
+                @if (passed) {
+                  <p class="scope">
+                    ✓
+                    {{
+                      item.metadata
+                        ? "Temporary S3 object verified."
+                        : "Git branch permissions and temporary branch verified."
+                    }}
+                  </p>
+                }
+              </div>
+            }
+          </div>
+          @if (passed && item.metadata) {
+            <p class="scope">Release file permissions were not tested.</p>
+          }
+          <details class="policies">
+            <summary>Publishing policies</summary>
+            <p>
+              Bucket versioning ·
+              {{ item.require_s3_versioning === false ? "Not required" : "Required" }}
+            </p>
+            <p>
+              Model validation for new handoffs · {{ validation() }} ·
+              <a routerLink="/settings" [queryParams]="{ tab: 'preparation' }"
+                >Global Model Preparation settings ↗</a
+              >
+            </p>
+          </details>
+        </article>
+      }
+    </div>
+  } @else if (visibleEntries().length) {
     <ul class="destination-list">
-      @for (item of entries(); track item.id) {
+      @for (item of visibleEntries(); track item.id) {
         <li [class.current]="task() && item.id === selected">
           <div class="row-heading">
+            <mat-icon fontIcon="rocket_launch" />
             <h3>{{ item.name }}</h3>
             @if (task() && item.id === selected) {
               <span class="current-label">Current</span>
@@ -57,13 +292,36 @@
             <div>
               <dt>Model files</dt>
               <dd>
+                @if (canManage()) {
+                  @if (standalonePage && profilePath(item.model_connection)) {
+                    <a
+                      [routerLink]="profilePath(item.model_connection)"
+                      [queryParams]="{ profile: item.model_connection }"
+                      >{{ profileName(item.model_connection) }}</a
+                    >
+                  } @else {
+                    <strong>{{ profileName(item.model_connection) }}</strong>
+                  }
+                  →
+                }
                 s3://{{ item.models.bucket
                 }}{{ item.models.prefix ? "/" + item.models.prefix : "" }}/models
               </dd>
             </div>
             <div>
-              <dt>Release metadata</dt>
-              <dd>{{ metadataLocation(item) }}</dd>
+              <dt>Deployment configuration · {{ item.metadata ? "S3" : "Git" }}</dt>
+              <dd>
+                @if (standalonePage && canManage() && profilePath(item.metadata_connection)) {
+                  <a
+                    [routerLink]="profilePath(item.metadata_connection)"
+                    [queryParams]="{ profile: item.metadata_connection }"
+                    >{{ profileName(item.metadata_connection) }}</a
+                  >
+                  → {{ item.metadata ? metadataLocation(item) : item.branch || "Default branch" }}
+                } @else {
+                  {{ metadataLocation(item) }}
+                }
+              </dd>
             </div>
           </dl>
           <div class="row-actions">
@@ -87,28 +345,15 @@
               >
                 Edit
               </button>
-              @if (!task()) {
-                <button
-                  mat-icon-button
-                  [attr.aria-label]="'More actions for ' + item.name"
-                  [disabled]="busy()"
-                  [matMenuTriggerFor]="actions"
-                >
-                  <mat-icon fontIcon="more_vert" />
-                </button>
-                <mat-menu #actions="matMenu"
-                  ><button mat-menu-item (click)="removeDestination(item)">
-                    Delete destination
-                  </button></mat-menu
-                >
-              }
             }
           </div>
         </li>
       }
     </ul>
   } @else if (canManage() && !busy()) {
-    <p class="overview-empty">No publish destinations yet.</p>
+    <p class="overview-empty">
+      {{ entries().length ? "No matching destinations." : "No publish destinations yet." }}
+    </p>
   }
   @if (canManage()) {
     @if (!task() && legacyWriters().length) {
@@ -129,7 +374,7 @@
         @if (connectionEditor && rotating) {
           <app-publication-connection-editor
             [existing]="rotating"
-            (saved)="connectionEditor = false"
+            (saved)="credentialsChanged()"
             (cancelled)="connectionEditor = false"
           />
         }
@@ -137,173 +382,378 @@
     }
   } @else if (!busy() && !entries().length) {
     <p>
-      Ask a Control administrator to add a destination for your assigned team in Settings → Publish
-      destinations.
+      Ask a Control administrator to add a destination for your assigned team in Connections →
+      Publish Destinations.
     </p>
   }
 } @else {
-  <fieldset class="destination-form" [disabled]="busy()">
-    <legend>{{ editingId ? "Edit destination" : "Add destination" }}</legend>
-    @if (task() && editingId) {
-      <p class="empty">Changes apply to all tasks using this destination.</p>
-    }
-    <div class="destination-identity">
-      <label>Destination name <input [(ngModel)]="form.name" required /></label>
-      <label
-        >Endpoint name (optional)
-        <input
-          [(ngModel)]="form.target_name"
-          maxlength="63"
-          placeholder="Name only, without domain"
-        />
-        @if (editingId) {
-          <small>Changing the endpoint name keeps the existing release history.</small>
+  <dialog
+    #wizard
+    aria-labelledby="editor-heading"
+    (cancel)="$event.preventDefault(); !busy() && closeEditor()"
+  >
+    <fieldset class="destination-form" [disabled]="busy()">
+      <legend id="editor-heading">{{ editingId ? "Edit destination" : "Add destination" }}</legend>
+      @if (!editingId) {
+        <ol class="steps">
+          @for (label of steps; track label; let i = $index) {
+            <li [attr.aria-current]="step === i ? 'step' : null" [class.done]="step > i">
+              {{ i + 1 }}. {{ label }}
+            </li>
+          }
+        </ol>
+      }
+      @if (error()) {
+        <p role="alert">{{ error() }}</p>
+      }
+      @if (message()) {
+        <p role="status">{{ message() }}</p>
+      }
+      @if (task() && editingId) {
+        <p class="empty">Changes apply to all tasks using this destination.</p>
+      }
+      @if (editingId || step === 0) {
+        <div class="destination-identity">
+          <label>Destination name <input [(ngModel)]="form.name" required /></label>
+          <label
+            >Endpoint name (optional)
+            <input
+              [(ngModel)]="form.target_name"
+              maxlength="63"
+              placeholder="Name only, without domain"
+            />
+            @if (editingId) {
+              <small>Changing the endpoint name keeps the existing release history.</small>
+            } @else {
+              <small>Suggested endpoint name in Production.</small>
+            }
+            @if (invalidEndpoint) {
+              <small role="alert">Use lowercase letters, numbers and hyphens only.</small>
+            }
+          </label>
+          @if (team() || editingId || teams().length <= 1) {
+            <dl class="fixed-team">
+              <dt>Team</dt>
+              <dd>{{ selectedTeamName() }}</dd>
+            </dl>
+          } @else {
+            <label
+              >Team
+              <select aria-label="Team" [(ngModel)]="form.team_id">
+                @for (entry of teams(); track entry.id) {
+                  <option [value]="entry.id">{{ entry.name }}</option>
+                }
+              </select>
+            </label>
+          }
+        </div>
+        @if (!teams().length && !team() && !editingId) {
+          <p>Create an active team before adding a destination.</p>
+        }
+      }
+      @if ((editingId || step === 1) && !newGit) {
+        @if (newStorage) {
+          <h3>New publishing profile</h3>
+          <p>This creates a reusable connection, even if you cancel the destination later.</p>
+          <div class="destination-identity">
+            <label>Connection name<input required [(ngModel)]="storage.name" /></label>
+            <label
+              >HTTPS endpoint<input
+                required
+                type="url"
+                placeholder="https://s3.example.com"
+                [(ngModel)]="storage.endpoint"
+            /></label>
+            <label>Bucket<input required [(ngModel)]="storage.bucket" /></label>
+            <label>Region<input [(ngModel)]="storage.region" /></label>
+            <label
+              >Access key<input required autocomplete="off" [(ngModel)]="storage.access_key"
+            /></label>
+            <label
+              >Secret key<input
+                required
+                type="password"
+                autocomplete="new-password"
+                [(ngModel)]="storage.secret_key"
+            /></label>
+          </div>
+          <details>
+            <summary>Storage options</summary>
+            <label>Prefix<input [(ngModel)]="storage.prefix" /></label>
+            <mat-checkbox [(ngModel)]="storage.force_path_style"
+              >Path-style addressing</mat-checkbox
+            >
+            <label
+              >Private CA certificate (PEM)<textarea
+                [(ngModel)]="storage.ca_certificate"
+              ></textarea>
+            </label>
+          </details>
+          <div class="actions">
+            <button
+              mat-flat-button
+              [disabled]="
+                !storage.name.trim() ||
+                !storage.endpoint.trim() ||
+                !storage.bucket.trim() ||
+                !storage.access_key.trim() ||
+                !storage.secret_key
+              "
+              (click)="createStorage()"
+            >
+              Save and use connection
+            </button>
+            <button mat-button (click)="cancelStorage()">Cancel connection</button>
+          </div>
         } @else {
-          <small>Suggested endpoint name in Production.</small>
+          <label
+            >Publishing S3 profile
+            <select
+              aria-label="Publishing S3 profile"
+              aria-describedby="publication-s3-profile-hint"
+              [ngModel]="form.model_connection"
+              (ngModelChange)="selectStorage($event)"
+            >
+              <option value="">Choose publishing profile</option>
+              @for (profile of profiles(); track profile.id) {
+                <option [ngValue]="profile.id">{{ profile.name }} · {{ profile.bucket }}</option>
+              }
+              @for (c of connections(); track c.id) {
+                @if (c.id === legacyModel) {
+                  <option [value]="c.id">{{ c.name }} · {{ c.endpoint }}</option>
+                }
+              }
+            </select>
+          </label>
+          <p class="empty" id="publication-s3-profile-hint">
+            @if (profiles().length) {
+              Only publishing profiles are available here.
+            } @else {
+              Create a publishing profile to store your model files.
+            }
+            <button mat-button (click)="newStorage = true">+ Create publishing profile</button>
+            <a routerLink="/s3-profiles/publishing" target="_blank" rel="noopener"
+              >Manage publishing profiles ↗</a
+            >
+          </p>
+          <details>
+            <summary>Versioning policy</summary>
+            <mat-checkbox [(ngModel)]="form.require_s3_versioning" [disabled]="busy()">
+              Require versioned model storage
+            </mat-checkbox>
+            @if (!form.require_s3_versioning) {
+              <p>
+                Unversioned buckets are allowed. Keep published files available so releases can be
+                loaded again.
+              </p>
+            }
+          </details>
         }
-        @if (invalidEndpoint) {
-          <small role="alert">Use lowercase letters, numbers and hyphens only.</small>
+      }
+      @if ((editingId || step === 2) && !newStorage) {
+        @if (newGit) {
+          <h3>New Git profile</h3>
+          <p>This creates a reusable profile, even if you cancel the destination later.</p>
+          <div class="destination-identity">
+            <label>Profile name<input required maxlength="100" [(ngModel)]="git.name" /></label>
+            <label
+              >Provider<select [(ngModel)]="git.kind">
+                <option value="github">GitHub</option>
+                <option value="gitlab">GitLab</option>
+              </select></label
+            >
+          </div>
+          <label
+            >Repository URL<input
+              required
+              type="url"
+              [(ngModel)]="git.endpoint"
+              [placeholder]="
+                git.kind === 'github'
+                  ? 'https://github.com/owner/repository'
+                  : 'https://gitlab.com/group/project'
+              "
+          /></label>
+          <label
+            >Repository access token<input
+              type="password"
+              required
+              autocomplete="new-password"
+              [(ngModel)]="git.secret"
+          /></label>
+          <details>
+            <summary>Private CA certificate</summary>
+            <label>Certificate (PEM)<textarea [(ngModel)]="git.ca_pem"></textarea></label>
+          </details>
+          <div class="actions">
+            <button mat-button (click)="cancelGit()">Cancel profile</button>
+            <button
+              mat-flat-button
+              [disabled]="!git.name.trim() || !git.endpoint.trim() || !git.secret.trim()"
+              (click)="createGit()"
+            >
+              Save and use Git profile
+            </button>
+          </div>
+        } @else {
+          <p>Save deployment configuration in S3 or a Git repository.</p>
+          <label
+            >Deployment configuration
+            <select
+              aria-label="Deployment configuration"
+              [ngModel]="metadataId"
+              (ngModelChange)="selectMetadata($event)"
+            >
+              <option value="">Store alongside model files</option>
+              @if (profiles().length) {
+                <optgroup label="S3 Profiles">
+                  @for (p of profiles(); track p.id) {
+                    <option [ngValue]="p.id">{{ p.name }} · {{ p.bucket }}</option>
+                  }
+                </optgroup>
+              }
+              @if (repositories().length) {
+                <optgroup label="Git Profiles">
+                  @for (p of repositories(); track p.id) {
+                    <option [value]="p.id">
+                      {{ p.name }} · {{ p.kind === "github" ? "GitHub" : "GitLab" }}
+                    </option>
+                  }
+                </optgroup>
+              }
+              @for (c of legacyWriters(); track c.id) {
+                @if (c.id === legacyMetadata) {
+                  <option [value]="c.id">{{ c.name }}</option>
+                }
+              }
+            </select>
+          </label>
+          <button mat-button (click)="newGit = true">+ Create Git profile</button>
+          @if (metadataKind() !== "s3") {
+            <label
+              >Publication branch
+              <input
+                [(ngModel)]="form.branch"
+                placeholder="Repository default"
+                list="publication-branches"
+              />
+            </label>
+            <datalist id="publication-branches">
+              @for (branch of branches(); track branch) {
+                <option [value]="branch"></option>
+              }
+            </datalist>
+          }
+          <details>
+            <summary>Advanced deployment settings</summary>
+            <label>Model storage binding <input [(ngModel)]="form.model_storage_binding" /></label>
+            <label
+              >Production image registry binding <input [(ngModel)]="form.registry_binding"
+            /></label>
+            <label
+              >CPU request <input [(ngModel)]="serving.requests.cpu" placeholder="500m"
+            /></label>
+            <label>CPU limit <input [(ngModel)]="serving.limits.cpu" placeholder="1" /></label>
+            <label
+              >Memory request <input [(ngModel)]="serving.requests.memory" placeholder="1Gi"
+            /></label>
+            <label
+              >Memory limit <input [(ngModel)]="serving.limits.memory" placeholder="2Gi"
+            /></label>
+            <label
+              >GPUs per replica <input type="number" min="0" [(ngModel)]="serving.gpuCount"
+            /></label>
+          </details>
+          <details [open]="storageOptionsOpen">
+            <summary>Storage folders</summary>
+            <label>Model bucket <input [(ngModel)]="form.models.bucket" /></label>
+            <label>Model folder <input [(ngModel)]="form.models.prefix" /></label>
+            @if (metadataKind() === "s3") {
+              <label
+                >Metadata bucket
+                <input [(ngModel)]="metadataBucket" [placeholder]="form.models.bucket"
+              /></label>
+              <label>Metadata folder <input [(ngModel)]="metadataFolder" /></label>
+            }
+          </details>
         }
-      </label>
-      @if (team() || editingId || teams().length <= 1) {
-        <dl class="fixed-team">
-          <dt>Team</dt>
-          <dd>{{ selectedTeamName() }}</dd>
+      }
+      @if (!editingId && step === 3) {
+        <h3>{{ form.name }} · {{ selectedTeamName() }}</h3>
+        <dl class="review">
+          @if (form.target_name?.trim()) {
+            <dt>Endpoint name</dt>
+            <dd>{{ form.target_name.trim() }}</dd>
+          }
+          <dt>Model files</dt>
+          <dd>
+            {{ profileName(form.model_connection) }} → s3://{{ form.models.bucket
+            }}{{ form.models.prefix ? "/" + form.models.prefix : "" }}/models
+          </dd>
+          <dt>Deployment configuration</dt>
+          <dd>
+            {{ profileName(metadataId || form.model_connection) }} →
+            @if (metadataKind() === "s3") {
+              s3://{{ metadataBucket || form.models.bucket
+              }}{{ metadataFolder ? "/" + metadataFolder : "" }}
+            } @else {
+              {{ form.branch || "Default branch" }}
+            }
+          </dd>
+          <dt>Bucket versioning</dt>
+          <dd>{{ form.require_s3_versioning ? "Required" : "Not required" }}</dd>
+          @if (!task()) {
+            <dt>Validation for new handoffs</dt>
+            <dd>{{ validation() }}</dd>
+          }
         </dl>
-      } @else {
-        <label
-          >Team
-          <select aria-label="Team" [(ngModel)]="form.team_id">
-            @for (entry of teams(); track entry.id) {
-              <option [value]="entry.id">{{ entry.name }}</option>
-            }
-          </select>
-        </label>
       }
-    </div>
-    <label
-      >S3 profile
-      <select
-        aria-label="S3 profile"
-        aria-describedby="publication-s3-profile-hint"
-        [ngModel]="form.model_connection"
-        (ngModelChange)="selectStorage($event)"
-      >
-        <option value="">Choose S3 profile</option>
-        @for (profile of profiles(); track profile.id) {
-          <option [ngValue]="profile.id">{{ profile.name }} · {{ profile.bucket }}</option>
+      @if (!newStorage && !newGit) {
+        @if (editingId || step === 3) {
+          <p class="hint">
+            Testing or saving writes temporary S3 objects and checks the selected Git branch when
+            applicable.
+          </p>
         }
-        @for (c of connections(); track c.id) {
-          @if (c.id === legacyModel) {
-            <option [value]="c.id">{{ c.name }} · {{ c.endpoint }}</option>
+        <div class="actions">
+          <button mat-button (click)="closeEditor()">Cancel</button>
+          @if (!editingId && step > 0) {
+            <button mat-stroked-button (click)="move(-1)">Back</button>
           }
-        }
-      </select>
-    </label>
-    <p class="empty" id="publication-s3-profile-hint">
-      @if (profiles().length) {
-        Only S3 profiles marked “Publication only” are listed.
-      } @else {
-        No publication profiles. Choose “Publication only” when creating an S3 profile.
-      }
-      <a routerLink="/s3-profiles">Manage S3 profiles</a>
-    </p>
-    <mat-checkbox [(ngModel)]="form.require_s3_versioning" [disabled]="busy()">
-      Require bucket versioning
-    </mat-checkbox>
-    @if (!form.require_s3_versioning) {
-      <p>
-        Unversioned buckets are allowed. Keep published files available so releases can be loaded
-        again.
-      </p>
-    }
-    <label
-      >Release metadata
-      <select
-        aria-label="Release metadata"
-        [ngModel]="metadataId"
-        (ngModelChange)="selectMetadata($event)"
-      >
-        <option value="">Use model S3 profile</option>
-        @if (profiles().length) {
-          <optgroup label="S3 Profiles">
-            @for (p of profiles(); track p.id) {
-              <option [ngValue]="p.id">{{ p.name }} · {{ p.bucket }}</option>
-            }
-          </optgroup>
-        }
-        @if (repositories().length) {
-          <optgroup label="Git Profiles">
-            @for (p of repositories(); track p.id) {
-              <option [value]="p.id">
-                {{ p.name }} · {{ p.kind === "github" ? "GitHub" : "GitLab" }}
-              </option>
-            }
-          </optgroup>
-        }
-        @for (c of legacyWriters(); track c.id) {
-          @if (c.id === legacyMetadata) {
-            <option [value]="c.id">{{ c.name }}</option>
+          @if (editingId || step === 3) {
+            <button
+              mat-stroked-button
+              type="button"
+              (click)="submit(true)"
+              [disabled]="connectionEditor || incomplete"
+            >
+              Test connection
+            </button>
+            <button
+              mat-flat-button
+              type="button"
+              (click)="submit(false)"
+              [disabled]="connectionEditor || incomplete"
+            >
+              Save destination
+            </button>
+          } @else {
+            <button
+              mat-flat-button
+              (click)="move(1)"
+              [disabled]="
+                step === 0
+                  ? invalidEndpoint || !form.name.trim() || !form.team_id
+                  : step === 1
+                    ? !form.model_connection
+                    : incomplete
+              "
+            >
+              Next
+            </button>
           }
-        }
-      </select>
-    </label>
-    <a routerLink="/git-profiles">Manage Git Profiles</a>
-    @if (metadataKind() !== "s3") {
-      <label
-        >Publication branch
-        <input
-          [(ngModel)]="form.branch"
-          placeholder="Repository default"
-          list="publication-branches"
-        />
-      </label>
-      <datalist id="publication-branches">
-        @for (branch of branches(); track branch) {
-          <option [value]="branch"></option>
-        }
-      </datalist>
-    }
-    <details>
-      <summary>Deployment defaults</summary>
-      <label
-        >Production model storage binding <input [(ngModel)]="form.model_storage_binding"
-      /></label>
-      <label>Production image registry binding <input [(ngModel)]="form.registry_binding" /></label>
-      <label>CPU request <input [(ngModel)]="serving.requests.cpu" placeholder="500m" /></label>
-      <label>CPU limit <input [(ngModel)]="serving.limits.cpu" placeholder="1" /></label>
-      <label
-        >Memory request <input [(ngModel)]="serving.requests.memory" placeholder="1Gi"
-      /></label>
-      <label>Memory limit <input [(ngModel)]="serving.limits.memory" placeholder="2Gi" /></label>
-      <label>GPUs per replica <input type="number" min="0" [(ngModel)]="serving.gpuCount" /></label>
-    </details>
-    <details [open]="storageOptionsOpen">
-      <summary>Storage folders</summary>
-      <label>Model bucket <input [(ngModel)]="form.models.bucket" /></label>
-      <label>Model folder <input [(ngModel)]="form.models.prefix" /></label>
-      @if (metadataKind() === "s3") {
-        <label
-          >Metadata bucket <input [(ngModel)]="metadataBucket" [placeholder]="form.models.bucket"
-        /></label>
-        <label>Metadata folder <input [(ngModel)]="metadataFolder" /></label>
+        </div>
       }
-    </details>
-    <div class="actions">
-      <button type="button" (click)="submit(true)" [disabled]="connectionEditor || incomplete">
-        Test connection
-      </button>
-      <button
-        class="primary"
-        type="button"
-        (click)="submit(false)"
-        [disabled]="connectionEditor || incomplete"
-      >
-        Save destination
-      </button>
-      <button type="button" [disabled]="connectionEditor || busy()" (click)="closeEditor()">
-        Cancel
-      </button>
-    </div>
-  </fieldset>
+    </fieldset>
+  </dialog>
 }

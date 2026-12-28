@@ -56,6 +56,7 @@ class S3ProfileDTO(SQLModel):
     name: str
     used_by_mlflow: bool = False
     used_by_publish_destination: bool = False
+    workflow_credentials: list[str] = Field(default_factory=list)
     publish_destinations: list[str] = Field(default_factory=list)
     endpoint: str
     bucket: str

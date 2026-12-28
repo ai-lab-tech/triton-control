@@ -1,3 +1,9 @@
+import { MatMenuModule } from "@angular/material/menu";
+import { MatIconModule } from "@angular/material/icon";
+import { ActivatedRoute } from "@angular/router";
+import { ConnectionChecks } from "../connections/connections";
+import { ProfileListComponent, CheckStatusComponent } from "../connections/profile-list.component";
+import { RouterLink } from "@angular/router";
 import { Component, inject, OnInit, signal } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { MatButtonModule } from "@angular/material/button";
@@ -12,7 +18,12 @@ import { ConnectionEditorComponent } from "../publication/connection-editor.comp
 @Component({
   selector: "app-git-profiles-page",
   imports: [
+    ProfileListComponent,
+    CheckStatusComponent,
+    RouterLink,
     FormsModule,
+    MatMenuModule,
+    MatIconModule,
     MatButtonModule,
     MatInputModule,
     MatFormFieldModule,
@@ -20,13 +31,16 @@ import { ConnectionEditorComponent } from "../publication/connection-editor.comp
     ConnectionEditorComponent,
   ],
   templateUrl: "./git-profiles-page.component.html",
-  styles: [
-    ":host .usage-badge { display: inline-block; font-size: .75rem; border-radius: 1rem; padding: .15rem .5rem; background: #e4f4f1; color: #075953; }",
-  ],
   styleUrl: "../s3-profiles/s3-profiles-page.component.scss",
 })
 export class GitProfilesPageComponent implements OnInit {
   private readonly api = inject(PublishDestinationsService);
+  private readonly checks = inject(ConnectionChecks);
+  private readonly profileId = inject(ActivatedRoute, {
+    optional: true,
+  })?.snapshot?.queryParamMap?.get("profile");
+  private add =
+    inject(ActivatedRoute, { optional: true })?.snapshot?.queryParamMap?.get("add") === "true";
   readonly profiles = signal<ConnectionDetails[]>([]);
   readonly busy = signal(false);
   readonly error = signal("");
@@ -46,9 +60,35 @@ export class GitProfilesPageComponent implements OnInit {
         this.api.listConnectionsApiPublishDestinationsConnectionsGet(),
       );
       this.profiles.set(result.connections.filter((p: ConnectionDetails) => p.kind !== "s3"));
-      this.selected = this.profiles()[0];
+      this.selected = this.profiles().find((p) => p.id === this.profileId) ?? this.profiles()[0];
+      if (this.add) {
+        this.add = false;
+        this.open();
+      }
     } catch (e) {
       this.error.set(mapApiErrorMessage(e, "Could not load Git profiles."));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+  async testConnection(profile: ConnectionDetails) {
+    if (this.busy() || this.creating || this.editing || this.rotating) return;
+    this.open(profile);
+
+    this.busy.set(true);
+    try {
+      const branches = await firstValueFrom(
+        this.api.listBranchesApiPublishDestinationsConnectionsKeyBranchesGet(profile.id),
+      );
+      const writable = Array.isArray(branches) && branches.length > 0;
+      this.checks.record("git", profile.id, writable);
+      if (!writable)
+        this.error.set(
+          "No writable branch found. Check repository permissions or test a specific branch in Publish Destinations.",
+        );
+    } catch (e) {
+      this.checks.record("git", profile.id, false);
+      this.error.set(mapApiErrorMessage(e, "Could not read repository branches."));
     } finally {
       this.busy.set(false);
     }
@@ -80,6 +120,7 @@ export class GitProfilesPageComponent implements OnInit {
       await firstValueFrom(
         this.api.deleteGitProfileApiPublishDestinationsConnectionsKeyDelete(profile.id),
       );
+      this.checks.clear("git", profile.id);
       this.profiles.update((rows) => rows.filter((row) => row.id !== profile.id));
       this.open(this.profiles()[0]);
       this.creating = false;
@@ -90,6 +131,7 @@ export class GitProfilesPageComponent implements OnInit {
     }
   }
   profileSaved(saved: ConnectionDetails) {
+    this.checks.clear("git", saved.id);
     this.profiles.update((rows) =>
       rows.some((row) => row.id === saved.id)
         ? rows.map((row) => (row.id === saved.id ? saved : row))

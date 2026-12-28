@@ -15,23 +15,14 @@
           New profile
         </button>
       </div>
-      @for (p of profiles(); track p.id) {
-        <button
-          class="profile-entry"
-          [disabled]="busy()"
-          [attr.aria-current]="selected?.id === p.id"
-          (click)="open(p)"
-        >
-          <span
-            >{{ p.name }} · {{ p.kind === "github" ? "GitHub" : "GitLab" }}
-            @if (p.publish_destinations?.length) {
-              <span class="usage-badge">Publish destination</span>
-            }
-          </span>
-        </button>
-      } @empty {
-        <p>{{ busy() ? "Loading profiles…" : "No saved Git profiles." }}</p>
-      }
+      <app-profile-list
+        kind="git"
+        [profiles]="profiles()"
+        [selected]="selected?.id"
+        [loading]="busy()"
+        [disabled]="busy() || creating || editing || rotating"
+        (pick)="open($event)"
+      />
     </aside>
     @if (creating || editing) {
       <form class="card editor" #form="ngForm" (ngSubmit)="save()">
@@ -103,8 +94,25 @@
       <section class="card editor" aria-label="Git profile details">
         <div class="pane-heading">
           <h2>{{ p.name }}</h2>
+          @if (!rotating) {
+            <button
+              mat-icon-button
+              aria-label="Profile actions"
+              [disabled]="busy()"
+              [matMenuTriggerFor]="menu"
+            >
+              <mat-icon>more_vert</mat-icon>
+            </button>
+            <mat-menu #menu="matMenu"
+              ><button mat-menu-item (click)="rotating = true">Update credentials</button>
+              <button mat-menu-item class="app-menu-danger" (click)="remove(p)">
+                Delete profile
+              </button></mat-menu
+            >
+          }
         </div>
-        <dl>
+        <app-check-status kind="git" [id]="p.id" />
+        <dl class="profile-summary">
           <dt>Provider</dt>
           <dd>{{ p.kind === "github" ? "GitHub" : "GitLab" }}</dd>
           <dt>Repository</dt>
@@ -113,7 +121,15 @@
         @if (p.publish_destinations?.length) {
           <dl class="profile-usage">
             <dt>Used by</dt>
-            <dd>{{ p.publish_destinations.join(", ") }}</dd>
+            <dd>
+              @for (name of p.publish_destinations; track name) {
+                <a
+                  routerLink="/connections/destinations"
+                  [queryParams]="{ profile: p.id, destination: name }"
+                  >{{ name }}</a
+                >
+              }
+            </dd>
           </dl>
         }
         @if (rotating) {
@@ -123,11 +139,12 @@
             (cancelled)="rotating = false"
           />
         } @else {
-          <button mat-stroked-button [disabled]="busy()" (click)="edit(p)">Edit profile</button>
-          <button mat-stroked-button [disabled]="busy()" (click)="remove(p)">Delete profile</button>
-          <button mat-stroked-button [disabled]="busy()" (click)="rotating = true">
-            Update token
-          </button>
+          <div class="actions form-actions">
+            <button mat-stroked-button [disabled]="busy()" (click)="testConnection(p)">
+              Test connection
+            </button>
+            <button mat-flat-button [disabled]="busy()" (click)="edit(p)">Edit profile</button>
+          </div>
         }
       </section>
     }

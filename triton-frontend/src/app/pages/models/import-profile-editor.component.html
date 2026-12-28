@@ -2,10 +2,14 @@
 <fieldset [disabled]="busy()">
   @if (d.provider === "registry") {
     <h3>Container image access</h3>
-    <p>
-      Use a read-only account to download <strong>{{ d.endpoint }}/{{ d.prefix }}</strong> for
-      {{ d.target }}.
-    </p>
+    @if (d.endpoint && d.prefix && d.target) {
+      <p>
+        Use a read-only account to download <strong>{{ d.endpoint }}/{{ d.prefix }}</strong> for
+        {{ d.target }}.
+      </p>
+    } @else {
+      <p>Use a read-only account to pull images from this registry.</p>
+    }
     @if (d.share_target) {
       <p>People with access to this use case can reuse these credentials.</p>
     }

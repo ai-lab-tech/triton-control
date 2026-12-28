@@ -40,3 +40,25 @@ def put_registry_settings(
     claims: dict[str, Any] = Depends(get_claims),
 ) -> RegistryStatus:
     return registry_settings.update_settings(request, session, claims)
+
+
+@router.patch("")
+@translate_app_errors
+def change_registry(
+    request: RegistryUpdate,
+    address: str | None = Query(default=None, min_length=1, max_length=512),
+    session: Session = Depends(get_session),
+    claims: dict[str, Any] = Depends(get_claims),
+) -> RegistryStatus:
+    """Add entries, or replace/remove only the specified registry."""
+    return registry_settings.change_registry(request, address, session, claims)
+
+
+@router.post("/test")
+@translate_app_errors
+async def test_registry_connection(
+    address: str = Query(min_length=1, max_length=512),
+    session: Session = Depends(get_session),
+    claims: dict[str, Any] = Depends(get_claims),
+) -> registry_access.Connection:
+    return await registry_settings.test_connection(address, session, claims)

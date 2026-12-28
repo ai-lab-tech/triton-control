@@ -909,6 +909,7 @@ class PublishConnectionEntity(SQLModel, table=True):
 
 class PublishDestinationEntity(SQLModel, table=True):
     __tablename__ = "publish_destinations"
+    last_check: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
     __table_args__ = (UniqueConstraint("team_id", "name"),)
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     team_id: UUID = Field(foreign_key="teams.id", index=True)

@@ -183,6 +183,37 @@ class DestinationTests(TestCase):
         self.assertIs(client, model_client)
         self.assertEqual((bucket, prefix), ("models", "serving"))
 
+    def test_saved_checks_survive_reload_and_expire_on_profile_change(self):
+        profile = self.publication_profile()
+        with patch.object(connections, "check_s3"):
+            saved = self.client.post(API, json=self.payload(profile)).json()
+        url = f"{API}/{saved['id']}/test"
+        self.assertTrue(self.client.get(API).json()["checks"][0]["ok"])
+        with patch.object(connections, "check_s3", side_effect=RuntimeError(PASSWORD)):
+            failed = self.client.post(url).json()
+        self.assertFalse(failed["ok"])
+        self.assertNotIn(PASSWORD, str(failed))
+        self.assertEqual(self.client.get(API).json()["checks"], [failed])
+        with patch.object(connections, "check_s3"):
+            self.client.post(API + "/test", json=self.payload(profile)).raise_for_status()
+            self.assertEqual(self.client.get(API).json()["checks"], [failed])
+            self.assertTrue(self.client.post(url).json()["ok"])
+        self.client.put(f"/api/s3-profiles/{profile}", json={"secret_key": "rotated-key"}).raise_for_status()
+        self.assertEqual(self.client.get(API).json()["checks"], [])
+        self.claims = MEMBER
+        self.assertEqual(self.client.post(url).status_code, 403)
+
+    def test_git_rotation_invalidates_only_linked_checks(self):
+        profile = self.publication_profile()
+        git = self.register("github")
+        with patch.object(connections, "check_s3"), patch.object(connections, "check_git", return_value="main"):
+            self.client.post(API, json=self.payload(profile, git)).raise_for_status()
+            other = self.client.post(API, json={**self.payload(profile), "name": "Other"}).json()
+        self.assertEqual(len(self.client.get(API).json()["checks"]), 2)
+        self.client.put(f"{API}/connections/{git}/credentials", json={"secret": "rotated-key"}).raise_for_status()
+        remaining = self.client.get(API).json()["checks"]
+        self.assertEqual([item["destination_id"] for item in remaining], [other["id"]])
+
     def test_next_probe_uses_rotated_publisher_key(self):
         # Arrange
         profile = self.publication_profile()

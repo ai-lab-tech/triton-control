@@ -1,0 +1,238 @@
+<header>
+  <h2 class="page-title">Model preparation</h2>
+  <p>Manage resource limits and requirements for model submissions.</p>
+</header>
+@if (settings(); as current) {
+  @for (group of ["resources", "requirements"]; track group) {
+    @let resources = group === "resources";
+    @let title = resources ? titles.resources : titles.requirements;
+    <section class="card" [attr.aria-label]="title">
+      <div class="bar">
+        <h3 class="card-title">
+          <mat-icon>{{ resources ? "storage" : "fact_check" }}</mat-icon
+          >{{ title }}
+        </h3>
+        <button
+          mat-stroked-button
+          [attr.aria-label]="'Edit ' + title.toLowerCase()"
+          (click)="open(resources ? 'resources' : 'requirements')"
+        >
+          Edit
+        </button>
+      </div>
+      <dl>
+        @for (field of resources ? rows.slice(0, 3) : policies; track field.key) {
+          <dt>{{ field.label }}</dt>
+          <dd>
+            <span
+              [class.badge]="!resources"
+              [class.required]="current.limits[field.key] === true"
+              >{{ display(current.limits, field.key) }}</span
+            >
+          </dd>
+        }
+      </dl>
+    </section>
+  }
+  <div class="bar source">
+    <span
+      ><mat-icon>info_outline</mat-icon
+      >{{
+        current.source === "admin" ? "Custom settings applied" : "Using installation defaults"
+      }}</span
+    >
+    @if (current.source === "admin") {
+      <button mat-button (click)="open('restore')">Restore defaults</button>
+    }
+  </div>
+} @else if (busy()) {
+  <p role="status">Loading settings…</p>
+} @else {
+  <button mat-stroked-button (click)="load()">Retry</button>
+}
+@if (message() && !draft) {
+  <p role="status">{{ message() }}</p>
+}
+<dialog
+  #panel
+  aria-labelledby="preparation-title"
+  (cancel)="$event.preventDefault(); !busy() && close()"
+>
+  <div class="bar">
+    <h3 id="preparation-title" class="card-title">{{ titles[mode] }}</h3>
+    <button mat-icon-button aria-label="Close" [disabled]="busy()" (click)="close()">
+      <mat-icon>close</mat-icon>
+    </button>
+  </div>
+  @if (draft; as values) {
+    @if (settings(); as current) {
+      <form (ngSubmit)="save()">
+        <fieldset [disabled]="busy()">
+          @switch (mode) {
+            @case ("resources") {
+              @for (field of sizes; track field.key) {
+                <label [for]="field.key">{{ field.label }}</label>
+                <div class="size">
+                  <input
+                    type="number"
+                    step="1"
+                    required
+                    [min]="field.min"
+                    [max]="field.max"
+                    [id]="field.key"
+                    [name]="field.key"
+                    [(ngModel)]="values[field.key]"
+                    #size="ngModel"
+                  /><span>GiB</span>
+                </div>
+                @if (size.invalid || values[field.key] % 1 !== 0) {
+                  <small class="error"
+                    >Enter a whole number from {{ field.min }} to {{ field.max }} GiB.</small
+                  >
+                } @else if (field.key === "max_input_gib") {
+                  <small>Model, evaluation dataset and baseline combined.</small>
+                } @else if (recommendation()) {
+                  <div aria-live="polite">
+                    @if (values.max_workspace_storage_gib < recommendation()) {
+                      <div class="warning">
+                        A {{ values.max_input_gib }} GiB submission needs at least
+                        {{ recommendation() }} GiB of workspace storage.
+                        <button
+                          type="button"
+                          mat-button
+                          (click)="values.max_workspace_storage_gib = recommendation()"
+                        >
+                          Use recommended value
+                        </button>
+                      </div>
+                    } @else {
+                      <small
+                        >Recommended minimum for this input limit:
+                        {{ recommendation() }} GiB.</small
+                      >
+                    }
+                  </div>
+                }
+              }
+              <label for="duration">Transfer timeout</label>
+              <div class="time">
+                <input
+                  id="duration"
+                  name="duration"
+                  type="number"
+                  required
+                  step="any"
+                  [(ngModel)]="duration"
+                /><select name="unit" aria-label="Timeout unit" [(ngModel)]="factor">
+                  @for (unit of units; track unit.factor) {
+                    <option [ngValue]="unit.factor">
+                      {{ unit.name }}{{ duration === 1 ? "" : "s" }}
+                    </option>
+                  }
+                </select>
+              </div>
+              @if (!validTimeout()) {
+                <small class="error"
+                  >Use a duration between 1 minute and 7 days, in whole seconds.</small
+                >
+              } @else {
+                <small>Applies to capture, verification and each file download.</small>
+              }
+              @if (lowerLimits(current.limits, values)) {
+                <p class="warning">Lower limits can block access to larger existing inputs.</p>
+              }
+              <details>
+                <summary>How workspace storage is calculated</summary>
+                <small
+                  >Each workspace needs its actual inputs plus 50% or 5 GiB, whichever is larger,
+                  rounded up to whole GiB. Raising the limit does not add disk capacity.</small
+                >
+              </details>
+            }
+            @case ("requirements") {
+              @for (policy of policies; track policy.key) {
+                <fieldset class="policy" [id]="policy.key">
+                  <legend>{{ policy.label }}</legend>
+                  <p>
+                    {{
+                      policy.key === "require_s3_versioning"
+                        ? "Use versioned S3 files to reproduce the original inputs."
+                        : "Check a model before it can be published."
+                    }}
+                  </p>
+                  <div class="choices">
+                    @for (choice of options; track choice.label) {
+                      <label
+                        ><input
+                          type="radio"
+                          [name]="policy.key"
+                          [value]="choice.value"
+                          [(ngModel)]="values[policy.key]"
+                        /><span>{{ choice.label }}</span></label
+                      >
+                    }
+                  </div>
+                  @switch (values[policy.key]) {
+                    @case (true) {
+                      <small>Required for every new submission.</small>
+                    }
+                    @case ("optional") {
+                      <small>The submitter decides for each submission.</small>
+                    }
+                    @case (false) {
+                      <small class="warning">{{
+                        policy.key === "require_s3_versioning"
+                          ? "Engineers can receive unversioned files. Keep them available and unchanged."
+                          : "Models can be published without validation. Untested releases are marked “Not tested”."
+                      }}</small>
+                    }
+                  }
+                </fieldset>
+              }
+              <p class="note">Changes apply to new submissions only.</p>
+            }
+            @case ("restore") {
+              <p>Remove the custom settings and use the current installation defaults?</p>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Setting</th>
+                    <th>Current</th>
+                    <th>Default</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (row of rows; track row.key) {
+                    <tr [class.changed]="current.limits[row.key] !== current.defaults[row.key]">
+                      <td>{{ row.label }}</td>
+                      <td>{{ display(current.limits, row.key) }}</td>
+                      <td>{{ display(current.defaults, row.key) }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+              @if (lowerLimits(current.limits, current.defaults)) {
+                <p class="warning">Lower limits can block access to larger existing inputs.</p>
+              }
+              <small>Existing submissions keep their original requirements.</small>
+            }
+          }
+        </fieldset>
+        @if (message()) {
+          <p class="error" role="alert">{{ message() }}</p>
+        }
+        <footer>
+          <button mat-button type="button" [disabled]="busy()" (click)="close()">Cancel</button>
+          <button
+            mat-flat-button
+            color="primary"
+            type="submit"
+            [disabled]="busy() || (mode !== 'restore' && !valid())"
+          >
+            {{ mode === "restore" ? "Restore defaults" : "Save changes" }}
+          </button>
+        </footer>
+      </form>
+    }
+  }
+</dialog>

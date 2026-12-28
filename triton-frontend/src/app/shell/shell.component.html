@@ -67,7 +67,9 @@
               mat-list-item
               [routerLink]="item.path"
               [queryParams]="item.queryParams"
-              [routerLinkActiveOptions]="{ exact: item.path === '/models' }"
+              [routerLinkActiveOptions]="{
+                exact: item.path === '/models',
+              }"
               routerLinkActive="active"
               ariaCurrentWhenActive="page"
               (click)="closeNavOnMobile()"
@@ -134,31 +136,6 @@
               <button type="button" class="account-item app-menu-item" (click)="go('/users')">
                 <span class="material-icons">group</span>
                 <span>User Management</span>
-              </button>
-            }
-            @if (
-              isLoggedIn() &&
-              isAdmin() &&
-              installation.snapshot()?.mode !== "production" &&
-              installation.allows("credential_admin")
-            ) {
-              <button type="button" class="account-item app-menu-item" (click)="go('/s3-profiles')">
-                <span class="material-icons">key</span>
-                <span>S3 Profiles</span>
-              </button>
-            }
-            @if (
-              isLoggedIn() &&
-              isAdmin() &&
-              installation.snapshot()?.mode !== "production" &&
-              installation.allows("development_jobs")
-            ) {
-              <button
-                type="button"
-                class="account-item app-menu-item"
-                (click)="go('/git-profiles')"
-              >
-                <span class="material-icons">source</span><span>Git Profiles</span>
               </button>
             }
             @if (isLoggedIn() && isAdmin()) {

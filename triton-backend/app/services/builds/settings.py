@@ -125,3 +125,16 @@ def set_destination(session: Session, destination: BuildDestinationUpdate | None
             session.delete(row)
             session.commit()
     return destination_settings(session)
+
+
+def check_destination(session: Session, repository: str) -> str:
+    policy = qualified(session)
+    if not policy.enabled:
+        raise ForbiddenError("The image builder is disabled.")
+    if getattr(policy, "local_archive", False):
+        if repository:
+            raise BadRequestError("Only local storage is enabled. Reload the destination list.")
+        return "Local build policy verified. No build was started."
+    if repository not in policy.allowed_repositories:
+        raise BadRequestError("Destination is not allowed by the active build policy.")
+    return f"Build policy allows {repository}. This check does not verify registry write access."

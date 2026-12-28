@@ -5,7 +5,7 @@ import { Component, input } from "@angular/core";
   standalone: true,
   template: `
     <span class="profile-name">{{ profile().name }}</span>
-    @if (profile().used_by_publish_destination) {
+    @if (showDestination() && profile().used_by_publish_destination) {
       <span class="usage-badge">Publish destination</span>
     }
     @if (profile().used_by_mlflow) {
@@ -39,6 +39,7 @@ import { Component, input } from "@angular/core";
   `,
 })
 export class S3ProfileLabelComponent {
+  readonly showDestination = input(true);
   readonly profile = input.required<{
     name: string;
     used_by_mlflow?: boolean;

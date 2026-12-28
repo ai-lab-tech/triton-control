@@ -1,6 +1,7 @@
 """Authorize development destinations and compose the runner inputs from scoped grants."""
 
 import json
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -19,6 +20,7 @@ from app.schemas.publish_destinations import (
     Choices,
     ConnectionDetails,
     Destination,
+    DestinationCheck,
     DestinationInput,
     GitProfileUpdate,
     GitRepository,
@@ -102,6 +104,8 @@ def rotate(session: Session, claims: Claims, key: UUID, keys: PublishCredentials
         raise BadRequestError("Update the credentials in S3 profiles")
     row.credential_enc = seal(details(row), keys)
     session.add(row)
+    session.flush()
+    registry.invalidate_checks(session, key)
     session.commit()
     return details(row)
 
@@ -114,6 +118,8 @@ def update_git_profile(session: Session, claims: Claims, key: UUID, data: GitPro
     row.name = data.name
     row.options = {**row.options, "ca_pem": data.ca_pem}
     session.add(row)
+    session.flush()
+    registry.invalidate_checks(session, key)
     session.commit()
     return details(row).model_copy(update={"publish_destinations": registry.destination_usage(session).get(key, [])})
 
@@ -181,6 +187,8 @@ def choices(session: Session, claims: Claims, task_id: UUID | None, *, lock: boo
             inherited = "task-" + UUID(target_id).hex
     rows = [destination(row, profiles, task_id=task_id, inherited=inherited) for row in entities]
     return Choices(
+        checks=[DestinationCheck(destination_id=row.id, **row.last_check)
+                for row in entities if task_id is None and row.last_check],
         destinations=rows, selected=selected if any(d.id == selected for d in rows) else None, can_manage=admin
     )
 
@@ -202,7 +210,7 @@ def branches(session: Session, claims: Claims, key: UUID) -> list[str]:
 
 def resolve_storage(session: Session, key: UUID | int, *, lock: bool = False) -> PublishConnectionEntity:
     if isinstance(key, UUID):
-        row = registry.connection(session, key)
+        row = registry.connection(session, key, lock=lock)
         if row.s3_profile_id is None:
             return row
         key = row.s3_profile_id
@@ -278,6 +286,22 @@ def probe(session: Session, claims: Claims, data: DestinationInput, *, saving: b
     return data
 
 
+def check_saved(session: Session, claims: Claims, key: UUID) -> DestinationCheck:
+    actor(session, claims, admin=True)
+    row = registry.locked_destination(session, key)
+    saved = destination(row, registry.profile_ids(session, [row]))
+    data = DestinationInput.model_validate(saved.model_dump(exclude={"id", "pointer_name"}))
+    try:
+        probe(session, claims, data)
+        detail = ""
+    except (BadRequestError, NotFoundError) as error:
+        detail = error.detail
+    result = DestinationCheck(destination_id=key, checked_at=datetime.now(UTC), ok=not detail, detail=detail)
+    row.last_check = result.model_dump(mode="json", exclude={"destination_id"})
+    session.commit()
+    return result
+
+
 def save(session: Session, claims: Claims, data: DestinationInput, key: UUID | None = None) -> Destination:
     checked = probe(session, claims, data, saving=True)
     fields = checked.model_dump(include={"team_id", "name", "model_connection", "metadata_connection"})
@@ -287,6 +311,7 @@ def save(session: Session, claims: Claims, data: DestinationInput, key: UUID | N
     )
     if checked.serving_resources:
         fields["location"]["serving_resources"] = checked.serving_resources.model_dump(by_alias=True)
+    fields["last_check"] = {"ok": True, "checked_at": datetime.now(UTC).isoformat()}
     saved = registry.save_destination(session, key, fields)
     return destination(saved, registry.profile_ids(session, [saved]))
 
