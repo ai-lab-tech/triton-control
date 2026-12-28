@@ -112,6 +112,27 @@ export class ServingDetail {
         ) ?? []
     );
   });
+  // The applied revision can still have no serving replicas. During an update,
+  // the latest phase describes the candidate, not the previously applied revision.
+  private readonly modelState = computed(() => {
+    const target = this.target();
+    if (!target || this.serving.error()) return "Unknown";
+    const phase = target.phase;
+    if (!this.isActive()) return phase || "Requested";
+    const latest = target.revision === target.applied;
+    if (
+      latest &&
+      ["Stopped", "Stopping", "Failed", "Unknown", "Externally managed"].includes(phase)
+    )
+      return phase;
+    const { ready, replicas } = target;
+    if (!Number.isInteger(ready) || !Number.isInteger(replicas) || ready < 0 || replicas < 1)
+      return "Unknown";
+    if (ready === 0) return "Not ready";
+    if (ready < replicas) return "Degraded";
+    return latest ? phase || "Unknown" : "Ready";
+  });
+
   // TargetStatus groups versions as "name v1, 2". Keep each version in its own row.
   readonly modelRows = computed(() => {
     const structured = this.selectedModels();
@@ -123,7 +144,7 @@ export class ServingDetail {
         m.versions.map((version) => ({
           name: m.name,
           version,
-          state: this.isActive() ? "Active" : this.target()?.phase || "Requested",
+          state: this.modelState(),
           reason: "",
         })),
       );
@@ -134,7 +155,7 @@ export class ServingDetail {
       return versions.map((version) => ({
         name: match?.[1] ?? label,
         version,
-        state: this.isActive() ? "Active" : this.target()?.phase || "Requested",
+        state: this.modelState(),
         reason: "",
       }));
     });

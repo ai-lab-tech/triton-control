@@ -23,7 +23,8 @@
             <td [title]="model.reason">
               <span
                 class="dot"
-                [class.ready]="model.state.toUpperCase() === 'READY' || model.state === 'Active'"
+                [class.ready]="model.state.toUpperCase() === 'READY'"
+                [class.unavailable]="model.state === 'Not ready' || model.state === 'Failed'"
               ></span>
               {{ model.state === "READY" ? "Ready" : model.state || "Unknown" }}
               @if (model.reason) {
