@@ -1,5 +1,6 @@
 """Serialize development model commands and keep scaling behind a verified startup rollout."""
 
+import math
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -9,20 +10,23 @@ from typing import Any, Literal
 
 from kubernetes.client.rest import ApiException  # type: ignore[import-untyped]
 from kubernetes.config import ConfigException  # type: ignore[import-untyped]
+from kubernetes.utils.quantity import parse_quantity  # type: ignore[import-untyped]
 from sqlmodel import Session
 from urllib3.exceptions import HTTPError
 
 from app.core import installation_policy
 from app.core.access_control import require_member_or_admin
 from app.db.entities import TritonInstanceEntity
-from app.exceptions import BadGatewayError, BadRequestError, ConflictError
+from app.exceptions import BadGatewayError, BadRequestError, ConflictError, ForbiddenError
 from app.repositories import deployment_intents, instances, operations
+from app.schemas.capacity import DEVELOPMENT_MAX_COPIES
 from app.schemas.lineage import DIGEST_PATTERN
 from app.schemas.model_state import ModelState
 from app.schemas.pods import DeploymentState, PodState
 from app.services.access import get_instance_or_404
 from app.services.deployment import replica_startup
 from app.services.deployment.model_state_provider import ROLLBACK_KEY, SCALE_TARGET, ModelStateProvider
+from app.services.gpu_capacity import is_gpu_resource
 from app.services.kubernetes_client import api_client
 
 
@@ -43,6 +47,26 @@ def converged(deployment: DeploymentState, pods: list[PodState], release: str | 
     )
 
 
+def gpu_request(
+    resources: dict[str, Any],
+) -> tuple[float | None, Literal["GPUs", "GPU shares", "GPU partitions"] | None]:
+    names = [name for name in resources if is_gpu_resource(name)]
+    if not names:
+        return 0, "GPUs"
+    if len(names) != 1:
+        return None, None  # Different partition sizes cannot be added as whole cards.
+    name = names[0]
+    try:
+        count = float(parse_quantity(resources[name]))
+    except (ValueError, TypeError, ArithmeticError):
+        return None, None
+    if not math.isfinite(count) or count < 0:
+        return None, None
+    if name.endswith(".shared"):
+        return count, "GPU shares"
+    return count, "GPU partitions" if name.startswith("nvidia.com/mig-") else "GPUs"
+
+
 def observe(
     session: Session, instance: TritonInstanceEntity, provider: ModelStateProvider, *, persist: bool = True,
 ) -> tuple[dict[str, Any], ModelState, list[PodState]]:
@@ -50,9 +74,12 @@ def observe(
     if not namespace or not name or instance.id is None:
         raise ConflictError("Deployment identity is unavailable")
     intent = deployment_intents.for_instance(session, instance.id)
+    creating = False
     if intent:
-        operation = operations.get(session, intent.operation_id)
-        if intent.delete_requested or operation.state != "succeeded":
+        operation = operations.get(session, intent.operation_id, lock=persist)
+        creating = operation.state in {"pending", "running"} and not operation.cancel_requested
+        if (intent.delete_requested or (operation.state != "succeeded" and not creating)
+                or (creating and not intent.resource_uids.get(f"Deployment/{name}"))):
             raise ConflictError("Deployment creation or removal is in progress")
     raw = provider.deployment(namespace, name)
     deployment, owned_pods = provider.snapshot(namespace, name, initial=raw)
@@ -77,7 +104,7 @@ def observe(
     owner: Literal["manual", "source", "autoscaler"] = "source" if production else "manual"
     if not production and provider.has_autoscaler(namespace, name):
         owner = "autoscaler"
-    stable = converged(deployment, pods, release)
+    stable = not creating and converged(deployment, pods, release)
     single = owner == "manual" and stable and deployment.desired == 1
     declared = production or release is not None or backup is not None
     failed = any(
@@ -85,24 +112,42 @@ def observe(
         and condition.reason == "ProgressDeadlineExceeded" for condition in deployment.conditions
     )
     pending = (meta.get("annotations") or {}).get(SCALE_TARGET)
-    if pending is not None and (not re.fullmatch(r"[1-9][0-9]{0,2}", pending) or not 2 <= int(pending) <= 100):
+    if pending is not None and (
+        not re.fullmatch(r"[1-9][0-9]{0,2}", pending) or not 2 <= int(pending) <= DEVELOPMENT_MAX_COPIES
+    ):
         raise ConflictError("Invalid pending replica target")
-    arguments = triton_arguments(template)
+    container = triton_container(template)
+    _, arguments = replica_startup.launch_arguments(container)
     interactive = single and not declared and "--model-control-mode=explicit" in arguments
+    resources = container.get("resources") or {}
+    requested = {**(resources.get("limits") or {}), **(resources.get("requests") or {})}
+    gpu_count, gpu_unit = gpu_request(requested)
+    # Deployments created with multiple copies share startup arguments. Once a single
+    # explicit pod can be edited, capture its live selection before scaling again.
+    shared_startup = (
+        owner == "manual" and stable and not declared and (
+            "--model-control-mode=poll" in arguments
+            or (deployment.desired > 1 and "--model-control-mode=explicit" in arguments
+                and (meta.get("annotations") or {}).get("triton-control/startup-copies") == "true")
+        )
+    )
     state = ModelState(
+        cpu_request=requested.get("cpu"), memory_request=requested.get("memory"),
+        gpu_request=gpu_count, gpu_unit=gpu_unit,
         generation=deployment.generation,
         pending_replicas=int(pending) if pending else None,
-        capacity_owner=owner, mode="declared" if declared else "interactive",
+        creating=creating, capacity_owner=owner, mode="declared" if declared else "interactive",
         replicas=deployment.desired, release_digest=release_digest,
         rollout_complete=stable,
         interactive_allowed=interactive,
         can_declare=single and not declared,
         can_restore=(
-            bool(backup) and owner == "manual" and deployment.desired == 1
+            not creating and bool(backup) and owner == "manual" and deployment.desired == 1
             and (pending is not None or single or (failed and not deployment.stale and len(pods) <= 1))
         ),
         can_scale_above_one=pending is None and (
             (owner == "manual" and stable and bool(release_digest and backup) and startup_selected(arguments))
+            or shared_startup
             or (interactive and bool(instance.s3_enabled and instance.s3_bucket))
         ),
     )
@@ -117,13 +162,14 @@ def observe(
     return raw, state, pods
 
 
+def triton_container(template: dict[str, Any]) -> dict[str, Any]:
+    containers = template.get("spec", {}).get("containers", [])
+    return next((c for c in containers if c["name"] == "triton"), {})
+
+
 def triton_arguments(template: dict[str, Any]) -> list[str]:
-    for container in template.get("spec", {}).get("containers", []):
-        if container["name"] != "triton":
-            continue
-        _, arguments = replica_startup.launch_arguments(container)
-        return arguments
-    return []
+    _, arguments = replica_startup.launch_arguments(triton_container(template))
+    return arguments
 
 
 def startup_selected(arguments: list[str]) -> bool:
@@ -268,9 +314,11 @@ def change(
                         raise ConflictError("A rolling scale is already pending")
                     if replicas == state.replicas:
                         return state
-                    if replicas > 1 and not state.can_scale_above_one:
+                    if replicas > state.replicas and not state.can_scale_above_one:
                         raise ConflictError("Verify an explicitly prepared startup rollout before scaling above one")
-                    if replicas > 1 and state.interactive_allowed:
+                    if state.creating:
+                        provider.reduce_creation(raw, replicas)
+                    elif replicas > 1 and state.interactive_allowed:
                         endpoint = pod_endpoint(provider, raw, pods[0])
                         models = replica_startup.ready_models(endpoint)
                         current, fresh, active = observe(session, instance, provider)
@@ -285,6 +333,10 @@ def change(
                 _, accepted, _ = observe(session, instance, provider)
                 return accepted
     except ApiException as error:
+        if error.status == 403:
+            raise ForbiddenError(
+                "Kubernetes denied deployment access. Check the Triton Control service account permissions."
+            ) from error
         if error.status in (409, 422):
             raise ConflictError("Kubernetes rejected the update; refresh the workload state") from error
         if error.status == 404:

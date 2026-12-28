@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.schemas.capacity import DEVELOPMENT_MAX_COPIES
 from app.schemas.lineage import Digest
 from app.schemas.serving_metadata import Contract, Image, Repository, Resources, StartupModel
 
@@ -29,14 +30,19 @@ class DeclareModelState(BaseModel):
 
 class ScaleModelState(BaseModel, extra="forbid"):
     expected_generation: int = Field(strict=True, ge=1)
-    replicas: int = Field(strict=True, ge=1, le=100)
+    replicas: int = Field(strict=True, ge=1, le=DEVELOPMENT_MAX_COPIES)
 
 
 class ModelState(BaseModel):
+    creating: bool = False
     generation: int
     capacity_owner: Literal["manual", "source", "autoscaler"]
     mode: Literal["interactive", "declared"]
     replicas: int
+    cpu_request: str | None = None
+    memory_request: str | None = None
+    gpu_request: float | None = None
+    gpu_unit: Literal["GPUs", "GPU shares", "GPU partitions"] | None = None
     release_digest: Digest | None = None
     pending_replicas: int | None = None
     rollout_complete: bool

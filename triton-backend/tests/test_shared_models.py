@@ -105,6 +105,26 @@ class SharedModels(unittest.TestCase):
         review = result.json()
         return review, {"change": change, "token": review["token"]}
 
+    def test_shared_target_reports_combined_requests_for_scaling(self):
+        # Arrange
+        _, request = self.preview()
+        response = self.api.post(PATH + "apply", json=request)
+        self.assertEqual(response.status_code, 202, response.text)
+        target = store.lock(self.db, "iris")
+        target.applied = 2
+        change = store.operation(self.db, "iris", 2)
+        change.phase, change.workload_uid, change.generation = "Ready", "uid2", 1
+        store.save(self.db, target, change)
+
+        # Act
+        observed = self.api.get(PATH.rstrip("/")).json()[0]
+
+        # Assert
+        self.assertTrue(observed["shared"])
+        self.assertEqual(observed["cpu_request"], "1")
+        self.assertEqual(observed["memory_request"], "1Gi")
+        self.assertEqual(observed["gpu_request"], 0)
+
     def test_keep_does_not_repeat_breaking_warning(self):
         # Arrange
         old = store.release(self.db, self.target.catalog, community.FIRST)

@@ -1,3 +1,5 @@
+import { DEVELOPMENT_MAX_COPIES, validCopies, cpuPattern } from "../../shared/capacity";
+import { ResourceSummaryComponent } from "../../shared/resource-summary.component";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { AuthStore } from "../../shared/auth/auth.store";
@@ -43,6 +45,7 @@ const DEFAULT_GPU_COUNT = 0;
   selector: "app-new-deployment-page",
   standalone: true,
   imports: [
+    ResourceSummaryComponent,
     S3ProfileLabelComponent,
     FormsModule,
     MatButtonModule,
@@ -143,6 +146,9 @@ export class NewDeploymentPageComponent {
     wordWrap: "on" as const,
   };
 
+  readonly cpuPattern = cpuPattern;
+  readonly maxCopies = DEVELOPMENT_MAX_COPIES;
+  replicas = 1;
   gpuCount: number | null = DEFAULT_GPU_COUNT;
   cpu = DEFAULT_CPU;
   memoryGi: number | null = DEFAULT_MEMORY_GI;
@@ -217,34 +223,6 @@ export class NewDeploymentPageComponent {
     }
     const packageLabel = count === 1 ? "Package" : "Packages";
     return { label: "On", tone: "ok", detail: `${count} ${packageLabel}` };
-  }
-
-  resourcesStatus(): { label: string; tone: "neutral" | "ok" | "warn" | "error"; detail: string } {
-    const gpu = this.gpuCount ?? 0;
-    if (gpu < 0) {
-      return { label: "Invalid", tone: "error", detail: "GPU count cannot be negative" };
-    }
-    if (!this.hasValidMemoryGi()) {
-      return { label: "Invalid", tone: "error", detail: "Memory must be a whole Gi number" };
-    }
-    const cpu = this.cpu.trim();
-    const memory = this.memoryQuantity();
-    const hasCpu = cpu.length > 0;
-    const hasMemory = memory.length > 0;
-    if (gpu > 0) {
-      return { label: "On", tone: "ok", detail: "GPU enabled" };
-    }
-    if (cpu === DEFAULT_CPU && this.memoryGi === DEFAULT_MEMORY_GI) {
-      return {
-        label: "Default",
-        tone: "ok",
-        detail: `CPU ${DEFAULT_CPU}, memory ${DEFAULT_MEMORY_GI}Gi`,
-      };
-    }
-    if (hasCpu || hasMemory) {
-      return { label: "On", tone: "ok", detail: "CPU/memory set" };
-    }
-    return { label: "Off", tone: "neutral", detail: "Default resources" };
   }
 
   modelControlStatus(): { label: string; tone: "neutral" | "ok"; detail: string } {
@@ -347,6 +325,7 @@ export class NewDeploymentPageComponent {
       example_request: exampleRequest,
       allow_metrics: true,
       requirements_txt: this.requirementsTxt().trim() || undefined,
+      replicas: this.replicas === 1 ? undefined : this.replicas,
       gpu_count: this.gpuCount ?? undefined,
       cpu: this.cpu.trim() || undefined,
       cpu_limit: this.cpu.trim() || undefined,
@@ -393,6 +372,8 @@ export class NewDeploymentPageComponent {
             (!!this.basicAuthUsername &&
               !!this.basicAuthPassword &&
               this.ingressScheme === "https")))) &&
+      validCopies(this.replicas, this.maxCopies) &&
+      cpuPattern.test(this.cpu) &&
       this.hasValidMemoryGi() &&
       this.hasValidGpuCount() &&
       !this.deploying()
@@ -409,14 +390,14 @@ export class NewDeploymentPageComponent {
     this._messageTone.set(tone);
   }
 
-  private memoryQuantity(): string {
+  memoryQuantity(): string {
     const value = this.memoryGi ?? 0;
     return value > 0 && Number.isInteger(value) ? `${value}Gi` : "";
   }
 
   private hasValidMemoryGi(): boolean {
     const value = this.memoryGi ?? 0;
-    return value >= 0 && Number.isInteger(value);
+    return value > 0 && Number.isInteger(value);
   }
 
   private apiUrl(path: string): string {

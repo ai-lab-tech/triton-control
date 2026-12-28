@@ -1,3 +1,4 @@
+import { copyProgress } from "../../../shared/capacity";
 import { NgTemplateOutlet } from "@angular/common";
 import { Component, computed, inject, input, signal, TemplateRef } from "@angular/core";
 import { rxResource } from "@angular/core/rxjs-interop";
@@ -77,8 +78,8 @@ export class InstanceOverviewComponent {
     });
     return [
       bar(
-        "Replicas",
-        ready == null || desired == null ? "Unavailable" : ready + " / " + desired + " ready",
+        "Copies",
+        ready == null || desired == null ? "Unavailable" : copyProgress(ready, desired),
         ready,
         desired,
       ),

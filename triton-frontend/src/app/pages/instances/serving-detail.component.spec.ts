@@ -102,6 +102,15 @@ describe("Serving target details", () => {
     expect(fixture.nativeElement.textContent).toContain("Instance not found");
   });
 
+  it("distinguishes ready copies from the lower target during scale-down", () => {
+    list.and.returnValue(of([{ ...governed, phase: "Scaling", ready: 3, replicas: 1 }]));
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    fixture.detectChanges();
+    const overview = fixture.nativeElement.querySelector("app-instance-overview");
+    expect(overview.textContent).toContain("3 ready · Target 1 copy");
+    expect(overview.textContent).not.toContain("3 / 1");
+  });
+
   it("shows governed release and Service information while monitoring revision zero", async () => {
     list.and.returnValue(of([governed]));
     const fixture = TestBed.createComponent(InstanceDetailPageComponent);
@@ -191,6 +200,9 @@ describe("Serving target details", () => {
       applied: 1,
       ready: 1,
       replicas: 1,
+      cpu_request: "500m",
+      memory_request: "2Gi",
+      gpu_request: 1,
       token: "observed",
       active: "new",
       catalog: "production",
@@ -208,7 +220,7 @@ describe("Serving target details", () => {
       )!;
 
     // Act
-    button("Scale replicas").click();
+    button("Change copies").click();
     fixture.detectChanges();
     const panel = page.querySelector("app-target-admin")!;
     const input = panel.querySelector("input")!;
@@ -217,12 +229,14 @@ describe("Serving target details", () => {
       input.dispatchEvent(new Event("input"));
       fixture.detectChanges();
     };
-    const apply = button("Apply replicas");
+    const apply = button("Apply changes");
     const blocked = ["", "0", "1", "1.5", "33"].map((value) => {
       enter(value);
       return apply.disabled;
     });
     enter("3");
+    expect(panel.textContent).toContain("Total for 3 copies");
+    expect(panel.textContent).toContain("6 GiB");
     apply.click();
     await Promise.resolve();
     fixture.detectChanges();
@@ -264,7 +278,7 @@ describe("Serving target details", () => {
     fixture.detectChanges();
     const page: HTMLElement = fixture.nativeElement;
     const scale = Array.from(page.querySelectorAll("button")).find((b) =>
-      b.textContent?.includes("Scale replicas"),
+      b.textContent?.includes("Change copies"),
     )!;
 
     // Act
@@ -300,7 +314,7 @@ describe("Serving target details", () => {
     fixture.detectChanges();
 
     // Assert
-    expect(fixture.nativeElement.textContent).not.toMatch(/Scale replicas|Manage endpoint/);
+    expect(fixture.nativeElement.textContent).not.toMatch(/Change copies|Manage endpoint/);
   });
 
   it("keeps endpoint controls admin-only and shows active inference URLs", async () => {
@@ -334,7 +348,7 @@ describe("Serving target details", () => {
       .click();
     fixture.detectChanges();
     expect(page.querySelector("app-target-admin")?.textContent).toContain("Stop serving");
-    expect(page.querySelector("app-target-admin")?.textContent).toContain("Apply replicas");
+    expect(page.querySelector("app-target-admin")?.textContent).toContain("Apply changes");
   });
 
   it("isolates failed candidate logs from the active deployment and displays resource samples", async () => {

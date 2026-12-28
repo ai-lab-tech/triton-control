@@ -424,7 +424,7 @@
       }
     </dd>
     @if (entry.release.spec.resourcesPerReplica; as r) {
-      <dt>Published per replica</dt>
+      <dt>Published per copy</dt>
       <dd>
         {{ r.gpuCount }} GPU · CPU {{ r.requests.cpu }} to {{ r.limits.cpu }} · Memory
         {{ r.requests.memory }} to {{ r.limits.memory }}

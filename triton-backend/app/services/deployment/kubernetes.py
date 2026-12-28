@@ -40,6 +40,7 @@ from app.services.deployment.hostname import validate_hostname_available
 from app.services.deployment.policy import validate_endpoint_policy, validate_ingress
 from app.services.deployment.probes import serving_probes
 from app.services.deployment.records import record_deployment_failure, update_instance_after_apply
+from app.services.gpu_capacity import is_gpu_resource
 from app.services.kubernetes_client import (
     api_client,
     gpu_runtime_class_name,
@@ -183,7 +184,7 @@ def add_workload_capacity(usage: dict[str, Any], limits: dict[str, dict[str, str
     if limits:
         gpu_resources = {
             resource for resources in limits.values() for resource, quantity in resources.items()
-            if (resource in {"nvidia.com/gpu", "nvidia.com/gpu.shared"} or resource.startswith("nvidia.com/mig-"))
+            if is_gpu_resource(resource)
             and parse_quantity(quantity) > 0
         }
         usage["gpu_allocated"] = bool(gpu_resources)
@@ -440,6 +441,7 @@ def _manifests(
         s3_secret_key=q(request.s3_secret_key),
         s3_ca_certificate=q(request.s3_ca_certificate or ""),
         s3_region=q(request.s3_region),
+        replicas=request.replicas,
         resources=_resources_block(request),
         health_probes="\n".join(
             "          " + line for line in yaml.safe_dump(probes, sort_keys=False).splitlines()
@@ -448,6 +450,8 @@ def _manifests(
     manifests = [m for m in yaml.safe_load_all(rendered) if m]
     for manifest in manifests:
         if manifest.get("kind") == "Deployment":
+            if request.replicas > 1 and request.model_control_mode == "explicit":
+                manifest["metadata"].setdefault("annotations", {})["triton-control/startup-copies"] = "true"
             if (request.s3_ca_certificate or "").strip():
                 add_s3_ca_bundle(manifest["spec"]["template"]["spec"], image, secret_name, "S3_CA_CERTIFICATE")
             if runtime_class_name:

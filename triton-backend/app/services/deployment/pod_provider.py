@@ -8,7 +8,7 @@ from typing import Any, Literal
 from kubernetes import client  # type: ignore[import-untyped]
 from kubernetes.client.rest import ApiException  # type: ignore[import-untyped]
 
-from app.exceptions import BadGatewayError, ConflictError, NotFoundError
+from app.exceptions import BadGatewayError, ConflictError, ForbiddenError, NotFoundError
 from app.schemas.pods import ContainerState, DeploymentState, PodCondition, PodState
 from app.services import gpu_capacity
 from app.services.kubernetes_client import api_client
@@ -251,6 +251,10 @@ def read_snapshot(namespace: str, name: str) -> tuple[DeploymentState, list[PodS
         with api_client() as api:
             return PodProvider(api).snapshot(namespace, name)
     except ApiException as exc:
+        if exc.status == 403:
+            raise ForbiddenError(
+                "Kubernetes denied workload status access. Check the Triton Control service account permissions."
+            ) from exc
         if exc.status == 404:
             raise NotFoundError("Deployment no longer exists") from exc
         raise BadGatewayError("Could not read Kubernetes pod state") from exc

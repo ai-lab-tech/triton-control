@@ -1,3 +1,5 @@
+import { COMMUNITY_MAX_COPIES, validCopies } from "../../shared/capacity";
+import { ResourceSummaryComponent } from "../../shared/resource-summary.component";
 import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatInputModule } from "@angular/material/input";
 import { Component, inject, input, output, signal } from "@angular/core";
@@ -29,7 +31,13 @@ export function accepts(target: TargetStatus, entry: Entry) {
 
 @Component({
   selector: "app-serving-panel",
-  imports: [MatFormFieldModule, MatInputModule, MatButtonModule, FormsModule],
+  imports: [
+    ResourceSummaryComponent,
+    MatFormFieldModule,
+    MatInputModule,
+    MatButtonModule,
+    FormsModule,
+  ],
   templateUrl: "./serving-panel.component.html",
   styleUrl: "./models.component.scss",
   styles: [":host {padding: 0}"],
@@ -49,6 +57,7 @@ export class ServingPanelComponent {
   selected?: TargetStatus;
   creating = false;
   name = "";
+  readonly maxCopies = COMMUNITY_MAX_COPIES;
   replicas = 1;
   users: number[] = [];
   acknowledged = false;
@@ -88,7 +97,7 @@ export class ServingPanelComponent {
     }
   }
   async create() {
-    if (this.busy() || !this.creating) return;
+    if (this.busy() || !this.creating || !validCopies(this.replicas, this.maxCopies)) return;
     this.busy.set(true);
     this.error.set("");
     try {

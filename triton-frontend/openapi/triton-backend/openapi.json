@@ -13668,6 +13668,13 @@
             ],
             "title": "Requirements Txt"
           },
+          "replicas": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Replicas",
+            "default": 1
+          },
           "gpu_count": {
             "anyOf": [
               {
@@ -18515,6 +18522,11 @@
       },
       "ModelState": {
         "properties": {
+          "creating": {
+            "type": "boolean",
+            "title": "Creating",
+            "default": false
+          },
           "generation": {
             "type": "integer",
             "title": "Generation"
@@ -18539,6 +18551,55 @@
           "replicas": {
             "type": "integer",
             "title": "Replicas"
+          },
+          "cpu_request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Request"
+          },
+          "memory_request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Request"
+          },
+          "gpu_request": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpu Request"
+          },
+          "gpu_unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "GPUs",
+                  "GPU shares",
+                  "GPU partitions"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpu Unit"
           },
           "release_digest": {
             "anyOf": [
@@ -23057,6 +23118,39 @@
           "replicas": {
             "type": "integer",
             "title": "Replicas"
+          },
+          "cpu_request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Request"
+          },
+          "memory_request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Request"
+          },
+          "gpu_request": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpu Request"
           },
           "revision": {
             "type": "integer",

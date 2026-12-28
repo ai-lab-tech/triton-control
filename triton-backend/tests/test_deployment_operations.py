@@ -17,20 +17,22 @@ from kubernetes.client.rest import ApiException  # type: ignore[import-untyped]
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
-from app.core.crypto import encrypt_secret
 from app.api.deployment_api import router
+from app.core.crypto import encrypt_secret
 from app.core.operation_secrets import decode
 from app.core.security import get_claims
 from app.db.database import get_session
-from app.db.entities import DeploymentIntentEntity, OperationEntity, S3ProfileEntity, TritonInstanceEntity, UserEntity
+from app.db.entities import OperationEntity, S3ProfileEntity, TritonInstanceEntity, UserEntity
 from app.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from app.repositories import deployment_intents as intents
-from app.repositories import instances, operations as repo
+from app.repositories import instances
+from app.repositories import operations as repo
 from app.schemas import CreateDeploymentRequest
 from app.schemas.control_lineage import ControlLineage
-from app.services.deployment import mlflow
+from app.schemas.pods import DeploymentState
+from app.services.deployment import mlflow, model_state
 from app.services.deployment import operations as deploy
-from app.services.deployment.operation_provider import DeploymentProvider, OWNER, OwnershipConflict
+from app.services.deployment.operation_provider import OWNER, DeploymentProvider, OwnershipConflict
 from app.services.operations import OperationService, OperationWorker
 
 
@@ -100,7 +102,8 @@ class DeploymentOperationTests(unittest.TestCase):
                              UserEntity(id=2, email="ben@test.invalid", name="Ben", role="member")])
             session.commit()
             session.add(S3ProfileEntity(id=1, owner_user_id=1, name="fixture", endpoint="http://s3.invalid",
-                                        bucket="models", access_key="fixture", secret_key_enc=encrypt_secret("fixture-secret")))
+                                        bucket="models", access_key="fixture",
+                                        secret_key_enc=encrypt_secret("fixture-secret")))
             session.commit()
         self.enterContext(patch.object(deploy, "collect_deployment_examples", return_value={}))
         self.service = OperationService()
@@ -218,6 +221,83 @@ class DeploymentOperationTests(unittest.TestCase):
         payload = deploy.input_data(request)
         # Assert
         self.assertNotIn("lineage", payload)
+        self.assertNotIn("replicas", payload)
+
+    def test_create_three_copies_waits_for_all_three(self):
+        # Arrange
+        request = self.request.model_copy(update={"replicas": 3, "cpu": "500m", "memory": "2Gi"})
+        self.provider.available = True  # The provider reports one ready copy.
+        # Act
+        result = self.submit(request=request)
+        operation = self.step(result.operation_id)
+        # Assert
+        deployment = next(r for r in self.provider.resources.values() if r.get("kind") == "Deployment")
+        self.assertEqual(deployment["spec"]["replicas"], 3)
+        container = deployment["spec"]["template"]["spec"]["containers"][0]
+        self.assertEqual(container["resources"]["requests"], {"cpu": "500m", "memory": "2Gi"})
+        self.assertEqual(operation.state, "pending")
+
+    def test_all_three_copies_becoming_ready_finishes_creation(self):
+        # Arrange
+        result = self.submit(request=self.request.model_copy(update={"replicas": 3}))
+        self.step(result.operation_id)
+        deployment = next(r for r in self.provider.resources.values() if r.get("kind") == "Deployment")
+        deployment["status"] = {"observedGeneration": 1, "updatedReplicas": 3,
+                                "availableReplicas": 3, "readyReplicas": 3}
+        # Act
+        operation = self.step(result.operation_id)
+        # Assert
+        self.assertEqual(operation.state, "succeeded")
+
+    def test_reducing_copies_during_creation_survives_reconciliation(self):
+        # Arrange
+        result = self.submit(request=self.request.model_copy(update={"replicas": 4}))
+        self.step(result.operation_id)
+        deployment = next(r for r in self.provider.resources.values() if r.get("kind") == "Deployment")
+        metadata = deployment["metadata"]
+        state = DeploymentState(uid=metadata["uid"], name=metadata["name"], generation=1, stale=False,
+                                desired=4, updated=4, ready=2, available=2)
+
+        def apply_patch(name, namespace, changes, **kwargs):
+            metadata["annotations"] = changes[2]["value"]
+            deployment["spec"]["replicas"] = state.desired = changes[3]["value"]
+            deployment["status"] = {"observedGeneration": 2, "updatedReplicas": 2,
+                                    "availableReplicas": 2, "readyReplicas": 2}
+
+        # Act
+        with (Session(self.engine) as session, patch.object(model_state, "api_client"),
+              patch.object(model_state.ModelStateProvider, "deployment", return_value=deployment),
+              patch.object(model_state.ModelStateProvider, "snapshot", return_value=(state, [])),
+              patch.object(model_state.ModelStateProvider, "has_autoscaler", return_value=False),
+              patch("kubernetes.client.AppsV1Api.patch_namespaced_deployment", side_effect=apply_patch)):
+            accepted = model_state.change(session, self.claims, result.instance_id, action="scale",
+                                          replicas=2, expected_generation=1)
+        operation = self.step(result.operation_id)
+        # Assert
+        self.assertEqual(accepted.replicas, 2)
+        self.assertFalse(accepted.interactive_allowed)
+        self.assertEqual(operation.state, "succeeded")
+
+    def test_unapproved_reduction_is_still_drift(self):
+        # Arrange
+        result = self.submit(request=self.request.model_copy(update={"replicas": 4}))
+        self.step(result.operation_id)
+        deployment = next(r for r in self.provider.resources.values() if r.get("kind") == "Deployment")
+        deployment["spec"]["replicas"] = 2
+        # Act
+        operation = self.step(result.operation_id)
+        # Assert
+        self.assertEqual(operation.state, "failed")
+
+    def test_invalid_cpu_is_rejected_before_creation(self):
+        for cpu in ("abc", "-1", "0", "0.0001", "1.5m"):
+            with self.subTest(cpu=cpu), self.assertRaises(ValueError):
+                CreateDeploymentRequest.model_validate({**self.request.model_dump(), "cpu": cpu})
+
+    def test_copy_count_requires_a_whole_number_in_range(self):
+        for count in (0, 101, 2.5, True, "2"):
+            with self.subTest(count=count), self.assertRaises(ValueError):
+                CreateDeploymentRequest.model_validate({**self.request.model_dump(), "replicas": count})
 
     def test_admission_is_atomic_secret_safe_and_replay_ignores_changed_defaults(self):
         result = self.submit()

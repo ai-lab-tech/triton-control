@@ -10,7 +10,7 @@
     <p role="status">Loading pod state…</p>
   }
   @if (state(); as snapshot) {
-    @if (servingRevision !== undefined && snapshot.message) {
+    @if (snapshot.managed && snapshot.message) {
       <p role="status">{{ snapshot.message }}</p>
     } @else if (!snapshot.managed) {
       <p>External endpoint — pod state and Kubernetes logs are unavailable.</p>
@@ -111,8 +111,13 @@
               <h3>Pods &amp; containers</h3>
               @if (snapshot.deployment; as deployment) {
                 <p>
-                  {{ deployment.ready }} of {{ deployment.desired }}
-                  {{ deployment.desired === 1 ? "replica" : "replicas" }} ready
+                  {{
+                    copyProgress(
+                      deployment.ready,
+                      deployment.desired,
+                      deployment.desired === 1 ? "copy ready" : "copies ready"
+                    )
+                  }}
                 </p>
               }
             </div>
@@ -132,8 +137,8 @@
         }
         @if (snapshot.deployment && snapshot.deployment.ready < snapshot.deployment.desired) {
           <p class="observation-notice" role="status">
-            The workload has fewer ready replicas than requested. Inspect current pods and pod
-            history for diagnostics.
+            The workload has fewer ready copies than requested. Inspect current pods and pod history
+            for diagnostics.
           </p>
         }
         @for (section of podSections(); track section.title) {
@@ -333,7 +338,7 @@
             <span>Rollout details</span>
             <mat-icon class="disclosure-chevron" aria-hidden="true">expand_more</mat-icon>
           </summary>
-          <div class="rollout-metrics" aria-label="Deployment replica counts">
+          <div class="rollout-metrics" aria-label="Deployment copy counts">
             <div>
               <span>Desired:</span><strong>{{ deployment.desired }}</strong>
             </div>

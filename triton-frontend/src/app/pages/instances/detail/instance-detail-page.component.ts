@@ -1,3 +1,5 @@
+import { DEVELOPMENT_MAX_COPIES, validCopies, copyProgress } from "../../../shared/capacity";
+import { ResourceSummaryComponent } from "../../../shared/resource-summary.component";
 import { MatMenuModule } from "@angular/material/menu";
 import { InstanceModelInferPageComponent } from "../infer/instance-model-infer-page.component";
 import { InstanceModelProfilePageComponent } from "../profile/instance-model-profile-page.component";
@@ -94,6 +96,7 @@ interface RepositoryProfile {
   standalone: true,
   providers: [ServingTargets, ServingDetail],
   imports: [
+    ResourceSummaryComponent,
     InstanceOverviewComponent,
     MatMenuModule,
     InstanceModelInferPageComponent,
@@ -123,6 +126,7 @@ interface RepositoryProfile {
   templateUrl: "./instance-detail-page.component.html",
 })
 export class InstanceDetailPageComponent implements OnInit {
+  readonly copyProgress = copyProgress;
   readonly installation = inject(InstallationService);
   private readonly http = inject(HttpClient);
   private readonly apiBase = `${inject(BASE_PATH, { optional: true }) ?? ""}`.replace(/\/$/, "");
@@ -489,15 +493,17 @@ export class InstanceDetailPageComponent implements OnInit {
     }
   }
 
+  maxCopies(state: ModelState): number {
+    return state.can_scale_above_one ? DEVELOPMENT_MAX_COPIES : state.replicas;
+  }
+
   validReplicaChange(state: ModelState): boolean {
     const replicas = this.desiredReplicas;
     return (
       replicas !== null &&
-      Number.isInteger(replicas) &&
-      replicas >= 1 &&
-      replicas <= 100 &&
+      !state.pending_replicas &&
       replicas !== state.replicas &&
-      (replicas === 1 || state.can_scale_above_one)
+      validCopies(replicas, this.maxCopies(state))
     );
   }
 
@@ -506,7 +512,7 @@ export class InstanceDetailPageComponent implements OnInit {
   }
 
   stepReplicas(delta: number, state: ModelState): void {
-    const max = state.can_scale_above_one ? 100 : 1;
+    const max = this.maxCopies(state);
     const current = this.desiredReplicas ?? state.replicas;
     const next = Math.min(
       max,
