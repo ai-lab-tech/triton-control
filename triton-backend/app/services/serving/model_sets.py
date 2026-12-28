@@ -113,6 +113,8 @@ def review(
         "base_uid": current.workload_uid if current else None,
         "base_generation": current.generation if current else None,
         "image": image, "models": [m.model_dump() for m in proposed], "inputs": fingerprint(inputs),
+        "cpu_request": inputs.resources.requests.cpu, "memory_request": inputs.resources.requests.memory,
+        "gpu_request": gpu,
         "resources": resources, "strategy": data.strategy, "surge": surge, "unavailable": int(pause),
     }
     token = confirmation_token(db, target, uid, data, plan, continuing)

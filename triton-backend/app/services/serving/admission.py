@@ -128,6 +128,10 @@ def status(db: Session, target: ServingTargetEntity, role: str) -> TargetStatus:
         info = {
             "models": [m.name + " v" + ", ".join(m.versions) for m in active_models],
             "limits": current.model_set["resources"],
+            # Older revisions recorded only the formatted limits, not the combined requests.
+            "cpu_request": current.model_set.get("cpu_request"),
+            "memory_request": current.model_set.get("memory_request"),
+            "gpu_request": current.model_set.get("gpu_request"),
         }
     return TargetStatus(
         **controls,
