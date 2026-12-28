@@ -2,7 +2,7 @@
 
 Serving metadata separates immutable release content, target capacity and
 metadata-source access.
-The schemas are in [`contracts/serving/v1alpha1`](../contracts/serving/v1alpha1).
+The schemas are in [`contracts/serving/v1alpha1`](https://github.com/ai-lab-tech/triton-control/tree/main/contracts/serving/v1alpha1).
 They are generated from pure models in `app/schemas/serving_metadata.py`; identical
 copies ship inside the backend wheel. JSON and YAML use the same schema and
 semantic validator. There is no production registration or execution API yet.
@@ -166,7 +166,7 @@ Unsafe parser errors are replaced with stable diagnostic codes.
 
 ## Fixtures and verification
 
-[`fixtures`](../contracts/serving/v1alpha1/fixtures) contains paired JSON/YAML,
+[`fixtures`](https://github.com/ai-lab-tech/triton-control/tree/main/contracts/serving/v1alpha1/fixtures) contains paired JSON/YAML,
 normalized bytes and fixed hash vectors. All artifacts are explicitly synthetic
 and non-deployable. Image descriptor hashes are calculated from committed test
 bytes; they are not claims about real registry images. Evidence is synthetic test

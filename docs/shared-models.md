@@ -37,7 +37,7 @@ Enable Community serving in the production chart and put one object per catalog 
 | `capacity` | Per-replica CPU and memory ceiling, for example `{"cpu":"6","memory":"12Gi"}`. Allow the sum of the limits of distinct releases. Releases must agree on the shared runtime's GPU count. |
 | `validation` | Trusted `GatePolicy` with identity, issuers (public keys), evaluator, requiredCriteria and maxValiditySeconds. Use the policy for the Development environment that signed the evidence. |
 
-The opt-in fixture in [test_community_minikube.py](../triton-backend/tests/test_community_minikube.py) shows the object structure with disposable test evidence. Supply independently qualified production settings. Save read-only credentials in the production profiles. Keep secrets out of the chart values above.
+The opt-in fixture in [test_community_minikube.py](https://github.com/ai-lab-tech/triton-control/blob/main/triton-backend/tests/test_community_minikube.py) shows the object structure with disposable test evidence. Supply independently qualified production settings. Save read-only credentials in the production profiles. Keep secrets out of the chart values above.
 
 An administrator creates an endpoint from an imported release and grants users access. Members need access to the instance. All releases must share its read-only S3 profile, metadata source, image repository and registry. Community refuses governed instances and secured releases even when the Enterprise extension is unavailable. Use the independent approval process for governed deployments.
 
