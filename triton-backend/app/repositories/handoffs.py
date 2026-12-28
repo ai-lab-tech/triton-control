@@ -19,15 +19,16 @@ from app.exceptions import NotFoundError
 from app.schemas.handoffs import PreviousHandoff
 
 
-def second_model(source: dict[str, Any]) -> dict[str, Any] | None:
-    model = source.get("additional_model")
-    return {"name": model["name"], "versions": sorted(model["versions"])} if model else None
+def companions(source: dict[str, Any]) -> list[dict[str, Any]]:
+    second = source.get("additional_model")
+    models = [second] if second else source.get("additional_models", [])
+    return [{"name": m["name"], "versions": sorted(m["versions"])} for m in models]
 
 
 def find_source(
     session: Session, installation: str, revision: str, endpoint: str, bucket: str, key: str,
     version: str | None, kind: str = "s3", *, model_name: str | None = None, model_versions: tuple[str, ...] = (),
-    additional: dict[str, Any] | None = None,
+    additional: list[dict[str, Any]] | None = None,
 ) -> HandoffEntity | None:
     """Match captured source identity, including receipts written before source hashing.
 
@@ -66,7 +67,7 @@ def find_source(
     return next(
         (row for row in matches
          if tuple(sorted(row.payload["request"]["source"]["model"]["versions"])) == model_versions
-         and second_model(row.payload["request"]["source"]) == additional),
+         and companions(row.payload["request"]["source"]) == (additional or [])),
         None,
     )
 
@@ -119,6 +120,7 @@ def instance_predecessors(
         source["kind"].as_string() == "s3_repository",
         source["model"]["name"].as_string() == model,
         source["additional_model"]["name"].as_string().is_(None),
+        source["additional_models"][0]["name"].as_string().is_(None),
     )
     if not admin:
         query = query.where(

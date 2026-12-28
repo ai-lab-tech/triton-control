@@ -21798,6 +21798,14 @@
                 "type": "null"
               }
             ]
+          },
+          "additional_models": {
+            "items": {
+              "$ref": "#/components/schemas/StartupModel"
+            },
+            "type": "array",
+            "title": "Additional Models",
+            "default": []
           }
         },
         "additionalProperties": false,

@@ -95,24 +95,44 @@ export class HandoffPageComponent {
   private receiptGeneration = 0;
   instanceId = "";
   servingInstance: Instance | null = null;
-  readyVersions: string[] = [];
-  selectedVersion = "";
-  additionalVersion = "";
-  get otherVersions() {
-    return this.readyVersions.filter((v) => v.split(":")[0] !== this.selectedVersion.split(":")[0]);
+  rows: { name: string; versions: string[]; version: string; selected: boolean }[] = [];
+  search = "";
+  filter = "all";
+  get available() {
+    return this.rows.filter((row) => row.versions.length);
   }
-  private selectionTitle() {
-    return (
-      "Prepare " +
-      [this.selectedVersion, this.additionalVersion].filter(Boolean).join(" + ") +
-      " from " +
-      this.servingInstance?.name
-    ).slice(0, 200);
+  get visibleRows() {
+    const term = this.search.trim().toLowerCase();
+    return this.rows.filter(
+      (row) =>
+        row.name.toLowerCase().includes(term) &&
+        (this.filter === "all" || (this.filter === "selected" ? row.selected : !row.version)),
+    );
   }
-  selectAdditional(value: string) {
-    const automatic = !this.title.trim() || this.title === this.selectionTitle();
-    this.additionalVersion = value;
-    if (automatic) this.title = this.selectionTitle();
+  get selection() {
+    return this.rows.filter((row) => row.selected && row.versions.includes(row.version));
+  }
+  get selectedVersion() {
+    const first = this.selection[0];
+    return first ? first.name + ":" + first.version : "";
+  }
+  private generatedTitle = "";
+  selectAll(selected: boolean) {
+    for (const row of this.available) row.selected = selected;
+    this.selectionChanged();
+  }
+  selectionChanged() {
+    const selected = this.selection;
+    const title = selected.length
+      ? (
+          "Prepare " +
+          selected.map((row) => row.name + ":" + row.version).join(" + ") +
+          " from " +
+          this.servingInstance?.name
+        ).slice(0, 200)
+      : "";
+    if (!this.title.trim() || this.title === this.generatedTitle) this.title = title;
+    this.generatedTitle = title;
     void this.findPrevious();
     this.checkSource(0);
   }
@@ -193,7 +213,7 @@ export class HandoffPageComponent {
     this.linkPrevious();
     this.candidates.set([]);
     const [model, version] = this.selectedVersion.split(":");
-    if (!version || this.additionalVersion) return;
+    if (!version || this.selection.length > 1) return;
     const generation = this.lookupGeneration;
     this.lookup.set("loading");
     try {
@@ -370,8 +390,9 @@ export class HandoffPageComponent {
           this.instanceMode = !!instance;
           this.servingInstance = null;
           this.showTestData.set(false);
-          this.readyVersions = [];
-          this.selectedVersion = this.additionalVersion = "";
+          this.rows = [];
+          this.search = this.generatedTitle = "";
+          this.filter = "all";
           this.original.set(null);
           this.title = this.sourcePath = this.datasetPath = this.baselinePath = "";
           this.engineerReview = false;
@@ -466,13 +487,16 @@ export class HandoffPageComponent {
 
   private prefillServingDraft(serving: Instance, profiles: SourceProfile[]): void {
     this.servingInstance = serving;
-    this.readyVersions = [
-      ...new Set(
-        serving.repositoryModels
-          .filter((row) => row.state.toUpperCase() === "READY" && row.version)
-          .map((row) => row.name + ":" + row.version),
-      ),
-    ];
+    const groups = new Map<string, Set<string>>();
+    for (const row of serving.repositoryModels) {
+      const versions = groups.get(row.name) ?? new Set<string>();
+      if (row.state.toUpperCase() === "READY" && row.version) versions.add(row.version);
+      groups.set(row.name, versions);
+    }
+    this.rows = Array.from(groups, ([name, values]) => {
+      const versions = [...values].sort((a, b) => b.localeCompare(a, "en", { numeric: true }));
+      return { name, versions, version: versions[0] ?? "", selected: false };
+    }).sort((a, b) => a.name.localeCompare(b.name));
     const repo = serving.s3;
     const prefix = (repo.prefix || "").replace(/^\/+|\/+$/g, "");
     const matches = profiles
@@ -485,10 +509,10 @@ export class HandoffPageComponent {
           (!base || base === prefix || prefix.startsWith(base + "/")),
       )
       .sort((a, b) => b.base.length - a.base.length || a.profile.id - b.profile.id);
-    if (!matches.length || !this.readyVersions.length) {
+    if (!matches.length || !this.available.length) {
       this.draftLoadFailed.set(true);
       this.error.set(
-        !this.readyVersions.length
+        !this.available.length
           ? "This instance has no ready model versions."
           : "No S3 profile covers the serving repository. Configure a profile for its endpoint, bucket and prefix.",
       );
@@ -498,15 +522,8 @@ export class HandoffPageComponent {
     this.profileId = profile.id;
     this.sourceKind = "s3_repository";
     this.sourcePath = prefix.slice(base.length).replace(/^\//, "") || ".";
-    this.selectServingVersion(this.readyVersions.length === 1 ? this.readyVersions[0] : "");
-  }
-
-  selectServingVersion(value: string): void {
-    this.selectedVersion = value;
-    this.additionalVersion = "";
-    void this.findPrevious();
-    this.checkSource(0);
-    this.title = value ? this.selectionTitle() : "";
+    if (this.available.length === 1) this.available[0].selected = true;
+    this.selectionChanged();
   }
 
   completingHandoff(): boolean {
@@ -597,20 +614,24 @@ export class HandoffPageComponent {
     const original = this.original();
     const previous = original?.request;
     const model = this.repositoryModel(profileId, path);
-    const [name, version] = this.additionalVersion.split(":");
-    const additional =
-      name && this.servingInstance
-        ? { name, versions: [version] }
-        : this.sameSource(profileId, path) && previous?.source.kind === "s3_repository"
-          ? previous.source.additional_model
-          : undefined;
+    const prior =
+      this.sameSource(profileId, path) && previous?.source.kind === "s3_repository"
+        ? previous.source
+        : undefined;
+    const others = this.servingInstance
+      ? this.selection.slice(1).map((row) => ({ name: row.name, versions: [row.version] }))
+      : (prior?.additional_models ?? (prior?.additional_model ? [prior.additional_model] : []));
     return this.sourceKind === "s3_repository"
       ? {
           kind: "s3_repository",
           profile_id: profileId,
           path,
           ...(model ? { model } : {}),
-          ...(additional ? { additional_model: additional } : {}),
+          ...(others.length > 1
+            ? { additional_models: others }
+            : others.length
+              ? { additional_model: others[0] }
+              : {}),
         }
       : this.objectInput(
           path,
@@ -676,7 +697,7 @@ export class HandoffPageComponent {
       (this.originalId && !this.original()) ||
       (this.editingEvaluation && this.missingTests) ||
       this.capture() !== null ||
-      (this.instanceId && !this.originalId && !this.readyVersions.includes(this.selectedVersion)) ||
+      (this.instanceId && !this.originalId && !this.selection.length) ||
       this.profileId === null ||
       !(this.title.trim() || this.suggestedTitle) ||
       !this.sourcePath.trim() ||
@@ -689,10 +710,15 @@ export class HandoffPageComponent {
     const path = this.sourcePath.trim();
     const sameSource = this.sameSource(profileId, path);
     const source = this.modelSource(profileId, path);
-    const pair =
-      source.kind === "s3_repository" && source.model && source.additional_model
-        ? JSON.stringify([source.model.name, source.additional_model.name].sort())
-        : "";
+    const models =
+      source.kind === "s3_repository" && source.model
+        ? [
+            source.model,
+            ...(source.additional_models ??
+              (source.additional_model ? [source.additional_model] : [])),
+          ]
+        : [];
+    const group = models.length > 1 ? JSON.stringify(models.map((m) => m.name).sort()) : "";
     const draft: HandoffRequest = {
       ...(this.versioningOptional ? { require_s3_versioning: this.requireS3Versioning() } : {}),
       ...(this.validationOptional ? { require_model_validation: this.validationRequired() } : {}),
@@ -703,8 +729,8 @@ export class HandoffPageComponent {
           : {
               installation_id: previous?.origin.installation_id ?? this.document.location.origin,
               record_id: this.servingInstance
-                ? pair
-                  ? `instance:${this.servingInstance.id}:pair:${bytesToHex(sha256(new TextEncoder().encode(pair)))}`
+                ? group
+                  ? `instance:${this.servingInstance.id}:${models.length === 2 ? "pair" : "group"}:${bytesToHex(sha256(new TextEncoder().encode(group)))}`
                   : `instance:${this.servingInstance.id}:${source.kind === "s3_repository" ? source.model?.name : ""}`
                 : `s3-profile:${profileId}:${bytesToHex(sha256(new TextEncoder().encode(path)))}`,
             },

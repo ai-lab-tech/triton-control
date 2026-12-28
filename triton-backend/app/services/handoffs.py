@@ -207,8 +207,11 @@ def _selection(source: S3Input | S3RepositoryInput, endpoint: str | None, bucket
         result.update(version_id=source.version_id, expected_digest=source.expected_digest)
     elif source.model:
         result["model"] = {"name": source.model.name, "versions": sorted(source.model.versions)}
-        if source.additional_model:
-            result["additional_model"] = repository.second_model(source.model_dump())
+        others = repository.companions(source.model_dump())
+        if len(others) == 1:
+            result["additional_model"] = others[0]
+        elif others:
+            result["additional_models"] = others
     return result
 
 
@@ -277,7 +280,7 @@ def submit(session: Session, claims: dict[str, Any], request: HandoffRequest, *,
         existing = None if lineage_identity else repository.find_source(
             session, request.origin.installation_id, request.revision,
             selected["endpoint"], selected["bucket"], selected["key"], version, request.source.kind,
-            model_name=model_name, model_versions=model_versions, additional=selected.get("additional_model"),
+            model_name=model_name, model_versions=model_versions, additional=repository.companions(selected),
         )
         if existing is not None:
             return _reuse(session, claims, existing, selectors)
@@ -324,12 +327,12 @@ def submit(session: Session, claims: dict[str, Any], request: HandoffRequest, *,
         existing = None if lineage_identity else repository.find_source(
             session, request.origin.installation_id, request.revision,
             source.endpoint, source.bucket, source.key, version, request.source.kind,
-            model_name=model_name, model_versions=model_versions, additional=selected.get("additional_model"),
+            model_name=model_name, model_versions=model_versions, additional=repository.companions(selected),
         ) or repository.find_source(
             session, request.origin.installation_id, request.revision,
             source.endpoint, source.bucket, source.key,
             source.version_id if isinstance(source, ResolvedInput) else None, request.source.kind,
-            model_name=model_name, model_versions=model_versions, additional=selected.get("additional_model"),
+            model_name=model_name, model_versions=model_versions, additional=repository.companions(selected),
         )
         if existing is not None:
             receipt = _reuse(session, claims, existing, selectors)
@@ -339,7 +342,7 @@ def submit(session: Session, claims: dict[str, Any], request: HandoffRequest, *,
             "installation_id": request.origin.installation_id, "revision": request.revision,
             "kind": request.source.kind, "endpoint": source.endpoint, "bucket": source.bucket, "key": source.key,
             "version_id": source.version_id if isinstance(source, ResolvedInput) else None,
-            **({"additional_model": selected["additional_model"]} if "additional_model" in selected else {}),
+            **{k: selected[k] for k in ("additional_model", "additional_models") if k in selected},
             **({"model": selected.get("model")} if isinstance(request.source, S3RepositoryInput) else {}),
         })
         missing = missing_evaluation_inputs(dataset, baseline, request.acceptance_criteria)

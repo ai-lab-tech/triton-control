@@ -35,10 +35,10 @@ def _check_deadline(deadline: float) -> None:
 
 def _scan(client: Any, bucket: str, prefix: str, deadline: float, max_bytes: int,
           checkpoint: Callable[[int], None], *, require_versioning: bool,
-          model: StartupModel | None = None, pair: tuple[StartupModel, ...] = ()) -> dict[str, ListedObject]:
+          model: StartupModel | None = None, group: tuple[StartupModel, ...] = ()) -> dict[str, ListedObject]:
     """List only descendants and record each current object's identity."""
     files: dict[str, ListedObject] = {}
-    selected = {m.name: m.versions for m in pair}
+    selected = {m.name: m.versions for m in group}
     entries, total = 0, 0
     pages = client.get_paginator("list_objects_v2").paginate(
         Bucket=bucket, Prefix=prefix, PaginationConfig={"PageSize": 100},
@@ -133,8 +133,8 @@ def _inventory(session: Session, source: S3RepositoryInput,
             connect_timeout=3, read_timeout=10, retries={"max_attempts": 1},
         ))
         root_prefix = key + "/" if key else ""
-        pair = (source.model, source.additional_model) if source.model and source.additional_model else ()
-        single = None if pair else source.model
+        group = (source.model, *source.companions) if source.model and source.companions else ()
+        single = None if group else source.model
         model_folder = single.name + "/" if single else ""
         if single:
             # Managed S3 sync also accepts a prefix rooted at config.pbtxt.
@@ -146,7 +146,7 @@ def _inventory(session: Session, source: S3RepositoryInput,
 
         def scan() -> dict[str, ListedObject]:
             return _scan(client, bucket, prefix, deadline, max_bytes, checkpoint,
-                         require_versioning=required, model=single, pair=pair)
+                         require_versioning=required, model=single, group=group)
 
         yield RepositoryInventory(config["s3_endpoint"] or "", bucket, key, model_folder, prefix, deadline, scan)
     except ValidationError:
@@ -194,7 +194,7 @@ def resolve(session: Session, source: S3RepositoryInput, *,
         captured = []
         for relative, (version, size, etag) in sorted(selected.items()):
             local_path = (f"{source.model.name}/{relative}"
-                          if source.model and not source.additional_model else relative)
+                          if source.model and not source.companions else relative)
             source_file = inventory.model_folder + relative
             path = source_file if source.path == "." else source.path + "/" + source_file
             _check_deadline(inventory.deadline)

@@ -1,16 +1,16 @@
 # Change models on a shared production instance
 
-## Test and publish two models together
+## Test and publish models together
 
-1. In **Development → Instances**, open the instance where both models are ready. Choose **Prepare for production**.
-2. Select the first model and use **Add a model** to select the second. Submit the task. Only the two selected versions are included.
-3. In the task workspace, save the folder containing both prepared models as one candidate. Choose a publish destination.
-4. Open the task and choose **Test together**. Both models run on the same Triton instance. Each must pass the test. Choose **Publish to** followed by the destination, then **Copy release link**.
-5. In **Production → Import model**, import that one link. Review both names and versions on the existing instance before applying the release.
+1. In **Development → Instances**, open the instance where the models are ready. Choose **Prepare for production**.
+2. Under **Model selection**, check the models to prepare or use **Select all** for all ready models, including those hidden by search. Choose one ready version per model. The highest ready version is selected by default. Review the count and choose **Prepare models** to submit one task.
+3. In the task workspace, save the folder containing the selected models as one candidate. Choose a publish destination.
+4. Open the task and choose **Test together**. All selected models run on the same Triton instance. Each must pass the test. Choose **Publish to** followed by the destination, then **Copy release link**.
+5. In **Production → Import model**, import that one link. Review all names and versions on the existing instance before applying the release.
 
 If ML made testing optional and the installation permits it, **Publish without testing** creates a release marked **Not tested**. Use the regular release workflow where allowed. Shared model changes require validated releases.
 
-The standard test uses the same examples for both models by default. If they need different examples, use a top-level `models` object keyed by model name in the input or expected results file. For example, `{"models":{"first":{"validation_data":[{"Y":[6]}]},"second":{"validation_data":[{"Y":[9]}]}}}` supplies separate expected answers. Select one version per model.
+The standard test uses the same examples for all models by default. If they need different examples, use a top-level `models` object keyed by model name in the input or expected results file. For example, `{"models":{"first":{"validation_data":[{"Y":[6]}]},"second":{"validation_data":[{"Y":[9]}]}}}` supplies separate expected answers. Select one version per model.
 
 ## Change a production instance
 

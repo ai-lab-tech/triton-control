@@ -65,6 +65,24 @@ class RepositoryTests(HandoffFixture, unittest.TestCase):
         self.enterContext(patch.object(repositories, "build_s3_client", return_value=self.client))
         self.enterContext(patch.object(handoff_sources, "build_s3_client", return_value=self.client))
 
+    def test_capture_many_models(self):
+        names = ["square", "cube", "sum"]
+        for name in names:
+            self.contents[f"repo/{name}/config.pbtxt"] = b"config"
+            self.contents[f"repo/{name}/1/model.py"] = b"one"
+            self.contents[f"repo/{name}/2/model.py"] = b"two"
+        source = S3RepositoryInput.model_validate({
+            "kind": "s3_repository", "profile_id": 1, "path": "repo",
+            "model": {"name": "iris", "versions": ["1"]},
+            "additional_models": [{"name": name, "versions": ["2"]} for name in names],
+        })
+        paths = {item.file.path for item in repositories.resolve(self.session, source).files}
+        for name in names:
+            self.assertIn(f"{name}/2/model.py", paths)
+            self.assertNotIn(f"{name}/1/model.py", paths)
+        with self.assertRaises(ValueError):
+            S3RepositoryInput.model_validate({**source.model_dump(), "additional_models": [source.model]})
+
     def test_capture_only_the_two_selected_versions(self):
         self.contents.update({"repo/churn/config.pbtxt": b"config", "repo/churn/3/model.py": b"three",
                               "repo/churn/4/model.py": b"four", "repo/other/config.pbtxt": b"other"})

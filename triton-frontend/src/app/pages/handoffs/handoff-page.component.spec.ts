@@ -164,18 +164,20 @@ describe("HandoffPageComponent", () => {
       .flush([{ id: 1, name: "Team", bucket: "models", endpoint: "https://s3.test", prefix: "" }]);
     await fixture.whenStable();
     const page = fixture.componentInstance;
-    page.selectServingVersion("iris:1");
+    page.rows[0].selected = true;
+    page.selectionChanged();
     http.expectOne((req) => req.url.endsWith("/handoff-predecessors")).flush([]);
     http
       .expectOne("/api/preparation/handoff-source-check?require_s3_versioning=true")
       .flush({ versioned: true, require_s3_versioning: true });
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(page.otherVersions).toEqual(["other:3"]);
-    expect(fixture.nativeElement.textContent).toContain("Add a model");
+    expect(page.available.length).toBe(2);
+    expect(fixture.nativeElement.textContent).toContain("1 of 2");
+    expect(fixture.nativeElement.querySelector('input[type="checkbox"]:disabled')).toBeTruthy();
     page.title = "My comparison";
     page.linkPrevious("single", "iris");
-    page.selectAdditional("other:3");
+    page.selectAll(true);
     expect(page.title).toBe("My comparison");
     expect(page.previousHandoffId).toBe("");
     http
@@ -190,6 +192,57 @@ describe("HandoffPageComponent", () => {
       versions: ["3"],
     });
     expect(capture.request.body.require_model_validation).toBeFalse();
+    capture.flush({ id: "capture", state: "failed", message: "fixture", result: {} });
+    await sent;
+  });
+
+  it("selects all ready models across filters and submits one version per model", async () => {
+    const fixture = await setup(null, "member", true, "", "16", false, true);
+    http
+      .expectOne((req) => req.url.endsWith("/api/instances/16"))
+      .flush({
+        id: 16,
+        name: "many",
+        s3: { enabled: true, bucket: "models", endpoint: "https://s3.test", prefix: "models" },
+        repository_models: [
+          "iris:1",
+          "iris:10",
+          "iris:2",
+          "sum:1",
+          "square:1",
+          "cube:2",
+          "abs:1",
+          "offline:1",
+        ].map((item) => {
+          const [name, version] = item.split(":");
+          return { name, version, state: name === "offline" ? "UNAVAILABLE" : "READY" };
+        }),
+      });
+    http
+      .expectOne("/api/s3-profiles")
+      .flush([{ id: 1, name: "Team", bucket: "models", endpoint: "https://s3.test", prefix: "" }]);
+    await fixture.whenStable();
+    const page = fixture.componentInstance;
+    expect(page.selection.length).toBe(0);
+    page.search = "iris";
+    expect(page.visibleRows[0].version).toBe("10");
+    page.selectAll(true);
+    expect(page.selection.length).toBe(5);
+    const check = () =>
+      http
+        .expectOne((req) => req.url.endsWith("/handoff-source-check"))
+        .flush({ versioned: true, require_s3_versioning: true });
+    check();
+    page.selectAll(false);
+    expect(page.selection.length).toBe(0);
+    page.visibleRows[0].version = "2";
+    page.selectAll(true);
+    check();
+    const sent = page.submit();
+    const capture = http.expectOne("/api/preparation/handoff-captures");
+    const source = capture.request.body.source;
+    expect(source.additional_models.length).toBe(4);
+    expect(source.additional_models).toContain({ name: "iris", versions: ["2"] });
     capture.flush({ id: "capture", state: "failed", message: "fixture", result: {} });
     await sent;
   });
@@ -230,8 +283,9 @@ describe("HandoffPageComponent", () => {
   };
 
   function selectVersion(page: HandoffPageComponent, version: string) {
-    page.readyVersions.push(version);
-    page.selectServingVersion(version);
+    const [name, number] = version.split(":");
+    page.rows = [{ name, versions: [number], version: number, selected: true }];
+    page.selectionChanged();
     http
       .expectOne("/api/preparation/handoff-source-check")
       .flush({ versioned: true, require_s3_versioning: true });
