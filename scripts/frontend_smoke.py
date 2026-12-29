@@ -47,7 +47,11 @@ def healthy(url):
 
 def main():
     # Never point the publication seed or browser at a running development stack.
-    for port in (4200, 8000, 9000, 19891, 19892):
+    triton_port = int(os.environ.get("MOCK_TRITON_PORT", "9000"))
+    fixed_ports = (4200, 8000, 19891, 19892)
+    if not 1 <= triton_port <= 65535 or triton_port in fixed_ports:
+        raise SystemExit("MOCK_TRITON_PORT must be a valid port distinct from other smoke services")
+    for port in (*fixed_ports, triton_port):
         with socket.socket() as sock:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
@@ -66,7 +70,8 @@ def main():
         OIDC_ENABLED="false", OIDC_CONFIG_SOURCE="db",
         SMOKE_BACKEND_URL="http://127.0.0.1:8000",
         SMOKE_FRONTEND_URL="http://127.0.0.1:4200",
-        SMOKE_TRITON_URL="http://127.0.0.1:9000",
+        MOCK_TRITON_PORT=str(triton_port),
+        SMOKE_TRITON_URL=f"http://127.0.0.1:{triton_port}",
     )
     processes = {}
     with ExitStack() as stack:

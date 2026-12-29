@@ -62,7 +62,8 @@ Local hooks are optional for other clones and require no agent.
 Frontend and backend runtime changes run `frontend-smoke` on push alongside backend
 checks. This requires local Docker, Bash, curl, OpenSSL and Playwright Chromium
 (`cd triton-frontend && npx playwright install chromium`). Leave loopback ports
-4200, 8000, 9000, 19891 and 19892 free. PostgreSQL uses a disposable container
+4200, 8000, 9000, 19891 and 19892 free. If MinIO uses port 9000, set `export MOCK_TRITON_PORT=19000`
+to move the mock server and its browser tests to a free port. PostgreSQL uses a disposable container
 with a dynamically assigned port. The first run downloads PostgreSQL 16 Alpine
 and the pinned SeaweedFS image. The PR publication fixtures cover private S3 and
 Git. The optional performance browser test needs a separate writable test profile
