@@ -37,7 +37,6 @@
           autocomplete="off"
           [ngModel]="link"
           (ngModelChange)="changeLink($event)"
-          (paste)="paste($event)"
           (keydown.enter)="test()"
           placeholder="s3://…/release.json or https://…/blob/…"
         />
@@ -170,7 +169,7 @@
       [targets]="editableInstances"
       [enabledCatalogs]="catalog.shared_catalogs ?? []"
       [selectedInstance]="selectedInstance"
-      (instanceChange)="selectedInstance = $event; serving = undefined"
+      (instanceChange)="selectedInstance = $event; serving = undefined; syncFilters()"
       [entries]="catalog.entries"
       (changed)="updateTarget($event)"
       (refresh)="refreshServing()"
@@ -213,13 +212,19 @@
     <mat-form-field appearance="outline" subscriptSizing="dynamic"
       ><mat-label>Search releases</mat-label>
       <span matIconPrefix class="material-icons search-icon" aria-hidden="true">search</span>
-      <input matInput type="search" placeholder="Model, group or release" [(ngModel)]="query" />
+      <input
+        matInput
+        type="search"
+        placeholder="Model, group or release"
+        [(ngModel)]="query"
+        (ngModelChange)="syncFilters()"
+      />
     </mat-form-field>
     <mat-form-field appearance="outline" subscriptSizing="dynamic"
       ><mat-label>Use case group</mat-label>
       <mat-select
         [(ngModel)]="groupFilter"
-        (ngModelChange)="selectedInstance = ''; serving = undefined"
+        (ngModelChange)="selectedInstance = ''; serving = undefined; syncFilters()"
         ><mat-option value="">All groups</mat-option>
         @for (name of groupNames; track name) {
           <mat-option [value]="name">{{ groupName(name) }}</mat-option>
@@ -228,7 +233,7 @@
     </mat-form-field>
     <mat-form-field appearance="outline" subscriptSizing="dynamic"
       ><mat-label>Status</mat-label>
-      <mat-select [(ngModel)]="filter"
+      <mat-select [(ngModel)]="filter" (ngModelChange)="syncFilters()"
         ><mat-option value="all">All releases</mat-option><mat-option value="live">Live</mat-option>
         @if (hasGovernedTargets) {
           <mat-option value="approval">Needs approval</mat-option>

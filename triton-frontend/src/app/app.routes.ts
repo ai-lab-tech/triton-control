@@ -3,6 +3,8 @@ import { InstallationService } from "./shared/installation/installation.service"
 import { installationGuard } from "./shared/installation/installation.guard";
 import { Routes } from "@angular/router";
 import { adminGuard, authGuard } from "./shared/auth/auth.guard";
+import type { ImportProfileListComponent } from "./pages/models/import-profile-list.component";
+import type { SettingsPageComponent } from "./pages/settings/settings-page.component";
 import type { UsersPageComponent } from "./pages/users/users-page.component";
 import { LoginPageComponent } from "./pages/login/login-page.component";
 import type { S3ProfilesPageComponent } from "./pages/s3-profiles/s3-profiles-page.component";
@@ -200,6 +202,7 @@ export const APP_ROUTES: Routes = [
       {
         path: "git-profiles",
         title: "Git Profiles | Triton Control",
+        canDeactivate: [(page: ImportProfileListComponent) => page.canLeave()],
         canMatch: [
           async () => {
             const installation = inject(InstallationService);
@@ -243,6 +246,7 @@ export const APP_ROUTES: Routes = [
       { path: "teams", redirectTo: "users", pathMatch: "full" },
       {
         path: "settings",
+        canDeactivate: [(page: SettingsPageComponent) => page.canLeave()],
         title: "Settings | Triton Control",
         loadComponent: () =>
           import("./pages/settings/settings-page.component").then((m) => m.SettingsPageComponent),

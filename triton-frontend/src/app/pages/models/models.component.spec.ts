@@ -150,7 +150,7 @@ describe("Production model imports", () => {
       "text/plain",
       " " + prefix + "A".repeat(40) + "/release-iris.json?plain=1#L1 ",
     );
-    page.paste(new ClipboardEvent("paste", { clipboardData }));
+    page.changeLink(clipboardData.getData("text/plain"));
     expect(page.link).toBe(prefix + "a".repeat(40) + "/release-iris.json");
     expect(page.error).toBe("");
     expect(page.editor).toBeUndefined();
@@ -640,9 +640,14 @@ describe("Production model imports", () => {
     clipboardData.setData("text/plain", "s3://other/releases/release-iris.r1.json?versionId=v1");
 
     // Act
-    fixture.nativeElement
-      .querySelector("input")
-      .dispatchEvent(new ClipboardEvent("paste", { clipboardData }));
+    const input = fixture.nativeElement.querySelector("input");
+    const paste = new ClipboardEvent("paste", { clipboardData, cancelable: true });
+    input.dispatchEvent(paste);
+    expect(paste.defaultPrevented).toBeFalse();
+    input.value = clipboardData.getData("text/plain");
+    input.dispatchEvent(new Event("input"));
+    expect(page.editor).toBeUndefined();
+    await page.test();
     await fixture.whenStable();
 
     // Assert

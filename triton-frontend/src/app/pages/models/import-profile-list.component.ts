@@ -2,10 +2,12 @@ import { MatCardModule } from "@angular/material/card";
 import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatInputModule } from "@angular/material/input";
 import { MatDialog } from "@angular/material/dialog";
-import { MatSelectModule } from "@angular/material/select";
+import { MatSelect, MatSelectModule } from "@angular/material/select";
 import { ProductionConfirmComponent } from "./production-confirm.component";
 import {
   afterNextRender,
+  HostListener,
+  viewChild,
   Component,
   ElementRef,
   inject,
@@ -111,7 +113,12 @@ import { Profile, newProfile } from "./import-profiles";
             } @else if (targets.length > 1) {
               <mat-form-field appearance="outline" subscriptSizing="dynamic"
                 ><mat-label>Use case group</mat-label
-                ><mat-select [(ngModel)]="draft.target">
+                ><mat-select
+                  #picker
+                  [ngModel]="draft.target"
+                  [disabled]="!!form()?.busy()"
+                  (selectionChange)="changeGroup($event.value, picker)"
+                >
                   @for (t of targets; track t) {
                     <mat-option [value]="t">{{ groupName(t) }}</mat-option>
                   }
@@ -125,14 +132,18 @@ import { Profile, newProfile } from "./import-profiles";
             @if (!draft.revision && targets.length > 1) {
               <p>Members of the selected group can use this profile.</p>
             }
-            <app-import-profile-editor
-              [profile]="draft"
-              [groupName]="groupName(draft.target)"
-              [testAfterSave]="true"
-              [admin]="admin"
-              (saved)="saved($event)"
-              (cancelled)="cancel()"
-            />
+            @if (draft.target) {
+              <app-import-profile-editor
+                [profile]="draft"
+                [groupName]="groupName(draft.target)"
+                [testAfterSave]="true"
+                [admin]="admin"
+                (saved)="saved($event)"
+                (cancelled)="cancel()"
+              />
+            } @else {
+              <button mat-stroked-button (click)="cancel()">Cancel</button>
+            }
           </mat-card>
         } @else if (active; as profile) {
           <mat-card class="panel profile-detail"
@@ -228,7 +239,41 @@ export class ImportProfileListComponent implements OnInit {
     });
   }
 
+  readonly form = viewChild(ImportProfileEditorComponent);
+  private baseline = "";
+
+  private dirty() {
+    const form = this.form();
+    return (
+      !!this.editor &&
+      (JSON.stringify(this.editor) !== this.baseline || !!form?.username || !!form?.password)
+    );
+  }
+
+  @HostListener("window:beforeunload", ["$event"])
+  preventDraftLoss(event: BeforeUnloadEvent) {
+    if (this.dirty() || this.form()?.busy()) event.preventDefault();
+  }
+
+  canLeave() {
+    return (
+      !this.form()?.busy() && (!this.dirty() || window.confirm("Discard unsaved profile changes?"))
+    );
+  }
+
+  changeGroup(target: string, picker: MatSelect) {
+    const draft = this.editor;
+    if (!draft || draft.revision || target === draft.target) return;
+    if (!this.canLeave()) {
+      picker.value = draft.target;
+      return;
+    }
+    this.form()?.resetCredentials();
+    this.startProfile(target);
+  }
+
   cancel() {
+    if (!this.canLeave()) return;
     const editing = !!this.editor?.revision;
     this.editor = undefined;
     this.focusAfterRender(editing ? ".edit-profile" : ".add-profile");
@@ -338,15 +383,20 @@ export class ImportProfileListComponent implements OnInit {
   edit(p: Profile) {
     this.select(p);
     this.editor = { ...p };
+    this.baseline = JSON.stringify(this.editor);
     this.focusAfterRender(".profile-form h2");
   }
   add() {
     this.focusAfterRender(".profile-form h2");
+    this.startProfile(this.targets.length === 1 ? this.targets[0] : "");
+  }
+  private startProfile(target: string) {
     this.editor = newProfile(
-      this.targets.length === 1 ? this.targets[0] : "",
+      target,
       "metadata",
       { provider: this.provider(), endpoint: "", bucket: "", prefix: "" },
       this.profiles(),
     );
+    this.baseline = JSON.stringify(this.editor);
   }
 }

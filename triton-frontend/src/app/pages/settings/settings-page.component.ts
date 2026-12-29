@@ -3,8 +3,8 @@ import { BuildSettingsComponent } from "./build-settings.component";
 import { PreparationSettingsComponent } from "./preparation-settings.component";
 import { InstallationService } from "../../shared/installation/installation.service";
 import { RegistrySettingsComponent } from "./registry-settings.component";
-import { Component, computed, inject, signal } from "@angular/core";
-import { ActivatedRoute, RouterLink } from "@angular/router";
+import { Component, computed, HostListener, inject, signal, viewChild } from "@angular/core";
+import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 
 import { FormsModule } from "@angular/forms";
@@ -81,23 +81,28 @@ type EmailValidationField = (typeof EMAIL_VALIDATION_FIELDS)[number];
 })
 export class SettingsPageComponent {
   readonly installation = inject(InstallationService);
+  private readonly router = inject(Router);
   private readonly queryParams = toSignal(inject(ActivatedRoute).queryParamMap);
-  readonly initialTabIndex = computed(() => {
-    if (this.queryParams()?.get("tab") === "preparation") {
-      if (!this.installation.allows("development_jobs")) return 0;
-      const credentials = this.installation.allows("credential_admin");
-      return 3 + Number(credentials);
+  private readonly tabs = computed(() => {
+    const names = ["oidc", "email", "endpoints"];
+    if (this.installation.allows("development_jobs")) {
+      if (this.installation.allows("credential_admin")) names.push("publish");
+      names.push("preparation");
     }
-    if (
-      this.queryParams()?.get("tab") !== "registries" ||
-      !this.installation.allows("trust_admin")
-    ) {
-      return 0;
-    }
-    const development = this.installation.allows("development_jobs");
-    const credentials = this.installation.allows("credential_admin");
-    return 3 + 2 * Number(development) + Number(development && credentials);
+    if (this.installation.allows("trust_admin")) names.push("registries");
+    return names;
   });
+  readonly initialTabIndex = computed(() =>
+    Math.max(0, this.tabs().indexOf(this.queryParams()?.get("tab") ?? "oidc")),
+  );
+  selectTab(index: number) {
+    if (index === this.initialTabIndex()) return;
+    void this.router.navigate([], {
+      queryParams: { tab: index ? this.tabs()[index] : null },
+      queryParamsHandling: "merge",
+      replaceUrl: true,
+    });
+  }
   private readonly store = inject(Store);
   private readonly usersApi = inject(UsersService);
   private readonly deploymentsApi = inject(DeploymentsService);
@@ -115,6 +120,7 @@ export class SettingsPageComponent {
       policy.source === "environment" ? "default" : policy.allow_http ? "allow" : "deny";
     this.baseDomainChoice = policy.base_domain_source === "admin" ? "custom" : "default";
     this.modelBaseDomain = policy.base_domain || "";
+    this.policyBaseline = this.policyDraft();
   }
 
   async loadDeploymentPolicy(): Promise<void> {
@@ -218,6 +224,34 @@ export class SettingsPageComponent {
     kubernetesEnabled: false,
   };
 
+  private readonly registry = viewChild(RegistrySettingsComponent);
+  private oidcBaseline = this.oidcDraft();
+  private emailBaseline = JSON.stringify(this.emailSettings);
+  private policyBaseline = this.policyDraft();
+
+  private oidcDraft() {
+    return JSON.stringify({ ...this.settings, oidcEnabled: this.oidcEnabled });
+  }
+  private policyDraft() {
+    return JSON.stringify([this.httpPolicyChoice, this.baseDomainChoice, this.modelBaseDomain]);
+  }
+  private hasChanges() {
+    return (
+      this.oidcDraft() !== this.oidcBaseline ||
+      !!this.smtpPassword ||
+      JSON.stringify(this.emailSettings) !== this.emailBaseline ||
+      this.policyDraft() !== this.policyBaseline ||
+      !!this.registry()?.draft
+    );
+  }
+  @HostListener("window:beforeunload", ["$event"])
+  preventDraftLoss(event: BeforeUnloadEvent) {
+    if (this.hasChanges()) event.preventDefault();
+  }
+  canLeave() {
+    return !this.hasChanges() || window.confirm("Discard unsaved settings?");
+  }
+
   constructor() {
     const actions$ = inject(Actions);
 
@@ -227,6 +261,7 @@ export class SettingsPageComponent {
       .subscribe(({ settings }) => {
         this.oidcEnabled = settings.oidcEnabled;
         this.settings = { ...settings };
+        this.oidcBaseline = this.oidcDraft();
       });
 
     this.store.dispatch(settingsPageOpened());
@@ -522,6 +557,7 @@ export class SettingsPageComponent {
       lastStatus: value.last_status ?? "not_tested",
       lastStatusMessage: value.last_status_message ?? "",
     };
+    this.emailBaseline = JSON.stringify(this.emailSettings);
     this.savedEmailSettingsSnapshot =
       subjectsNeedDefaults || tlsModeNeedsCorrection ? "" : JSON.stringify(this.emailSettings);
   }

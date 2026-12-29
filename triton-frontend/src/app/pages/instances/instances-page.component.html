@@ -33,9 +33,13 @@
       </mat-form-field>
     </div>
     <div class="filter-row">
-      <label class="field-label" for="instance-status">Status</label>
+      <span class="field-label" id="instance-status-label">Status</span>
       <mat-form-field appearance="outline">
-        <mat-select id="instance-status" [(ngModel)]="status">
+        <mat-select
+          aria-labelledby="instance-status-label"
+          id="instance-status"
+          [(ngModel)]="status"
+        >
           <mat-option value="all">All</mat-option>
           <mat-option value="healthy">Healthy</mat-option>
           <mat-option value="warning">Warning</mat-option>
@@ -45,7 +49,7 @@
     </div>
     <div class="filter-actions">
       <button mat-stroked-button type="button" (click)="refresh()">
-        <span class="material-icons">sync</span>
+        <span class="material-icons" aria-hidden="true">sync</span>
         Refresh
       </button>
     </div>

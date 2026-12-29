@@ -65,18 +65,31 @@
           type="search"
           placeholder="Search users"
           aria-label="Search users"
-          [(ngModel)]="search"
+          [ngModel]="search()"
+          (ngModelChange)="search.set($event); saveFilters()"
       /></label>
-      <select aria-label="Filter by role" [(ngModel)]="roleFilter">
+      <select
+        aria-label="Filter by role"
+        [ngModel]="roleFilter()"
+        (ngModelChange)="roleFilter.set($event); saveFilters()"
+      >
         <option value="">All roles</option>
         @for (role of roles; track role) {
           <option [value]="role">{{ role | titlecase }}</option>
         }
       </select>
       @if (engineering()) {
-        <mat-checkbox [(ngModel)]="engineerOnly">ML engineer only</mat-checkbox>
+        <mat-checkbox
+          [ngModel]="engineerOnly()"
+          (ngModelChange)="engineerOnly.set($event); saveFilters()"
+          >ML engineer only</mat-checkbox
+        >
       }
-      <select aria-label="Filter by status" [(ngModel)]="statusFilter">
+      <select
+        aria-label="Filter by status"
+        [ngModel]="statusFilter()"
+        (ngModelChange)="statusFilter.set($event); saveFilters()"
+      >
         <option value="">All statuses</option>
         <option value="active">Active</option>
         <option value="invitation_pending">Invitation pending</option>
@@ -87,7 +100,11 @@
         <button
           mat-button
           (click)="
-            search.set(''); roleFilter.set(''); statusFilter.set(''); engineerOnly.set(false)
+            search.set('');
+            roleFilter.set('');
+            statusFilter.set('');
+            engineerOnly.set(false);
+            saveFilters()
           "
         >
           Clear filters
@@ -112,7 +129,7 @@
           </tr>
         </thead>
         <tbody>
-          @for (row of visible(); track row.id) {
+          @for (row of pageRows(); track row.id) {
             @let draft = drafts()[row.id];
             @let savedRole = row.role.trim().toLowerCase();
             @let role = draft?.role ?? savedRole;
@@ -418,8 +435,19 @@
           }
         </tbody>
       </table>
-    </div></mat-card
-  >
+    </div>
+    @if (visible().length > pageSize) {
+      <mat-paginator
+        aria-label="User list pages"
+        [length]="visible().length"
+        [pageIndex]="currentPage()"
+        [pageSize]="pageSize"
+        hidePageSize
+        showFirstLastButtons
+        (page)="saveFilters($event.pageIndex)"
+      />
+    }
+  </mat-card>
 </div>
 <ng-template #confirmation>
   <h2 mat-dialog-title>

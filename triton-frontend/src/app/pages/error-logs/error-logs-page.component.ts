@@ -1,6 +1,7 @@
-import { Component, computed, inject, signal } from "@angular/core";
+import { Component, computed, DestroyRef, inject, signal } from "@angular/core";
 import { DatePipe } from "@angular/common";
-import { finalize } from "rxjs";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { Subscription, finalize } from "rxjs";
 
 import { MatButtonModule } from "@angular/material/button";
 import { MatCardModule } from "@angular/material/card";
@@ -42,24 +43,32 @@ export class ErrorLogsPageComponent {
     this.refresh();
   }
 
+  private readonly destroy = inject(DestroyRef);
+  private request?: Subscription;
   refresh(): void {
+    this.request?.unsubscribe();
     this.loading.set(true);
     this.error.set("");
-    this.logs
+    const selectedId = this.selected()?.id;
+    this.events.set([]);
+    this.selected.set(null);
+    this.request = this.logs
       .list(this.source(), 200)
-      .pipe(finalize(() => this.loading.set(false)))
+      .pipe(
+        takeUntilDestroyed(this.destroy),
+        finalize(() => this.loading.set(false)),
+      )
       .subscribe({
         next: (events) => {
           this.events.set(events);
-          if (this.selected() && !events.some((event) => event.id === this.selected()?.id)) {
-            this.selected.set(null);
-          }
+          this.selected.set(events.find((event) => event.id === selectedId) ?? null);
         },
-        error: () => this.error.set("Failed to load error logs."),
+        error: () => this.error.set("Failed to load error logs. Select Refresh to try again."),
       });
   }
 
   selectSource(source: string): void {
+    this.selected.set(null);
     this.source.set(source);
     this.refresh();
   }

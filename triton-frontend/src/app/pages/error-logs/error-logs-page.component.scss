@@ -70,6 +70,30 @@
   cursor: pointer;
 }
 
+.open-event {
+  display: block;
+  width: 100%;
+  min-height: var(--control-height);
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--action-link);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  &:focus-visible {
+    outline: 2px solid var(--action-border);
+    outline-offset: -2px;
+  }
+  &:hover {
+    text-decoration: underline;
+  }
+}
+.log-row:focus-within,
 .log-row.selected,
 .log-row:hover {
   background: rgba(14, 165, 233, 0.08);

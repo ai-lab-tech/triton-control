@@ -1,3 +1,4 @@
+import { MatSelect } from "@angular/material/select";
 import { TestBed } from "@angular/core/testing";
 import { of } from "rxjs";
 import { ModelImportService } from "../../api/generated";
@@ -42,6 +43,49 @@ describe("Production profiles", () => {
     page.cancel();
     fixture.detectChanges();
     expect(page.current?.target).toBe("south");
+  });
+
+  it("preserves the original group on cancel and clears credentials on a confirmed switch", async () => {
+    TestBed.configureTestingModule({
+      imports: [ImportProfileListComponent],
+      providers: [
+        {
+          provide: ModelImportService,
+          useValue: {
+            catalogApiModelsGet: () =>
+              of({ bindings: [], role: "member", use_cases: ["north", "south"] }),
+          },
+        },
+      ],
+    });
+    const fixture = TestBed.createComponent(ImportProfileListComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const page = fixture.componentInstance;
+    page.add();
+    fixture.detectChanges();
+    const picker = { value: "north" } as MatSelect;
+    page.changeGroup("north", picker);
+    fixture.detectChanges();
+    const form = page.form()!;
+    await form.save();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain("Enter an HTTPS URL");
+    expect(fixture.nativeElement.textContent).toContain("Enter the username");
+    form.username = "reader";
+    form.password = "sample";
+    const confirm = spyOn(window, "confirm").and.returnValue(false);
+    expect(page.canLeave()).toBeFalse();
+    page.changeGroup("south", picker);
+    expect(page.editor?.target).toBe("north");
+    expect(form.password).toBe("sample");
+    confirm.and.returnValue(true);
+    page.changeGroup("south", picker);
+    fixture.detectChanges();
+    expect(page.editor?.target).toBe("south");
+    expect(page.form()?.password).toBe("");
+    expect(page.form()?.username).toBe("");
+    expect(page.canLeave()).toBeTrue();
   });
 
   for (const provider of ["git", "s3"]) {

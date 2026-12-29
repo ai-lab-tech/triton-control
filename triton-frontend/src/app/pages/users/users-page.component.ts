@@ -1,5 +1,6 @@
 import { HostListener, viewChild } from "@angular/core";
-import { TitleCasePipe } from "@angular/common";
+import { MatPaginatorModule } from "@angular/material/paginator";
+import { Location, TitleCasePipe } from "@angular/common";
 import { MatSlideToggleModule } from "@angular/material/slide-toggle";
 import { MatSnackBar } from "@angular/material/snack-bar";
 import { ProductionAccess } from "./access-groups/access-groups-api.service";
@@ -62,6 +63,7 @@ interface AccessDraft {
   standalone: true,
   imports: [
     TitleCasePipe,
+    MatPaginatorModule,
     InstancePickerComponent,
     AccessGroupsPanelComponent,
     MatSlideToggleModule,
@@ -193,6 +195,32 @@ export class UsersPageComponent {
       );
     }),
   );
+  private readonly location = inject(Location);
+  readonly pageSize = 50;
+  readonly pageIndex = signal(0);
+  readonly currentPage = computed(() =>
+    Math.min(this.pageIndex(), Math.max(0, Math.ceil(this.visible().length / this.pageSize) - 1)),
+  );
+  readonly pageRows = computed(() => {
+    const start = this.currentPage() * this.pageSize;
+    return this.visible().slice(start, start + this.pageSize);
+  });
+
+  // Search may contain email addresses. Keep it out of URLs and request logs.
+  saveFilters(page = 0) {
+    this.pageIndex.set(page);
+    const filters = {
+      search: this.search(),
+      role: this.roleFilter(),
+      status: this.statusFilter(),
+      page,
+    };
+    this.location.replaceState(this.location.path(true), "", {
+      ...window.history.state,
+      userFilters: filters,
+    });
+  }
+
   readonly dirty = computed(() => Object.keys(this.drafts()).length > 0);
   readonly savingRoleFor = signal<number | null>(null);
   readonly blocked = computed(
@@ -342,6 +370,14 @@ export class UsersPageComponent {
   );
 
   constructor() {
+    const filters = window.history.state?.userFilters;
+    if (filters) {
+      this.search.set(typeof filters.search === "string" ? filters.search : "");
+      if (this.roles.includes(filters.role)) this.roleFilter.set(filters.role);
+      if (["active", "inactive", "invitation_pending", "approval_pending"].includes(filters.status))
+        this.statusFilter.set(filters.status);
+      if (Number.isSafeInteger(filters.page) && filters.page >= 0) this.pageIndex.set(filters.page);
+    }
     const actions$ = inject(Actions);
     actions$
       .pipe(ofType(deleteUserFailed, deleteUserSucceeded), takeUntilDestroyed())

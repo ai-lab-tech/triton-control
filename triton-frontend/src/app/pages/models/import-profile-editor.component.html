@@ -40,9 +40,18 @@
         ><input
           matInput
           type="url"
+          name="endpoint"
+          autocomplete="off"
+          spellcheck="false"
           [(ngModel)]="d.endpoint"
           placeholder="https://github.com/team/models.git"
-      /></mat-form-field>
+        />
+        @if ((attempted || d.endpoint.trim()) && !validEndpoint()) {
+          <mat-hint role="alert" class="problem"
+            >Enter an HTTPS URL with the repository path.</mat-hint
+          >
+        }
+      </mat-form-field>
     }
     @if (d.provider === "s3") {
       @if (!retry()) {
@@ -56,16 +65,36 @@
           >
         }
         <mat-form-field appearance="outline" subscriptSizing="dynamic"
-          ><mat-label>Bucket</mat-label><input matInput [(ngModel)]="d.bucket"
-        /></mat-form-field>
+          ><mat-label>Bucket</mat-label
+          ><input matInput name="bucket" autocomplete="off" [(ngModel)]="d.bucket" />
+          @if (attempted && !d.bucket.trim()) {
+            <mat-hint role="alert" class="problem">Enter the S3 bucket name.</mat-hint>
+          }
+        </mat-form-field>
       }
       <mat-form-field appearance="outline" subscriptSizing="dynamic"
         ><mat-label>S3 endpoint</mat-label
-        ><input matInput type="url" [(ngModel)]="d.endpoint" placeholder="https://s3.amazonaws.com"
-      /></mat-form-field>
+        ><input
+          matInput
+          type="url"
+          name="endpoint"
+          autocomplete="off"
+          spellcheck="false"
+          [(ngModel)]="d.endpoint"
+          placeholder="https://s3.amazonaws.com"
+        />
+        @if ((attempted || d.endpoint.trim()) && !validEndpoint()) {
+          <mat-hint role="alert" class="problem">Enter an HTTPS endpoint without a path.</mat-hint>
+        }
+      </mat-form-field>
       <mat-form-field appearance="outline" subscriptSizing="dynamic"
         ><mat-label>Prefix (optional)</mat-label
-        ><input matInput [(ngModel)]="d.prefix" placeholder="models/iris"
+        ><input
+          matInput
+          name="prefix"
+          autocomplete="off"
+          [(ngModel)]="d.prefix"
+          placeholder="models/iris"
       /></mat-form-field>
     }
     @if (d.provider === "registry" && !retry()) {
@@ -74,32 +103,61 @@
         ><input
           matInput
           type="url"
+          name="endpoint"
+          autocomplete="off"
+          spellcheck="false"
           [(ngModel)]="d.endpoint"
           placeholder="https://registry.example.com"
-      /></mat-form-field>
+        />
+        @if ((attempted || d.endpoint.trim()) && !validEndpoint()) {
+          <mat-hint role="alert" class="problem">Enter an HTTPS endpoint without a path.</mat-hint>
+        }
+      </mat-form-field>
       <mat-form-field appearance="outline" subscriptSizing="dynamic"
         ><mat-label>Repository or organization</mat-label
-        ><input matInput [(ngModel)]="d.prefix" placeholder="team/iris"
-      /></mat-form-field>
+        ><input
+          matInput
+          name="prefix"
+          autocomplete="off"
+          [(ngModel)]="d.prefix"
+          placeholder="team/iris"
+        />
+        @if (attempted && !d.prefix?.trim()) {
+          <mat-hint role="alert" class="problem">Enter a repository or organization.</mat-hint>
+        }
+      </mat-form-field>
     }
   </div>
-  @if (d.endpoint.trim() && !validEndpoint()) {
-    <p class="problem" role="status">
-      {{
-        d.provider === "git"
-          ? "Enter the full HTTPS repository URL, including its path."
-          : "Enter an HTTPS endpoint without a path."
-      }}
-    </p>
-  }
   <div class="grid credentials">
     <mat-form-field appearance="outline" subscriptSizing="dynamic"
       ><mat-label>{{ d.provider === "s3" ? "Access key" : "Username" }}</mat-label
-      ><input matInput autocomplete="off" [(ngModel)]="username"
-    /></mat-form-field>
+      ><input
+        matInput
+        autocomplete="off"
+        name="username"
+        spellcheck="false"
+        [(ngModel)]="username"
+      />
+      @if (attempted && needsCredentials && !username.trim()) {
+        <mat-hint role="alert" class="problem">{{
+          d.provider === "s3" ? "Enter the access key." : "Enter the username."
+        }}</mat-hint>
+      }
+    </mat-form-field>
     <mat-form-field appearance="outline" subscriptSizing="dynamic">
       <mat-label>{{ d.provider === "s3" ? "Secret key" : "Access token or password" }}</mat-label>
-      <input matInput type="password" autocomplete="new-password" [(ngModel)]="password" />
+      <input
+        matInput
+        type="password"
+        autocomplete="new-password"
+        name="password"
+        [(ngModel)]="password"
+      />
+      @if (attempted && needsCredentials && !password) {
+        <mat-hint role="alert" class="problem">{{
+          d.provider === "s3" ? "Enter the secret key." : "Enter an access token or password."
+        }}</mat-hint>
+      }
     </mat-form-field>
   </div>
   @if (d.revision) {
@@ -135,7 +193,7 @@
     <p role="alert" class="problem">{{ error() }}</p>
   }
   <div class="row profile-actions">
-    <button mat-flat-button (click)="save()" [disabled]="!valid()">
+    <button mat-flat-button (click)="save()" [disabled]="busy()">
       {{
         busy()
           ? "Saving…"

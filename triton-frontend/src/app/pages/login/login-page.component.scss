@@ -5,6 +5,10 @@
   padding: 20px;
 }
 
+h1[mat-card-title] {
+  margin: 0;
+}
+
 .login-card {
   width: min(520px, 100%);
   border-radius: 16px;

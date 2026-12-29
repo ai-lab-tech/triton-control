@@ -325,8 +325,7 @@ summary {
 fieldset .grid:not(:empty) {
   margin-top: 1.25rem;
 }
-.credentials + p,
-.profile-fields .grid + .problem {
+.credentials + p {
   margin-top: 0.75rem;
 }
 fieldset details {

@@ -394,6 +394,21 @@ describe("UsersPageComponent", () => {
     instances: ["iris"],
     isActive: true,
   };
+  it("limits the rendered accounts and clamps the page after filtering", () => {
+    mockStore.overrideSelector(
+      selectUsers,
+      Array.from({ length: 53 }, (_, id) => ({ ...alice, id, name: "Person " + id })),
+    );
+    const fixture = TestBed.createComponent(UsersPageComponent);
+    const page = fixture.componentInstance;
+    fixture.detectChanges();
+    expect(page.pageRows().length).toBe(50);
+    page.pageIndex.set(1);
+    expect(page.pageRows().length).toBe(3);
+    page.search.set("Person 52");
+    expect(page.currentPage()).toBe(0);
+    expect(page.pageRows()[0].name).toBe("Person 52");
+  });
   function editor() {
     mockStore.overrideSelector(selectUsers, [alice]);
     const fixture = TestBed.createComponent(UsersPageComponent);

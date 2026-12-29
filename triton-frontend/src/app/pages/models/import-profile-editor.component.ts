@@ -1,6 +1,6 @@
 import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatInputModule } from "@angular/material/input";
-import { Component, inject, input, output, signal } from "@angular/core";
+import { Component, ElementRef, inject, input, output, signal } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { MatButtonModule } from "@angular/material/button";
 import { firstValueFrom } from "rxjs";
@@ -28,6 +28,16 @@ export class ImportProfileEditorComponent {
   readonly error = signal("");
   username = "";
   password = "";
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  attempted = false;
+  resetCredentials() {
+    this.username = this.password = "";
+    this.error.set("");
+    this.attempted = false;
+  }
+  get needsCredentials() {
+    return !this.profile().revision || !!this.username.trim() || !!this.password;
+  }
   valid() {
     const d = this.profile();
     if (
@@ -56,7 +66,23 @@ export class ImportProfileEditorComponent {
     }
   }
   async save() {
-    if (this.busy() || !this.valid()) return;
+    if (this.busy()) return;
+    this.attempted = true;
+    if (!this.valid()) {
+      const d = this.profile();
+      const field =
+        d.provider === "s3" && !d.bucket.trim()
+          ? "bucket"
+          : !this.validEndpoint()
+            ? "endpoint"
+            : d.provider === "registry" && !d.prefix?.trim()
+              ? "prefix"
+              : !this.username.trim()
+                ? "username"
+                : "password";
+      this.host.nativeElement.querySelector<HTMLInputElement>('[name="' + field + '"]')?.focus();
+      return;
+    }
     const draft = this.profile();
     this.busy.set(true);
     this.error.set("");

@@ -688,7 +688,11 @@ export class InstanceDetailPageComponent implements OnInit {
             this.overviewPods.reload();
         });
       effect(() => {
-        if (!production.monitor() && this.selectedDetailTabIndex() === this.tabs.logs) {
+        if (
+          production.target() &&
+          !production.monitor() &&
+          this.selectedDetailTabIndex() === this.tabs.logs
+        ) {
           this.selectedDetailTabIndex.set(this.tabs.overview);
         }
       });
@@ -725,7 +729,23 @@ export class InstanceDetailPageComponent implements OnInit {
       });
   }
 
+  private tabKeys() {
+    const keys = ["overview"];
+    if (!this.production) {
+      keys.push("inference");
+      if (this.showPerf()) keys.push("perf");
+    }
+    return [...keys, "logs", "metrics", "settings"];
+  }
+
   ngOnInit(): void {
+    const requested = this.route.snapshot.queryParamMap.get("tab");
+    if (
+      requested &&
+      (requested !== "inference" || this.installation.allows("interactive_inference"))
+    ) {
+      this.selectedDetailTabIndex.set(Math.max(0, this.tabKeys().indexOf(requested)));
+    }
     if (this.production) return;
     this.route.paramMap
       .pipe(
@@ -869,6 +889,14 @@ export class InstanceDetailPageComponent implements OnInit {
 
   onDetailTabChanged(event: MatTabChangeEvent): void {
     this.selectedDetailTabIndex.set(event.index);
+    const tab = event.index ? this.tabKeys()[event.index] : null;
+    if (tab !== this.route.snapshot.queryParamMap.get("tab")) {
+      void this.router.navigate([], {
+        queryParams: { tab },
+        queryParamsHandling: "merge",
+        replaceUrl: true,
+      });
+    }
   }
 
   toggleMetadataView(): void {

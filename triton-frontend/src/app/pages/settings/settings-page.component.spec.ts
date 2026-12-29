@@ -26,7 +26,7 @@ describe("SettingsPageComponent", () => {
   };
 
   for (const [mode, index] of [
-    ["development", 6],
+    ["development", 5],
     ["production", 3],
     ["unknown", 0],
   ] as const) {
@@ -47,6 +47,21 @@ describe("SettingsPageComponent", () => {
       expect(fixture.componentInstance.initialTabIndex()).toBe(index);
     });
   }
+
+  it("restores the email tab and warns only about modified settings", async () => {
+    const fixture = TestBed.createComponent(SettingsPageComponent);
+    await fixture.whenStable();
+    const page = fixture.componentInstance;
+    settingsQuery.next(convertToParamMap({ tab: "email" }));
+    expect(page.initialTabIndex()).toBe(1);
+    const confirm = spyOn(window, "confirm").and.returnValue(false);
+    expect(page.canLeave()).toBeTrue();
+    expect(confirm).not.toHaveBeenCalled();
+    page.settings.clientId = "another";
+    expect(page.canLeave()).toBeFalse();
+    confirm.and.returnValue(true);
+    expect(page.canLeave()).toBeTrue();
+  });
 
   async function openEmailTab(fixture: ComponentFixture<SettingsPageComponent>): Promise<void> {
     fixture.detectChanges();

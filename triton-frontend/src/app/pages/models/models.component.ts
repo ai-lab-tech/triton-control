@@ -384,6 +384,10 @@ export class ModelsComponent implements OnInit {
     void this.run(async () => {
       await this.load();
       this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroy)).subscribe((params) => {
+        this.query = params.get("q") ?? "";
+        const status = params.get("status");
+        this.filter =
+          status === "live" || (status === "approval" && this.hasGovernedTargets) ? status : "all";
         const requested = params.get("target") ?? "";
         this.groupFilter = this.groupNames.includes(requested) ? requested : "";
         this.selectedInstance = params.get("instance") ?? "";
@@ -455,12 +459,18 @@ export class ModelsComponent implements OnInit {
     this.check = undefined;
     this.error = this.notice = "";
   }
-  paste(event: ClipboardEvent) {
-    const link = event.clipboardData?.getData("text/plain").trim();
-    if (!link || !releaseLocation(link)) return;
-    event.preventDefault();
-    this.changeLink(link);
-    if (this.target.trim()) void this.test();
+  syncFilters() {
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: {
+        q: this.query || null,
+        target: this.groupFilter || null,
+        status: this.filter === "all" ? null : this.filter,
+        instance: this.selectedInstance || null,
+      },
+      queryParamsHandling: "merge",
+      replaceUrl: true,
+    });
   }
   cancelImport() {
     this.resetImport();
