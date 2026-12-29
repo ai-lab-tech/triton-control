@@ -25,17 +25,19 @@ import { Store } from "@ngrx/store";
 import { selectDashboardFleetHealthPercentage } from "../state/dashboard/dashboard.selectors";
 import { dashboardRefreshRequested } from "../state/dashboard/dashboard.actions";
 
+import { ConnectionChecks, connectionLinks } from "../pages/connections/connections";
 type NavItem = {
   label: string;
   icon: string;
   path: string;
   queryParams?: { import: boolean };
   disabledReason?: string;
-  section?: "Serving" | "Development" | "Profiles" | "Administration";
+  section?: "Serving" | "Development" | "Connections" | "Administration";
 };
 
 @Component({
   selector: "app-shell",
+  providers: [ConnectionChecks],
   standalone: true,
   imports: [
     HandoffNotificationsComponent,
@@ -78,13 +80,6 @@ export class ShellComponent {
   readonly kubernetesEnabled = signal(false);
   readonly kubernetesCapabilityLoaded = signal(false);
 
-  readonly productionProfiles = computed(
-    () =>
-      this.installation.snapshot()?.mode === "production" &&
-      this.installation.allows("artifact_read") &&
-      this.auth.canWriteInstances(),
-  );
-
   readonly navItems = computed<NavItem[]>(() => {
     const kubernetesActionDisabledReason = this.kubernetesActionDisabledReason();
     const items: NavItem[] = [
@@ -98,8 +93,6 @@ export class ShellComponent {
         section: "Serving",
       },
       { label: "Instances", icon: "dns", path: "/instances", section: "Serving" },
-      { label: "S3 Profiles", icon: "storage", path: "/s3-profiles", section: "Profiles" },
-      { label: "Git Profiles", icon: "source", path: "/git-profiles", section: "Profiles" },
       {
         label: "Add deployment",
         icon: "add",
@@ -138,21 +131,16 @@ export class ShellComponent {
         path: "/mlflow",
         disabledReason: kubernetesActionDisabledReason,
       },
+      ...connectionLinks(this.installation, this.auth).map((link) => ({
+        ...link,
+        section: "Connections" as const,
+      })),
       { path: "/users", label: "User Management", icon: "group", section: "Administration" },
       { path: "/settings", label: "Settings", icon: "tune", section: "Administration" },
       { path: "/error-logs", label: "Error Logs", icon: "bug_report", section: "Administration" },
     ];
     return items.filter((item) => {
       if (item.section === "Administration") return this.isAdmin();
-      if (item.section === "Profiles") {
-        if (this.installation.snapshot()?.mode !== "development") return this.productionProfiles();
-        return (
-          this.isAdmin() &&
-          this.installation.allows(
-            item.path === "/s3-profiles" ? "credential_admin" : "development_jobs",
-          )
-        );
-      }
       if (item.path === "/models")
         return (
           this.installation.snapshot()?.mode === "production" &&

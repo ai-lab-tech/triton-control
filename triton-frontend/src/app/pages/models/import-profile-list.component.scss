@@ -1,0 +1,50 @@
+:host {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.page-title {
+  margin-bottom: var(--page-gap);
+}
+.pane-heading,
+.test,
+.controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.test {
+  justify-content: space-between;
+}
+.badge {
+  padding: 0.3rem 0.6rem;
+  border-radius: 1rem;
+  background: #edf2f7;
+  color: #455770;
+  font-size: 0.85rem;
+}
+.passed {
+  background: #e1f7f2;
+  color: #00695c;
+}
+.failed {
+  background: #fff1ef;
+  color: #972518;
+}
+details {
+  border-top: 1px solid #d5e0eb;
+  padding-top: 1rem;
+}
+summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+mat-form-field {
+  width: 100%;
+}
+
+.profile-layout.editing {
+  grid-template-areas: "editor";
+  grid-template-columns: minmax(0, 52rem);
+}

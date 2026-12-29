@@ -1,4 +1,5 @@
 import { MatSelect } from "@angular/material/select";
+import { ActivatedRoute } from "@angular/router";
 import { TestBed } from "@angular/core/testing";
 import { of } from "rxjs";
 import { ModelImportService } from "../../api/generated";
@@ -120,7 +121,9 @@ describe("Production profiles", () => {
         spyOn(window, "confirm").and.returnValue(confirmed);
 
         // Act
+        picker.value = "south";
         page.changeGroup("south", picker);
+        expect(picker.value).toBe(confirmed ? "south" : "north");
         fixture.detectChanges();
 
         // Assert
@@ -132,8 +135,64 @@ describe("Production profiles", () => {
     );
   }
 
+  function registryPage() {
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: ActivatedRoute, useValue: { snapshot: { data: { registryProfiles: true } } } },
+        {
+          provide: ModelImportService,
+          useValue: {
+            catalogApiModelsGet: () =>
+              of({
+                bindings: [
+                  {
+                    provider: "registry",
+                    name: "images",
+                    endpoint: "https://registry.example",
+                    target: "use-case",
+                    prefix: "models",
+                    revision: 1,
+                  },
+                ],
+                role: "admin",
+              }),
+          },
+        },
+      ],
+    });
+    return TestBed.createComponent(ImportProfileListComponent);
+  }
+  it("uses registry credentials for import without a standalone connection test", async () => {
+    // Arrange
+    const fixture = registryPage();
+
+    // Act
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(fixture.nativeElement.textContent).toContain("Container Registries");
+    expect(fixture.nativeElement.textContent).toContain(
+      "Image access is verified during model import.",
+    );
+    expect(fixture.nativeElement.textContent).not.toContain("Test connection");
+  });
+
+  it("opens a registry draft on the registries page", async () => {
+    // Arrange
+    const fixture = registryPage();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    // Act
+    fixture.componentInstance.add();
+
+    // Assert
+    expect(fixture.componentInstance.editor?.provider).toBe("registry");
+  });
   for (const provider of ["git", "s3"]) {
-    async function profiles() {
+    async function profilePage() {
       const bindings = ["git", "s3"].map((kind) => ({
         target: "production",
         provider: kind,
@@ -159,13 +218,12 @@ describe("Production profiles", () => {
       fixture.componentRef.setInput("provider", provider);
       fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
       return fixture;
     }
 
-    it("lists authorized " + provider + " connections with edit permissions", async () => {
+    it("lists only authorized " + provider + " connections and respects edit grants", async () => {
       // Arrange
-      const fixture = await profiles();
+      const fixture = await profilePage();
 
       // Act
       fixture.detectChanges();
@@ -179,20 +237,21 @@ describe("Production profiles", () => {
       expect(fixture.nativeElement.textContent.includes("Edit profile")).toBe(provider === "s3");
     });
 
-    it("shows an empty result for an unmatched " + provider + " search", async () => {
+    it("offers a way to clear an unmatched " + provider + " search", async () => {
       // Arrange
-      const fixture = await profiles();
+      const fixture = await profilePage();
 
       // Act
       fixture.componentInstance.query = "another";
       fixture.detectChanges();
       // Assert
       expect(fixture.nativeElement.textContent).toContain("No matching profiles.");
+      expect(fixture.nativeElement.textContent).toContain("Clear search");
     });
 
     it("shows the group name when adding a " + provider + " profile", async () => {
       // Arrange
-      const fixture = await profiles();
+      const fixture = await profilePage();
       fixture.componentInstance.query = "another";
       fixture.detectChanges();
 

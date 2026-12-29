@@ -1,3 +1,5 @@
+@use "../../shared/detail-tabs";
+
 .settings {
   display: flex;
   flex-direction: column;
@@ -12,61 +14,18 @@
   padding-top: 1.5rem;
 }
 
-.registry-cards {
-  display: grid;
-  gap: var(--page-gap);
-}
-
-:host ::ng-deep .settings-tabs .mat-mdc-tab-header {
-  width: fit-content;
-  max-width: 100%;
-  padding: 0.3rem;
-  border: 1px solid rgba(148, 163, 184, 0.3);
-  border-radius: 0.9rem;
-  background: rgba(241, 245, 249, 0.9);
-}
-
-:host ::ng-deep .settings-tabs .mat-mdc-tab-label-container {
-  border-bottom: 0;
-}
-
-:host ::ng-deep .settings-tabs .mat-mdc-tab-labels {
-  gap: 0.25rem;
+.settings-tabs {
+  @include detail-tabs.appearance;
 }
 
 :host ::ng-deep .settings-tabs .mat-mdc-tab {
-  min-width: 8.5rem;
-  height: 2.7rem;
-  padding: 0 1.25rem;
-  border-radius: 0.65rem;
-  color: var(--ink-600);
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  transition:
-    color 150ms ease,
-    background-color 150ms ease,
-    box-shadow 150ms ease;
-}
+  @include detail-tabs.appearance;
+  min-width: auto;
+  padding-inline: 1rem;
 
-:host ::ng-deep .settings-tabs .mat-mdc-tab:not(.mdc-tab--active):hover {
-  background: rgba(255, 255, 255, 0.65);
-  color: #334155;
-}
-
-:host ::ng-deep .settings-tabs .mat-mdc-tab.mdc-tab--active {
-  background: #ffffff;
-  color: #0f766e;
-  box-shadow:
-    0 1px 2px rgba(15, 23, 42, 0.08),
-    0 4px 12px rgba(15, 118, 110, 0.1);
-}
-
-:host ::ng-deep .settings-tabs .mat-mdc-tab .mdc-tab__text-label {
-  color: inherit;
-}
-
-:host ::ng-deep .settings-tabs .mdc-tab-indicator {
-  display: none;
+  @media (max-width: 480px) {
+    padding-inline: 0.3rem;
+  }
 }
 
 .toggle-row {
@@ -436,8 +395,4 @@
   border-radius: 0.5rem;
   font-weight: 600;
   letter-spacing: normal;
-}
-
-.destinations-card {
-  max-width: 51rem;
 }

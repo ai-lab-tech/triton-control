@@ -192,11 +192,10 @@ artifacts and are excluded from Git under `docs/evidence/builder-qualification/`
 Attach reports to the related issue or retain them as CI artifacts; commit only
 reusable tests, fixtures and provisioning documentation.
 
-## Manage the policy in Admin Settings
+## Configure image publishing
 
-On development installations, open **Admin → Settings → Registries**. Under
-**Push images from builds**, enter the destination registry/repository and build
-namespace. Leave the destination empty to save a local archive, or enter a repository
+On development installations, open **Connections → Container Registries**. Under
+**Push images from builds**, select **Configure destination** or **Edit push settings**. Enter the destination repository and set the namespace under **Advanced build settings**. Leave the destination empty to save a local archive, or enter a repository
 such as `ghcr.io/my-org/serving` to publish there. Helm uses the same rule for
 `imageBuilds.destinationRepositories`. Saving in the UI overrides the Helm list,
 including when you save an empty list. Resetting the override restores the Helm list.

@@ -17,12 +17,18 @@ to import, approve and roll back a release.
 
 ## Add a publish destination (admin)
 
-1. In **S3 Profiles**, create a **Publication only** profile for the production model bucket.
-2. Open **Settings → Publish destinations → Add destination**. Enter a name, select the team and choose the S3 profile.
-3. Optionally enter an **Endpoint name** such as `iris-live`. Prod suggests this name for new endpoints and supplies its own domain.
-4. Under **Release metadata**, choose S3 or a saved Git profile and branch. Click **Save destination** to test access.
+1. Open **Connections → Publish Destinations → Add destination**. In **General**, enter a name and select the team. Optionally enter an endpoint name such as `iris-live`. Production supplies its own domain.
+2. In **Model storage**, choose a publishing S3 profile or create one. You can also manage these profiles under **Connections → S3 Profiles → Publishing**. Development workspaces cannot access these credentials. For an unversioned bucket, open **Versioning policy** and clear **Require versioned model storage**.
+3. In **Configuration**, store the deployment configuration alongside the model files, select another S3 profile or choose a Git profile and branch. **Create Git profile** saves a reusable profile without leaving the wizard.
+4. In **Review**, verify both locations and select **Test connection**. **Save destination** also tests access before saving.
 
-For an unversioned bucket, clear **Require bucket versioning**. Give the serving image read-only access to the published model folder.
+Select a saved destination to inspect its paths and team. Search by name, team or profile.
+**Test destination** checks the saved configuration. Its latest result and time survive reloads.
+Editing a linked profile clears the result. Testing an unsaved draft leaves the saved result unchanged.
+S3 checks use temporary objects and cannot guarantee access to individual release files.
+**Publishing policies** shows the destination's versioning rule and links to global model validation settings.
+
+Give the serving image read-only access to the published model folder.
 
 ## Publish from the CLI
 

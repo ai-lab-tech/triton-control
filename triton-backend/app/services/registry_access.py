@@ -79,12 +79,12 @@ async def _manifest(client: httpx.AsyncClient, url: str, token: str = "") -> htt
     return await client.send(request)
 
 
-async def _token(client: httpx.AsyncClient, challenge: str) -> tuple[str, bool]:
+async def _token(client: httpx.AsyncClient, challenge: str, headers: dict[str, str] | None = None) -> tuple[str, bool]:
     parameters = challenge_parameters(challenge)
     realm = parameters.get("realm", "")
     params = {key: parameters[key] for key in ("service", "scope") if key in parameters}
     url = str(httpx.URL(realm).copy_merge_params(params))
-    request = await _public_request(client, "GET", url)
+    request = await _public_request(client, "GET", url, headers=headers)
     response = await client.send(request, stream=True)
     try:
         if response.status_code in (401, 403):
@@ -129,6 +129,53 @@ async def check_image_access(image: str) -> Access:
             media_type = response.headers.get("content-type", "").split(";")[0].strip().lower()
             if response.status_code == 200 and media_type in _MANIFEST_TYPES:
                 return "anonymous"
+    except (ValueError, KeyError, OSError, httpx.HTTPError, httpx.InvalidURL):
+        pass
+    return "unknown"
+
+
+Connection = Literal["connected", "reachable", "denied", "unknown"]
+
+
+async def check_connection(address: str, auth: str | None) -> Connection:
+    """Probe the saved registry, without following redirects or claiming repository permissions."""
+    if not re.fullmatch(r"[a-z0-9.-]+(?::[0-9]{1,5})?", address):
+        return "unknown"
+    host = "registry-1.docker.io" if address in {"docker.io", "index.docker.io"} else address
+    url = f"https://{host}/v2/"
+    try:
+        async with asyncio.timeout(6), httpx.AsyncClient(
+            trust_env=False, limits=httpx.Limits(max_keepalive_connections=0),
+        ) as client:
+            response = await client.send(await _public_request(client, "GET", url), stream=True)
+            await response.aclose()
+            if response.status_code == 200:
+                return "reachable" if "docker-distribution-api-version" in response.headers else "unknown"
+            if response.status_code != 401 or not isinstance(auth, str) or not re.fullmatch(r"[A-Za-z0-9+/]+=*", auth):
+                return "unknown"
+            scheme, _, challenge = response.headers.get("www-authenticate", "").partition(" ")
+            headers = {"Authorization": f"Basic {auth}"}
+            if scheme.lower() == "bearer":
+                realm = urlsplit(challenge_parameters(challenge).get("realm", ""))
+                allowed = {host}
+                if host == "registry-1.docker.io":
+                    allowed.add("auth.docker.io")
+                if realm.scheme != "https" or realm.netloc not in allowed:
+                    return "unknown"
+                token, denied = await _token(client, challenge, headers)
+                if denied:
+                    return "denied"
+                if not token or not token.isascii():
+                    return "unknown"
+                headers = {"Authorization": f"Bearer {token}"}
+            elif scheme.lower() != "basic":
+                return "unknown"
+            result = await client.send(await _public_request(client, "GET", url, headers=headers), stream=True)
+            await result.aclose()
+            if result.status_code in (401, 403):
+                return "denied"
+            if result.status_code == 200:
+                return "connected"
     except (ValueError, KeyError, OSError, httpx.HTTPError, httpx.InvalidURL):
         pass
     return "unknown"

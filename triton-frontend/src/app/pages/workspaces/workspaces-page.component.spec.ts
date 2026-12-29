@@ -70,7 +70,7 @@ describe("WorkspacesPageComponent", () => {
       },
     );
     router.createUrlTree.and.returnValue(new UrlTree());
-    router.serializeUrl.and.returnValue("/settings?tab=registries");
+    router.serializeUrl.and.returnValue("/connections/registries");
     getRegistryStatus = jasmine
       .createSpy()
       .and.returnValue(
@@ -134,7 +134,7 @@ describe("WorkspacesPageComponent", () => {
       if (notice) {
         expect(page.querySelector(".registry-help")?.textContent).toContain(notice);
         expect(page.querySelector(".registry-help a")?.getAttribute("href")).toBe(
-          "/settings?tab=registries",
+          "/connections/registries",
         );
       } else expect(page.querySelector(".registry-help")).toBeNull();
     }));

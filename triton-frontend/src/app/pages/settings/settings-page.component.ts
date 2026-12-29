@@ -1,9 +1,6 @@
-import { PublishDestinationsComponent } from "../publication/publish-destinations.component";
-import { BuildSettingsComponent } from "./build-settings.component";
 import { PreparationSettingsComponent } from "./preparation-settings.component";
 import { InstallationService } from "../../shared/installation/installation.service";
-import { RegistrySettingsComponent } from "./registry-settings.component";
-import { Component, computed, HostListener, inject, signal, viewChild } from "@angular/core";
+import { Component, computed, HostListener, inject, signal } from "@angular/core";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 
@@ -62,9 +59,6 @@ type EmailValidationField = (typeof EMAIL_VALIDATION_FIELDS)[number];
   standalone: true,
   imports: [
     RouterLink,
-    PublishDestinationsComponent,
-    BuildSettingsComponent,
-    RegistrySettingsComponent,
     PreparationSettingsComponent,
     FormsModule,
     MatCardModule,
@@ -85,11 +79,7 @@ export class SettingsPageComponent {
   private readonly queryParams = toSignal(inject(ActivatedRoute).queryParamMap);
   private readonly tabs = computed(() => {
     const names = ["oidc", "email", "endpoints"];
-    if (this.installation.allows("development_jobs")) {
-      if (this.installation.allows("credential_admin")) names.push("publish");
-      names.push("preparation");
-    }
-    if (this.installation.allows("trust_admin")) names.push("registries");
+    if (this.installation.allows("development_jobs")) names.push("preparation");
     return names;
   });
   readonly initialTabIndex = computed(() =>
@@ -224,7 +214,6 @@ export class SettingsPageComponent {
     kubernetesEnabled: false,
   };
 
-  private readonly registry = viewChild(RegistrySettingsComponent);
   private oidcBaseline = this.oidcDraft();
   private emailBaseline = JSON.stringify(this.emailSettings);
   private policyBaseline = this.policyDraft();
@@ -240,8 +229,7 @@ export class SettingsPageComponent {
       this.oidcDraft() !== this.oidcBaseline ||
       !!this.smtpPassword ||
       JSON.stringify(this.emailSettings) !== this.emailBaseline ||
-      this.policyDraft() !== this.policyBaseline ||
-      !!this.registry()?.draft
+      this.policyDraft() !== this.policyBaseline
     );
   }
   @HostListener("window:beforeunload", ["$event"])

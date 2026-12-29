@@ -590,3 +590,11 @@ a.mat-mdc-list-item:not(.active):hover {
     transform: none;
   }
 }
+@media (max-height: 820px) {
+  .nav {
+    gap: 0.15rem;
+  }
+  .brand {
+    margin-bottom: 1rem;
+  }
+}

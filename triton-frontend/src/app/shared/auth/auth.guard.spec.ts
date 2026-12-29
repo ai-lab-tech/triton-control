@@ -1,10 +1,11 @@
+import { connectionGuard } from "../../pages/connections/connections";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { TestBed } from "@angular/core/testing";
 import { Router } from "@angular/router";
 import { AuthStore } from "./auth.store";
 import { AuthService } from "./auth.service";
 import { InstallationService } from "../installation/installation.service";
-import { adminGuard, authGuard, profileGuard } from "./auth.guard";
+import { adminGuard, authGuard } from "./auth.guard";
 
 describe("authGuard", () => {
   let routerMock: jasmine.SpyObj<Router>;
@@ -40,7 +41,9 @@ describe("authGuard", () => {
         authState.setAuthenticatedUser({ name: "Sam", role, accessAllowed: true });
 
         // Act
-        const result = TestBed.runInInjectionContext(() => profileGuard({} as any, {} as any));
+        const result = TestBed.runInInjectionContext(() =>
+          connectionGuard({ routeConfig: { path: "s3-profiles" }, data: {} } as any, {} as any),
+        );
 
         // Assert
         if (role === "admin" || (mode === "production" && role === "member"))

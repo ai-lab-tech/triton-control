@@ -8,10 +8,10 @@ from unittest.mock import MagicMock, patch
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
-from app.core.crypto import encrypt_secret
 from app.api import workflows_api
+from app.core.crypto import encrypt_secret
 from app.db.entities import MlflowEntity, S3ProfileEntity, UserEntity, WorkflowS3CredentialEntity
-from app.exceptions import BadRequestError, ConflictError, NotFoundError
+from app.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from app.schemas import CreateS3ProfileRequest, UpdateS3ProfileRequest
 from app.schemas.workflows import CreateWorkflowS3CredentialRequest
 from app.services.storage import s3_profiles
@@ -45,6 +45,26 @@ class S3ProfileTests(unittest.TestCase):
             )
         )
         session.commit()
+
+    @patch.object(s3_profiles, "build_s3_client")
+    def test_admin_checks_only_saved_prefix(self, build: MagicMock) -> None:
+        with self._session() as session:
+            self._create_user(session)
+            profile = s3_profiles.create_profile(session, self._claims(), CreateS3ProfileRequest(
+                name="publish", endpoint="https://store.example.com", bucket="models",
+                access_key="access", secret_key="secret", prefix="team", publication_only=True,
+            ))
+            for claims in ({"role": "member"}, {"token_use": "workflow"}):
+                with self.assertRaises(ForbiddenError):
+                    s3_profiles.check_access(session, {**self._claims(), **claims}, profile.id)
+            build.assert_not_called()
+            self.assertEqual(s3_profiles.check_access(session, self._claims(), profile.id), {"status": "listed"})
+            client = build.return_value
+            client.list_objects_v2.assert_called_once_with(Bucket="models", Prefix="team/", MaxKeys=1)
+            client.close.assert_called_once()
+            client.list_objects_v2.side_effect = ValueError("private provider details")
+            with self.assertRaisesRegex(BadRequestError, "Cannot list"):
+                s3_profiles.check_access(session, self._claims(), profile.id)
 
     def test_CreateAndListProfiles_ReturnsOwnedCredentials(self) -> None:
         with self._session() as session:
@@ -152,6 +172,9 @@ class S3ProfileTests(unittest.TestCase):
                     name="linked-secret", s3_profile_id=profile.id,
                 ), session, self._claims())
                 self.assertEqual(created.s3_profile_id, profile.id)
+                self.assertEqual(s3_profiles.list_profiles(session, self._claims())[0].workflow_credentials,
+                                 ["linked-secret"])
+                self.assertEqual(s3_profiles.profile_dtos(session, include_secret=True)[0].workflow_credentials, [])
                 self.assertEqual(created.artifact_repository_config_map, created.secret_name)
                 repository = maps[created.secret_name]
                 self.assertIsInstance(repository, V1ConfigMap)
@@ -225,7 +248,8 @@ class S3ProfileTests(unittest.TestCase):
             # Assert
             self.assertEqual([p.id for p in choices], [foreign.id, owned.id])
             self.assertEqual(
-                set(choices[0].model_dump()), {"id", "name", "endpoint", "bucket", "region", "used_by_mlflow", "used_by_publish_destination"},
+                set(choices[0].model_dump()),
+                {"id", "name", "endpoint", "bucket", "region", "used_by_mlflow", "used_by_publish_destination"},
             )
 
     def test_MlflowProfileMarkerTracksInstallationForProfilesAndWorkflowChoices(self) -> None:

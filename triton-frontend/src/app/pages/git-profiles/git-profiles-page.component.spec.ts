@@ -12,6 +12,7 @@ describe("Git Profiles", () => {
   };
   function setup() {
     const api = jasmine.createSpyObj("Git profiles", [
+      "listBranchesApiPublishDestinationsConnectionsKeyBranchesGet",
       "createConnectionApiPublishDestinationsConnectionsPost",
       "listConnectionsApiPublishDestinationsConnectionsGet",
       "updateGitProfileApiPublishDestinationsConnectionsKeyPut",
@@ -22,6 +23,12 @@ describe("Git Profiles", () => {
     });
     return { api, page: TestBed.createComponent(GitProfilesPageComponent).componentInstance };
   }
+  it("does not report a repository with no writable branches as connected", async () => {
+    const { api, page } = setup();
+    api.listBranchesApiPublishDestinationsConnectionsKeyBranchesGet.and.returnValue(of([]));
+    await page.testConnection(profile);
+    expect(page.error()).toContain("No writable branch");
+  });
   it("creates and selects a Git profile", async () => {
     // Arrange
     const { api, page } = setup();

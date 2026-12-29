@@ -5,7 +5,10 @@
 3. If prompted, check the repository or bucket, enter read-only credentials and choose **Save and check access**.
 4. Review the release and choose **Import release**. Serving starts separately.
 
-Manage credentials in **Git Profiles**, **S3 Profiles** or **Models → Container image access**.
+Under **Connections**, open **Git Profiles**, **S3 Profiles** or **Container Registries**.
+Use **Import Profiles** for releases. **Global Profiles** appears only when global S3 profiles exist.
+Production verifies registry access during model import.
+
 New Git and S3 profiles are shared with the selected use case group. Members can reuse them without seeing secrets. Only the owner or an admin can edit them. For an existing restricted profile, an admin can select **Edit profile → Share with members**. Individual profile grants no longer apply.
 
 **Revision 1** is the first saved version. Each save increments the revision.

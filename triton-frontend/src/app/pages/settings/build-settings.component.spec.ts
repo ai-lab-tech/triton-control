@@ -31,12 +31,25 @@ describe("BuildSettingsComponent", () => {
     const component = fixture.componentInstance;
     await fixture.whenStable();
     fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector("form")).toBeNull();
+    const actions = fixture.nativeElement.querySelectorAll(".row-actions button");
+    expect(actions.length).toBe(3);
+    expect(actions[0].disabled).toBeTrue();
+    expect(actions[1].getAttribute("aria-label")).toContain("Edit destination");
+    expect(actions[2].getAttribute("aria-haspopup")).toBe("menu");
+    fixture.nativeElement.querySelector("button").click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
     const saveButton: HTMLButtonElement =
       fixture.nativeElement.querySelector('button[type="submit"]');
     expect(saveButton.disabled).toBeFalse();
     const advanced = Array.from(
       fixture.nativeElement.querySelectorAll("details") as NodeListOf<HTMLDetailsElement>,
-    ).find((element) => element.querySelector("summary")?.textContent?.trim() === "Advanced");
+    ).find(
+      (element) =>
+        element.querySelector("summary")?.textContent?.trim() === "Advanced build settings",
+    );
     expect(advanced?.open).toBeFalse();
     expect(advanced?.textContent).toContain("registry.example/kaniko v1.29.1");
     expect(advanced?.textContent).toContain("sha256:fixture");
@@ -83,6 +96,44 @@ describe("BuildSettingsComponent", () => {
     expect(req.request.body.reuse_pull_credentials).toBeTrue();
     expect(req.request.body.dockerconfigjson).toBeUndefined();
     expect(component.reusePull).toBeTrue();
+    http.verify();
+  });
+
+  it("keeps other repositories when adding, reordering and removing", async () => {
+    const fixture = TestBed.createComponent(BuildSettingsComponent);
+    const http = TestBed.inject(HttpTestingController);
+    const url = "/api/settings/serving-image-builds/destination";
+    const state = {
+      destination: { namespace: "builds", allowed_repositories: ["ghcr.io/org/a"] },
+      has_override: true,
+      reuse_pull_credentials: true,
+    };
+    http.expectOne(url).flush(state);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const c = fixture.componentInstance;
+    for (const action of ["add", "default", "remove"] as const) {
+      c.open(action, action === "add" ? -1 : 1);
+      const expected =
+        action === "add"
+          ? ["ghcr.io/org/a", "ghcr.io/org/b"]
+          : action === "default"
+            ? ["ghcr.io/org/b", "ghcr.io/org/a"]
+            : ["ghcr.io/org/b"];
+      if (action === "add") {
+        c.select("ghcr.io");
+        c.path = "org/b";
+      }
+      const saving = c.save();
+      const request = http.expectOne(url);
+      expect(request.request.body.allowed_repositories).toEqual(expected);
+      expect(request.request.body.reuse_pull_credentials).toBeTrue();
+      request.flush({
+        ...state,
+        destination: { ...state.destination, allowed_repositories: expected },
+      });
+      await saving;
+    }
     http.verify();
   });
 });

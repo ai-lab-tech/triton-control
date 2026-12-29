@@ -1,7 +1,6 @@
 import { inject } from "@angular/core";
 import { CanActivateFn, GuardResult, Router } from "@angular/router";
 
-import { InstallationService } from "../installation/installation.service";
 import { AuthService } from "./auth.service";
 import { AuthStore } from "./auth.store";
 
@@ -45,16 +44,4 @@ export const adminGuard: CanActivateFn = async (route, state) => {
   }
 
   return router.createUrlTree(["/dashboard"]);
-};
-
-// Parent guards have authenticated the user and loaded installation policy.
-export const profileGuard: CanActivateFn = () => {
-  const installation = inject(InstallationService);
-  const auth = inject(AuthStore);
-  const mode = installation.snapshot()?.mode;
-  const allowed =
-    mode === "production"
-      ? auth.canWriteInstances() && installation.allows("artifact_read")
-      : mode === "development" && auth.isAdmin() && installation.allows("credential_admin");
-  return allowed || inject(Router).createUrlTree(["/dashboard"]);
 };

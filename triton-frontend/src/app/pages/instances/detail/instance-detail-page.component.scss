@@ -1,3 +1,4 @@
+@use "../../../shared/detail-tabs";
 @use "setting-row";
 .instance-detail {
   display: flex;
@@ -310,14 +311,7 @@
 
 .detail-tabs {
   margin-top: 0.15rem;
-  --mat-tab-active-label-text-color: var(--action-border);
-  --mat-tab-active-indicator-color: var(--action-border);
-  --mat-tab-active-indicator-height: 3px;
-  --mat-tab-inactive-label-text-color: var(--text-secondary);
-  --mat-tab-label-text-weight: 600;
-  --mat-tab-label-text-tracking: 0;
-  --mat-tab-divider-color: var(--border-strong);
-  --mat-tab-divider-height: 1px;
+  @include detail-tabs.appearance;
 }
 
 :host ::ng-deep .detail-tabs .mat-mdc-tab {

@@ -1,4 +1,6 @@
-import { MatCardModule } from "@angular/material/card";
+import { ActivatedRoute } from "@angular/router";
+import { MatIconModule } from "@angular/material/icon";
+import { MatMenuModule } from "@angular/material/menu";
 import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatInputModule } from "@angular/material/input";
 import { MatDialog } from "@angular/material/dialog";
@@ -28,188 +30,36 @@ import { Profile, newProfile } from "./import-profiles";
   selector: "app-import-profile-list",
   imports: [
     FormsModule,
-    MatCardModule,
+    MatIconModule,
+    MatMenuModule,
     MatFormFieldModule,
     MatInputModule,
     MatSelectModule,
     MatButtonModule,
     ImportProfileEditorComponent,
   ],
-  styleUrl: "./models.component.scss",
-  template: `
-    <header class="models-header profiles-header">
-      <div>
-        <h1 class="page-title">{{ label }} Profiles</h1>
-        <p class="page-subtitle">
-          {{
-            provider() === "git"
-              ? "Read published releases from Git."
-              : "Read release metadata and model files from S3."
-          }}
-        </p>
-      </div>
-      @if (targets.length && !editor) {
-        <button mat-flat-button class="add-profile" [disabled]="busy()" (click)="add()">
-          Add {{ label }} profile
-        </button>
-      }
-    </header>
-    @if (!loading() && !error() && !targets.length) {
-      <p role="status">
-        {{
-          admin
-            ? "Create a use case group in User Management to add profiles."
-            : "No group profiles are available to your account."
-        }}
-      </p>
-    }
-    @if (error() && !profiles().length) {
-      <p role="alert" class="problem">{{ error() }}</p>
-    }
-    @if (loading()) {
-      <p role="status">Loading profiles…</p>
-    } @else if (editor || profiles().length || (targets.length && !error())) {
-      @let active = current;
-      <div class="profile-layout" [class.editing]="!!editor">
-        @if (!editor) {
-          <mat-card class="panel profile-list">
-            @if (profiles().length) {
-              <mat-form-field appearance="outline" subscriptSizing="dynamic"
-                ><mat-label>Search profiles</mat-label>
-                <input
-                  matInput
-                  type="search"
-                  [(ngModel)]="query"
-                  [readonly]="busy()"
-                  placeholder="Name, group or location"
-                />
-              </mat-form-field>
-            }
-            <div class="profile-results">
-              @for (p of filtered; track p.target + ":" + p.name) {
-                <button
-                  type="button"
-                  class="profile-item"
-                  [attr.aria-pressed]="active === p"
-                  [disabled]="busy()"
-                  (click)="select(p)"
-                >
-                  <strong>{{ p.name }}</strong
-                  ><span>{{ groupName(p.target) }} · Revision {{ p.revision }}</span>
-                </button>
-              } @empty {
-                <p role="status">{{ query ? "No matching profiles." : "No saved profiles." }}</p>
-              }
-            </div>
-          </mat-card>
-        }
-        @if (editor; as draft) {
-          <mat-card class="panel profile-form">
-            <h2 tabindex="-1">{{ draft.revision ? "Edit" : "Add" }} {{ label }} profile</h2>
-            @if (draft.revision) {
-              <p>
-                <strong>{{ draft.name }}</strong> · {{ groupName(draft.target) }}
-              </p>
-            } @else if (targets.length > 1) {
-              <mat-form-field appearance="outline" subscriptSizing="dynamic"
-                ><mat-label>Use case group</mat-label
-                ><mat-select
-                  #picker
-                  [ngModel]="draft.target"
-                  [disabled]="!!form()?.busy()"
-                  (selectionChange)="changeGroup($event.value, picker)"
-                >
-                  @for (t of targets; track t) {
-                    <mat-option [value]="t">{{ groupName(t) }}</mat-option>
-                  }
-                </mat-select></mat-form-field
-              >
-            } @else {
-              <p>
-                Group · <strong>{{ groupName(draft.target) }}</strong> · Shared with group members
-              </p>
-            }
-            @if (!draft.revision && targets.length > 1) {
-              <p>Members of the selected group can use this profile.</p>
-            }
-            @if (draft.target) {
-              <app-import-profile-editor
-                [profile]="draft"
-                [groupName]="groupName(draft.target)"
-                [testAfterSave]="true"
-                [admin]="admin"
-                (saved)="saved($event)"
-                (cancelled)="cancel()"
-              />
-            } @else {
-              <button mat-stroked-button (click)="cancel()">Cancel</button>
-            }
-          </mat-card>
-        } @else if (active; as profile) {
-          <mat-card class="panel profile-detail"
-            ><article>
-              <h2 tabindex="-1">
-                {{ profile.name }} <span class="chip">Revision {{ profile.revision }}</span>
-              </h2>
-              <p>
-                {{ profile.storage_only ? "Model files" : "Release metadata" }} ·
-                {{ profile.in_use ? "In use" : "Unused" }}
-              </p>
-              <dl>
-                <dt>Use case group</dt>
-                <dd>{{ groupName(profile.target) }}</dd>
-                <dt>Access</dt>
-                <dd>{{ profile.share_target ? "Group members" : "Admins only" }}</dd>
-                <dt>{{ profile.bucket ? "S3 endpoint" : "Repository" }}</dt>
-                <dd>{{ profile.endpoint }}</dd>
-                @if (profile.bucket) {
-                  <dt>Location</dt>
-                  <dd>s3://{{ profile.bucket }}/{{ profile.prefix || "" }}</dd>
-                }
-              </dl>
-              <div class="row profile-actions">
-                <button mat-flat-button [disabled]="busy()" (click)="action(profile, false)">
-                  Test connection
-                </button>
-                @if (profile.editable) {
-                  <button
-                    mat-stroked-button
-                    class="edit-profile"
-                    [disabled]="busy()"
-                    (click)="edit(profile)"
-                  >
-                    Edit profile
-                  </button>
-                  @if (!profile.in_use) {
-                    <button
-                      mat-stroked-button
-                      color="warn"
-                      [disabled]="busy()"
-                      (click)="action(profile, true)"
-                    >
-                      Delete unused profile
-                    </button>
-                  }
-                }
-              </div>
-              @if (selected === profile) {
-                @if (testing()) {
-                  <p role="status">Testing connection…</p>
-                } @else if (notice()) {
-                  <p role="status" class="test-result">{{ notice() }}</p>
-                } @else if (error()) {
-                  <p role="alert" class="problem">{{ error() }}</p>
-                }
-              }
-            </article></mat-card
-          >
-        }
-      </div>
-    }
-  `,
+  styleUrls: [
+    "../s3-profiles/s3-profiles-page.component.scss",
+    "../connections/profile-list.component.scss",
+    "./import-profile-list.component.scss",
+  ],
+  templateUrl: "./import-profile-list.component.html",
 })
 export class ImportProfileListComponent implements OnInit {
-  readonly provider = input<"git" | "s3">("git");
+  readonly registry = !!inject(ActivatedRoute, { optional: true })?.snapshot.data?.[
+    "registryProfiles"
+  ];
+  readonly provider = input<"git" | "s3" | "registry">(this.registry ? "registry" : "git");
+  readonly embedded = input(false);
+  readonly observations = signal(new Map<string, { ok: boolean; message: string; time: string }>());
+  key(p: Profile) {
+    return JSON.stringify([p.target, p.name, p.revision]);
+  }
+  record(p: Profile, ok: boolean, message: string) {
+    this.observations.update((values) =>
+      new Map(values).set(this.key(p), { ok, message, time: new Date().toLocaleTimeString() }),
+    );
+  }
   get label() {
     return this.provider() === "git" ? "Git" : "S3";
   }
@@ -278,7 +128,7 @@ export class ImportProfileListComponent implements OnInit {
     this.editor = undefined;
     this.focusAfterRender(editing ? ".edit-profile" : ".add-profile");
   }
-  readonly notice = signal("");
+
   selected?: Profile;
   get current() {
     return (
@@ -289,7 +139,7 @@ export class ImportProfileListComponent implements OnInit {
   }
   select(p: Profile) {
     this.selected = p;
-    this.notice.set("");
+
     this.error.set("");
   }
   async saved(p: Profile) {
@@ -300,7 +150,7 @@ export class ImportProfileListComponent implements OnInit {
     const saved = this.profiles().find((item) => item.name === p.name && item.target === p.target);
     if (saved) {
       this.focusAfterRender(".profile-detail h2");
-      await this.action(saved, false);
+      if (!this.registry) await this.action(saved, false);
     }
   }
   async action(p: Profile, remove: boolean) {
@@ -327,16 +177,20 @@ export class ImportProfileListComponent implements OnInit {
         if (!confirmed) return;
         await firstValueFrom(this.api.deleteUnusedProfile(data));
         this.query = "";
+        this.observations.update((values) => {
+          const next = new Map(values);
+          next.delete(this.key(p));
+          return next;
+        });
         await this.load();
       } else {
         this.testing.set(true);
         const result = await firstValueFrom(this.api.testReadProfile(data));
-        this.notice.set(result.message);
+        this.record(p, true, result.message);
       }
     } catch (e) {
-      this.error.set(
-        mapApiErrorMessage(e, remove ? "Could not delete this profile." : "Connection failed."),
-      );
+      if (remove) this.error.set(mapApiErrorMessage(e, "Could not delete this profile."));
+      else this.record(p, false, mapApiErrorMessage(e, "Connection failed."));
     } finally {
       this.testing.set(false);
       this.busy.set(false);
@@ -393,7 +247,7 @@ export class ImportProfileListComponent implements OnInit {
   private startProfile(target: string) {
     this.editor = newProfile(
       target,
-      "metadata",
+      this.registry ? "registry" : "metadata",
       { provider: this.provider(), endpoint: "", bucket: "", prefix: "" },
       this.profiles(),
     );

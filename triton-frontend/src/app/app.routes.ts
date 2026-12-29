@@ -1,16 +1,27 @@
+import type { SettingsPageComponent } from "./pages/settings/settings-page.component";
+import { connectionGuard } from "./pages/connections/connections";
+import type { ImportProfileListComponent } from "./pages/models/import-profile-list.component";
 import { inject } from "@angular/core";
 import { InstallationService } from "./shared/installation/installation.service";
 import { installationGuard } from "./shared/installation/installation.guard";
-import { Routes } from "@angular/router";
-import { adminGuard, authGuard, profileGuard } from "./shared/auth/auth.guard";
-import type { ImportProfileListComponent } from "./pages/models/import-profile-list.component";
-import type { SettingsPageComponent } from "./pages/settings/settings-page.component";
+import { Router, Routes } from "@angular/router";
+import { adminGuard, authGuard } from "./shared/auth/auth.guard";
 import type { UsersPageComponent } from "./pages/users/users-page.component";
-import { LoginPageComponent } from "./pages/login/login-page.component";
 import type { S3ProfilesPageComponent } from "./pages/s3-profiles/s3-profiles-page.component";
 
+const productionProfiles = async () => {
+  const installation = inject(InstallationService);
+  if (!installation.snapshot()) await installation.load();
+  return installation.snapshot()?.mode === "production";
+};
+
 export const APP_ROUTES: Routes = [
-  { path: "signin", title: "Sign in | Triton Control", component: LoginPageComponent },
+  {
+    path: "signin",
+    title: "Sign in | Triton Control",
+    loadComponent: () =>
+      import("./pages/login/login-page.component").then((m) => m.LoginPageComponent),
+  },
   {
     path: "forgot-password",
     title: "Forgot password | Triton Control",
@@ -202,15 +213,9 @@ export const APP_ROUTES: Routes = [
       {
         path: "git-profiles",
         title: "Git Profiles | Triton Control",
-        canActivate: [profileGuard],
+        canMatch: [productionProfiles],
+        canActivate: [connectionGuard],
         canDeactivate: [(page: ImportProfileListComponent) => page.canLeave()],
-        canMatch: [
-          async () => {
-            const installation = inject(InstallationService);
-            if (!installation.snapshot()) await installation.load();
-            return installation.snapshot()?.mode === "production";
-          },
-        ],
         data: { productionOnly: true },
         loadComponent: () =>
           import("./pages/models/import-profile-list.component").then(
@@ -224,17 +229,28 @@ export const APP_ROUTES: Routes = [
           import("./pages/git-profiles/git-profiles-page.component").then(
             (m) => m.GitProfilesPageComponent,
           ),
-        canActivate: [adminGuard],
-        data: { capability: "development_jobs" },
+        canActivate: [connectionGuard],
+        data: { capability: "development_jobs", developmentOnly: true },
       },
       {
-        path: "s3-profiles",
+        path: "s3-profiles/publishing",
         title: "S3 Profiles | Triton Control",
         loadComponent: () =>
           import("./pages/s3-profiles/s3-profiles-page.component").then(
             (m) => m.S3ProfilesPageComponent,
           ),
-        canActivate: [profileGuard],
+        canActivate: [connectionGuard],
+        data: { capability: "development_jobs", publishing: true },
+        canDeactivate: [(page: S3ProfilesPageComponent) => page.canLeave()],
+      },
+      {
+        path: "s3-profiles",
+        title: "S3 Profiles | Triton Control",
+        canActivate: [connectionGuard],
+        loadComponent: () =>
+          import("./pages/s3-profiles/s3-profiles-page.component").then(
+            (m) => m.S3ProfilesPageComponent,
+          ),
         canDeactivate: [(page: S3ProfilesPageComponent) => page.canLeave()],
       },
       {
@@ -247,12 +263,57 @@ export const APP_ROUTES: Routes = [
       },
       { path: "teams", redirectTo: "users", pathMatch: "full" },
       {
+        path: "connections",
+        pathMatch: "full",
+        redirectTo: "s3-profiles",
+      },
+      {
+        path: "connections/registries",
+        title: "Container Registries | Triton Control",
+        canMatch: [productionProfiles],
+        canActivate: [connectionGuard],
+        canDeactivate: [(page: ImportProfileListComponent) => page.canLeave()],
+        data: { productionOnly: true, capability: "artifact_read", registryProfiles: true },
+        loadComponent: () =>
+          import("./pages/models/import-profile-list.component").then(
+            (m) => m.ImportProfileListComponent,
+          ),
+      },
+      {
+        path: "connections/registries",
+        title: "Container Registries | Triton Control",
+        canActivate: [connectionGuard],
+        data: { capability: "trust_admin", developmentOnly: true },
+        loadComponent: () =>
+          import("./pages/connections/registries.component").then((m) => m.RegistriesComponent),
+      },
+      {
+        path: "connections/destinations",
+        title: "Publish Destinations | Triton Control",
+        canActivate: [connectionGuard],
+        data: { capability: "development_jobs" },
+        loadComponent: () =>
+          import("./pages/publication/publish-destinations.component").then(
+            (m) => m.PublishDestinationsComponent,
+          ),
+      },
+      {
         path: "settings",
         canDeactivate: [(page: SettingsPageComponent) => page.canLeave()],
         title: "Settings | Triton Control",
         loadComponent: () =>
           import("./pages/settings/settings-page.component").then((m) => m.SettingsPageComponent),
-        canActivate: [adminGuard],
+        runGuardsAndResolvers: "paramsOrQueryParamsChange",
+        canActivate: [
+          adminGuard,
+          (route) => {
+            const tab = route.queryParamMap.get("tab");
+            if (tab === "registries") return inject(Router).parseUrl("/connections/registries");
+            if (tab === "publish" || tab === "destinations" || tab === "publish-destinations")
+              return inject(Router).parseUrl("/connections/destinations");
+            return true;
+          },
+        ],
       },
       {
         path: "error-logs",

@@ -54,11 +54,7 @@
                       >.
                     }
                   </span>
-                  <a
-                    mat-stroked-button
-                    routerLink="/settings"
-                    [queryParams]="{ tab: 'registries' }"
-                  >
+                  <a mat-stroked-button routerLink="/connections/registries">
                     Manage registry credentials
                   </a>
                 </div>
@@ -378,8 +374,8 @@
                     <div class="placeholder-title">Image pull failed</div>
                     <div class="placeholder-copy">
                       The registry rejected the image pull. Ask an admin to check the pull
-                      credentials in Settings → Registries. Updated credentials apply to new
-                      workspaces. Back up any work before recreating this workspace.
+                      credentials in Connections → Container Registries. Updated credentials apply
+                      to new workspaces. Back up any work before recreating this workspace.
                     </div>
                   }
                   @case ("image_pull_failed") {

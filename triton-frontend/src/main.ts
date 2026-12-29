@@ -1,6 +1,5 @@
 import "zone.js";
 import { FullscreenOverlayContainer, OverlayContainer } from "@angular/cdk/overlay";
-import "@angular/compiler";
 import {
   ErrorHandler,
   inject,
