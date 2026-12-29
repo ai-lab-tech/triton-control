@@ -1,4 +1,4 @@
-import { ActivatedRoute } from "@angular/router";
+import { ActivatedRoute, RouterLink } from "@angular/router";
 import { MatIconModule } from "@angular/material/icon";
 import { MatMenuModule } from "@angular/material/menu";
 import { MatFormFieldModule } from "@angular/material/form-field";
@@ -30,6 +30,7 @@ import { Profile, newProfile } from "./import-profiles";
   selector: "app-import-profile-list",
   imports: [
     FormsModule,
+    RouterLink,
     MatIconModule,
     MatMenuModule,
     MatFormFieldModule,
@@ -65,6 +66,8 @@ export class ImportProfileListComponent implements OnInit {
   }
   readonly profiles = signal<Profile[]>([]);
   readonly error = signal("");
+  readonly loadError = signal("");
+  readonly savedName = signal("");
   private readonly api = inject(ModelImportService);
   readonly loading = signal(true);
   query = "";
@@ -143,10 +146,12 @@ export class ImportProfileListComponent implements OnInit {
     this.error.set("");
   }
   async saved(p: Profile) {
+    this.savedName.set(p.name);
     this.editor = undefined;
     this.query = "";
     this.select(p);
     await this.load();
+    if (this.loadError()) this.focusAfterRender(".retry-profiles");
     const saved = this.profiles().find((item) => item.name === p.name && item.target === p.target);
     if (saved) {
       this.focusAfterRender(".profile-detail h2");
@@ -155,6 +160,7 @@ export class ImportProfileListComponent implements OnInit {
   }
   async action(p: Profile, remove: boolean) {
     if (this.busy()) return;
+    if (remove) this.savedName.set("");
     this.busy.set(true);
     this.select(p);
     const data = { target: p.target, metadata: p.name, revision: p.revision };
@@ -182,7 +188,7 @@ export class ImportProfileListComponent implements OnInit {
           next.delete(this.key(p));
           return next;
         });
-        await this.load();
+        await this.retryLoad();
       } else {
         this.testing.set(true);
         const result = await firstValueFrom(this.api.testReadProfile(data));
@@ -206,9 +212,15 @@ export class ImportProfileListComponent implements OnInit {
   ngOnInit() {
     void this.load();
   }
-  async load() {
+  async retryLoad() {
+    await this.load();
+    this.focusAfterRender(this.loadError() ? ".retry-profiles" : ".profile-list h2");
+  }
+
+  private async load() {
     this.loading.set(true);
     this.error.set("");
+    this.loadError.set("");
     this.profiles.set([]);
     this.targets = [];
     this.admin = false;
@@ -229,18 +241,21 @@ export class ImportProfileListComponent implements OnInit {
             ];
       this.profiles.set(profiles.filter((p) => p.provider === this.provider()));
     } catch (e) {
-      this.error.set(mapApiErrorMessage(e, "Could not load import profiles."));
+      this.loadError.set(mapApiErrorMessage(e, "Could not load import profiles."));
     } finally {
       this.loading.set(false);
     }
   }
   edit(p: Profile) {
+    this.savedName.set("");
     this.select(p);
     this.editor = { ...p };
     this.baseline = JSON.stringify(this.editor);
     this.focusAfterRender(".profile-form h2");
   }
   add() {
+    if (!this.targets.length || this.busy() || this.loading()) return;
+    this.savedName.set("");
     this.focusAfterRender(".profile-form h2");
     this.startProfile(this.targets.length === 1 ? this.targets[0] : "");
   }

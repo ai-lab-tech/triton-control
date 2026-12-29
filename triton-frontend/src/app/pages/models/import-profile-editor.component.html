@@ -1,5 +1,27 @@
 @let d = profile();
 <fieldset [disabled]="busy()" [class.profile-fields]="testAfterSave()">
+  @if (editName() && !d.revision) {
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <mat-label>Profile name</mat-label>
+      <input
+        matInput
+        name="profileName"
+        autocomplete="off"
+        spellcheck="false"
+        [(ngModel)]="d.name"
+        maxlength="63"
+        required
+      />
+      @if (attempted && !validName()) {
+        <mat-hint role="alert" class="problem"
+          >Enter a name using lowercase letters, digits or hyphens. Start and end with a letter or
+          digit.</mat-hint
+        >
+      } @else {
+        <mat-hint>Lowercase letters, digits and hyphens</mat-hint>
+      }
+    </mat-form-field>
+  }
   @if (d.provider === "registry") {
     <h3>Container image access</h3>
     @if (d.endpoint && d.prefix && d.target) {

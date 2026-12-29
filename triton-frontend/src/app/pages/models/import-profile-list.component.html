@@ -25,24 +25,37 @@
 @if (error()) {
   <p role="alert" class="message error">{{ error() }}</p>
 }
+@if (savedName(); as name) {
+  <p role="status" class="message">Saved {{ name }}.</p>
+}
 @if (loading()) {
   <p role="status">Loading profiles…</p>
+} @else if (loadError()) {
+  <div class="profile-recovery">
+    <p role="alert">{{ loadError() }}</p>
+    <button mat-stroked-button type="button" class="retry-profiles" (click)="retryLoad()">
+      Reload profiles
+    </button>
+  </div>
 } @else {
   @if (!targets.length && !profiles().length) {
-    <p role="status">
-      {{
-        admin
-          ? "Create a use case group in User Management to add profiles."
-          : "No group profiles are available to your account."
-      }}
-    </p>
+    <div class="profile-recovery">
+      @if (admin) {
+        <p>Create a use case group in User Management to add profiles.</p>
+        <a mat-stroked-button routerLink="/users">Open user management</a>
+      } @else {
+        <p>No group profiles are available to your account.</p>
+      }
+    </div>
   }
   @let active = current;
   <div class="profile-layout" [class.editing]="!!editor" [class.empty]="!active && !editor">
     @if (!editor) {
       <aside class="card profile-list" aria-label="Saved profiles">
         <div class="pane-heading">
-          <h2>{{ registry ? "Registries" : "Profiles" }} ({{ profiles().length }})</h2>
+          <h2 tabindex="-1">
+            {{ registry ? "Registries" : "Profiles" }} ({{ profiles().length }})
+          </h2>
         </div>
         @if (profiles().length > 1 || query) {
           <input
@@ -92,19 +105,6 @@
             {{ draft.revision ? "Edit" : "New" }} {{ registry ? "registry" : label + " profile" }}
           </h2>
         </div>
-        @if (!draft.revision) {
-          <mat-form-field appearance="outline">
-            <mat-label>Profile name</mat-label>
-            <input
-              matInput
-              [disabled]="!!form()?.busy()"
-              [(ngModel)]="draft.name"
-              maxlength="63"
-              required
-            />
-            <mat-hint>Lowercase letters, numbers and hyphens</mat-hint>
-          </mat-form-field>
-        }
         @if (draft.revision) {
           <p>
             <strong>{{ draft.name }}</strong> · {{ groupName(draft.target) }}
@@ -129,11 +129,18 @@
           </p>
         }
         @if (!draft.revision && targets.length > 1) {
-          <p>Members of the selected group can use this profile.</p>
+          <p>
+            {{
+              draft.target
+                ? "Members of the selected group can use this profile."
+                : "Choose the group that will use this profile."
+            }}
+          </p>
         }
         @if (draft.target) {
           <app-import-profile-editor
             [profile]="draft"
+            [editName]="true"
             [groupName]="groupName(draft.target)"
             [testAfterSave]="!registry"
             [admin]="admin"
@@ -161,7 +168,7 @@
               @if (!profile.in_use) {
                 <button
                   mat-icon-button
-                  aria-label="Profile actions"
+                  [attr.aria-label]="'Actions for ' + profile.name"
                   [disabled]="busy()"
                   [matMenuTriggerFor]="actions"
                 >

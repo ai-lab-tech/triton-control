@@ -1,7 +1,7 @@
 import { MatSelect } from "@angular/material/select";
-import { ActivatedRoute } from "@angular/router";
+import { ActivatedRoute, provideRouter } from "@angular/router";
 import { TestBed } from "@angular/core/testing";
-import { of } from "rxjs";
+import { of, throwError } from "rxjs";
 import { ModelImportService } from "../../api/generated";
 import { ImportProfileListComponent } from "./import-profile-list.component";
 
@@ -18,6 +18,7 @@ describe("Production profiles", () => {
     TestBed.configureTestingModule({
       imports: [ImportProfileListComponent],
       providers: [
+        provideRouter([]),
         {
           provide: ModelImportService,
           useValue: {
@@ -73,6 +74,7 @@ describe("Production profiles", () => {
     TestBed.configureTestingModule({
       imports: [ImportProfileListComponent],
       providers: [
+        provideRouter([]),
         {
           provide: ModelImportService,
           useValue: {
@@ -106,6 +108,100 @@ describe("Production profiles", () => {
     // Assert
     expect(fixture.nativeElement.textContent).toContain("Enter an HTTPS URL");
     expect(fixture.nativeElement.textContent).toContain("Enter the username");
+  });
+
+  it("explains an invalid profile name and focuses it before submitting", async () => {
+    // Arrange
+    const { fixture, page, form } = await editor();
+    page.editor!.name = "Bad name";
+    page.editor!.endpoint = "https://git.example.org/models";
+    form.username = "reader";
+    form.password = "sample";
+
+    // Act
+    await form.save();
+    fixture.detectChanges();
+
+    // Assert
+    const field = fixture.nativeElement.querySelector('[name="profileName"]');
+    expect(document.activeElement).toBe(field);
+    expect(field.closest("mat-form-field").textContent).toContain(
+      "Start and end with a letter or digit",
+    );
+    expect(page.editor?.name).toBe("Bad name");
+  });
+
+  async function catalogRecovery(initialFailure: boolean) {
+    const binding = {
+      target: "lab",
+      provider: "git",
+      endpoint: "https://git.example.org/models",
+      name: "releases",
+      revision: 1,
+      editable: true,
+    };
+    const catalog = of({ role: "admin", bindings: [binding] });
+    const unavailable = throwError(() => new Error("offline"));
+    const lookup = jasmine
+      .createSpy()
+      .and.returnValues(
+        initialFailure ? unavailable : catalog,
+        initialFailure ? catalog : unavailable,
+      );
+    const testReadProfile = jasmine.createSpy();
+    TestBed.configureTestingModule({
+      imports: [ImportProfileListComponent],
+      providers: [
+        provideRouter([]),
+        {
+          provide: ModelImportService,
+          useValue: { catalogApiModelsGet: lookup, testReadProfile },
+        },
+      ],
+    });
+    const fixture = TestBed.createComponent(ImportProfileListComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return { fixture, lookup, testReadProfile };
+  }
+
+  it("distinguishes an unavailable catalog from an empty one and lets the user retry", async () => {
+    // Arrange
+    const { fixture, lookup } = await catalogRecovery(true);
+    const host = fixture.nativeElement as HTMLElement;
+    const before = host.textContent;
+    const retry = host.querySelector<HTMLButtonElement>(".retry-profiles")!;
+
+    // Act
+    retry.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(before).toContain("Could not load import profiles");
+    expect(before).not.toContain("No saved profiles");
+    expect(before).not.toContain("Create a use case group");
+    expect(lookup).toHaveBeenCalledTimes(2);
+    expect(host.querySelector(".profile-detail h2")?.textContent).toBe("releases");
+  });
+
+  it("keeps the successful save visible when the catalog fails to refresh", async () => {
+    // Arrange
+    const { fixture, testReadProfile } = await catalogRecovery(false);
+    const page = fixture.componentInstance;
+
+    // Act
+    await page.saved(page.current!);
+    fixture.detectChanges();
+
+    // Assert
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelector('[role="status"]')?.textContent).toContain("Saved releases.");
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+      "Could not load import profiles",
+    );
+    expect(testReadProfile).not.toHaveBeenCalled();
   });
 
   for (const confirmed of [false, true]) {

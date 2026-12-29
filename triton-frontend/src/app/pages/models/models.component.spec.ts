@@ -743,6 +743,7 @@ describe("Production model imports", () => {
     const editor = TestBed.createComponent(ImportProfileEditorComponent);
     const draft = {
       provider: "s3",
+      name: "iris-storage",
       bucket: "",
       target: "",
       endpoint: "https://storage.example.org",

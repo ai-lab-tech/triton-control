@@ -21,6 +21,7 @@ export class ImportProfileEditorComponent {
   readonly admin = input(false);
   readonly retry = input(false);
   readonly testAfterSave = input(false);
+  readonly editName = input(false);
   readonly saved = output<Profile>();
   readonly cancelled = output<void>();
   private readonly api = inject(ModelImportService);
@@ -38,20 +39,23 @@ export class ImportProfileEditorComponent {
   get needsCredentials() {
     return !this.profile().revision || !!this.username.trim() || !!this.password;
   }
+  validName() {
+    return /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(this.profile().name ?? "");
+  }
+
   valid() {
-    const d = this.profile();
-    if (
-      !/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(d.name) ||
-      !d.target.trim() ||
-      !d.endpoint.trim() ||
-      (!d.revision && !this.username.trim()) ||
-      Boolean(this.username.trim()) !== Boolean(this.password)
-    )
-      return false;
-    return (
-      this.validEndpoint() &&
-      (d.provider === "git" || (d.provider === "s3" ? !!d.bucket.trim() : !!d.prefix?.trim()))
-    );
+    return !!this.profile().target.trim() && !this.firstInvalidField();
+  }
+
+  private firstInvalidField() {
+    const draft = this.profile();
+    if (!this.validName()) return "profileName";
+    if (draft.provider === "s3" && !draft.bucket.trim()) return "bucket";
+    if (!this.validEndpoint()) return "endpoint";
+    if (draft.provider === "registry" && !draft.prefix?.trim()) return "prefix";
+    if (this.needsCredentials && !this.username.trim()) return "username";
+    if (this.needsCredentials && !this.password) return "password";
+    return undefined;
   }
 
   validEndpoint() {
@@ -69,22 +73,14 @@ export class ImportProfileEditorComponent {
   async save() {
     if (this.busy()) return;
     this.attempted = true;
+    const draft = this.profile();
     if (!this.valid()) {
-      const d = this.profile();
-      const field =
-        d.provider === "s3" && !d.bucket.trim()
-          ? "bucket"
-          : !this.validEndpoint()
-            ? "endpoint"
-            : d.provider === "registry" && !d.prefix?.trim()
-              ? "prefix"
-              : !this.username.trim()
-                ? "username"
-                : "password";
-      this.host.nativeElement.querySelector<HTMLInputElement>('[name="' + field + '"]')?.focus();
+      const field = this.firstInvalidField();
+      if (field) {
+        this.host.nativeElement.querySelector<HTMLInputElement>('[name="' + field + '"]')?.focus();
+      }
       return;
     }
-    const draft = this.profile();
     this.busy.set(true);
     this.error.set("");
     try {

@@ -48,3 +48,18 @@ mat-form-field {
   grid-template-areas: "editor";
   grid-template-columns: minmax(0, 52rem);
 }
+
+.profile-recovery {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.5rem var(--page-gap);
+  margin-block: var(--page-gap);
+}
+.profile-recovery p {
+  margin: 0;
+  color: var(--ink-700);
+}
+.profile-recovery [role="alert"] {
+  color: var(--status-error);
+}
