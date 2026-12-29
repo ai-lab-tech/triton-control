@@ -71,6 +71,51 @@ describe("Workspace navigation", () => {
 });
 
 describe("Production member navigation", () => {
+  it("keeps a single current link when navigating between instance details, Models and import", async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([{ path: "**", component: ShellComponent }]),
+        provideMockStore({
+          selectors: [{ selector: selectDashboardFleetHealthPercentage, value: null }],
+        }),
+        {
+          provide: AuthService,
+          useValue: { getAuthOptions: async () => ({ kubernetesEnabled: false }) },
+        },
+        { provide: DevelopmentService, useValue: {} },
+        { provide: HandoffsApiService, useValue: { notifications: () => of([]) } },
+      ],
+    });
+    TestBed.inject(InstallationService).snapshot.set({
+      mode: "production",
+      capabilities: { artifact_read: true },
+    } as any);
+    TestBed.inject(AuthStore).setAuthenticatedUser({
+      name: "Sam",
+      role: "member",
+      accessAllowed: true,
+    });
+    const harness = await RouterTestingHarness.create();
+    for (const [url, label] of [
+      ["/instances/serving/iris", "Instances"],
+      ["/models?target=lab&instance=iris", "Models"],
+      ["/models?import=true&target=lab&instance=iris", "Import model"],
+      ["/models?target=lab", "Models"],
+    ]) {
+      // Act
+      await harness.navigateByUrl(url, ShellComponent);
+      await harness.fixture.whenStable();
+      harness.detectChanges();
+      // Assert
+      const links = harness.routeNativeElement!.querySelectorAll("a.active");
+      expect(Array.from(links, (link) => link.getAttribute("aria-label")))
+        .withContext(url)
+        .toEqual([label]);
+      expect(links[0]?.getAttribute("aria-current")).toBe("page");
+    }
+  });
+
   for (const provider of ["s3", "git"]) {
     it("opens authorized " + provider + " profiles with no admin capabilities", async () => {
       // Arrange

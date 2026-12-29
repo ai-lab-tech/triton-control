@@ -6,11 +6,11 @@
   @if (!namespace()) {
     <p>Ask an administrator to enable Community serving in the production installation.</p>
   } @else if (creating) {
-    <h3>Create a serving endpoint</h3>
+    <h3>Create a serving instance</h3>
     <p>Namespace · {{ namespace() }}</p>
     <div class="row">
       <mat-form-field appearance="outline"
-        ><mat-label>Endpoint name</mat-label
+        ><mat-label>Instance name</mat-label
         ><input
           matInput
           [(ngModel)]="name"
@@ -52,38 +52,25 @@
       {{ entry().registry ? "saved container image credentials" : "public image access" }} for
       {{ entry().release.spec.image.split("@")[0] }}.
     </p>
-    <fieldset>
-      <legend>Grant access (optional)</legend>
-      @for (person of people(); track person.id) {
-        <label
-          ><input
-            type="checkbox"
-            [checked]="users.includes(person.id)"
-            (change)="grant(person.id)"
-          />{{ person.name }} · {{ person.email }} · {{ person.role }}</label
-        >
-      }
-    </fieldset>
-    <p>Members can change the release. Viewers can inspect it. Admins always have access.</p>
     <button
       mat-flat-button
       [disabled]="targetName.invalid || count.invalid || replicas % 1 !== 0"
       (click)="create()"
     >
-      Create endpoint
+      Create instance
     </button>
-    <button mat-button (click)="creating = false">Back</button>
+    <button mat-stroked-button (click)="creating = false">Back</button>
   } @else {
     @if (available.length) {
       <mat-form-field appearance="outline"
-        ><mat-label>Serving endpoint</mat-label>
+        ><mat-label>Serving instance</mat-label>
         <select
           matNativeControl
           [compareWith]="sameTarget"
           [(ngModel)]="selected"
           (ngModelChange)="acknowledged = false"
         >
-          <option [ngValue]="undefined">Choose an endpoint</option>
+          <option [ngValue]="undefined">Choose an instance</option>
           @for (t of available; track t.name) {
             <option [ngValue]="t">
               {{ t.name }} · {{ t.phase }} · {{ t.replicas }}
@@ -96,21 +83,17 @@
       <p>
         {{
           admin()
-            ? "Create an endpoint to serve this model."
-            : "Ask an administrator for access to an endpoint with matching storage and image settings."
+            ? "Create an instance to serve this model."
+            : "Ask an administrator for access to an instance with matching storage and image settings."
         }}
       </p>
     }
     @if (admin()) {
-      <button mat-stroked-button (click)="newTarget()">New endpoint</button>
-    }
-    @if (admin() && selected) {
-      <p>Set who can deploy to {{ selected.name }}.</p>
-      <button mat-stroked-button type="button" (click)="manageAccess.emit()">Manage access</button>
+      <button mat-stroked-button (click)="newTarget()">New instance</button>
     }
     @if (selected; as t) {
       @if (stale) {
-        <p role="alert">Endpoint changed. Select it again to review the latest revision.</p>
+        <p role="alert">Instance changed. Select it again to review the latest revision.</p>
       } @else if (!["Ready", "Failed", "Idle", "Degraded", "Stopped"].includes(t.phase)) {
         <p>Wait for the current operation to finish.</p>
       } @else if (t.active === entry().digest) {
@@ -178,5 +161,5 @@
       }
     }
   }
-  <button mat-button (click)="closed.emit()">Cancel</button>
+  <button mat-stroked-button (click)="closed.emit()">Cancel</button>
 </fieldset>

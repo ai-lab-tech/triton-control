@@ -89,6 +89,7 @@ class ConfirmModels(Strict):
 
 
 class TargetStatus(Strict):
+    can_stop: bool = False
     can_manage_access: bool = False
     active_models: list[ModelPin] = Field(default_factory=list)
     requested_models: list[ModelPin] = Field(default_factory=list)

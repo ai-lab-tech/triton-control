@@ -186,17 +186,11 @@ responsibility. Changes are idempotent and retained in the audit history.
 
 ## Production use cases
 
-1. As admin, open **User Management → Add use case group**.
-2. Enter a name, select active members and one or more instances, then choose **Create group**. This grants monitoring access. Identical names are labeled **Registered server** or **Serving instance**.
-3. Choose **Edit** to change assignments. Choose **Instance access** on a member’s or viewer’s row to see direct and group grants, including serving permissions. Removing one grant leaves the others intact.
+1. In **User Management → Use case groups**, choose **Add use case group** or **Edit**.
+2. Select **Members** to allow imports using their own or shared Git and S3 profiles.
+3. Select one or more **Instances** and save. Members can deploy, scale and stop models on assigned Community instances of the same use case. Other use cases and registered servers are read-only. [Governed deployments](production-import.md#update-an-existing-endpoint) still require independent approval.
 
-Set deployment permissions in **Models → Manage access**. Change instance assignments in **User Management**.
-
-For Community endpoints, choose **Individual access only** to keep individual grants or **Members can deploy directly** to grant access to the team. Viewers remain read-only. Independent approval still applies to enrolled targets in the [separate rollout workflow](production-import.md#update-an-existing-endpoint).
-
-If you tested an earlier preview, previous review-only assignments do not grant direct team access. Select **Members can deploy directly** to grant that access explicitly. Existing individual grants remain in effect.
-
-Members manage [external access and passwords](production-import.md#model-access) separately.
+**Instance access** on a user shows group and direct grants. Removing an assignment leaves other grants intact.
 
 ### Viewer access
 

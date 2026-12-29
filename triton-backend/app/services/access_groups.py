@@ -32,11 +32,14 @@ def list_groups(session: Session, claims: dict[str, Any]) -> list[AccessGroupDTO
         case = cases.get(group.id)
         modes = {t.name: case.endpoints[t.identity.hex] for t in endpoints
                  if case and t.catalog == case.name and case.endpoints.get(t.identity.hex) == "team"}
+        # Existing team grants are editable through the same instance picker.
+        selected = instance_grants.assigned(case) if case else set()
+        selected.update(instance_grants.community_id(t) for t in endpoints if t.name in modes)
         result.append(AccessGroupDTO.model_validate(dict(
             id=group.id, name=group.name, revision=group.revision,
             user_ids=access_groups.member_ids(session, group.id),
             instance_ids=access_groups.instance_ids(session, group.id),
-            serving_ids=instance_grants.assigned(case) & available if case else set(),
+            serving_ids=selected & available,
             use_case=case.name if case else None, endpoints=modes,
         )))
     return result
@@ -117,6 +120,10 @@ def _configure(session: Session, claims: dict[str, Any], group: AccessGroupEntit
             if rule and not request.user_ids.issubset(rule.user_ids):
                 raise ForbiddenError("A selected member is outside this instance’s access policy.")
             modes[key] = "read"
+            # Retain legacy model-access rights only while the same identity remains assigned.
+            identity = key.removeprefix("instance:")
+            if case and key.startswith("instance:") and case.endpoints.get(identity) == "team":
+                modes[identity] = "team"
     for name, mode in sorted(request.endpoints.items()):
         endpoint = community_serving.lock(session, name)
         if not endpoint or endpoint.catalog != request.use_case or endpoint.writer != "community":

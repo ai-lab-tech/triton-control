@@ -23502,6 +23502,11 @@
       },
       "TargetStatus": {
         "properties": {
+          "can_stop": {
+            "type": "boolean",
+            "title": "Can Stop",
+            "default": false
+          },
           "can_manage_access": {
             "type": "boolean",
             "title": "Can Manage Access",

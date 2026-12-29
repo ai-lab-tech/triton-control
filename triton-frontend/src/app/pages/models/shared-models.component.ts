@@ -34,6 +34,7 @@ export class SharedModelsComponent {
   readonly enabledCatalogs = input<string[]>();
   readonly targets = input.required<TargetStatus[]>();
   readonly entries = input.required<CatalogEntry[]>();
+  readonly instanceChange = output<string>();
   readonly changed = output<TargetStatus>();
   readonly refresh = output<void>();
   private readonly api = inject(ModelImportService);

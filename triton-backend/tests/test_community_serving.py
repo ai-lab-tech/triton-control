@@ -94,6 +94,60 @@ class CommunityTests(unittest.TestCase):
         response.raise_for_status()
         return response.json()
 
+    def assign_production(self):
+        request = {**self.monitoring_request(), "use_case": "production", "name": "Production"}
+        response = self.api.post("/api/access-groups", json=request)
+        response.raise_for_status()
+        return response.json()
+
+    def test_group_assignment_allows_deploy_without_individual_grant(self):
+        # Arrange
+        self.assign_production()
+        self.case.uid = 4
+
+        # Act
+        result = self.submit()
+
+        # Assert
+        self.assertEqual(result.status_code, 202, result.text)
+
+    def test_group_member_can_stop_but_cannot_manage_grants_or_delete_history(self):
+        # Arrange
+        self.active_target()
+        self.assign_production()
+        self.case.uid = 4
+
+        # Act
+        target, = self.api.get("/api/models/targets").json()
+        access = self.manage("access", users=[4])
+        delete = self.manage("delete")
+        stop = self.manage("stop")
+
+        # Assert
+        self.assertTrue(target["can_stop"])
+        self.assertEqual((access.status_code, delete.status_code), (403, 403))
+        self.assertEqual(stop.json()["phase"], "Stopping")
+        self.assertFalse(stop.json()["can_stop"])
+
+    def test_unassigning_instance_revokes_stop_even_with_previous_token(self):
+        # Arrange
+        self.active_target()
+        group = self.assign_production()
+        self.case.uid = 4
+        target, = self.api.get("/api/models/targets").json()
+
+        # Act
+        self.case.uid = 1
+        self.api.put("/api/access-groups/" + group["id"], json={**group, "serving_ids": []}).raise_for_status()
+        self.case.uid = 4
+        stop = self.api.post("/api/models/targets/manage", json={
+            "name": "iris", "revision": 1, "token": target["token"], "action": "stop",
+        })
+
+        # Assert
+        self.assertEqual(stop.status_code, 403)
+        self.assertEqual(self.api.get("/api/models/targets").json(), [])
+
     def test_serving_options_match_production_instances(self):
         # Arrange
         self.assign_monitors()

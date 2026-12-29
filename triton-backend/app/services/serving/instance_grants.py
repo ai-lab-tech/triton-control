@@ -1,4 +1,4 @@
-"""Read-only production instance grants, independent of deployment permissions."""
+"""Stable production instance identities and monitoring grants across use cases."""
 
 from sqlmodel import Session
 

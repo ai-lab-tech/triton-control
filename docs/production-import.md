@@ -21,7 +21,7 @@ worker before importing releases with the new summary.
 ## Serve a model in Community
 
 1. On a Direct S3 release, choose **Start serving**.
-2. Select an endpoint. For the first deployment, an admin chooses **New endpoint**, checks the name from Dev and chooses **Create endpoint**. Before serving, choose **Manage access** to configure [use case members and endpoint permissions](user-management.md#production-use-cases).
+2. Select an instance. An admin can choose **New instance → Create instance** and assign it to a [use case group](user-management.md#production-use-cases).
 3. Check the version and test results. Choose **Confirm start serving**. An authorized member or admin can start, update or restore a Community release directly, including one they imported.
 4. Open **Instances → View details** for health, resources, logs and inference URLs.
 
@@ -31,9 +31,7 @@ and confirm that existing clients can handle the change. This also applies when
 restoring an earlier version. Keep intermediate releases in the catalog so the
 history can be followed. Allow capacity for both versions until the new one is ready.
 
-Admins can open **Instances → View details → Manage endpoint** to scale, change access,
-approve profile revisions or stop serving. Deleting a stopped endpoint removes its
-serving history. Imported releases remain available.
+Under **Instances → Manage instance**, group members can scale or **Stop serving**. Stopping removes the pods for all models on that instance. Only admins can delete the instance and its history or remove legacy individual grants.
 
 ## Model access
 

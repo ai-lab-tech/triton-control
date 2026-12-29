@@ -63,13 +63,16 @@
               </span>
             </span>
           } @else {
+            @let currentMode =
+              item.path !== "/models" || !!item.queryParams?.import === importing();
             <a
               mat-list-item
               [routerLink]="item.path"
               [queryParams]="item.queryParams"
-              [routerLinkActiveOptions]="{ exact: item.path === '/models' }"
-              routerLinkActive="active"
-              ariaCurrentWhenActive="page"
+              routerLinkActive
+              #link="routerLinkActive"
+              [class.active]="link.isActive && currentMode"
+              [attr.aria-current]="link.isActive && currentMode ? 'page' : null"
               (click)="closeNavOnMobile()"
               [attr.data-label]="item.label"
               [attr.aria-label]="item.label"

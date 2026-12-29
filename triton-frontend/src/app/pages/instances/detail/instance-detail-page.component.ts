@@ -646,7 +646,7 @@ export class InstanceDetailPageComponent implements OnInit {
       !!target?.token &&
       target.writable &&
       !target.governed &&
-      !!target.applied &&
+      (!!target.applied || !!target.can_stop) &&
       ["Ready", "Degraded", "Failed"].includes(target.phase) &&
       this.auth.canWriteInstances() &&
       !this.loadError()

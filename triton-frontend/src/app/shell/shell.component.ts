@@ -167,6 +167,11 @@ export class ShellComponent {
   });
 
   private readonly router = inject(Router);
+  readonly importing = computed(
+    () =>
+      this.auth.canWriteInstances() &&
+      this.router.lastSuccessfulNavigation()?.finalUrl?.queryParamMap.get("import") === "true",
+  );
   private readonly breakpointObserver = inject(BreakpointObserver);
   private readonly fleetHealthPollingIntervalMs = environment.instancePollingIntervalMs ?? 10000;
   readonly appVersion = environment.appVersion;

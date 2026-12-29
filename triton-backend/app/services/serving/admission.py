@@ -61,15 +61,24 @@ def team_access(db: Session, target: ServingTargetEntity) -> bool:
     return bool(case and case.endpoints.get(target.identity.hex) == "team")
 
 
+def assigned_member(db: Session, target: ServingTargetEntity, uid: int | None, role: str) -> bool:
+    """Only the owning use case can operate an assigned instance."""
+    if role != "member" or uid is None:
+        return False
+    case = db.get(UseCaseEntity, target.catalog, populate_existing=True)
+    return bool(case and (
+        case.endpoints.get(target.identity.hex) == "team"
+        or case.endpoints.get(instance_grants.community_id(target)) == "read"
+    ) and uid in access_groups.use_case_members(db, target.catalog))
+
+
 def permitted(db: Session, target: ServingTargetEntity, uid: int, role: str) -> bool:
     grant = policy_for(db).targets.get(target.catalog)
     if role == "admin":
         return True
     if grant and uid not in grant.user_ids:
         return False
-    return uid in target.users or bool(
-        role == "member" and team_access(db, target) and uid in access_groups.use_case_members(db, target.catalog)
-    )
+    return uid in target.users or assigned_member(db, target, uid, role)
 
 
 def can_monitor(db: Session, target: ServingTargetEntity, uid: int, role: str) -> bool:
@@ -149,10 +158,14 @@ def status(db: Session, target: ServingTargetEntity, role: str, uid: int | None 
     if not community:
         phase = "Externally managed"
         detail = "This target is managed outside Community. Use its assigned approval workflow."
+    can_stop = bool(
+        community and latest and not target.retiring and phase in {"Ready", "Degraded", "Failed"}
+        and assigned_member(db, target, uid, role)
+    )
     controls: dict[str, Any] = {}
     if community and role == "admin":
         controls = management(db, target)
-    elif (community and role == "member" and current and current.workload_uid and current.generation
+    elif can_stop or (community and role == "member" and current and current.workload_uid and current.generation
           and current.phase == "Ready" and not target.retiring and phase in {"Ready", "Degraded", "Failed"}):
         controls["token"] = management(db, target)["token"]
     team_member = (
@@ -172,6 +185,7 @@ def status(db: Session, target: ServingTargetEntity, role: str, uid: int | None 
         }
     return TargetStatus(
         **controls,
+        can_stop=can_stop,
         can_manage_access=bool(community and team_member and current and access_available(target, latest)),
         **info,
         active_models=active_models,
@@ -379,9 +393,13 @@ def manage(db: Session, claims: Claims, data: ManageTarget) -> TargetStatus | No
     target = store.lock(db, data.name)
     if not target or not owned(target) or not permitted(db, target, uid, role):
         raise ForbiddenError("A Community target grant is required.")
-    if role != "admin" and (role != "member" or data.action != "scale"):
-        raise ForbiddenError("Only administrators can change endpoint settings. Granted members can scale replicas.")
     latest = store.current_operation(db, target)
+    if role != "admin":
+        member_scale = role == "member" and data.action == "scale"
+        member_stop = (data.action == "stop" and assigned_member(db, target, uid, role)
+                       and latest and latest.phase in {"Ready", "Failed"})
+        if not (member_scale or member_stop):
+            raise ForbiddenError("You cannot perform this action on this instance.")
     if data.action == "rebind":
         lock_registry(db)
     if data.revision != target.revision or data.token != management(db, target)["token"]:

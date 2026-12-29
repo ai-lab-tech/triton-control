@@ -258,8 +258,12 @@ span.mat-mdc-list-item.disabled-nav-item .nav-icon {
   opacity: 0.74;
 }
 
-a.mat-mdc-list-item.active,
-a.mat-mdc-list-item:hover {
+a.mat-mdc-list-item.active {
+  background: #134e4a;
+  box-shadow: inset 3px 0 #5eead4;
+  color: #fff;
+}
+a.mat-mdc-list-item:not(.active):hover {
   background: rgba(148, 163, 184, 0.12);
   color: #f8fafc;
 }

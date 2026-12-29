@@ -393,7 +393,8 @@ describe("Production model imports", () => {
     const content = fixture.nativeElement.textContent;
 
     // Assert
-    expect(content).toContain("not_tested");
+    expect(content).toContain("Not tested");
+    expect(content).not.toContain("not_tested");
     expect(content).not.toContain("Import model");
   });
   it("keeps the release ID under advanced details", async () => {
@@ -408,6 +409,9 @@ describe("Production model imports", () => {
     expect(article.querySelector("h3").textContent.trim()).toBe("iris-v1");
     expect(details.open).toBeFalse();
     expect(details.textContent).toContain("r-abcdef");
+    expect(details.textContent).toContain("Runtime and storage");
+    expect(details.querySelector('[aria-label="Copy source link"]')).toBeTruthy();
+    expect(details.querySelector('[aria-label="Copy model files path"]')).toBeTruthy();
   });
 
   it("keeps copyable release identifiers inside the import preview details", async () => {

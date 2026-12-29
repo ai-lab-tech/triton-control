@@ -4,6 +4,30 @@ import { MatButtonModule } from "@angular/material/button";
 @Component({
   selector: "app-copy-value",
   imports: [MatButtonModule],
+  styles: [
+    `
+      :host {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        max-width: 100%;
+        vertical-align: middle;
+      }
+      code {
+        min-width: 0;
+        overflow-wrap: anywhere;
+        font-size: 0.85rem;
+      }
+      button {
+        margin-left: auto;
+        flex: none;
+        height: 32px;
+        border: 1px solid #9abbb7;
+        color: #005e55;
+        background: white;
+      }
+    `,
+  ],
   template: ` <code [title]="value()">{{ short() }}</code>
     <button mat-button type="button" [attr.aria-label]="'Copy ' + label()" (click)="copy()">
       {{ feedback() || "Copy" }}

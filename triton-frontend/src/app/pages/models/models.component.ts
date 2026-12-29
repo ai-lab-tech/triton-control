@@ -20,16 +20,12 @@ import {
   ElementRef,
 } from "@angular/core";
 import { FormsModule } from "@angular/forms";
-import { MatDialog } from "@angular/material/dialog";
-import { openAccessGroupsDialog } from "../users/access-groups/access-groups-dialog.component";
-import { toUserRow } from "../../state/users/user-row";
 import { MatButtonModule } from "@angular/material/button";
 import { firstValueFrom } from "rxjs";
 import { ServingPanelComponent, accepts, actionFor, changeNotes } from "./serving-panel.component";
 export type { CatalogEntry as Entry } from "../../api/generated";
 import {
   ModelImportService,
-  UsersService,
   TargetStatus,
   CatalogEntry as Entry,
   ImportCheck as Check,
@@ -109,8 +105,6 @@ import { SharedModelsComponent } from "./shared-models.component";
 export class ModelsComponent implements OnInit {
   readonly trainingMetricLabel = trainingMetricLabel;
   private api = inject(ModelImportService);
-  private readonly dialog = inject(MatDialog);
-  private readonly directory = inject(UsersService);
   catalog: Catalog = { role: "", bindings: [], entries: [], live: {} };
   busy = signal(false);
   error = "";
@@ -245,6 +239,16 @@ export class ModelsComponent implements OnInit {
     return !!this.catalog.review_targets?.length || Object.keys(this.catalog.live).length > 0;
   }
 
+  get importParams() {
+    const instance = this.editableInstances.find(
+      (t) => t.writable && t.name === this.selectedInstance,
+    );
+    return {
+      import: true,
+      target: instance?.catalog || this.groupFilter || null,
+      instance: instance?.name,
+    };
+  }
   get editableInstances() {
     return this.deployments().filter(
       (t) =>
@@ -267,29 +271,13 @@ export class ModelsComponent implements OnInit {
   }
   servingLabel(entry: Entry) {
     const options = this.deployments().filter((t) => t.writable && accepts(t, entry));
+    const selected = options.find((t) => t.name === this.selectedInstance);
+    if (selected) return actionFor(selected, entry.digest);
     return options.length === 1 ? actionFor(options[0], entry.digest) : "Start serving";
-  }
-  async manageAccess(catalog: string) {
-    if (this.catalog.role !== "admin") return;
-    await this.run(async () => {
-      const users = await firstValueFrom(this.directory.listUsersApiAuthUsersGet());
-      if (this.destroy.destroyed) return;
-      const saved = await firstValueFrom(
-        openAccessGroupsDialog(this.dialog, {
-          users: users.map(toUserRow),
-          useCase: true,
-          catalog,
-        }),
-      );
-      if (!saved || this.destroy.destroyed) return;
-      this.serving = undefined;
-      await this.load();
-      this.notice = "Access saved for " + catalog + ".";
-    });
   }
   updateTarget(target: TargetStatus) {
     this.notice =
-      (target.phase === "Idle" ? "Endpoint created · " : "Deployment requested for ") + target.name;
+      (target.phase === "Idle" ? "Instance created · " : "Deployment requested for ") + target.name;
     this.deployments.update((items) =>
       items.some((t) => t.name === target.name)
         ? items.map((t) => (t.name === target.name ? target : t))
@@ -386,6 +374,7 @@ export class ModelsComponent implements OnInit {
       this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroy)).subscribe((params) => {
         this.groupFilter = params.get("target") ?? "";
         this.selectedInstance = params.get("instance") ?? "";
+        this.serving = undefined;
         if (params.get("import") === "true" && ["admin", "member"].includes(this.catalog.role)) {
           this.notice = "";
           this.imageDraft = undefined;
