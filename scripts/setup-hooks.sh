@@ -36,9 +36,8 @@ fi
   cd triton-frontend
   npm ci --no-audit --no-fund
   npm run generate:api
-  if [[ -z ${CHROME_BIN:-} ]] && ! command -v google-chrome && ! command -v chromium; then
-    npx playwright install chromium
-  fi
+  # Playwright uses its own browser even if Karma uses system Chrome.
+  npx playwright install chromium
 )
 git config --local core.hooksPath .githooks
 echo 'Enabled pre-commit and pre-push for this clone.'

@@ -46,6 +46,7 @@ case "$task" in
     if (( $# )); then node_modules/.bin/prettier --write --ignore-unknown -- "$@"; else npm run format:check; fi ;;
   frontend-types) cd triton-frontend; node_modules/.bin/tsc --noEmit -p tsconfig.app.json ;;
   frontend-tests) cd triton-frontend; npm test -- --watch=false --browsers=ChromeHeadless --code-coverage ;;
+  frontend-smoke) python3 scripts/frontend_smoke.py ;;
   frontend-build) cd triton-frontend; npm run build ;;
   helm)
     helm lint charts/triton-control --set app.existingSecret=lint-secret

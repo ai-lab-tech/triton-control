@@ -153,9 +153,13 @@ test("configures a private S3 destination in the task dialog and previews the ve
   // Act
   await dialog.getByRole("button", { name: "Add destination" }).click();
   await dialog.getByLabel("Destination name").fill(name);
+  const next = dialog.getByRole("button", { name: "Next", exact: true });
+  await next.click();
   await selectProfile(page);
+  await next.click();
   await dialog.getByText("Storage folders", { exact: true }).click();
   await dialog.getByLabel("Metadata folder").fill("connection-tests/metadata");
+  await next.click();
   await dialog.getByRole("button", { name: "Save destination" }).click();
   await dialog.getByRole("button", { name: "Use " + name, exact: true }).click();
   await dialog

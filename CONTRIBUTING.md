@@ -59,6 +59,15 @@ run npm audit before the build and require registry access. GitHub Actions
 also runs infrastructure, browser integration and additional dependency audit jobs.
 Local hooks are optional for other clones and require no agent.
 
+Frontend and backend runtime changes run `frontend-smoke` on push alongside backend
+checks. This requires local Docker, Bash, curl, OpenSSL and Playwright Chromium
+(`cd triton-frontend && npx playwright install chromium`). Leave loopback ports
+4200, 8000, 9000, 19891 and 19892 free. PostgreSQL uses a disposable container
+with a dynamically assigned port. The first run downloads PostgreSQL 16 Alpine
+and the pinned SeaweedFS image. The PR publication fixtures cover private S3 and
+Git. The optional performance browser test needs a separate writable test profile
+and is excluded from this disposable setup. Documentation-only updates skip smoke.
+
 After the initial checks, frontend and backend run in parallel. Pushes and
 `make check-push` reuse successful individual lint, format, type, import, test and build
 checks for up to 24 hours
