@@ -39,7 +39,7 @@
   height: 2.7rem;
   padding: 0 1.25rem;
   border-radius: 0.65rem;
-  color: #64748b;
+  color: var(--ink-600);
   font-weight: 600;
   letter-spacing: 0.01em;
   transition:
@@ -61,8 +61,8 @@
     0 4px 12px rgba(15, 118, 110, 0.1);
 }
 
-:host ::ng-deep .settings-tabs .mat-mdc-tab.mdc-tab--active .mdc-tab__text-label {
-  color: #0f766e;
+:host ::ng-deep .settings-tabs .mat-mdc-tab .mdc-tab__text-label {
+  color: inherit;
 }
 
 :host ::ng-deep .settings-tabs .mdc-tab-indicator {

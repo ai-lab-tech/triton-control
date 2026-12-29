@@ -66,7 +66,7 @@
   --status-success: #08744a;
   --success-surface: #ecfdf5;
   --shadow-soft: 0 20px 50px rgba(15, 23, 42, 0.18);
-  --shadow-card: 0 12px 32px rgba(15, 23, 42, 0.12);
+  --shadow-card: 0 0 0 1px var(--border-default), 0 3px 10px rgba(15, 23, 42, 0.045);
   --radius-xl: 22px;
   --radius-lg: 16px;
   --radius-md: 12px;
@@ -222,7 +222,7 @@ a {
 }
 
 .page-subtitle {
-  color: var(--ink-500);
+  color: var(--ink-600);
   margin: 0.25rem 0 0;
   font-size: 0.9375rem;
 }
