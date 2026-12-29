@@ -27,9 +27,7 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
   template: ` @let t = target();
     <fieldset [disabled]="busy()">
       <legend>
-        {{
-          memberMode() ? (t.can_stop ? "Manage instance" : "Change copies") : "Manage instance"
-        }}
+        {{ memberMode() ? (t.can_stop ? "Manage instance" : "Change copies") : "Manage instance" }}
         · {{ t.name }}
       </legend>
       @if (error()) {
