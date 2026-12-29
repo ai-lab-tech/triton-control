@@ -82,7 +82,7 @@ export class AccessGroupsPanelComponent {
   ) {
     const member = user.role.trim().toLowerCase() === "member";
     const groups = member ? this.useCases() : this.viewerGroups();
-    const catalogs = new Set([...(access?.groups ?? []), ...(access?.profile_catalogs ?? [])]);
+    const catalogs = new Set(access?.groups ?? []);
     const modes = new Map<string, string>();
     const sources = new Map<string, string>();
     const label = (name: string) => {
@@ -106,8 +106,7 @@ export class AccessGroupsPanelComponent {
         catalog &&
         (permission === "Deploy, scale & stop" || permission === "Two-person approval")
       ) {
-        const via = access?.groups?.includes(catalog) ? "group" : "profile";
-        sources.set(display, via === "group" ? "Group access" : "Shared through a profile");
+        sources.set(display, "Group access");
       }
       modes.set(display, permission);
       return display;
@@ -126,10 +125,7 @@ export class AccessGroupsPanelComponent {
         ].sort((a, b) => a.localeCompare(b)),
       }));
     const names = new Set([...direct, ...rows.flatMap((row) => row.instances)]);
-    const shared = (access?.profile_catalogs ?? []).map(
-      (key) => this.useCases().find((group) => group.use_case === key)?.name ?? key,
-    );
-    return { rows, direct, modes, sources, shared, count: names.size };
+    return { rows, direct, modes, sources, count: names.size };
   }
 
   memberNames(group: AccessGroup) {

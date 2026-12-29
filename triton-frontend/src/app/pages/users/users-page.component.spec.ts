@@ -134,8 +134,8 @@ describe("UsersPageComponent", () => {
       "1 use case group · 1 instance",
     );
     expect(grants.textContent).toContain("iris");
-    expect(grants.textContent).toContain("Models shared through profiles");
-    expect(grants.textContent).toContain("production");
+    expect(grants.textContent).not.toContain("Models shared through profiles");
+    expect(grants.textContent).not.toContain("production");
     expect(grants.textContent).toContain("blue");
     expect(fixture.nativeElement.textContent).not.toContain("View details");
     expect(fixture.nativeElement.querySelector(".auth-badge").textContent).toContain("Local");

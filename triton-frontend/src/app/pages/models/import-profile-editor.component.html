@@ -6,9 +6,6 @@
       Use a read-only account to download <strong>{{ d.endpoint }}/{{ d.prefix }}</strong> for
       {{ groupName() || d.target }}.
     </p>
-    @if (d.share_target) {
-      <p>People with access to this group can reuse these credentials.</p>
-    }
   } @else {
     <h3>{{ d.revision ? "Edit" : "Add" }} {{ d.provider === "s3" ? "S3" : "Git" }} profile</h3>
     @if (d.revision || retry()) {
@@ -17,13 +14,16 @@
         {{ groupName() || d.target }}
       </p>
     }
+    <p>Use read-only credentials.</p>
+  }
+  @if (admin() && d.revision) {
+    <label class="group-sharing">
+      <input type="checkbox" [(ngModel)]="d.share_target" />
+      Share with members of {{ groupName() || d.target }}
+    </label>
+  } @else if (d.target) {
     <p>
-      Use read-only credentials.
-      {{
-        d.share_target
-          ? "People with access to this group can reuse this profile."
-          : "Only authorized users can reuse this profile."
-      }}
+      Members of <strong>{{ groupName() || d.target }}</strong> can use this profile.
     </p>
   }
   <div class="grid">
@@ -110,31 +110,6 @@
         ><mat-label>Image host CA certificate (PEM)</mat-label
         ><textarea matInput [(ngModel)]="d.ca"></textarea>
       </mat-form-field>
-    </details>
-  }
-  @if (admin()) {
-    <p>
-      Adding people here gives them access to all releases and group-shared profiles in
-      <strong>{{ groupName() || d.target }}</strong
-      >.
-    </p>
-    <details (toggle)="$any($event.target).open && loadPeople()">
-      <summary>Profile sharing</summary>
-      <label
-        ><input type="checkbox" [(ngModel)]="d.share_target" /> Share with everyone who has access
-        to this group</label
-      >
-      <p>Viewers have read-only access.</p>
-      @for (person of people(); track person.id) {
-        <label
-          ><input
-            type="checkbox"
-            [checked]="d.users?.includes(person.id)"
-            (change)="togglePerson(person.id)"
-          />
-          {{ person.name }} · {{ person.email }}</label
-        >
-      }
     </details>
   }
   @if (error()) {

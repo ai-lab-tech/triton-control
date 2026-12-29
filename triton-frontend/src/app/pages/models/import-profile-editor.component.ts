@@ -4,7 +4,7 @@ import { Component, inject, input, output, signal } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { MatButtonModule } from "@angular/material/button";
 import { firstValueFrom } from "rxjs";
-import { ModelImportService, UsersService, UserDTO } from "../../api/generated";
+import { ModelImportService } from "../../api/generated";
 import { mapApiErrorMessage } from "../../shared/api-error-message";
 import { Profile } from "./import-profiles";
 
@@ -26,28 +26,10 @@ export class ImportProfileEditorComponent {
   readonly saved = output<Profile>();
   readonly cancelled = output<void>();
   private readonly api = inject(ModelImportService);
-  private readonly directory = inject(UsersService);
   readonly busy = signal(false);
-  readonly people = signal<{ id: number; name: string; email: string }[]>([]);
   readonly error = signal("");
   username = "";
   password = "";
-  async loadPeople() {
-    if (!this.admin() || this.people().length) return;
-    try {
-      const people: UserDTO[] = await firstValueFrom(this.directory.listUsersApiAuthUsersGet());
-      this.people.set(
-        people.filter((p) => p.is_active && ["member", "viewer"].includes(p.role.toLowerCase())),
-      );
-    } catch (e) {
-      this.error.set(mapApiErrorMessage(e, "Could not load people."));
-    }
-  }
-  togglePerson(id: number) {
-    const profile = this.profile();
-    const users = profile.users ?? [];
-    profile.users = users.includes(id) ? users.filter((v) => v !== id) : [...users, id];
-  }
   valid() {
     const d = this.profile();
     if (
@@ -75,6 +57,8 @@ export class ImportProfileEditorComponent {
     try {
       const data = {
         ...draft,
+        users: [],
+        share_target: !draft.revision || !!draft.share_target,
         endpoint: draft.endpoint.trim().replace(/\/$/, ""),
         prefix: draft.prefix || null,
         username: this.username.trim() || null,

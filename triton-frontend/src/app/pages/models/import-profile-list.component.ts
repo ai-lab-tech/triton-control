@@ -127,7 +127,7 @@ import { Profile, newProfile } from "./import-profiles";
                   <dd>s3://{{ profile.bucket }}/{{ profile.prefix || "" }}</dd>
                 }
                 <dt>Access</dt>
-                <dd>{{ profile.share_target ? "Shared with group" : "Restricted" }}</dd>
+                <dd>{{ profile.share_target ? "Group members" : "Admins only" }}</dd>
               </dl>
               <div class="row profile-actions">
                 <button mat-stroked-button [disabled]="busy()" (click)="action(profile, false)">
@@ -278,7 +278,7 @@ export class ImportProfileListComponent implements OnInit {
   }
   edit(p: Profile) {
     this.select(p);
-    this.editor = { ...p, users: [...(p.users ?? [])] };
+    this.editor = { ...p };
   }
   add() {
     this.editor = newProfile(

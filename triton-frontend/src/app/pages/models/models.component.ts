@@ -433,7 +433,7 @@ export class ModelsComponent implements OnInit {
     return this.catalog.bindings.filter((p) => p.provider === "registry" && p.editable);
   }
   editImageAccess(profile: Profile) {
-    this.imageDraft = { ...profile, users: [...(profile.users ?? [])] };
+    this.imageDraft = { ...profile };
   }
   imageAccessSaved() {
     this.imageDraft = undefined;

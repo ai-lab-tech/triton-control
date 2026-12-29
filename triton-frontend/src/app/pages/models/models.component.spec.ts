@@ -700,37 +700,58 @@ describe("Production model imports", () => {
     expect(form.valid()).toBeTrue();
   });
 
-  it("lets administrators grant access by name without typing identifiers", async () => {
+  it("lets an admin share a restricted Git profile only with its group", async () => {
+    const { service, directory } = await setup("admin");
+    const editor = TestBed.createComponent(ImportProfileEditorComponent);
+    editor.componentRef.setInput("profile", {
+      ...binding,
+      provider: "git",
+      endpoint: "https://git.example.org/team/models",
+      bucket: "",
+      share_target: false,
+      users: [7],
+    });
+    editor.componentRef.setInput("admin", true);
+    editor.componentRef.setInput("groupName", "Vision");
+    service.saveBindingApiModelsBindingsPut.and.returnValue(of({ revision: 2 }));
+    editor.detectChanges();
+    await editor.whenStable();
+    const checkbox = editor.nativeElement.querySelector(".group-sharing input");
+    expect(checkbox.checked).toBeFalse();
+    expect(editor.nativeElement.textContent).toContain("Share with members of Vision");
+    checkbox.click();
+    await editor.componentInstance.save();
+    expect(service.saveBindingApiModelsBindingsPut).toHaveBeenCalledWith(
+      jasmine.objectContaining({ users: [], share_target: true, target: "prod" }),
+    );
+    expect(directory.listUsersApiAuthUsersGet).not.toHaveBeenCalled();
+  });
+
+  it("shares new profiles with the selected group without loading the user directory", async () => {
     // Arrange
     const { service, directory, page } = await setup("admin");
     page.link = "s3://new-bucket/releases/release-iris.r1.json";
     await page.test();
     const editor = TestBed.createComponent(ImportProfileEditorComponent);
     editor.componentRef.setInput("profile", page.editor);
+    editor.componentRef.setInput("groupName", "Prod team");
     editor.componentRef.setInput("admin", true);
-    directory.listUsersApiAuthUsersGet.and.returnValue(
-      of([{ id: 7, name: "Alex", email: "alex@example.org", is_active: true, role: "Member" }]),
-    );
     service.saveBindingApiModelsBindingsPut.and.returnValue(of({ revision: 1 }));
     const form = editor.componentInstance;
-    await form.loadPeople();
     editor.detectChanges();
     form.profile().endpoint = "https://storage.example.org";
     form.username = "reader";
     form.password = "secret";
 
     // Act
-    const labels: HTMLLabelElement[] = Array.from(editor.nativeElement.querySelectorAll("label"));
-    labels
-      .find((l) => l.textContent?.includes("Alex"))!
-      .querySelector("input")!
-      .click();
     await form.save();
 
     // Assert
     expect(service.saveBindingApiModelsBindingsPut).toHaveBeenCalledWith(
-      jasmine.objectContaining({ users: [7] }),
+      jasmine.objectContaining({ users: [], share_target: true, target: form.profile().target }),
     );
+    expect(directory.listUsersApiAuthUsersGet).not.toHaveBeenCalled();
+    expect(editor.nativeElement.textContent).toContain("Members of Prod team");
     expect(form.password).toBe("");
     expect(form.username).toBe("");
   });

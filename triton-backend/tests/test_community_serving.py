@@ -214,10 +214,10 @@ class CommunityTests(unittest.TestCase):
         self.assertEqual([TargetStatus.model_validate(t) for t in catalog["targets"]],
                          [TargetStatus.model_validate(t) for t in targets])
 
-    def test_assigned_member_with_separate_catalog_grant_can_deploy(self):
+    def test_assigned_member_with_matching_group_membership_can_deploy(self):
         # Arrange
         self.assign_monitors()
-        self.case.save({**self.case.binding, "name": "other", "users": [4]})
+        self.case.create_use_case("production", (4,))
         self.case.uid = 4
 
         # Act
@@ -228,14 +228,14 @@ class CommunityTests(unittest.TestCase):
         self.assertCountEqual([row["name"] for row in targets if row["writable"]], ["west", "iris"])
         self.assertEqual(result.status_code, 202, result.text)
 
-    def test_revoked_profile_leaves_assigned_instances_read_only(self):
+    def test_revoked_group_leaves_assigned_instances_read_only(self):
         # Arrange
         self.assign_monitors()
-        binding = {**self.case.binding, "name": "other", "users": [4]}
-        self.case.save(binding)
+        self.case.create_use_case("production", (4,))
 
         # Act
-        self.case.save({**binding, "users": [], "revision": 1})
+        group = self.case.group
+        self.api.put(f"/api/access-groups/{group['id']}", json={**group, "user_ids": [2]}).raise_for_status()
         self.case.uid = 4
         targets = self.api.get("/api/models/targets").json()
 
@@ -246,7 +246,7 @@ class CommunityTests(unittest.TestCase):
 
     def test_catalog_grant_alone_does_not_allow_serving(self):
         # Arrange
-        self.case.save({**self.case.binding, "users": [4], "revision": 1})
+        self.case.create_use_case("production", (4,))
         self.case.uid = 4
 
         # Act
@@ -258,15 +258,15 @@ class CommunityTests(unittest.TestCase):
     def test_profile_catalog_is_not_a_second_group(self):
         # Arrange
         self.assign_monitors()
-        self.case.save({**self.case.binding, "name": "other", "users": [4]})
-        self.case.save({**self.case.binding, "name": "another", "users": [4]})
+        self.case.save({**self.case.binding, "name": "other"})
+        self.case.save({**self.case.binding, "name": "another"})
 
         # Act
         summary = self.api.get("/api/models/access").json()["4"]
 
         # Assert
         self.assertEqual(summary["groups"], ["support"])
-        self.assertEqual(summary["profile_catalogs"], ["production"])
+        self.assertEqual(summary["profile_catalogs"], [])
         self.assertCountEqual(summary["endpoints"], ["iris", "west"])
 
     def test_access_summary_reports_read_only_group_instances(self):

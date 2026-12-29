@@ -188,8 +188,7 @@
                       @let grantsForUser = panel.assignments(row, access[row.id]);
                       @let count = grantsForUser.count;
                       @let groups = grantsForUser.rows.length;
-                      @let shared = grantsForUser.shared;
-                      @if (count || groups || shared.length) {
+                      @if (count || groups) {
                         <details class="grants">
                           <summary>
                             {{ groups }} {{ savedRole === "member" ? "use case" : "viewer" }}
@@ -221,12 +220,6 @@
                                     {{ grantsForUser.modes.get(name) ?? "View only" }}</span
                                   >
                                 }
-                              </div>
-                            }
-                            @if (shared.length) {
-                              <div>
-                                <strong>Models shared through profiles</strong
-                                ><span>{{ shared.join(", ") }}</span>
                               </div>
                             }
                           </div>

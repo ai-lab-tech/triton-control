@@ -6,7 +6,9 @@
 4. Review the release and choose **Import release**. Serving starts separately.
 
 Manage credentials in **Git Profiles**, **S3 Profiles** or **Models → Container image access**.
-Members can see import profiles shared with them or their use case. Adding a person under **Profile sharing** grants access to all releases and group-shared profiles in that use case. **Revision 1** is the first saved version. Each save increments the revision.
+New Git and S3 profiles are shared with the selected use case group. Members can reuse them without seeing secrets. Only the owner or an admin can edit them. For an existing restricted profile, an admin can select **Edit profile → Share with members**. Individual profile grants no longer apply.
+
+**Revision 1** is the first saved version. Each save increments the revision.
 
 **Test connection** checks profile access. Import also verifies the release files and image.
 

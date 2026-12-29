@@ -247,6 +247,22 @@ summary {
     background: var(--error-surface);
   }
 }
+.group-sharing {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: var(--control-height);
+  font-weight: 600;
+  color: var(--ink-700);
+  cursor: pointer;
+
+  input {
+    width: 1.125rem;
+    height: 1.125rem;
+    accent-color: var(--action);
+  }
+}
+
 .profile-item {
   display: grid;
   gap: 5px;

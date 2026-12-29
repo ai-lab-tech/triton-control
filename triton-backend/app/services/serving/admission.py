@@ -473,8 +473,6 @@ def serving_options(targets: list[ServingTargetEntity]) -> dict[str, tuple[str, 
 
 
 def access_summary(db: Session, claims: Claims) -> dict[int, ProductionAccessSummary]:
-    from app.repositories.model_import import bindings
-
     if actor(db, claims)[1] != "admin":
         raise ForbiddenError("Administrator access required.")
     rules = policy_for(db).targets
@@ -509,15 +507,6 @@ def access_summary(db: Session, claims: Claims) -> dict[int, ProductionAccessSum
             for name, target_catalog in monitored:
                 if allowed(uid, target_catalog):
                     add_endpoint(uid, name, group_id)
-    for profile in bindings(db):
-        for uid in profile.scope["users"]:
-            if not allowed(uid, profile.target):
-                continue
-            summary = grants.setdefault(uid, ProductionAccessSummary())
-            if profile.target not in summary.profile_catalogs:
-                summary.profile_catalogs.append(profile.target)
-            if profile.target in reviewed:
-                add_endpoint(uid, profile.target)
     for target in targets:
         for uid in target.users:
             if allowed(uid, target.catalog):

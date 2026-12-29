@@ -69,15 +69,15 @@ describe("AccessGroupsPanelComponent", () => {
     expect(chips()[0]).toBe(before[1]);
   });
 
-  it("distinguishes monitoring from deployment when a profile grants catalog access", () => {
+  it("ignores legacy profile grants when determining deployment access", () => {
     const { fixture } = setup();
     const user = { id: 1, role: "member", instances: [] };
     const access = { group_endpoints: { new: ["West"] }, groups: ["ops"] };
     const panel = fixture.componentInstance;
     expect(panel.assignments(user, access).modes.get("West")).toBe("View only");
     const viaProfile = panel.assignments(user, { ...access, profile_catalogs: ["vision"] });
-    expect(viaProfile.modes.get("West")).toBe("Deploy, scale & stop");
-    expect(viaProfile.sources.get("West")).toBe("Shared through a profile");
+    expect(viaProfile.modes.get("West")).toBe("View only");
+    expect(viaProfile.sources.has("West")).toBeFalse();
     expect(panel.assignments(user, access).sources.has("West")).toBeFalse();
     expect(panel.assignments(user, { ...access, groups: ["vision"] }).sources.get("West")).toBe(
       "Group access",

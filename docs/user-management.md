@@ -190,7 +190,7 @@ responsibility. Changes are idempotent and retained in the audit history.
 2. Select **Members** to allow imports using their own or shared Git and S3 profiles.
 3. Select one or more **Instances** and save. Members can import models, reuse shared profiles and deploy, scale or stop their group’s models on assigned Community instances. Other assignments allow monitoring unless the member also has model access. Registered servers stay read-only. [Governed deployments](production-import.md#update-an-existing-endpoint) still require independent approval.
 
-**Production access** counts use case groups and instances. Separate model grants appear under **Models shared through profiles**. Expand the count to see instances by group and any direct grants. Removing an assignment leaves other grants intact.
+**Production access** counts use case groups and instances. Git and S3 profiles follow use case group membership. Expand the count to see instances by group and any direct grants. Removing an assignment leaves other grants intact.
 
 ### Viewer access
 
