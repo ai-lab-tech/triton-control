@@ -107,6 +107,53 @@ describe("UsersPageComponent", () => {
     mockStore.resetSelectors();
   });
 
+  it("replaces a pending access request after a role change", () => {
+    // Arrange
+    TestBed.inject(InstallationService).snapshot.set({
+      mode: "production",
+      capabilities: { identity_admin: true },
+      explanation: "Production",
+    });
+    const first = new Subject<any>();
+    const second = new Subject<any>();
+    spyOn(TestBed.inject(ModelImportService), "productionAccess").and.returnValues(first, second);
+    const page = TestBed.createComponent(UsersPageComponent).componentInstance;
+
+    // Act
+    actionsSubject.next(updateUserRoleSucceeded({ userId: 2, role: "viewer" }));
+    const refreshing = page.accessState();
+    second.next({});
+    first.next({ 2: { groups: ["old"] } });
+
+    // Assert
+    expect(refreshing?.status).toBe("loading");
+    expect(page.accessState()).toEqual({ status: "ready", grants: {} });
+  });
+
+  it("lets an administrator retry a failed access lookup without reloading accounts", () => {
+    // Arrange
+    TestBed.inject(InstallationService).snapshot.set({
+      mode: "production",
+      capabilities: { identity_admin: true },
+      explanation: "Production",
+    });
+    const lookup = spyOn(TestBed.inject(ModelImportService), "productionAccess").and.returnValues(
+      throwError(() => new Error("offline")),
+      of({} as any),
+    );
+    const fixture = TestBed.createComponent(UsersPageComponent);
+    fixture.detectChanges();
+
+    // Act
+    fixture.nativeElement.querySelector('[role="alert"] button').click();
+    fixture.detectChanges();
+
+    // Assert
+    expect(lookup).toHaveBeenCalledTimes(2);
+    expect(fixture.componentInstance.accessState()?.status).toBe("ready");
+    expect(fixture.nativeElement.textContent).not.toContain("Could not load production access");
+  });
+
   it("shows production endpoint grants without development assignments", async () => {
     TestBed.inject(InstallationService).snapshot.set({
       mode: "production",

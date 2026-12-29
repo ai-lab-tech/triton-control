@@ -2,21 +2,21 @@ import { Component, computed, DestroyRef, inject, input, output, signal } from "
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { MatButtonModule } from "@angular/material/button";
 import { MatCardModule } from "@angular/material/card";
-import { forkJoin } from "rxjs";
+import { forkJoin, Subscription } from "rxjs";
 import { MatIconModule } from "@angular/material/icon";
 import { MatDialog } from "@angular/material/dialog";
 import { mapApiErrorMessage } from "../../../shared/api-error-message";
 import { UserRow } from "../../../state/users/users.reducer";
 import {
   AccessGroup,
-  AccessGroupsApiService,
   InstanceId,
   InstanceOption,
   groupPermission,
   ProductionAccess,
   assignedInstances,
   labelInstances,
-} from "./access-groups-api.service";
+} from "./access-groups";
+import { AccessGroupsApiService } from "./access-groups-api.service";
 import { openAccessGroupsDialog } from "./access-groups-dialog.component";
 
 @Component({
@@ -32,39 +32,36 @@ export class AccessGroupsPanelComponent {
   readonly users = input.required<UserRow[]>();
   readonly changed = output<void>();
   readonly usersLoading = input(false);
-  readonly instances = signal(new Map<InstanceId, string>());
-  private readonly options = new Map<InstanceId, InstanceOption>();
+  private readonly options = signal(new Map<InstanceId, InstanceOption>());
   private readonly registered = new Map<string, string>();
   private readonly servingOptions = new Map<string, InstanceOption>();
-  private readonly serving = new Map<string, string>();
   readonly groups = signal<AccessGroup[]>([]);
   readonly useCases = computed(() => this.groups().filter((group) => group.use_case));
   readonly viewerGroups = computed(() => this.groups().filter((group) => !group.use_case));
   readonly loading = signal(false);
   readonly error = signal("");
 
+  private request?: Subscription;
+
   constructor() {
     this.load();
   }
 
   load(): void {
+    this.request?.unsubscribe();
     this.loading.set(true);
     this.error.set("");
-    forkJoin({ groups: this.api.list(), instances: this.api.instances(true) })
+    this.request = forkJoin({ groups: this.api.list(), instances: this.api.instances(true) })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: ({ groups, instances }) => {
           const labels = labelInstances(instances);
-          this.instances.set(new Map(labels.map(({ id, name }) => [id, name])));
-          this.options.clear();
-          for (const option of labels) this.options.set(option.id, option);
+          this.options.set(new Map(labels.map((option) => [option.id, option])));
           this.registered.clear();
-          this.serving.clear();
           this.servingOptions.clear();
           instances.forEach(({ id, name }, index) => {
-            const map = typeof id === "number" ? this.registered : this.serving;
-            map.set(name, labels[index].name);
-            if (typeof id === "string") this.servingOptions.set(name, labels[index]);
+            if (typeof id === "number") this.registered.set(name, labels[index].name);
+            else this.servingOptions.set(name, labels[index]);
           });
           this.groups.set(groups);
           this.loading.set(false);
@@ -87,8 +84,10 @@ export class AccessGroupsPanelComponent {
     const direct = [
       ...user.instances.map((name) => this.registered.get(name) ?? name),
       ...(access?.direct_endpoints ?? []).map((name) => {
-        const display = this.serving.get(name) ?? name;
-        if (member && !String(this.servingOptions.get(name)?.id).startsWith("rollout:"))
+        const option = this.servingOptions.get(name);
+        const display = option?.name ?? name;
+        if (!option) directModes.set(display, "Access unknown");
+        else if (member && typeof option.id === "string" && option.id.startsWith("instance:"))
           directModes.set(display, "Deploy & scale");
         return display;
       }),
@@ -99,11 +98,11 @@ export class AccessGroupsPanelComponent {
         const modes = new Map<string, string>();
         const sources = new Map<string, string>();
         const instances = g.instance_ids.map(
-          (id) => this.instances().get(id) ?? "Unavailable instance",
+          (id) => this.options().get(id)?.name ?? "Unavailable instance",
         );
         for (const name of access?.group_endpoints?.[g.id] ?? []) {
-          const display = this.serving.get(name) ?? name;
           const option = this.servingOptions.get(name);
+          const display = option?.name ?? name;
           instances.push(display);
           if (member && option?.catalog && catalogs.has(option.catalog)) {
             modes.set(
@@ -137,7 +136,7 @@ export class AccessGroupsPanelComponent {
   groupInstances(group: AccessGroup) {
     return assignedInstances(group)
       .map((id) => {
-        const option = this.options.get(id);
+        const option = this.options().get(id);
         return {
           id,
           name: option?.name ?? "Unavailable instance",
@@ -148,11 +147,14 @@ export class AccessGroupsPanelComponent {
   }
 
   open(group?: AccessGroup, useCase = group ? !!group.use_case : true): void {
+    if (this.loading() || this.usersLoading()) return;
     openAccessGroupsDialog(this.dialog, { users: this.users(), groupId: group?.id, useCase })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((changed) => {
-        if (changed || group) this.load();
-        if (changed) this.changed.emit();
+        if (changed || group) {
+          this.load();
+          this.changed.emit();
+        }
       });
   }
 }

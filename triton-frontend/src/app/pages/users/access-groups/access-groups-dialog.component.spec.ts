@@ -32,7 +32,7 @@ describe("AccessGroupsDialogComponent", () => {
     });
   });
 
-  async function useCase(editing = false) {
+  async function useCase(editing = false, taken = false) {
     const existing = {
       ...group,
       user_ids: [1, 2],
@@ -41,7 +41,7 @@ describe("AccessGroupsDialogComponent", () => {
       use_case: "vision",
       endpoints: { iris: "team" as const },
     };
-    api.list.and.returnValue(of(editing ? [existing] : []));
+    api.list.and.returnValue(of(editing || taken ? [existing] : []));
     api.save.and.returnValue(of(existing));
     TestBed.overrideProvider(MAT_DIALOG_DATA, {
       useValue: {
@@ -180,22 +180,29 @@ describe("AccessGroupsDialogComponent", () => {
     expect(host.textContent).toContain("iris · Serving instance");
   });
 
-  it("shows the count and full names when multiple instances are selected", async () => {
+  it("shows the name and permission of each selected instance before saving", async () => {
+    // Arrange
     api.instances.and.returnValue(
       of([
         { id: 3, name: "East" },
-        { id: "instance:abc", name: "West" },
+        { id: "instance:abc", name: "West", catalog: "vision" },
       ]),
     );
     const { fixture } = await useCase(true);
+
+    // Act
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
     const host = fixture.nativeElement as HTMLElement;
+    // Assert
     expect(host.querySelector("mat-select-trigger")?.textContent).toContain("2 selected");
     expect(
-      Array.from(host.querySelectorAll(".selection li"), (item) => item.textContent?.trim()),
+      Array.from(host.querySelectorAll(".selection strong"), (item) => item.textContent?.trim()),
     ).toEqual(["East", "West"]);
+    expect(
+      Array.from(host.querySelectorAll(".selection small"), (el) => el.textContent?.trim()),
+    ).toEqual(["View only", "Deploy, scale & stop"]);
   });
 
   it("shows instance selection without technical IDs", async () => {
@@ -313,6 +320,39 @@ describe("AccessGroupsDialogComponent", () => {
     expect(api.save).not.toHaveBeenCalled();
     expect(fixture.nativeElement.textContent).toContain("Use letters or digits");
     expect(fixture.nativeElement.textContent).toContain("activate a member account");
+  });
+
+  it("explains an existing catalog collision before creating the group", async () => {
+    // Arrange
+    const { component, fixture } = await useCase(false, true);
+
+    // Act
+    component.name = "Vísion!";
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    await component.save();
+
+    // Assert
+    expect(api.save).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).toContain("This name maps to “Vision”");
+    expect(
+      fixture.nativeElement.querySelector("mat-dialog-actions button[mat-flat-button]").disabled,
+    ).toBeTrue();
+  });
+
+  it("does not submit a rename while deletion is awaiting confirmation", async () => {
+    // Arrange
+    const { component } = await useCase(true);
+    component.name = "Updated name";
+    component.confirmingDelete = true;
+
+    // Act
+    await component.save();
+
+    // Assert
+    expect(api.save).not.toHaveBeenCalled();
+    expect(dialog.close).not.toHaveBeenCalled();
   });
 
   it("renames a group without moving it to a new catalog", async () => {

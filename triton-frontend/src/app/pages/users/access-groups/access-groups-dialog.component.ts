@@ -13,19 +13,19 @@ import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatInputModule } from "@angular/material/input";
 import { MatSelectModule } from "@angular/material/select";
 import { ModelImportService } from "../../../api/generated";
-import { firstValueFrom, forkJoin } from "rxjs";
+import { firstValueFrom, forkJoin, of } from "rxjs";
 import { mapApiErrorMessage } from "../../../shared/api-error-message";
 import { UserRow } from "../../../state/users/users.reducer";
 import {
   AccessGroup,
-  AccessGroupsApiService,
   GroupAssignment,
   InstanceOption,
   InstanceId,
   assignedInstances,
   groupPermission,
   labelInstances,
-} from "./access-groups-api.service";
+} from "./access-groups";
+import { AccessGroupsApiService } from "./access-groups-api.service";
 
 export interface AccessGroupsDialogData {
   users: UserRow[];
@@ -49,47 +49,7 @@ function sameSelection<T>(current: T[], saved: T[]): boolean {
     MatSelectModule,
   ],
   templateUrl: "./access-groups-dialog.component.html",
-  styles: [
-    `
-      mat-form-field {
-        display: block;
-        margin-top: 0.75rem;
-      }
-      mat-dialog-content.mat-mdc-dialog-content {
-        color: #334155;
-      }
-      mat-form-field:first-child {
-        padding-top: 0.625rem;
-      }
-      [role="alert"] {
-        color: #b91c1c;
-      }
-      .selection {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.375rem;
-        margin: 0.5rem 0 1.25rem;
-        padding: 0;
-        list-style: none;
-      }
-      .selection li {
-        background: #e4f4f1;
-        color: #075953;
-        padding: 0.2rem 0.55rem;
-        border-radius: 0.375rem;
-        overflow-wrap: anywhere;
-        max-width: 100%;
-        font-size: 0.875rem;
-      }
-      mat-dialog-content button {
-        margin: 0 0.5rem 0.5rem 0;
-      }
-      mat-dialog-actions {
-        padding: 1rem 1.5rem;
-        gap: 0.5rem;
-      }
-    `,
-  ],
+  styleUrl: "./access-groups-dialog.component.scss",
 })
 export class AccessGroupsDialogComponent {
   private readonly api = inject(AccessGroupsApiService);
@@ -101,9 +61,12 @@ export class AccessGroupsDialogComponent {
     const ids = new Set(this.instanceIds);
     return this.instances().filter((option) => ids.has(option.id));
   }
+  permission(option: InstanceOption) {
+    return groupPermission(option, this.useCase);
+  }
   instanceLabel(option: InstanceOption) {
     if (!this.data.useCase) return option.name;
-    return [option.name, groupPermission(option, this.useCase)].filter(Boolean).join(" · ");
+    return option.name + " · " + this.permission(option);
   }
   eligible(user: UserRow, role: string) {
     return (
@@ -135,10 +98,16 @@ export class AccessGroupsDialogComponent {
   }
   readonly nameErrors: ErrorStateMatcher = {
     isErrorState: (control) =>
-      !!(this.name.length || control?.touched) && (!this.name.trim() || this.invalidCatalog),
+      !!(this.name.length || control?.touched) &&
+      (!this.name.trim() || (!!this.data.useCase && this.invalidCatalog)),
   };
+  get conflictingGroup() {
+    if (this.selected || !this.data.useCase) return undefined;
+    const key = this.useCase;
+    return this.groups().find((group) => group.use_case === key);
+  }
   get invalidCatalog() {
-    return !this.useCase || this.useCase.length > 63;
+    return !this.useCase || this.useCase.length > 63 || !!this.conflictingGroup;
   }
   get needsPair() {
     return this.governed.includes(this.useCase);
@@ -177,46 +146,36 @@ export class AccessGroupsDialogComponent {
   }
 
   async reload(): Promise<void> {
+    if (this.busy()) return;
     await this.run(async () => {
       this.loaded.set(false);
-      if (this.data.useCase) {
-        const { groups, catalog, instances } = await firstValueFrom(
-          forkJoin({
-            groups: this.api.list(),
-            instances: this.api.instances(true),
-            catalog: this.injector.get(ModelImportService).catalogApiModelsGet(),
-          }),
-        );
-        this.instances.set(labelInstances(instances));
-        this.governed = catalog.review_targets ?? [];
-        this.existing = [
-          ...new Set<string>([
-            ...(catalog.entries ?? []).map((entry: { target: string }) => entry.target),
-            ...(catalog.targets ?? []).map((t: { catalog: string }) => t.catalog),
-            ...catalog.bindings.map((p: { target: string }) => p.target),
-            ...this.governed,
-          ]),
-        ].filter((key) => !groups.some((g) => g.use_case === key));
-        const group = groups.find((g) => g.id === this.data.groupId && g.use_case);
-        if (this.data.groupId && !group) throw new Error("This use case no longer exists.");
-        this.choose(group);
-        this.loaded.set(true);
-        return;
-      }
-      const { groups, instances } = await firstValueFrom(
+      const useCase = !!this.data.useCase;
+      const { groups, catalog, instances } = await firstValueFrom(
         forkJoin({
           groups: this.api.list(),
-          instances: this.api.instances(false),
+          instances: this.api.instances(useCase),
+          catalog: useCase ? this.injector.get(ModelImportService).catalogApiModelsGet() : of(null),
         }),
       );
-      const matching = groups.filter((group) => !group.use_case);
-      const group = matching.find((group) => group.id === this.data.groupId);
+      const matching = groups.filter((group) => !!group.use_case === useCase);
+      const group = matching.find((item) => item.id === this.data.groupId);
       if (this.data.groupId && !group) {
         this.error.set("This group was deleted. Close the dialog to refresh the list.");
         return;
       }
       this.groups.set(matching);
       this.instances.set(labelInstances(instances));
+      if (catalog) {
+        this.governed = catalog.review_targets ?? [];
+        this.existing = [
+          ...new Set<string>([
+            ...(catalog.entries ?? []).map((entry: { target: string }) => entry.target),
+            ...(catalog.targets ?? []).map((t: { catalog: string }) => t.catalog),
+            ...(catalog.bindings ?? []).map((p: { target: string }) => p.target),
+            ...this.governed,
+          ]),
+        ].filter((key) => !groups.some((g) => g.use_case === key));
+      }
       this.choose(group);
       this.loaded.set(true);
     });
@@ -230,7 +189,20 @@ export class AccessGroupsDialogComponent {
     this.confirmingDelete = false;
   }
 
+  get canSave(): boolean {
+    return (
+      this.loaded() &&
+      !this.busy() &&
+      !this.confirmingDelete &&
+      !!this.name.trim() &&
+      this.hasEdits &&
+      (!this.data.useCase ||
+        (!this.invalidCatalog && (!this.enablingReview || this.userIds.length >= 2)))
+    );
+  }
+
   async save(): Promise<void> {
+    if (!this.canSave) return;
     const assignment: GroupAssignment = {
       name: this.name.trim(),
       user_ids: this.userIds,
@@ -242,12 +214,6 @@ export class AccessGroupsDialogComponent {
           }
         : {}),
     };
-    if (!this.loaded() || !assignment.name || !this.hasEdits || this.busy()) return;
-    if (
-      this.data.useCase &&
-      (this.invalidCatalog || (this.enablingReview && this.userIds.length < 2))
-    )
-      return;
     await this.run(async () => {
       await firstValueFrom(this.api.save(assignment, this.selected));
       this.dialog.close(true);
@@ -255,7 +221,7 @@ export class AccessGroupsDialogComponent {
   }
 
   async remove(group: AccessGroup): Promise<void> {
-    if (!this.confirmingDelete || this.busy()) return;
+    if (!this.loaded() || group !== this.selected || !this.confirmingDelete || this.busy()) return;
     await this.run(async () => {
       await firstValueFrom(this.api.delete(group));
       this.dialog.close(true);

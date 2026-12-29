@@ -2,15 +2,6 @@
   >Skip to content</a
 >
 <mat-menu #accountMenu="matMenu" xPosition="before">
-  @if (isAdmin()) {
-    @for (item of adminLinks(); track item.path) {
-      <a mat-menu-item [routerLink]="item.path" (click)="closeNavOnMobile()"
-        ><mat-icon aria-hidden="true">{{ item.icon }}</mat-icon
-        >{{ item.label }}</a
-      >
-    }
-    <mat-divider />
-  }
   <button mat-menu-item type="button" class="sign-out" (click)="logout()">
     <mat-icon aria-hidden="true">logout</mat-icon>Log out
   </button>

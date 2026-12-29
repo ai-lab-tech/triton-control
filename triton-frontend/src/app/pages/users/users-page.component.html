@@ -38,16 +38,23 @@
   @if (production()) {
     <app-access-groups-panel
       [users]="users()"
-      [usersLoading]="blocked()"
+      [usersLoading]="blocked() || loading() || !!error()"
       (changed)="loadGrants()"
     />
   }
   <mat-card class="card users-panel">
     @if (loading()) {
-      <p>Loading users...</p>
+      <p role="status">Loading users…</p>
     }
     @if (error()) {
-      <p>{{ error() }}</p>
+      <p role="alert">{{ error() }}</p>
+    }
+    @let access = accessState();
+    @if (production() && access?.status === "failed") {
+      <p role="alert">
+        Could not load production access.
+        <button mat-button type="button" (click)="loadGrants()">Retry access</button>
+      </p>
     }
     @if (engineeringError()) {
       <p role="alert">
@@ -195,14 +202,14 @@
                 @if (production()) {
                   @if (savedRole === "admin") {
                     All groups, models and instances
-                  } @else if (grantsError()) {
-                    <span role="alert">Production access unavailable</span>
-                  } @else if (grants(); as access) {
+                  } @else if (access?.status === "failed") {
+                    <span>Production access unavailable</span>
+                  } @else if (access && access.status === "ready") {
                     @let panel = accessPanel();
                     @if (panel?.error()) {
                       <span role="alert">Group information unavailable</span>
                     } @else if (panel && !panel.loading()) {
-                      @let grantsForUser = panel.assignments(row, access[row.id]);
+                      @let grantsForUser = panel.assignments(row, access.grants[row.id]);
                       @let count = grantsForUser.count;
                       @let groups = grantsForUser.rows.length;
                       @if (count || groups) {

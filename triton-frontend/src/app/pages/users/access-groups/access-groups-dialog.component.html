@@ -11,7 +11,15 @@
 </h2>
 <mat-dialog-content>
   @if (busy()) {
-    <p role="status">Working…</p>
+    <p role="status">
+      {{
+        !loaded()
+          ? "Loading group details…"
+          : confirmingDelete
+            ? "Deleting group…"
+            : "Saving group…"
+      }}
+    </p>
   }
   @if (error()) {
     <p role="alert">{{ error() }}</p>
@@ -21,10 +29,12 @@
   }
   @if (loaded()) {
     @if (data.useCase) {
-      <mat-form-field appearance="outline">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>Group name</mat-label>
         <input
           matInput
+          name="groupName"
+          autocomplete="off"
           [matAutocomplete]="catalogs"
           [matAutocompleteDisabled]="!!selected"
           [(ngModel)]="name"
@@ -38,13 +48,17 @@
             <mat-option [value]="key">{{ key }}</mat-option>
           }
         </mat-autocomplete>
-        <mat-error role="alert">{{
-          name.trim()
-            ? "Use letters or digits and keep the group name under 64 characters."
-            : "Enter a group name."
-        }}</mat-error>
+        <mat-error role="alert">
+          @if (conflictingGroup; as group) {
+            This name maps to “{{ group.name }}”. Edit that group or choose a different name.
+          } @else if (!name.trim()) {
+            Enter a group name.
+          } @else {
+            Use letters or digits and keep the group name under 64 characters.
+          }
+        </mat-error>
       </mat-form-field>
-      <mat-form-field appearance="outline">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>Members</mat-label>
         <mat-select
           multiple
@@ -84,11 +98,21 @@
         </p>
       }
     } @else {
-      <mat-form-field appearance="outline">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>Group name</mat-label>
-        <input matInput [(ngModel)]="name" [disabled]="busy()" maxlength="64" />
+        <input
+          matInput
+          name="groupName"
+          autocomplete="off"
+          [(ngModel)]="name"
+          [disabled]="busy()"
+          maxlength="64"
+          required
+          [errorStateMatcher]="nameErrors"
+        />
+        <mat-error>Enter a group name.</mat-error>
       </mat-form-field>
-      <mat-form-field appearance="outline">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>Viewers</mat-label>
         <mat-select
           multiple
@@ -120,9 +144,14 @@
       </mat-select>
     </mat-form-field>
     @if (selectedInstances.length) {
-      <ul class="selection" aria-label="Selected instances">
+      <ul class="selection" aria-label="Selected instances" aria-live="polite">
         @for (instance of selectedInstances; track instance.id) {
-          <li>{{ instance.name }}</li>
+          <li>
+            <strong translate="no">{{ instance.name }}</strong>
+            @if (data.useCase) {
+              <small>{{ permission(instance) }}</small>
+            }
+          </li>
         }
       </ul>
     }
@@ -168,18 +197,7 @@
     {{ hasEdits ? "Discard changes" : "Cancel" }}
   </button>
   @if (loaded() && !confirmingDelete) {
-    <button
-      mat-flat-button
-      color="primary"
-      type="button"
-      (click)="save()"
-      [disabled]="
-        busy() ||
-        !name.trim() ||
-        !hasEdits ||
-        (data.useCase && (invalidCatalog || (enablingReview && userIds.length < 2)))
-      "
-    >
+    <button mat-flat-button color="primary" type="button" (click)="save()" [disabled]="!canSave">
       {{ selected ? "Save changes" : "Create group" }}
     </button>
   }

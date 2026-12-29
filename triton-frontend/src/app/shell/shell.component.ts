@@ -14,7 +14,6 @@ import { MatIconModule } from "@angular/material/icon";
 import { MatButtonModule } from "@angular/material/button";
 import { MatToolbarModule } from "@angular/material/toolbar";
 import { MatMenuModule } from "@angular/material/menu";
-import { MatDividerModule } from "@angular/material/divider";
 
 import { AuthStore } from "../shared/auth/auth.store";
 import { AuthService } from "../shared/auth/auth.service";
@@ -53,7 +52,6 @@ type NavItem = {
     MatButtonModule,
     MatToolbarModule,
     MatMenuModule,
-    MatDividerModule,
   ],
   styleUrl: "./shell.component.scss",
   templateUrl: "./shell.component.html",
@@ -200,14 +198,6 @@ export class ShellComponent {
         ? "Expand navigation"
         : "Collapse navigation",
   );
-  readonly adminLinks = computed(() => {
-    const links = [
-      { path: "/settings", label: "Settings", icon: "tune" },
-      { path: "/users", label: "User management", icon: "group" },
-    ];
-    links.push({ path: "/error-logs", label: "Error logs", icon: "bug_report" });
-    return links;
-  });
   readonly fleetHealthPercentage = toSignal(
     this.store.select(selectDashboardFleetHealthPercentage),
     { initialValue: null as number | null },

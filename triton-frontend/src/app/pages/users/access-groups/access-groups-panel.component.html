@@ -1,4 +1,4 @@
-@if (loading()) {
+@if (loading() && !groups().length) {
   <p role="status">Loading access groups…</p>
 } @else if (error()) {
   <div>
@@ -9,7 +9,7 @@
   @for (useCase of [true, false]; track useCase) {
     @let groups = useCase ? useCases() : viewerGroups();
     @let title = useCase ? "Use case groups" : "Viewer access groups";
-    <mat-card class="groups-card">
+    <mat-card class="groups-card" [attr.aria-busy]="loading()">
       <div class="groups-heading">
         <div>
           <h2>{{ title }}</h2>
@@ -27,11 +27,15 @@
           type="button"
           (click)="open(undefined, useCase)"
           [disabled]="usersLoading()"
+          [attr.aria-disabled]="loading() || usersLoading()"
         >
           <mat-icon aria-hidden="true">add</mat-icon>
           {{ useCase ? "Add use case group" : "Add viewer group" }}
         </button>
       </div>
+      @if (loading()) {
+        <p role="status">Refreshing group access…</p>
+      }
       @if (groups.length) {
         <table [attr.aria-label]="title">
           <thead>
@@ -71,6 +75,7 @@
                     (click)="open(group)"
                     [attr.aria-label]="'Edit ' + group.name"
                     [disabled]="usersLoading()"
+                    [attr.aria-disabled]="loading() || usersLoading()"
                   >
                     <mat-icon aria-hidden="true">edit</mat-icon>Edit
                   </button>

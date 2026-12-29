@@ -1,6 +1,6 @@
 import { TestBed } from "@angular/core/testing";
 import { MatDialog } from "@angular/material/dialog";
-import { of } from "rxjs";
+import { of, Subject } from "rxjs";
 import { AccessGroupsApiService } from "./access-groups-api.service";
 import { AccessGroupsPanelComponent } from "./access-groups-panel.component";
 import { AccessGroupsDialogComponent } from "./access-groups-dialog.component";
@@ -43,7 +43,7 @@ describe("AccessGroupsPanelComponent", () => {
     const fixture = TestBed.createComponent(AccessGroupsPanelComponent);
     fixture.componentRef.setInput("users", [{ id: 1, name: "Kim" }]);
     fixture.detectChanges();
-    return { fixture, dialog, host: fixture.nativeElement as HTMLElement };
+    return { fixture, dialog, api, host: fixture.nativeElement as HTMLElement };
   }
 
   it("tracks same-name instances by ID when one grant is removed", () => {
@@ -88,6 +88,20 @@ describe("AccessGroupsPanelComponent", () => {
     expect(viewer.modes.get("West")).toBeUndefined();
   });
 
+  it("does not infer deployment permission from an unknown direct assignment", () => {
+    // Arrange
+    const panel = setup().fixture.componentInstance;
+
+    // Act
+    const grants = panel.assignments(
+      { id: 1, role: "member", instances: [] },
+      { direct_endpoints: ["removed"] },
+    );
+
+    // Assert
+    expect(grants.directModes.get("removed")).toBe("Access unknown");
+  });
+
   it("separates direct, own-group and cross-group permissions for one instance", () => {
     // Arrange
     const panel = setup().fixture.componentInstance;
@@ -111,6 +125,25 @@ describe("AccessGroupsPanelComponent", () => {
     expect(own.sources.has("West")).toBeFalse();
     expect(result.rows.find((row) => row.name === "Ops")!.sources.get("West")).toBe("Group access");
     expect(result.count).toBe(2);
+  });
+
+  it("keeps the edit trigger focused and prevents reopening while refreshing", () => {
+    // Arrange
+    const { fixture, dialog, api, host } = setup();
+    const pending = new Subject<never>();
+    api.list.and.returnValue(pending);
+    const trigger = host.querySelector<HTMLButtonElement>('[aria-label="Edit Vision"]')!;
+    trigger.focus();
+
+    // Act
+    trigger.click();
+    fixture.detectChanges();
+    trigger.click();
+
+    // Assert
+    expect(document.activeElement).toBe(trigger);
+    expect(trigger.getAttribute("aria-disabled")).toBe("true");
+    expect(dialog.open).toHaveBeenCalledTimes(1);
   });
 
   it("opens a legacy group in viewer mode and refreshes after revocation", () => {

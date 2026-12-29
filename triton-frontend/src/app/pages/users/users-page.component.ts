@@ -1,12 +1,19 @@
-import { HostListener, viewChild } from "@angular/core";
 import { MatPaginatorModule } from "@angular/material/paginator";
 import { Location, TitleCasePipe } from "@angular/common";
 import { MatSlideToggleModule } from "@angular/material/slide-toggle";
 import { MatSnackBar } from "@angular/material/snack-bar";
-import { ProductionAccess } from "./access-groups/access-groups-api.service";
+import { ProductionAccess } from "./access-groups/access-groups";
 import { AccessGroupsPanelComponent } from "./access-groups/access-groups-panel.component";
 import { InstancePickerComponent } from "./instance-picker.component";
-import { Injector, Component, computed, inject, signal, TemplateRef } from "@angular/core";
+import {
+  HostListener,
+  viewChild,
+  Component,
+  computed,
+  inject,
+  signal,
+  TemplateRef,
+} from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 
 import { MatCheckboxModule } from "@angular/material/checkbox";
@@ -27,7 +34,7 @@ import { MatProgressSpinnerModule } from "@angular/material/progress-spinner";
 import { Store } from "@ngrx/store";
 import { Actions, ofType } from "@ngrx/effects";
 import { toSignal } from "@angular/core/rxjs-interop";
-import { firstValueFrom } from "rxjs";
+import { catchError, firstValueFrom, map, of, startWith, Subject, switchMap } from "rxjs";
 import { ModelImportService, UsersService } from "../../api/generated";
 
 import { NewUserDialogComponent } from "./new-user-dialog/new-user-dialog.component";
@@ -88,18 +95,22 @@ export class UsersPageComponent {
   private readonly installation = inject(InstallationService);
   readonly production = computed(() => this.installation.snapshot()?.mode === "production");
   readonly engineering = computed(() => this.installation.allows("development_jobs"));
-  private readonly injector = inject(Injector);
-  readonly grants = signal<Record<number, ProductionAccess> | null>(null);
-  readonly grantsError = signal(false);
-  async loadGrants() {
-    this.grantsError.set(false);
-    try {
-      this.grants.set(
-        await firstValueFrom(this.injector.get(ModelImportService).productionAccess()),
-      );
-    } catch {
-      this.grantsError.set(true);
-    }
+  private readonly modelsApi = inject(ModelImportService);
+  private readonly refreshGrants = new Subject<void>();
+  readonly accessState = toSignal(
+    this.refreshGrants.pipe(
+      switchMap(() =>
+        this.modelsApi.productionAccess().pipe(
+          map((grants: Record<number, ProductionAccess>) => ({ status: "ready" as const, grants })),
+          startWith({ status: "loading" as const }),
+          catchError(() => of({ status: "failed" as const })),
+        ),
+      ),
+    ),
+  );
+
+  loadGrants(): void {
+    if (this.production()) this.refreshGrants.next();
   }
 
   readonly users = toSignal(this.store.select(selectUsers), { initialValue: [] as UserRow[] });
@@ -405,6 +416,14 @@ export class UsersPageComponent {
         }
       });
 
+    actions$
+      .pipe(ofType(updateUserRoleSucceeded, deleteUserSucceeded), takeUntilDestroyed())
+      .subscribe(() => {
+        if (!this.production()) return;
+        this.accessPanel()?.load();
+        this.loadGrants();
+      });
+
     // Sync pendingRoleByUserId when data loads or a role update settles
     actions$.pipe(ofType(usersDataLoaded), takeUntilDestroyed()).subscribe(({ users }) => {
       this.pendingRoleByUserId = Object.fromEntries(
@@ -436,7 +455,7 @@ export class UsersPageComponent {
     this.store.dispatch(usersPageOpened());
     void this.loadEmailLifecycleAvailability();
     if (this.engineering()) void this.loadEngineeringGroup();
-    if (this.production()) void this.loadGrants();
+    this.loadGrants();
   }
 
   get lifecycleActionDisabledReason(): string {

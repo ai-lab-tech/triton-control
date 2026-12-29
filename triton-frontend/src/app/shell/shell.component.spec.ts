@@ -17,31 +17,44 @@ import { HandoffsApiService } from "../pages/handoffs/handoffs-api.service";
 import { selectDashboardFleetHealthPercentage } from "../state/dashboard/dashboard.selectors";
 
 describe("Account navigation", () => {
-  for (const role of ["admin", "viewer"]) {
-    it("uses links for account destinations and limits admin links for " + role, async () => {
-      await TestBed.configureTestingModule({
-        imports: [ShellComponent],
-        providers: [
-          provideRouter([]),
-          provideMockStore({
-            selectors: [{ selector: selectDashboardFleetHealthPercentage, value: null }],
-          }),
-          {
-            provide: AuthService,
-            useValue: { getAuthOptions: async () => ({ kubernetesEnabled: false }) },
-          },
-          { provide: DevelopmentService, useValue: {} },
-        ],
-      }).compileComponents();
-      TestBed.inject(AuthStore).setAuthenticatedUser({ name: "Alex", role });
-      const fixture = TestBed.createComponent(ShellComponent);
-      fixture.detectChanges();
-      fixture.nativeElement.querySelector(".user-chip").click();
-      fixture.detectChanges();
-      await Promise.resolve();
-      expect(!!document.querySelector('[role=menu] a[href="/settings"]')).toBe(role === "admin");
-      expect(document.querySelector("[role=menu] button.sign-out")).toBeTruthy();
-    });
+  for (const role of ["admin", "member", "viewer"]) {
+    it(
+      "keeps administration in the sidebar and logout in the account menu for " + role,
+      async () => {
+        // Arrange
+        await TestBed.configureTestingModule({
+          imports: [ShellComponent],
+          providers: [
+            provideRouter([]),
+            provideMockStore({
+              selectors: [{ selector: selectDashboardFleetHealthPercentage, value: null }],
+            }),
+            {
+              provide: AuthService,
+              useValue: { getAuthOptions: async () => ({ kubernetesEnabled: false }) },
+            },
+            { provide: DevelopmentService, useValue: {} },
+          ],
+        }).compileComponents();
+        TestBed.inject(AuthStore).setAuthenticatedUser({ name: "Alex", role });
+        const fixture = TestBed.createComponent(ShellComponent);
+        fixture.detectChanges();
+
+        // Act
+        fixture.nativeElement.querySelector(".user-chip").click();
+        fixture.detectChanges();
+        await Promise.resolve();
+
+        // Assert
+        for (const path of ["/users", "/settings", "/error-logs"]) {
+          expect(fixture.nativeElement.querySelectorAll(`nav a[href="${path}"]`).length)
+            .withContext(path)
+            .toBe(role === "admin" ? 1 : 0);
+        }
+        expect(document.querySelectorAll("[role=menu] a").length).toBe(0);
+        expect(document.querySelector("[role=menu] button.sign-out")).toBeTruthy();
+      },
+    );
   }
 });
 describe("Workspace navigation", () => {
@@ -469,13 +482,14 @@ describe("ShellComponent", () => {
     expect(perfAnalyzer).toBeUndefined();
   });
 
-  it("keeps development profile links out of the production account menu", () => {
+  it("keeps profiles separate from the production administration section", () => {
     authState.setAuthenticatedUser({ name: "Admin", role: "admin", accessAllowed: true });
     const page = TestBed.createComponent(ShellComponent).componentInstance;
     expect(page.navItems().map((i) => i.path)).toContain("/s3-profiles");
     const install = TestBed.inject(InstallationService);
     install.snapshot.set({ ...install.snapshot()!, mode: "production" });
-    expect(page.adminLinks().map((i) => i.path)).toEqual(["/settings", "/users", "/error-logs"]);
+    const administration = page.navItems().filter((item) => item.section === "Administration");
+    expect(administration.map((item) => item.path)).toEqual(["/users", "/settings", "/error-logs"]);
   });
 
   it("Logout_MethodInvoked_CallsAuthLogoutAndNavigatesToLogin", () => {
