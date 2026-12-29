@@ -96,11 +96,10 @@
           >
             @if (installing()) {
               <span class="loading-ring" aria-hidden="true"></span>
-              Installing MLflow…
             } @else {
               <span class="material-icons" aria-hidden="true">rocket_launch</span>
-              Install
             }
+            {{ installing() ? "Installing MLflow…" : "Install" }}
           </button>
         </div>
       </mat-card>

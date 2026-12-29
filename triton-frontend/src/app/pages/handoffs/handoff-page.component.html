@@ -112,7 +112,7 @@
         <strong>Model submission failed</strong>
         @if (
           operation.result.error_code === "repository_version_missing" ||
-          operation.message?.includes("Enable S3 bucket versioning")
+          operation.message.includes("Enable S3 bucket versioning")
         ) {
           <p>Some files are missing S3 version IDs.</p>
           @if (selectedProfile; as profile) {

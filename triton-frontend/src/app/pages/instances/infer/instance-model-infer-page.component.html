@@ -4,15 +4,17 @@
       <div class="infer-header">
         <nav class="page-breadcrumbs" aria-label="Breadcrumb">
           <a routerLink="/instances">Instances</a>
-          <span class="breadcrumb-separator">/</span>
+          <span class="breadcrumb-separator" aria-hidden="true">/</span>
           <a [routerLink]="['/instances', instanceId()]">{{
             instanceName || "Instance #" + instanceId()
           }}</a>
-          <span class="breadcrumb-separator">/</span>
-          <span aria-current="page">Infer {{ modelName() }}</span>
+          <span class="breadcrumb-separator" aria-hidden="true">/</span>
+          <span aria-current="page">Inference</span>
         </nav>
         <h1 class="page-title">Model inference</h1>
-        <p class="page-subtitle">{{ modelName() }} - Version {{ version() }}</p>
+        <p class="page-subtitle">
+          <span translate="no">{{ modelName() }}</span> · Version {{ version() }}
+        </p>
       </div>
     }
     <mat-card class="card infer-card">
@@ -46,12 +48,15 @@
             [(value)]="editorContent"
           ></app-instance-model-monaco-editor>
           @if (readinessIssue(); as issue) {
-            <p role="status">
-              {{ issue }}
+            <div class="readiness" role="status">
+              <span>{{ issue }}</span>
               @if (!resolvingInstance) {
+                <button mat-stroked-button type="button" (click)="retryReadiness()">
+                  Check again
+                </button>
                 <a mat-button [routerLink]="['/instances', instanceId()]">View instance</a>
               }
-            </p>
+            </div>
           }
           <div class="actions form-actions">
             <button
@@ -61,7 +66,7 @@
               (click)="sendInference()"
               [disabled]="!!readinessIssue() || submitting() || processingResponse()"
             >
-              <span class="material-icons">rocket_launch</span>
+              <span class="material-icons" aria-hidden="true">rocket_launch</span>
               {{ sendLabel() }}
             </button>
           </div>
@@ -168,7 +173,7 @@
 
 @if (!hasValidRoute()) {
   <div class="empty">
-    <span class="material-icons">rocket_launch</span>
+    <span class="material-icons" aria-hidden="true">rocket_launch</span>
     <div>Model inference target not found.</div>
     <a mat-stroked-button routerLink="/instances"
       ><span class="material-icons action-glyph" aria-hidden="true">chevron_left</span> Back to

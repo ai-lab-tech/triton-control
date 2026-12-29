@@ -33,7 +33,10 @@
       <input
         matInput
         type="search"
-        placeholder="Model, version or instance"
+        name="modelSearch"
+        autocomplete="off"
+        spellcheck="false"
+        placeholder="Model, version or instance…"
         [ngModel]="query()"
         (ngModelChange)="query.set($event); saveFilters()"
       />
@@ -63,17 +66,24 @@
         <div class="identity">
           <span class="material-icons" aria-hidden="true">view_in_ar</span>
           <div>
-            <h2>{{ m.name }}</h2>
+            <h2 translate="no">{{ m.name }}</h2>
             <span>{{ m.version ? "Version " + m.version : "Version unknown" }}</span>
           </div>
         </div>
-        <a class="instance" [routerLink]="['/instances', m.id]"
-          ><span class="material-icons" aria-hidden="true">dns</span>{{ m.instance }}</a
-        >
-        <div>
+        @let canTest = m.ready && installation.allows("interactive_inference");
+        @if (canTest) {
+          <a class="instance" translate="no" [routerLink]="['/instances', m.id]">
+            <span class="material-icons" aria-hidden="true">dns</span>{{ m.instance }}
+          </a>
+        } @else {
+          <span class="instance" translate="no">
+            <span class="material-icons" aria-hidden="true">dns</span>{{ m.instance }}
+          </span>
+        }
+        <div class="status">
           <span class="chip" [attr.data-tone]="m.ready ? 'ok' : 'warn'">{{ m.status }}</span>
         </div>
-        @if (m.ready && installation.allows("interactive_inference")) {
+        @if (canTest) {
           <a
             mat-stroked-button
             [attr.aria-label]="
@@ -83,7 +93,18 @@
             >Test inference</a
           >
         } @else {
-          <a mat-button [routerLink]="['/instances', m.id]">View instance</a>
+          <a
+            mat-button
+            [attr.aria-label]="
+              'View instance ' +
+              m.instance +
+              ' for ' +
+              m.name +
+              (m.version ? ' version ' + m.version : '')
+            "
+            [routerLink]="['/instances', m.id]"
+            >View instance</a
+          >
         }
       </article>
     } @empty {

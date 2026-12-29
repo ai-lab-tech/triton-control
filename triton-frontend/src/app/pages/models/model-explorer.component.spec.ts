@@ -12,8 +12,8 @@ import {
 import { ModelExplorerComponent } from "./model-explorer.component";
 
 describe("Development models", () => {
-  function setup(failed = false) {
-    const instances = ["east", "west"].map((name, id) => ({
+  function setup(failed = false, names = ["east", "west"]) {
+    const instances = names.map((name, id) => ({
       id: String(id + 1),
       name,
       healthLive: true,
@@ -48,20 +48,58 @@ describe("Development models", () => {
     return fixture;
   }
   it("keeps duplicate names separate and offers inference only for ready versions on healthy instances", () => {
-    const fixture = setup(),
-      page = fixture.componentInstance;
+    const fixture = setup();
+    const page = fixture.componentInstance;
+
     expect(page.rows().length).toBe(6);
     expect(page.rows()[0].version).toBe("11");
     const actions = fixture.nativeElement.querySelectorAll('a[href$="/infer"]');
     expect(actions.length).toBe(1);
     expect(actions[0].getAttribute("href")).toBe("/instances/1/models/iris/versions/2/infer");
+  });
+
+  it("filters by version and readiness together", () => {
+    const page = setup().componentInstance;
+
     page.query.set("IRIS v2");
-    expect(page.filtered().length).toBe(2);
+    const matches = page.filtered();
     page.status.set("ready");
+
+    expect(matches.length).toBe(2);
     expect(page.filtered().map((row) => row.instance)).toEqual(["east"]);
+  });
+
+  it("clears both filters", () => {
+    const page = setup().componentInstance;
+    page.query.set("iris");
+    page.status.set("ready");
+
     page.clear();
+
     expect(page.filtered().length).toBe(6);
   });
+  it("keeps the current page when refreshing a long list", () => {
+    const page = setup(
+      false,
+      Array.from({ length: 8 }, (_, i) => "node-" + i),
+    ).componentInstance;
+    page.saveFilters(1);
+
+    page.refresh();
+
+    expect(page.page()).toBe(1);
+    expect(page.visible().length).toBe(4);
+  });
+
+  it("names the instance and version on the only link for an unavailable row", () => {
+    const fixture = setup();
+
+    const links = fixture.nativeElement.querySelectorAll("article:first-of-type a");
+
+    expect(links.length).toBe(1);
+    expect(links[0].getAttribute("aria-label")).toBe("View instance east for iris version 11");
+  });
+
   it("restores filters on return and clamps a page that no longer exists", () => {
     const page = setup().componentInstance;
     page.query.set("iris v2");

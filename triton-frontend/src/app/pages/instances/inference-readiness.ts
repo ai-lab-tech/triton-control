@@ -1,4 +1,4 @@
-import type { Instance } from "./instances.data";
+import type { Instance, InstanceRepositoryModel } from "./instances.data";
 
 export function instanceReady(
   instance: Pick<Instance, "healthLive" | "healthReady"> | null | undefined,
@@ -16,4 +16,13 @@ export function inferenceReady(
   version: string,
 ) {
   return instanceReady(instance) && versionReady(state, version);
+}
+
+export function inferenceIssue(
+  instance: Instance,
+  model: InstanceRepositoryModel | undefined,
+): string {
+  if (!instanceReady(instance)) return "Instance not ready. Check health in Metrics.";
+  if (!model) return "This version is missing from the instance’s model list.";
+  return versionReady(model.state, model.version) ? "" : "This model version is not ready.";
 }
