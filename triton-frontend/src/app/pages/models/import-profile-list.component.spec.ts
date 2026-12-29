@@ -4,6 +4,46 @@ import { ModelImportService } from "../../api/generated";
 import { ImportProfileListComponent } from "./import-profile-list.component";
 
 describe("Production profiles", () => {
+  it("keeps a test result with its original group when searching identical profile names", async () => {
+    const bindings = ["north", "south"].map((target) => ({
+      target,
+      provider: "git",
+      name: "releases",
+      revision: 1,
+      share_target: true,
+      endpoint: "https://git.example.org/" + target,
+    }));
+    TestBed.configureTestingModule({
+      imports: [ImportProfileListComponent],
+      providers: [
+        {
+          provide: ModelImportService,
+          useValue: {
+            catalogApiModelsGet: () => of({ bindings, role: "member" }),
+            testReadProfile: () => of({ message: "North connected" }),
+          },
+        },
+      ],
+    });
+    const fixture = TestBed.createComponent(ImportProfileListComponent);
+    const page = fixture.componentInstance;
+    fixture.detectChanges();
+    await fixture.whenStable();
+    await page.action(page.current!, false);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain("North connected");
+    page.query = "south";
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain("git.example.org/south");
+    expect(fixture.nativeElement.textContent).not.toContain("North connected");
+    page.add();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector(".profile-list")).toBeNull();
+    page.cancel();
+    fixture.detectChanges();
+    expect(page.current?.target).toBe("south");
+  });
+
   for (const provider of ["git", "s3"]) {
     it("lists only authorized " + provider + " connections and respects edit grants", async () => {
       const bindings = ["git", "s3"].map((kind) => ({

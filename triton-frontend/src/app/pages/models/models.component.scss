@@ -234,6 +234,128 @@ summary {
   grid-template-columns: minmax(240px, 1fr) minmax(0, 2fr);
   align-items: start;
 }
+.profiles-header {
+  gap: 0.875rem;
+  margin-bottom: 1rem;
+
+  .page-subtitle {
+    margin: 0.25rem 0 0;
+  }
+}
+.profile-layout {
+  .panel {
+    margin: 0;
+    min-width: 0;
+  }
+  h2 {
+    font-size: 1.25rem;
+    scroll-margin-top: 5rem;
+  }
+  .chip {
+    background: var(--mist-100);
+    color: var(--ink-700);
+  }
+  &.editing {
+    grid-template-columns: minmax(0, 48rem);
+  }
+}
+.profile-results {
+  max-height: 55vh;
+  overflow-y: auto;
+  margin-top: 0.875rem;
+  p {
+    color: var(--ink-600);
+    margin: 0;
+  }
+}
+.profile-list:only-child {
+  grid-column: 1 / -1;
+}
+.profile-item:hover:enabled {
+  background: var(--mist-50);
+}
+.profile-item:focus-visible {
+  outline: 2px solid var(--action);
+  outline-offset: -2px;
+}
+.profile-detail {
+  h2 {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  p,
+  dt {
+    color: var(--ink-600);
+  }
+  dl {
+    border-block: 1px solid var(--border-default);
+    padding-block: 1rem;
+    line-height: 1.45;
+  }
+  dd {
+    min-width: 0;
+  }
+  .test-result {
+    color: var(--success-strong);
+  }
+  .problem {
+    color: var(--status-error);
+  }
+  [role] {
+    margin: 1rem 0 0;
+  }
+}
+.profile-form > mat-form-field {
+  margin-bottom: 1rem;
+}
+.profile-fields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  p {
+    color: var(--ink-600);
+    line-height: 1.45;
+  }
+  .problem {
+    color: var(--status-error);
+  }
+}
+fieldset .grid:not(:empty) {
+  margin-top: 1.25rem;
+}
+.credentials + p,
+.profile-fields .grid + .problem {
+  margin-top: 0.75rem;
+}
+fieldset details {
+  summary {
+    line-height: 1.5;
+    padding-block: 0.625rem;
+  }
+  mat-form-field,
+  label {
+    margin-top: 0.875rem;
+  }
+}
+@media (max-width: 720px) {
+  .profile-results {
+    max-height: 13rem;
+  }
+  .profiles-header .add-profile {
+    width: 100%;
+  }
+}
+@media (max-width: 480px) {
+  .profile-detail dl {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.125rem;
+  }
+  .profile-detail dt:not(:first-child) {
+    margin-top: 0.625rem;
+  }
+}
 .profile-actions {
   margin: 1.25rem 0 0;
   align-items: center;
@@ -280,9 +402,11 @@ summary {
 .profile-item span {
   font-size: 13px;
 }
-.profile-item[aria-pressed="true"] {
-  background: var(--mat-sys-secondary-container, var(--success-surface));
-  color: var(--mat-sys-on-secondary-container, var(--success-strong));
+.profile-item[aria-pressed="true"],
+.profile-item[aria-pressed="true"]:hover {
+  background: var(--action-subtle);
+  color: var(--action-strong);
+  border: 1px solid var(--action-border);
   border-radius: 10px;
 }
 mat-form-field {

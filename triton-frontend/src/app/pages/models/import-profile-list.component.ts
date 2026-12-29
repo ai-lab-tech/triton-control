@@ -4,7 +4,16 @@ import { MatInputModule } from "@angular/material/input";
 import { MatDialog } from "@angular/material/dialog";
 import { MatSelectModule } from "@angular/material/select";
 import { ProductionConfirmComponent } from "./production-confirm.component";
-import { Component, inject, input, OnInit, signal } from "@angular/core";
+import {
+  afterNextRender,
+  Component,
+  ElementRef,
+  inject,
+  Injector,
+  input,
+  OnInit,
+  signal,
+} from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { MatButtonModule } from "@angular/material/button";
 import { firstValueFrom } from "rxjs";
@@ -26,7 +35,7 @@ import { Profile, newProfile } from "./import-profiles";
   ],
   styleUrl: "./models.component.scss",
   template: `
-    <header class="models-header">
+    <header class="models-header profiles-header">
       <div>
         <h1 class="page-title">{{ label }} Profiles</h1>
         <p class="page-subtitle">
@@ -38,7 +47,9 @@ import { Profile, newProfile } from "./import-profiles";
         </p>
       </div>
       @if (targets.length && !editor) {
-        <button mat-flat-button [disabled]="busy()" (click)="add()">Add {{ label }} profile</button>
+        <button mat-flat-button class="add-profile" [disabled]="busy()" (click)="add()">
+          Add {{ label }} profile
+        </button>
       }
     </header>
     @if (!loading() && !error() && !targets.length) {
@@ -50,42 +61,55 @@ import { Profile, newProfile } from "./import-profiles";
         }}
       </p>
     }
-    @if (error()) {
+    @if (error() && !profiles().length) {
       <p role="alert" class="problem">{{ error() }}</p>
     }
     @if (loading()) {
       <p role="status">Loading profiles…</p>
-    } @else {
-      <div class="profile-layout">
-        <mat-card class="panel">
-          <mat-form-field appearance="outline"
-            ><mat-label>Search profiles</mat-label>
-            <input
-              matInput
-              type="search"
-              [(ngModel)]="query"
-              placeholder="Name, group or location"
-            />
-          </mat-form-field>
-          @for (p of filtered; track p.target + ":" + p.name) {
-            <button
-              type="button"
-              class="profile-item"
-              [attr.aria-pressed]="current === p"
-              [disabled]="!!editor || busy()"
-              (click)="select(p)"
-            >
-              <strong>{{ p.name }}</strong
-              ><span>{{ groupName(p.target) }} · Revision {{ p.revision }}</span>
-            </button>
-          } @empty {
-            <p>{{ query ? "No matching profiles." : "No saved profiles." }}</p>
-          }
-        </mat-card>
+    } @else if (editor || profiles().length || (targets.length && !error())) {
+      @let active = current;
+      <div class="profile-layout" [class.editing]="!!editor">
+        @if (!editor) {
+          <mat-card class="panel profile-list">
+            @if (profiles().length) {
+              <mat-form-field appearance="outline" subscriptSizing="dynamic"
+                ><mat-label>Search profiles</mat-label>
+                <input
+                  matInput
+                  type="search"
+                  [(ngModel)]="query"
+                  [readonly]="busy()"
+                  placeholder="Name, group or location"
+                />
+              </mat-form-field>
+            }
+            <div class="profile-results">
+              @for (p of filtered; track p.target + ":" + p.name) {
+                <button
+                  type="button"
+                  class="profile-item"
+                  [attr.aria-pressed]="active === p"
+                  [disabled]="busy()"
+                  (click)="select(p)"
+                >
+                  <strong>{{ p.name }}</strong
+                  ><span>{{ groupName(p.target) }} · Revision {{ p.revision }}</span>
+                </button>
+              } @empty {
+                <p role="status">{{ query ? "No matching profiles." : "No saved profiles." }}</p>
+              }
+            </div>
+          </mat-card>
+        }
         @if (editor; as draft) {
-          <mat-card class="panel">
-            @if (!draft.revision && targets.length > 1) {
-              <mat-form-field appearance="outline"
+          <mat-card class="panel profile-form">
+            <h2 tabindex="-1">{{ draft.revision ? "Edit" : "Add" }} {{ label }} profile</h2>
+            @if (draft.revision) {
+              <p>
+                <strong>{{ draft.name }}</strong> · {{ groupName(draft.target) }}
+              </p>
+            } @else if (targets.length > 1) {
+              <mat-form-field appearance="outline" subscriptSizing="dynamic"
                 ><mat-label>Use case group</mat-label
                 ><mat-select [(ngModel)]="draft.target">
                   @for (t of targets; track t) {
@@ -95,8 +119,11 @@ import { Profile, newProfile } from "./import-profiles";
               >
             } @else {
               <p>
-                Group · <strong>{{ groupName(draft.target) }}</strong>
+                Group · <strong>{{ groupName(draft.target) }}</strong> · Shared with group members
               </p>
+            }
+            @if (!draft.revision && targets.length > 1) {
+              <p>Members of the selected group can use this profile.</p>
             }
             <app-import-profile-editor
               [profile]="draft"
@@ -104,13 +131,13 @@ import { Profile, newProfile } from "./import-profiles";
               [testAfterSave]="true"
               [admin]="admin"
               (saved)="saved($event)"
-              (cancelled)="editor = undefined"
+              (cancelled)="cancel()"
             />
           </mat-card>
-        } @else if (current; as profile) {
-          <mat-card class="panel"
+        } @else if (active; as profile) {
+          <mat-card class="panel profile-detail"
             ><article>
-              <h2>
+              <h2 tabindex="-1">
                 {{ profile.name }} <span class="chip">Revision {{ profile.revision }}</span>
               </h2>
               <p>
@@ -120,21 +147,26 @@ import { Profile, newProfile } from "./import-profiles";
               <dl>
                 <dt>Use case group</dt>
                 <dd>{{ groupName(profile.target) }}</dd>
+                <dt>Access</dt>
+                <dd>{{ profile.share_target ? "Group members" : "Admins only" }}</dd>
                 <dt>{{ profile.bucket ? "S3 endpoint" : "Repository" }}</dt>
                 <dd>{{ profile.endpoint }}</dd>
                 @if (profile.bucket) {
                   <dt>Location</dt>
                   <dd>s3://{{ profile.bucket }}/{{ profile.prefix || "" }}</dd>
                 }
-                <dt>Access</dt>
-                <dd>{{ profile.share_target ? "Group members" : "Admins only" }}</dd>
               </dl>
               <div class="row profile-actions">
-                <button mat-stroked-button [disabled]="busy()" (click)="action(profile, false)">
+                <button mat-flat-button [disabled]="busy()" (click)="action(profile, false)">
                   Test connection
                 </button>
                 @if (profile.editable) {
-                  <button mat-stroked-button [disabled]="busy()" (click)="edit(profile)">
+                  <button
+                    mat-stroked-button
+                    class="edit-profile"
+                    [disabled]="busy()"
+                    (click)="edit(profile)"
+                  >
                     Edit profile
                   </button>
                   @if (!profile.in_use) {
@@ -149,8 +181,14 @@ import { Profile, newProfile } from "./import-profiles";
                   }
                 }
               </div>
-              @if (notice()) {
-                <p role="status">{{ notice() }}</p>
+              @if (selected === profile) {
+                @if (testing()) {
+                  <p role="status">Testing connection…</p>
+                } @else if (notice()) {
+                  <p role="status" class="test-result">{{ notice() }}</p>
+                } @else if (error()) {
+                  <p role="alert" class="problem">{{ error() }}</p>
+                }
               }
             </article></mat-card
           >
@@ -180,6 +218,21 @@ export class ImportProfileListComponent implements OnInit {
   }
   private readonly dialog = inject(MatDialog);
   readonly busy = signal(false);
+  readonly testing = signal(false);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
+
+  private focusAfterRender(selector: string) {
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>(selector)?.focus(), {
+      injector: this.injector,
+    });
+  }
+
+  cancel() {
+    const editing = !!this.editor?.revision;
+    this.editor = undefined;
+    this.focusAfterRender(editing ? ".edit-profile" : ".add-profile");
+  }
   readonly notice = signal("");
   selected?: Profile;
   get current() {
@@ -200,7 +253,10 @@ export class ImportProfileListComponent implements OnInit {
     this.select(p);
     await this.load();
     const saved = this.profiles().find((item) => item.name === p.name && item.target === p.target);
-    if (saved) await this.action(saved, false);
+    if (saved) {
+      this.focusAfterRender(".profile-detail h2");
+      await this.action(saved, false);
+    }
   }
   async action(p: Profile, remove: boolean) {
     if (this.busy()) return;
@@ -225,8 +281,10 @@ export class ImportProfileListComponent implements OnInit {
         );
         if (!confirmed) return;
         await firstValueFrom(this.api.deleteUnusedProfile(data));
+        this.query = "";
         await this.load();
       } else {
+        this.testing.set(true);
         const result = await firstValueFrom(this.api.testReadProfile(data));
         this.notice.set(result.message);
       }
@@ -235,6 +293,7 @@ export class ImportProfileListComponent implements OnInit {
         mapApiErrorMessage(e, remove ? "Could not delete this profile." : "Connection failed."),
       );
     } finally {
+      this.testing.set(false);
       this.busy.set(false);
     }
   }
@@ -279,8 +338,10 @@ export class ImportProfileListComponent implements OnInit {
   edit(p: Profile) {
     this.select(p);
     this.editor = { ...p };
+    this.focusAfterRender(".profile-form h2");
   }
   add() {
+    this.focusAfterRender(".profile-form h2");
     this.editor = newProfile(
       this.targets.length === 1 ? this.targets[0] : "",
       "metadata",
