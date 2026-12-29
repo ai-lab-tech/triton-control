@@ -175,8 +175,11 @@ describe("Production member navigation", () => {
         provider + "-shared",
       );
       const menu = host.querySelector(".account-menu")!;
-      expect(menu.textContent).toContain("Git Profiles");
-      expect(menu.textContent).toContain("S3 Profiles");
+      for (const label of ["Git Profiles", "S3 Profiles"]) {
+        expect(host.querySelectorAll('a[data-label="' + label + '"]').length).toBe(1);
+        expect(menu.textContent).not.toContain(label);
+      }
+      expect(menu.textContent).toContain("Log out");
       expect(menu.textContent).not.toContain("User Management");
     });
   }
@@ -296,6 +299,24 @@ describe("ShellComponent", () => {
 
     // Act + Assert
     expect(component.fleetHealthPercentage()).toBe(50);
+  });
+
+  it("places admin links in the development sidebar and respects profile capabilities", () => {
+    const installation = TestBed.inject(InstallationService);
+    const current = installation.snapshot()!;
+    installation.snapshot.set({
+      ...current,
+      mode: "development",
+      capabilities: { ...current.capabilities, credential_admin: true, development_jobs: false },
+    });
+    authState.setAuthenticatedUser({ name: "Admin", role: "admin", accessAllowed: true });
+    const paths = TestBed.createComponent(ShellComponent)
+      .componentInstance.navItems()
+      .map((item) => item.path);
+    expect(paths).toEqual(
+      jasmine.arrayContaining(["/users", "/settings", "/error-logs", "/s3-profiles"]),
+    );
+    expect(paths).not.toContain("/git-profiles");
   });
 
   it("shows production profiles to members without direct deployment access", () => {

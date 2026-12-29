@@ -96,6 +96,7 @@ class TargetStatus(Strict):
     retained: list[RevisionModels] = Field(default_factory=list)
     shared: bool = False
     governed: bool = False
+    can_view_releases: bool = False
     created_at: datetime | None = None
     token: str | None = None
     users: list[int] | None = None

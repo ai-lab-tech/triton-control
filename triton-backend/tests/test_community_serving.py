@@ -15,7 +15,7 @@ from app.db.entities import CatalogReleaseEntity, LocalBindingPolicyEntity, Serv
 from app.db.schema import create_tables
 from app.exceptions import ConflictError
 from app.repositories import community_serving as store
-from app.schemas.community_serving import ServeRelease
+from app.schemas.community_serving import ServeRelease, TargetStatus
 from app.services.import_bindings import resolve
 from app.services.serving import admission, executor, render, worker
 from tests import test_model_import
@@ -194,9 +194,13 @@ class CommunityTests(unittest.TestCase):
         # Assert
         self.assertCountEqual([row["name"] for row in targets], ["iris", "west"])
         self.assertTrue(all(not row["writable"] and not row["token"] for row in targets))
+        self.assertFalse(any(row["can_view_releases"] for row in targets))
         self.assertEqual(pods.status_code, 200)
         self.assertEqual(submit.status_code, 403)
         self.assertEqual(catalog["bindings"], [])
+        self.assertEqual(catalog["entries"], [])
+        self.assertEqual([TargetStatus.model_validate(t) for t in catalog["targets"]],
+                         [TargetStatus.model_validate(t) for t in targets])
 
     def test_assigned_member_with_separate_catalog_grant_can_deploy(self):
         # Arrange
@@ -381,6 +385,11 @@ class CommunityTests(unittest.TestCase):
 
             # Assert
             self.assertEqual(summary["endpoints"], ["external"])
+            initial = self.api.get("/api/models").json()
+            self.assertEqual([TargetStatus.model_validate(t) for t in initial["targets"]],
+                             [TargetStatus.model_validate(target)])
+            self.assertFalse(target["can_view_releases"])
+            self.assertNotIn("external", initial["review_targets"])
             self.assertEqual(target["name"], "external")
             self.assertFalse(target["writable"])
             self.assertNotIn("external", self.api.get("/api/models").json()["use_cases"])
@@ -1070,6 +1079,7 @@ class CommunityTests(unittest.TestCase):
         # Assert
         self.assertEqual(len(response["entries"]), 2)
         self.assertFalse(response["targets"][0]["writable"])
+        self.assertTrue(response["targets"][0]["can_view_releases"])
         self.assertEqual(response["bindings"], [])
 
     def test_viewer_cannot_start(self):

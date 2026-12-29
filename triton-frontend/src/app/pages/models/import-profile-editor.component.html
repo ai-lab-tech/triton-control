@@ -111,13 +111,18 @@
     </details>
   }
   @if (admin()) {
+    <p>
+      Adding people under Profile sharing grants access to the entire catalog
+      <strong>{{ d.target }}</strong
+      >, including its releases.
+    </p>
     <details (toggle)="$any($event.target).open && loadPeople()">
       <summary>Profile sharing</summary>
       <label
         ><input type="checkbox" [(ngModel)]="d.share_target" /> Share with everyone who has access
         to this catalog</label
       >
-      <p>Give additional people access to this catalog. Viewers can only see the catalog.</p>
+      <p>Viewers have read-only access.</p>
       @for (person of people(); track person.id) {
         <label
           ><input

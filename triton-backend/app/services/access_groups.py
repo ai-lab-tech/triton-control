@@ -54,8 +54,9 @@ def list_instance_options(
         for instance_id, name in access_groups.list_instance_options(session)
     ]
     if include_serving:
-        options.extend(AccessGroupInstanceOption(id=key, name=name)
-                       for key, (name, _) in admission.serving_options(community_serving.targets(session)).items())
+        serving = admission.serving_options(community_serving.targets(session))
+        options.extend(AccessGroupInstanceOption(id=key, name=name, catalog=catalog)
+                       for key, (name, catalog) in serving.items())
     return options
 
 

@@ -32,7 +32,14 @@ export function assignedInstances(group: GroupAssignment): InstanceId[] {
 
 export interface InstanceOption {
   id: InstanceId;
+  catalog?: string;
   name: string;
+}
+
+export function groupPermission(option: InstanceOption, catalog?: string | null) {
+  if (typeof option.id === "number" || !catalog) return "View only";
+  if (option.id.startsWith("rollout:")) return "Governed · view only";
+  return option.catalog === catalog ? "Deploy, scale & stop" : "View only without catalog access";
 }
 
 export function labelInstances(options: InstanceOption[]): InstanceOption[] {
@@ -42,9 +49,9 @@ export function labelInstances(options: InstanceOption[]): InstanceOption[] {
     if (seen.has(name)) duplicates.add(name);
     seen.add(name);
   }
-  return options.map(({ id, name }) => {
+  return options.map(({ id, name, ...extra }) => {
     const source = typeof id === "number" ? "Registered server" : "Serving instance";
-    return { id, name: duplicates.has(name) ? name + " · " + source : name };
+    return { ...extra, id, name: duplicates.has(name) ? name + " · " + source : name };
   });
 }
 

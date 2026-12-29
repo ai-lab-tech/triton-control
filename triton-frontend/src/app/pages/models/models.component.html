@@ -61,8 +61,18 @@
         <details>
           <summary>Browse saved profiles</summary>
           @for (source of sources; track source.name) {
-            <button mat-stroked-button (click)="browse(source.name)">
-              {{ source.bucket || source.endpoint }} {{ source.prefix || "" }}
+            <button
+              mat-stroked-button
+              (click)="browse(source.name)"
+              [disabled]="busy()"
+              [class.selected-source]="metadata === source.name"
+            >
+              {{ source.name }} · {{ source.bucket || source.endpoint }} {{ source.prefix || "" }}
+              @if (browsing() === source.name) {
+                <span role="status">Loading…</span>
+              } @else if (metadata === source.name) {
+                <span>✓</span>
+              }
             </button>
           }
           @for (url of links; track url) {
@@ -190,6 +200,19 @@
       }
     </details>
   }
+  @if (catalog.role === "member") {
+    @for (name of monitoringCatalogs; track name) {
+      <div class="read-only">
+        <strong>View only</strong>
+        @for (instance of readOnlyInstances(name); track instance.name) {
+          <a mat-stroked-button [routerLink]="['/instances/serving', instance.name]">{{
+            instance.name
+          }}</a>
+        }
+        <span>Deployment requires access to {{ name }}.</span>
+      </div>
+    }
+  }
   <div class="filters">
     <mat-form-field appearance="outline" subscriptSizing="dynamic"
       ><mat-label>Search releases</mat-label>
@@ -224,17 +247,6 @@
         <span class="chip" data-state="review">Two-person approval</span>
       }
     </h2>
-    @if (catalog.role === "member" && readOnlyInstances(group.name).length) {
-      <div class="read-only">
-        <strong>View only</strong>
-        @for (instance of readOnlyInstances(group.name); track instance.name) {
-          <a mat-stroked-button [routerLink]="['/instances/serving', instance.name]">{{
-            instance.name
-          }}</a>
-        }
-        <span>Deployment requires an assigned instance and access to {{ group.name }}.</span>
-      </div>
-    }
     @for (item of group.primary; track item.digest) {
       <ng-container
         [ngTemplateOutlet]="releaseCard"

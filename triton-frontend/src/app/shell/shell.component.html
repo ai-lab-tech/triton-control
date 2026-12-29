@@ -133,49 +133,6 @@
                 <span>Log in</span>
               </button>
             }
-            @if (isLoggedIn() && isAdmin()) {
-              <button type="button" class="account-item app-menu-item" (click)="go('/users')">
-                <span class="material-icons">group</span>
-                <span>User Management</span>
-              </button>
-            }
-            @if (
-              isLoggedIn() &&
-              (productionProfiles() ||
-                (isAdmin() &&
-                  installation.snapshot()?.mode === "development" &&
-                  installation.allows("credential_admin")))
-            ) {
-              <button type="button" class="account-item app-menu-item" (click)="go('/s3-profiles')">
-                <span class="material-icons">key</span>
-                <span>S3 Profiles</span>
-              </button>
-            }
-            @if (
-              isLoggedIn() &&
-              (productionProfiles() ||
-                (isAdmin() &&
-                  installation.snapshot()?.mode === "development" &&
-                  installation.allows("development_jobs")))
-            ) {
-              <button
-                type="button"
-                class="account-item app-menu-item"
-                (click)="go('/git-profiles')"
-              >
-                <span class="material-icons">source</span><span>Git Profiles</span>
-              </button>
-            }
-            @if (isLoggedIn() && isAdmin()) {
-              <button type="button" class="account-item app-menu-item" (click)="go('/settings')">
-                <span class="material-icons">tune</span>
-                <span>Settings</span>
-              </button>
-              <button type="button" class="account-item app-menu-item" (click)="go('/error-logs')">
-                <span class="material-icons">bug_report</span>
-                <span>Error Logs</span>
-              </button>
-            }
             @if (isLoggedIn()) {
               <button
                 type="button"

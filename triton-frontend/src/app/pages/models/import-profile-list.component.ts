@@ -96,6 +96,10 @@ import { Profile, newProfile } from "./import-profiles";
                   }
                 </mat-select></mat-form-field
               >
+            } @else {
+              <p>
+                Catalog · <strong>{{ draft.target }}</strong>
+              </p>
             }
             <app-import-profile-editor
               [profile]="draft"
@@ -125,7 +129,7 @@ import { Profile, newProfile } from "./import-profiles";
                   <dd>s3://{{ profile.bucket }}/{{ profile.prefix || "" }}</dd>
                 }
                 <dt>Access</dt>
-                <dd>{{ profile.share_target ? "Shared with group" : "Restricted" }}</dd>
+                <dd>{{ profile.share_target ? "Shared with catalog" : "Restricted" }}</dd>
               </dl>
               <div class="row">
                 <button mat-stroked-button [disabled]="busy()" (click)="action(profile, false)">

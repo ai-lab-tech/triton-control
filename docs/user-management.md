@@ -1,6 +1,6 @@
 # User Management
 
-User management is available only to administrators. Open the account menu at the bottom of the sidebar and select **User Management** to create accounts, approve pending users, assign Triton instances, and
+User management is available only to administrators. Select **Administration → User Management** in the sidebar to create accounts, approve pending users, assign Triton instances, and
 change roles.
 
 ## Roles
@@ -186,7 +186,7 @@ responsibility. Changes are idempotent and retained in the audit history.
 
 ## Production use cases
 
-1. In **User Management → Use case groups**, choose **Add use case group** or **Edit**.
+1. In **User Management → Use case groups**, choose **Add use case group** or **Edit**. Check the catalog ID below the group name. Renaming a group keeps its catalog ID.
 2. Select **Members** to allow imports using their own or shared Git and S3 profiles.
 3. Select one or more **Instances** and save. Members can deploy, scale and stop models on assigned Community instances when they also have access to the release catalog. Group membership grants access to the matching catalog. Without catalog access, members can only monitor the instance. Registered servers stay read-only. [Governed deployments](production-import.md#update-an-existing-endpoint) still require independent approval.
 

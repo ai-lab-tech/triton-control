@@ -438,7 +438,7 @@ tritonDeployments:
 S3 deployment profiles:
 
 - Administrators manage reusable S3 profiles through the existing **S3 Profiles**
-  account menu entry. Profiles store endpoint, bucket, prefix, region, addressing
+  sidebar entry. Profiles store endpoint, bucket, prefix, region, addressing
   mode, CA certificate, access key, and secret key.
 - All profiles are global and available to administrators and members, including
   existing profiles. Only administrators can create, edit, or delete them.

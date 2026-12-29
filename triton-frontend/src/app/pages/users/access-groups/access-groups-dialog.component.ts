@@ -1,5 +1,7 @@
 import { Component, inject, Injector, signal } from "@angular/core";
+import { MatAutocompleteModule } from "@angular/material/autocomplete";
 import { FormsModule } from "@angular/forms";
+import { ErrorStateMatcher } from "@angular/material/core";
 import { MatButtonModule } from "@angular/material/button";
 import {
   MAT_DIALOG_DATA,
@@ -21,6 +23,7 @@ import {
   InstanceOption,
   InstanceId,
   assignedInstances,
+  groupPermission,
   labelInstances,
 } from "./access-groups-api.service";
 
@@ -38,6 +41,7 @@ function sameSelection<T>(current: T[], saved: T[]): boolean {
   selector: "app-access-groups-dialog",
   imports: [
     FormsModule,
+    MatAutocompleteModule,
     MatButtonModule,
     MatDialogModule,
     MatFormFieldModule,
@@ -53,6 +57,9 @@ function sameSelection<T>(current: T[], saved: T[]): boolean {
       }
       mat-dialog-content {
         color: #334155;
+      }
+      [role="alert"] {
+        color: #b91c1c;
       }
       mat-dialog-content button {
         margin: 0 0.5rem 0.5rem 0;
@@ -70,13 +77,21 @@ export class AccessGroupsDialogComponent {
     inject<MatDialogRef<AccessGroupsDialogComponent, boolean>>(MatDialogRef);
   readonly data: AccessGroupsDialogData = inject(MAT_DIALOG_DATA);
   private readonly injector = inject(Injector);
-  private readonly catalogs = new Map<InstanceId, string>();
   instanceLabel(option: InstanceOption) {
     if (!this.data.useCase) return option.name;
-    const catalog = this.catalogs.get(option.id);
-    if (!catalog || !this.useCase) return option.name;
-    if (catalog !== this.useCase) return option.name + " · " + catalog;
-    return option.name;
+    return [option.name, option.catalog, groupPermission(option, this.useCase)]
+      .filter(Boolean)
+      .join(" · ");
+  }
+  eligible(user: UserRow, role: string) {
+    return (
+      user.role.trim().toLowerCase() === role &&
+      user.isActive &&
+      (!user.accountStatus || user.accountStatus === "active")
+    );
+  }
+  get suggestions() {
+    return this.existing.filter((key) => key.includes(this.useCase));
   }
   existing: string[] = [];
   governed: string[] = [];
@@ -86,9 +101,22 @@ export class AccessGroupsDialogComponent {
       this.name
         .trim()
         .toLowerCase()
+        .replaceAll("ä", "ae")
+        .replaceAll("ö", "oe")
+        .replaceAll("ü", "ue")
+        .replaceAll("ß", "ss")
+        .normalize("NFKD")
+        .replace(/\p{M}/gu, "")
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-|-$/g, "")
     );
+  }
+  readonly nameErrors: ErrorStateMatcher = {
+    isErrorState: (control) =>
+      !!(this.name.length || control?.touched) && (!this.name.trim() || this.invalidCatalog),
+  };
+  get invalidCatalog() {
+    return !this.useCase || this.useCase.length > 63;
   }
   get needsPair() {
     return this.governed.includes(this.useCase);
@@ -97,7 +125,8 @@ export class AccessGroupsDialogComponent {
   get enablingReview() {
     return !this.selected && this.needsPair;
   }
-  readonly hasViewers = this.data.users.some((user) => user.role.trim().toLowerCase() === "viewer");
+  readonly hasViewers = this.data.users.some((user) => this.eligible(user, "viewer"));
+  readonly hasMembers = this.data.users.some((user) => this.eligible(user, "member"));
   readonly groups = signal<AccessGroup[]>([]);
   readonly instances = signal<InstanceOption[]>([]);
   readonly busy = signal(false);
@@ -136,20 +165,11 @@ export class AccessGroupsDialogComponent {
             catalog: this.injector.get(ModelImportService).catalogApiModelsGet(),
           }),
         );
-        const ids = new Map(
-          instances
-            .filter((item) => typeof item.id === "string")
-            .map((item) => [item.name, item.id]),
-        );
-        this.catalogs.clear();
-        for (const target of catalog.targets ?? []) {
-          const id = ids.get(target.name);
-          if (id !== undefined) this.catalogs.set(id, target.catalog);
-        }
         this.instances.set(labelInstances(instances));
         this.governed = catalog.review_targets ?? [];
         this.existing = [
           ...new Set<string>([
+            ...(catalog.entries ?? []).map((entry: { target: string }) => entry.target),
             ...(catalog.targets ?? []).map((t: { catalog: string }) => t.catalog),
             ...catalog.bindings.map((p: { target: string }) => p.target),
             ...this.governed,
@@ -201,7 +221,10 @@ export class AccessGroupsDialogComponent {
         : {}),
     };
     if (!this.loaded() || !assignment.name || !this.hasEdits || this.busy()) return;
-    if (this.data.useCase && (!this.useCase || (this.enablingReview && this.userIds.length < 2)))
+    if (
+      this.data.useCase &&
+      (this.invalidCatalog || (this.enablingReview && this.userIds.length < 2))
+    )
       return;
     await this.run(async () => {
       await firstValueFrom(this.api.save(assignment, this.selected));

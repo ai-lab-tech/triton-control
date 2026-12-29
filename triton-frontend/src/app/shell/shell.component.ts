@@ -143,9 +143,16 @@ export class ShellComponent {
       { path: "/error-logs", label: "Error Logs", icon: "bug_report", section: "Administration" },
     ];
     return items.filter((item) => {
-      if (item.section === "Administration")
-        return this.isAdmin() && this.installation.snapshot()?.mode === "production";
-      if (item.section === "Profiles") return this.productionProfiles();
+      if (item.section === "Administration") return this.isAdmin();
+      if (item.section === "Profiles") {
+        if (this.installation.snapshot()?.mode !== "development") return this.productionProfiles();
+        return (
+          this.isAdmin() &&
+          this.installation.allows(
+            item.path === "/s3-profiles" ? "credential_admin" : "development_jobs",
+          )
+        );
+      }
       if (item.path === "/models")
         return (
           this.installation.snapshot()?.mode === "production" &&

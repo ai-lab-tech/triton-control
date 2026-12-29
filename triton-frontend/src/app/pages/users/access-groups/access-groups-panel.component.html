@@ -16,7 +16,7 @@
           <p>
             {{
               useCase
-                ? "Members can deploy and stop models on assigned instances with catalog access."
+                ? "Members get access to the group’s catalog. Other catalogs require separate access."
                 : "Viewers have read-only access to assigned instances."
             }}
           </p>
@@ -45,13 +45,28 @@
           <tbody>
             @for (group of groups; track group.id) {
               <tr>
-                <th scope="row">{{ group.name }}</th>
+                <th scope="row">
+                  {{ group.name }}
+                  @if (group.use_case) {
+                    <small>Catalog · {{ group.use_case }}</small>
+                  }
+                </th>
                 <td [attr.data-label]="useCase ? 'Members' : 'Viewers'">
                   {{ memberNames(group) }}
                 </td>
                 <td data-label="Instances">
                   @for (instance of groupInstances(group); track instance.id) {
-                    <span class="instance">{{ instance.name }}</span>
+                    <span class="instance"
+                      >{{ instance.name }}
+                      @if (useCase) {
+                        <small>
+                          @if (instance.catalog && instance.catalog !== group.use_case) {
+                            {{ instance.catalog }} ·
+                          }
+                          {{ instance.permission }}</small
+                        >
+                      }
+                    </span>
                   } @empty {
                     —
                   }

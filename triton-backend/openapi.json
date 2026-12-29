@@ -11031,6 +11031,17 @@
           "name": {
             "type": "string",
             "title": "Name"
+          },
+          "catalog": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catalog"
           }
         },
         "type": "object",
@@ -23548,6 +23559,11 @@
           "governed": {
             "type": "boolean",
             "title": "Governed",
+            "default": false
+          },
+          "can_view_releases": {
+            "type": "boolean",
+            "title": "Can View Releases",
             "default": false
           },
           "created_at": {

@@ -22,40 +22,60 @@
   @if (loaded()) {
     @if (data.useCase) {
       <mat-form-field appearance="outline">
-        <mat-label>Use case</mat-label>
+        <mat-label>Group name</mat-label>
         <input
           matInput
-          list="existing-cases"
+          [matAutocomplete]="catalogs"
+          [matAutocompleteDisabled]="!!selected"
           [(ngModel)]="name"
           [disabled]="busy()"
-          [readonly]="!!selected"
-          maxlength="63"
+          maxlength="64"
+          required
+          [errorStateMatcher]="nameErrors"
         />
-        <datalist id="existing-cases">
-          @for (key of existing; track key) {
-            <option [value]="key"></option>
+        <mat-autocomplete #catalogs="matAutocomplete">
+          @for (key of suggestions; track key) {
+            <mat-option [value]="key">{{ key }}</mat-option>
           }
-        </datalist>
-        @if (useCase && useCase !== name) {
-          <mat-hint>Use case ID · {{ useCase }}</mat-hint>
+        </mat-autocomplete>
+        @if (!invalidCatalog) {
+          <mat-hint>Catalog · {{ useCase }}{{ selected ? " (fixed)" : "" }}</mat-hint>
         }
+        <mat-error role="alert">{{
+          name.trim()
+            ? "Use letters or digits to create a catalog ID of 1–63 characters."
+            : "Enter a group name."
+        }}</mat-error>
       </mat-form-field>
       <mat-form-field appearance="outline">
         <mat-label>Members</mat-label>
-        <mat-select multiple [(ngModel)]="userIds" [disabled]="busy()">
+        <mat-select
+          multiple
+          [(ngModel)]="userIds"
+          [disabled]="busy() || (!hasMembers && !userIds.length)"
+        >
           @for (user of data.users; track user.id) {
-            @if (
-              (user.isActive && user.role.trim().toLowerCase() === "member") ||
-              userIds.includes(user.id)
-            ) {
-              <mat-option [value]="user.id">{{ user.name }} · {{ user.email }}</mat-option>
+            @if (eligible(user, "member") || userIds.includes(user.id)) {
+              <mat-option [value]="user.id"
+                >{{ user.name }} · {{ user.email
+                }}{{ eligible(user, "member") ? "" : " · unavailable" }}</mat-option
+              >
             }
           }
         </mat-select>
+        @if (!hasMembers) {
+          <mat-hint>Create or activate a member account in User Management first.</mat-hint>
+        }
       </mat-form-field>
       <p>
-        Members can import models here. To deploy on an instance from another catalog, they also
-        need access to that catalog.
+        @if (!selected && !invalidCatalog && !existing.includes(useCase)) {
+          Saving creates the catalog <strong>{{ useCase }}</strong> and gives members import access.
+        } @else {
+          Members can import into
+          <strong>{{ invalidCatalog ? "the group catalog" : useCase }}</strong
+          >.
+        }
+        Other catalogs require separate access.
       </p>
       @if (governed.includes(useCase)) {
         <p>A second member must approve deployments.</p>
@@ -82,15 +102,17 @@
           [disabled]="busy() || (!hasViewers && !userIds.length)"
         >
           @for (user of data.users; track user.id) {
-            @if (user.role.trim().toLowerCase() === "viewer" || userIds.includes(user.id)) {
+            @if (eligible(user, "viewer") || userIds.includes(user.id)) {
               <mat-option [value]="user.id"
-                >{{ user.name }} ({{ user.email }} · {{ user.role }})</mat-option
+                >{{ user.name }} ({{ user.email }} · {{ user.role }}){{
+                  eligible(user, "viewer") ? "" : " · unavailable"
+                }}</mat-option
               >
             }
           }
         </mat-select>
         @if (!hasViewers) {
-          <mat-hint>Create a viewer account in User Management first.</mat-hint>
+          <mat-hint>Create or activate a viewer account in User Management first.</mat-hint>
         }
       </mat-form-field>
     }
@@ -153,7 +175,7 @@
         busy() ||
         !name.trim() ||
         !hasEdits ||
-        (data.useCase && (!useCase || (enablingReview && userIds.length < 2)))
+        (data.useCase && (invalidCatalog || (enablingReview && userIds.length < 2)))
       "
     >
       {{ selected ? "Save changes" : "Create group" }}

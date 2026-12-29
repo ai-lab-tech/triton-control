@@ -197,14 +197,26 @@
                           <div class="grant-list">
                             @for (group of grantsForUser.rows; track group.name) {
                               <div>
-                                <strong>{{ group.name }}</strong
-                                ><span>{{ group.instances.join(", ") || "No instances" }}</span>
+                                <strong>{{ group.name }}</strong>
+                                @for (name of group.instances; track name) {
+                                  <span
+                                    >{{ name }} ·
+                                    {{ grantsForUser.modes.get(name) ?? "View only" }}</span
+                                  >
+                                } @empty {
+                                  <span>No instances</span>
+                                }
                               </div>
                             }
                             @if (grantsForUser.direct.length) {
                               <div>
-                                <strong>Direct assignments</strong
-                                ><span>{{ grantsForUser.direct.join(", ") }}</span>
+                                <strong>Direct assignments</strong>
+                                @for (name of grantsForUser.direct; track name) {
+                                  <span
+                                    >{{ name }} ·
+                                    {{ grantsForUser.modes.get(name) ?? "View only" }}</span
+                                  >
+                                }
                               </div>
                             }
                             @if (catalogs?.length) {

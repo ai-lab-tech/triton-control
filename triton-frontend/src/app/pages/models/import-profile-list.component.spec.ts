@@ -38,6 +38,9 @@ describe("Production profiles", () => {
       fixture.componentInstance.query = "another";
       fixture.detectChanges();
       expect(fixture.nativeElement.textContent).toContain("No matching profiles.");
+      fixture.componentInstance.add();
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain("Catalog · production");
     });
   }
 });

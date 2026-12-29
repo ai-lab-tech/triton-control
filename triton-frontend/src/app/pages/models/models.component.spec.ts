@@ -1,6 +1,6 @@
 import { Router, provideRouter } from "@angular/router";
 import { TestBed } from "@angular/core/testing";
-import { of, throwError } from "rxjs";
+import { of, Subject, throwError } from "rxjs";
 import { HttpErrorResponse } from "@angular/common/http";
 import { UsersService, ModelImportService, TargetStatus } from "../../api/generated";
 import { ImportProfileEditorComponent } from "./import-profile-editor.component";
@@ -37,6 +37,7 @@ describe("Production model imports", () => {
   async function setup(role: string) {
     const service = jasmine.createSpyObj("ModelImportService", [
       "catalogApiModelsGet",
+      "browseApiModelsBrowsePost",
       "reviewRollout",
       "approveRollout",
       "testImportApiModelsTestPost",
@@ -61,6 +62,35 @@ describe("Production model imports", () => {
     fixture.detectChanges();
     return { fixture, service, directory, page: fixture.componentInstance };
   }
+  it("shows assigned monitoring instances even without a visible release", async () => {
+    const { fixture, page } = await setup("member");
+    page.catalog.entries = [];
+    page.deployments.set([{ name: "west", catalog: "private", writable: false } as TargetStatus]);
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelector(".read-only a")?.getAttribute("href")).toBe(
+      "/instances/serving/west",
+    );
+    expect(host.textContent).not.toContain("Start serving");
+  });
+
+  it("names saved profiles and marks a pending browse request", async () => {
+    const { fixture, page, service } = await setup("member");
+    page.importing = true;
+    const pending = new Subject<string[]>();
+    service.browseApiModelsBrowsePost.and.returnValue(pending);
+    const done = page.browse("saved");
+    fixture.detectChanges();
+    const selected = fixture.nativeElement.querySelector(".selected-source");
+    expect(selected.textContent).toContain("saved");
+    expect(selected.textContent).toContain("Loading");
+    pending.next([entry.link]);
+    await done;
+    fixture.detectChanges();
+    expect(selected.textContent).not.toContain("Loading");
+    expect(page.links).toEqual([entry.link]);
+  });
+
   it("allows stopping during recovery without showing other settings", async () => {
     const { directory } = await setup("admin");
     directory.listUsersApiAuthUsersGet.and.returnValue(of([]));

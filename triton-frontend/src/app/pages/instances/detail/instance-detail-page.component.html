@@ -67,14 +67,16 @@
               Manage instance
             </button>
           }
-          <a
-            mat-flat-button
-            color="primary"
-            routerLink="/models"
-            [queryParams]="{ target: target.catalog, instance: target.name }"
-            ><mat-icon>view_in_ar</mat-icon
-            >{{ target.writable ? "Manage models" : "View releases in Models" }}</a
-          >
+          @if (target.writable || target.can_view_releases) {
+            <a
+              mat-flat-button
+              color="primary"
+              routerLink="/models"
+              [queryParams]="{ target: target.catalog, instance: target.name }"
+              ><mat-icon>view_in_ar</mat-icon
+              >{{ target.writable ? "Manage models" : "View releases in Models" }}</a
+            >
+          }
         } @else if (instance(); as instance) {
           @if (instance.preparationTaskId && canPrepare()) {
             <a
@@ -606,7 +608,7 @@
                 >
                   {{
                     target?.can_manage_access || (!production && canWriteInstances())
-                      ? "Manage endpoint"
+                      ? "Network & auth"
                       : "View endpoint"
                   }}
                 </button>

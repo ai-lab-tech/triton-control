@@ -11,6 +11,8 @@ import {
   AccessGroup,
   AccessGroupsApiService,
   InstanceId,
+  InstanceOption,
+  groupPermission,
   ProductionAccess,
   assignedInstances,
   labelInstances,
@@ -31,7 +33,9 @@ export class AccessGroupsPanelComponent {
   readonly changed = output<void>();
   readonly usersLoading = input(false);
   readonly instances = signal(new Map<InstanceId, string>());
+  private readonly options = new Map<InstanceId, InstanceOption>();
   private readonly registered = new Map<string, string>();
+  private readonly servingOptions = new Map<string, InstanceOption>();
   private readonly serving = new Map<string, string>();
   readonly groups = signal<AccessGroup[]>([]);
   readonly useCases = computed(() => this.groups().filter((group) => group.use_case));
@@ -52,11 +56,15 @@ export class AccessGroupsPanelComponent {
         next: ({ groups, instances }) => {
           const labels = labelInstances(instances);
           this.instances.set(new Map(labels.map(({ id, name }) => [id, name])));
+          this.options.clear();
+          for (const option of labels) this.options.set(option.id, option);
           this.registered.clear();
           this.serving.clear();
+          this.servingOptions.clear();
           instances.forEach(({ id, name }, index) => {
             const map = typeof id === "number" ? this.registered : this.serving;
             map.set(name, labels[index].name);
+            if (typeof id === "string") this.servingOptions.set(name, labels[index]);
           });
           this.groups.set(groups);
           this.loading.set(false);
@@ -74,7 +82,28 @@ export class AccessGroupsPanelComponent {
   ) {
     const member = user.role.trim().toLowerCase() === "member";
     const groups = member ? this.useCases() : this.viewerGroups();
-    const label = (name: string) => this.serving.get(name) ?? name;
+    const catalogs = new Set([...(access?.groups ?? []), ...(access?.profile_catalogs ?? [])]);
+    const modes = new Map<string, string>();
+    const label = (name: string) => {
+      const display = this.serving.get(name) ?? name;
+      const option = this.servingOptions.get(name);
+      const catalog = option?.catalog;
+      let permission = "View only";
+      if (member && catalog && catalogs.has(catalog)) {
+        if (String(option.id).startsWith("rollout:")) permission = "Two-person approval";
+        else if (Object.values(access?.group_endpoints ?? {}).some((names) => names.includes(name)))
+          permission = "Deploy, scale & stop";
+      }
+      if (
+        member &&
+        permission === "View only" &&
+        access?.direct_endpoints?.includes(name) &&
+        !String(option?.id).startsWith("rollout:")
+      )
+        permission = "Deploy & scale";
+      modes.set(display, permission);
+      return display;
+    };
     const direct = [
       ...user.instances.map((name) => this.registered.get(name) ?? name),
       ...(access?.direct_endpoints ?? []).map(label),
@@ -89,7 +118,7 @@ export class AccessGroupsPanelComponent {
         ].sort((a, b) => a.localeCompare(b)),
       }));
     const names = new Set([...direct, ...rows.flatMap((row) => row.instances)]);
-    return { rows, direct, count: names.size };
+    return { rows, direct, modes, count: names.size };
   }
 
   memberNames(group: AccessGroup) {
@@ -102,7 +131,15 @@ export class AccessGroupsPanelComponent {
   }
   groupInstances(group: AccessGroup) {
     return assignedInstances(group)
-      .map((id) => ({ id, name: this.instances().get(id) ?? "Unavailable instance" }))
+      .map((id) => {
+        const option = this.options.get(id);
+        return {
+          id,
+          name: option?.name ?? "Unavailable instance",
+          permission: option ? groupPermission(option, group.use_case) : "",
+          catalog: option?.catalog,
+        };
+      })
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 

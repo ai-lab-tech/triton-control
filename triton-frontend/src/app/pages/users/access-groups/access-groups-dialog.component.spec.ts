@@ -70,7 +70,7 @@ describe("AccessGroupsDialogComponent", () => {
 
   it("shows the catalog for instances assigned from a different use case", async () => {
     // Arrange
-    const instance = { id: "instance:abc", name: "iris" };
+    const instance = { id: "instance:abc", name: "iris", catalog: "vision" };
     api.instances.and.returnValue(of([instance]));
     const { component } = await useCase();
 
@@ -78,7 +78,9 @@ describe("AccessGroupsDialogComponent", () => {
     component.name = "Support";
 
     // Assert
-    expect(component.instanceLabel(instance)).toBe("iris · vision");
+    expect(component.instanceLabel(instance)).toBe(
+      "iris · vision · View only without catalog access",
+    );
   });
 
   for (const editing of [true, false]) {
@@ -179,7 +181,7 @@ describe("AccessGroupsDialogComponent", () => {
     fixture.detectChanges();
 
     // Assert
-    expect(fixture.nativeElement.textContent).toContain("Use case ID · fraud-detection");
+    expect(fixture.nativeElement.textContent).toContain("Catalog · fraud-detection");
     expect(fixture.nativeElement.textContent).not.toContain("endpoint");
     expect(fixture.nativeElement.textContent).toContain("Instances");
   });
@@ -246,6 +248,39 @@ describe("AccessGroupsDialogComponent", () => {
     expect(api.save).toHaveBeenCalledWith(
       jasmine.objectContaining({ use_case: "vision-quality" }),
       undefined,
+    );
+  });
+
+  it("marks governed and registered instances as read-only in the picker", async () => {
+    const { component } = await useCase();
+    component.name = "Vision";
+    expect(
+      component.instanceLabel({ id: "rollout:vision:prod:blue", name: "blue", catalog: "vision" }),
+    ).toBe("blue · vision · Governed · view only");
+    expect(component.instanceLabel({ id: 3, name: "East" })).toBe("East · View only");
+  });
+
+  it("transliterates group names and blocks an invalid catalog", async () => {
+    const { component, fixture } = await useCase();
+    component.name = "Ärzte Süd";
+    expect(component.useCase).toBe("aerzte-sued");
+    component.name = "!!!";
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    await component.save();
+    expect(api.save).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).toContain("Use letters or digits");
+    expect(fixture.nativeElement.textContent).toContain("activate a member account");
+  });
+
+  it("renames a group without moving it to a new catalog", async () => {
+    const { component, existing } = await useCase(true);
+    component.name = "Team Vision";
+    await component.save();
+    expect(api.save).toHaveBeenCalledWith(
+      jasmine.objectContaining({ name: "Team Vision", use_case: "vision" }),
+      existing,
     );
   });
 

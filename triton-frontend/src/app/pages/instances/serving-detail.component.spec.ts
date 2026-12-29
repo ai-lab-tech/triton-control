@@ -454,6 +454,7 @@ describe("Serving target details", () => {
     expect(fixture.nativeElement.textContent).not.toContain("Check its startup logs");
     expect(fixture.nativeElement.textContent).toContain("No startup diagnostic was saved");
     expect(fixture.nativeElement.textContent).not.toContain("Manage models");
+    expect(fixture.nativeElement.textContent).not.toContain("View releases in Models");
     expect(fixture.nativeElement.querySelector(".detail-hero").textContent).toContain("Failed");
     expect(fixture.nativeElement.querySelector("tbody").textContent).toContain("v2");
     expect(fixture.nativeElement.textContent).not.toContain("S3 Connection");

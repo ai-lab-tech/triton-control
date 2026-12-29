@@ -28,7 +28,7 @@ describe("AccessGroupsPanelComponent", () => {
       instances: () =>
         of([
           { id: 3, name: east },
-          { id: "instance:west", name: west },
+          { id: "instance:west", name: west, catalog: "vision" },
         ]),
       list: jasmine.createSpy().and.returnValues(of([viewer, team]), of([team])),
     };
@@ -59,12 +59,28 @@ describe("AccessGroupsPanelComponent", () => {
     fixture.detectChanges();
 
     // Assert
-    expect(before.map((chip) => chip.textContent?.trim())).toEqual([
+    expect(before.map((chip) => chip.firstChild?.textContent?.trim())).toEqual([
       "iris · Registered server",
       "iris · Serving instance",
     ]);
+    expect(before[0].querySelector("small")?.textContent?.trim()).toBe("View only");
+    expect(before[1].querySelector("small")?.textContent?.trim()).toBe("Deploy, scale & stop");
     expect(chips().length).toBe(1);
     expect(chips()[0]).toBe(before[1]);
+  });
+
+  it("distinguishes monitoring from deployment when a profile grants catalog access", () => {
+    const { fixture } = setup();
+    const user = { id: 1, role: "member", instances: [] };
+    const access = { group_endpoints: { new: ["West"] }, groups: ["ops"] };
+    const panel = fixture.componentInstance;
+    expect(panel.assignments(user, access).modes.get("West")).toBe("View only");
+    expect(
+      panel.assignments(user, { ...access, profile_catalogs: ["vision"] }).modes.get("West"),
+    ).toBe("Deploy, scale & stop");
+    expect(
+      panel.assignments({ ...user, role: "viewer" }, access).modes.get("West"),
+    ).toBeUndefined();
   });
 
   it("opens a legacy group in viewer mode and refreshes after revocation", () => {
@@ -85,10 +101,9 @@ describe("AccessGroupsPanelComponent", () => {
       }),
     );
     expect(host.textContent).not.toContain("Readers");
-    expect(Array.from(host.querySelectorAll(".instance"), (el) => el.textContent?.trim())).toEqual([
-      "East",
-      "West",
-    ]);
+    expect(
+      Array.from(host.querySelectorAll(".instance"), (el) => el.firstChild?.textContent?.trim()),
+    ).toEqual(["East", "West"]);
     expect(host.textContent).not.toContain("iris");
     expect(changed).toHaveBeenCalledTimes(1);
   });

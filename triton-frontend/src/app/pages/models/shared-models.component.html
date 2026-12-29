@@ -38,7 +38,7 @@
           <a [routerLink]="['/instances/serving', t.name]">{{ t.name }}</a>
           <span
             >{{ t.ready }} of {{ t.replicas }}
-            {{ t.replicas === 1 ? "replica" : "replicas" }} ready</span
+            {{ t.replicas === 1 ? "copy" : "copies" }} ready</span
           ><strong>{{ t.phase }}</strong>
           @if (t.detail) {
             <span>{{ t.detail }}</span>
@@ -86,14 +86,14 @@
             <p>
               <strong
                 >{{ result.continuing }} of {{ t.replicas }}
-                {{ t.replicas === 1 ? "replica" : "replicas" }} can keep serving during this
+                {{ t.replicas === 1 ? "copy" : "copies" }} can keep serving during this
                 change.</strong
               >
             </p>
             @for (warning of result.warnings; track warning) {
               <p [class.warning]="pause">{{ warning }}</p>
             }
-            <p>All models per replica · {{ result.resources }}</p>
+            <p>All models per copy · {{ result.resources }}</p>
             <details>
               <summary>Triton image</summary>
               <code>{{ result.image }}</code>
@@ -255,7 +255,7 @@
                   {{
                     pause
                       ? "All models will be unavailable until startup or recovery finishes."
-                      : "The current replica keeps serving until its replacement is ready."
+                      : "The current copy keeps serving until its replacement is ready."
                   }}
                 </p>
               }

@@ -38,3 +38,4 @@ class AccessGroupDTO(AccessGroupUpdate):
 class AccessGroupInstanceOption(BaseModel):
     id: int | str
     name: str
+    catalog: str | None = None

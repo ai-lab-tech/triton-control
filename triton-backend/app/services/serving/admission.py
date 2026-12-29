@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -247,17 +248,20 @@ def endpoint_access(
     return access.apply_access(request, db, endpoint)
 
 
-def visible(db: Session, claims: Claims) -> list[TargetStatus]:
-    uid, role = actor(db, claims)
-    result = []
+def _visible_targets(db: Session, uid: int, role: str) -> Iterator[tuple[ServingTargetEntity, TargetStatus]]:
     for target in store.targets(db):
         if permitted(db, target, uid, role):
-            result.append(status(db, target, role, uid))
+            view = status(db, target, role, uid)
+            view.can_view_releases = True
+            yield target, view
         elif owned(target) and instance_grants.readable(
             db, uid, role, target.catalog, instance_grants.community_id(target)
         ):
-            result.append(status(db, target, "viewer", uid))
-    return result
+            yield target, status(db, target, "viewer", uid)
+
+
+def visible(db: Session, claims: Claims) -> list[TargetStatus]:
+    return [view for _, view in _visible_targets(db, *actor(db, claims))]
 
 
 def shared_enabled(catalog: str) -> bool:
@@ -296,11 +300,9 @@ def serving_catalog(db: Session, claims: Claims) -> dict[str, Any]:
     uid, role = actor(db, claims)
     entries = {(row["target"], row["digest"]): row for row in result["entries"]}
     targets = []
-    for target in store.targets(db):
-        if not permitted(db, target, uid, role):
-            continue
-        targets.append(status(db, target, role, uid))
-        if role != "admin" and owned(target):
+    for target, view in _visible_targets(db, uid, role):
+        targets.append(view)
+        if view.can_view_releases and role != "admin" and owned(target):
             for release in store.matching(db, target):
                 if matches(target, release.snapshot):
                     entries[target.catalog, release.digest] = {

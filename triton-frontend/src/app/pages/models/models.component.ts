@@ -275,9 +275,12 @@ export class ModelsComponent implements OnInit {
       this.deployments().some((t) => t.writable && accepts(t, entry))
     );
   }
-  readOnlyInstances(catalog: string) {
-    return this.editableInstances.filter(
-      (t) => t.catalog === catalog && !t.writable && !t.governed,
+  get monitoringCatalogs() {
+    return [...new Set(this.readOnlyInstances().map((t) => t.catalog))];
+  }
+  readOnlyInstances(catalog = this.groupFilter) {
+    return this.deployments().filter(
+      (t) => !t.writable && !t.can_view_releases && (!catalog || t.catalog === catalog),
     );
   }
   servingLabel(entry: Entry) {
@@ -383,14 +386,15 @@ export class ModelsComponent implements OnInit {
     void this.run(async () => {
       await this.load();
       this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroy)).subscribe((params) => {
-        this.groupFilter = params.get("target") ?? "";
+        const requested = params.get("target") ?? "";
+        this.groupFilter = this.groupNames.includes(requested) ? requested : "";
         this.selectedInstance = params.get("instance") ?? "";
         this.serving = undefined;
         if (params.get("import") === "true" && ["admin", "member"].includes(this.catalog.role)) {
           this.notice = "";
           this.imageDraft = undefined;
-          if (this.groupFilter && this.targets.includes(this.groupFilter)) {
-            this.target = this.groupFilter;
+          if (requested && this.targets.includes(requested)) {
+            this.target = requested;
             this.switchTarget();
             this.metadata =
               this.deployments().find(
@@ -485,7 +489,10 @@ export class ModelsComponent implements OnInit {
       this.busy.set(false);
     }
   }
+  readonly browsing = signal("");
   browse(name: string) {
+    if (this.busy()) return;
+    this.browsing.set(name);
     this.metadata = name;
     this.links = [];
     this.changeLink("");
@@ -494,7 +501,7 @@ export class ModelsComponent implements OnInit {
         this.api.browseApiModelsBrowsePost({ metadata: name, target: this.target }),
       );
       if (!this.links.length) this.notice = "No published versions found.";
-    });
+    }).finally(() => this.browsing.set(""));
   }
   addProfile(purpose: Purpose) {
     const spec = this.check?.entry.release.spec;

@@ -55,8 +55,8 @@ installation capabilities, and Kubernetes availability.
 - **Development → Engineering queue → Submit model** opens the handoff form. Select **Submit to engineering** to send it.
 - **Prepare for production** on a serving instance opens **Engineering Queue → Submit model** with its S3 repository prefilled. Review the served version and evaluation details, then submit. A task workspace deployment links directly to its engineering task. See [Prepare a serving model](production-preparation/prepare-serving-model.md) for the walkthrough.
 - Under **Development**, select **Workspaces**, **Argo Workflows**, or **MLflow** for the corresponding development tool.
-- Administrators can open **User Management**, **Settings**, and **Error Logs** from the account menu at the bottom of the sidebar.
-- In production, members and administrators can open **S3 Profiles** and **Git Profiles** from the sidebar or account menu.
+- Administrators can open **User Management**, **Settings**, and **Error Logs** under **Administration** in the sidebar.
+- In production, members and administrators can open **S3 Profiles** and **Git Profiles** under **Profiles** in the sidebar.
 
 Within an instance, primary workflows are on the detail page tabs plus dedicated
 pages for Inference and Perf. The Perf view includes the S3 Browser.
@@ -193,7 +193,7 @@ explicit model control on Triton.
 
 Members and admins select an available **S3 profile** and an optional repository
 prefix. Administrators configure endpoint, bucket, credentials, region, addressing
-mode, and CA certificate in the existing **S3 Profiles** account menu entry.
+mode, and CA certificate in the existing **S3 Profiles** sidebar entry.
 Manual connection fields are no longer available in the instance dialog.
 
 When S3 is active, open **Models → Perf → S3 Browser** to browse the repository.
@@ -374,7 +374,7 @@ credentials valid rather than relying on an anonymous fallback. See
 ## S3 Profiles
 
 Administrators manage reusable S3 deployment profiles through the existing
-**S3 Profiles** account menu entry. Members select these profiles in deployment, instance connection, MLflow,
+**S3 Profiles** sidebar entry. Members select these profiles in deployment, instance connection, MLflow,
 workflow, and code-server flows. A profile stores:
 
 - profile name
