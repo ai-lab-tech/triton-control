@@ -24,6 +24,19 @@ class RegistryEntriesTests(unittest.TestCase):
             RegistryUpdate(dockerconfigjson=value), address, self.session, {"role": role}
         )
 
+    def test_rotation_cannot_replace_a_repository_scope(self):
+        # Arrange
+        self.change({"ghcr.io/team": {"auth": "old"}})
+
+        # Act
+        with self.assertRaises(BadRequestError):
+            self.change({"ghcr.io/other": {"auth": "new"}}, "ghcr.io")
+
+        # Assert
+        encrypted = registry_config.get(self.session).dockerconfigjson_enc
+        config = json.loads(registry_settings.decrypt_registry_secret(encrypted))
+        self.assertEqual(config["auths"], {"ghcr.io/team": {"auth": "old"}})
+
     def test_merge_replace_remove_preserves_other_credentials_and_scoped_keys(self):
         self.change({"https://index.docker.io/v1/": {"auth": "old"}})
         self.change({"ghcr.io": {"auth": "other"}})

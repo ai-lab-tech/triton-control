@@ -31,7 +31,11 @@
     <header class="overview-header">
       @if (!task()) {
         <div>
-          <h2>Publish Destinations</h2>
+          @if (standalonePage) {
+            <h1 class="page-title">Publish Destinations</h1>
+          } @else {
+            <h2>Publish Destinations</h2>
+          }
           <p>Choose where model files and deployment configuration are published.</p>
         </div>
       }
@@ -90,7 +94,9 @@
           <input
             type="search"
             aria-label="Search destinations"
-            placeholder="Search destinations"
+            placeholder="Search destinations…"
+            name="destinationSearch"
+            autocomplete="off"
             [disabled]="busy()"
             [(ngModel)]="search"
           />
@@ -108,8 +114,8 @@
             <ng-container *ngTemplateOutlet="status; context: { $implicit: d.id }" />
           </button>
         } @empty {
-          <p>No matching destinations.</p>
-          <button mat-button (click)="search = ''">Clear search</button>
+          <p role="status">No matching destinations.</p>
+          <button mat-stroked-button (click)="search = ''">Clear search</button>
         }
       </aside>
       @if (current; as item) {
@@ -392,10 +398,15 @@
     aria-labelledby="editor-heading"
     (cancel)="$event.preventDefault(); !busy() && closeEditor()"
   >
-    <fieldset class="destination-form" [disabled]="busy()">
+    <fieldset
+      class="destination-form"
+      (input)="message.set('')"
+      (change)="message.set('')"
+      [disabled]="busy()"
+    >
       <legend id="editor-heading">{{ editingId ? "Edit destination" : "Add destination" }}</legend>
       @if (!editingId) {
-        <ol class="steps">
+        <ol class="steps" aria-label="Destination setup">
           @for (label of steps; track label; let i = $index) {
             <li [attr.aria-current]="step === i ? 'step' : null" [class.done]="step > i">
               {{ i + 1 }}. {{ label }}
@@ -716,7 +727,7 @@
           </p>
         }
         <div class="actions">
-          <button mat-button (click)="closeEditor()">Cancel</button>
+          <button mat-stroked-button (click)="closeEditor()">Cancel</button>
           @if (!editingId && step > 0) {
             <button mat-stroked-button (click)="move(-1)">Back</button>
           }
@@ -745,7 +756,7 @@
                 step === 0
                   ? invalidEndpoint || !form.name.trim() || !form.team_id
                   : step === 1
-                    ? !form.model_connection
+                    ? !form.model_connection || !form.models.bucket.trim()
                     : incomplete
               "
             >

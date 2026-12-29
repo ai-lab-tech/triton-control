@@ -7,7 +7,7 @@ import { MatDialog } from "@angular/material/dialog";
 import { MatSelectModule } from "@angular/material/select";
 import { MatAutocompleteModule } from "@angular/material/autocomplete";
 import { ProductionConfirmComponent } from "./production-confirm.component";
-import { Component, inject, input, OnInit, signal } from "@angular/core";
+import { Component, HostListener, inject, input, OnInit, signal, viewChild } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { MatButtonModule } from "@angular/material/button";
 import { firstValueFrom } from "rxjs";
@@ -130,6 +130,57 @@ export class ImportProfileListComponent implements OnInit {
   admin = false;
   targets: string[] = [];
   editor?: Profile;
+  readonly form = viewChild(ImportProfileEditorComponent);
+  private baseline = "";
+
+  private startEditor(draft: Profile) {
+    this.editor = draft;
+    this.baseline = JSON.stringify(draft);
+  }
+
+  private hasChanges() {
+    const form = this.form();
+    return (
+      !!this.editor &&
+      (JSON.stringify(this.editor) !== this.baseline || !!form?.username || !!form?.password)
+    );
+  }
+
+  @HostListener("window:beforeunload", ["$event"])
+  preventDraftLoss(event: BeforeUnloadEvent) {
+    if (this.hasChanges()) event.preventDefault();
+  }
+
+  canLeave() {
+    return (
+      !this.form()?.busy() &&
+      (!this.hasChanges() || window.confirm("Discard unsaved profile changes?"))
+    );
+  }
+
+  cancel() {
+    if (this.canLeave()) this.editor = undefined;
+  }
+
+  changeTarget(target: string, picker: { value: string }) {
+    const draft = this.editor;
+    if (!draft || draft.target === target) return;
+    const form = this.form();
+    if (!form?.username && !form?.password && !draft.ca && !draft.users?.length) {
+      draft.target = target;
+      return;
+    }
+    if (!this.canLeave()) {
+      picker.value = draft.target;
+      return;
+    }
+    this.add(target);
+    if (form) {
+      form.username = form.password = "";
+      form.error.set("");
+    }
+  }
+
   ngOnInit() {
     void this.load();
   }
@@ -162,14 +213,16 @@ export class ImportProfileListComponent implements OnInit {
   }
   edit(p: Profile) {
     this.select(p);
-    this.editor = { ...p, users: [...(p.users ?? [])] };
+    this.startEditor({ ...p, users: [...(p.users ?? [])] });
   }
-  add() {
-    this.editor = newProfile(
-      this.targets.length === 1 ? this.targets[0] : "",
-      this.registry ? "registry" : "metadata",
-      { provider: this.provider(), endpoint: "", bucket: "", prefix: "" },
-      this.profiles(),
+  add(target = this.targets.length === 1 ? this.targets[0] : "") {
+    this.startEditor(
+      newProfile(
+        target,
+        this.registry ? "registry" : "metadata",
+        { provider: this.provider(), endpoint: "", bucket: "", prefix: "" },
+        this.profiles(),
+      ),
     );
   }
 }

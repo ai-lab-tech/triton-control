@@ -43,3 +43,8 @@ summary {
 mat-form-field {
   width: 100%;
 }
+
+.profile-layout.editing {
+  grid-template-areas: "editor";
+  grid-template-columns: minmax(0, 52rem);
+}

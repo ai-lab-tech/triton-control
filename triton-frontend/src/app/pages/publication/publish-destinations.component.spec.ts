@@ -28,7 +28,7 @@ describe("PublishDestinationsComponent", () => {
     picker = TestBed.createComponent(PublishDestinationsComponent).componentInstance;
     picker.connections.set([repository]);
   });
-  it("shows shared storage once and switches to the matching repository destination", async () => {
+  async function destinationList() {
     const model = {
       id: "first",
       name: "Shared",
@@ -73,16 +73,59 @@ describe("PublishDestinationsComponent", () => {
     await fixture.whenStable();
     fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
+    return { root, fixture, check };
+  }
+
+  it("removes the previous probe message when editing a destination", async () => {
+    // Arrange
+    const { fixture, root } = await destinationList();
+    const page = fixture.componentInstance;
+    await page.edit();
+    page.message.set("Temporary model storage and Git branch checks passed.");
+    fixture.detectChanges();
+
+    // Act
+    root.querySelector("dialog input")!.dispatchEvent(new Event("input", { bubbles: true }));
+    fixture.detectChanges();
+
+    // Assert
+    expect(root.querySelector("dialog [role=status]")).toBeNull();
+  });
+
+  it("shows shared storage once", async () => {
+    // Arrange
+    const { fixture, root } = await destinationList();
+
+    // Act
+    fixture.detectChanges();
+
+    // Assert
     expect(root.querySelectorAll(".target").length).toBe(1);
     expect(root.querySelectorAll(".path").length).toBe(2);
     expect(root.querySelector(".detail")?.textContent).toContain("Test passed");
+  });
+
+  it("shows a failed saved check for the tested destination", async () => {
+    // Arrange
+    const { fixture, root, check } = await destinationList();
+
+    // Act
     root.querySelector<HTMLButtonElement>(".probe button")!.click();
     await fixture.whenStable();
     fixture.detectChanges();
+    // Assert
     expect(check).toHaveBeenCalledWith("first");
     expect(root.querySelector(".detail")?.textContent).toContain("Storage denied");
+  });
+
+  it("shows the matching repository and its own test status", async () => {
+    // Arrange
+    const { fixture, root } = await destinationList();
+
+    // Act
     fixture.componentInstance.search = "repository";
     fixture.detectChanges();
+    // Assert
     expect(root.querySelectorAll(".target").length).toBe(2);
     expect(root.querySelector(".detail")?.textContent).toContain("main");
     expect(root.querySelector(".detail")?.textContent).toContain("No test result");
