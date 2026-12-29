@@ -2,10 +2,14 @@
 <fieldset [disabled]="busy()">
   @if (d.provider === "registry") {
     <h3>Container image access</h3>
-    <p>
-      Use a read-only account to download <strong>{{ d.endpoint }}/{{ d.prefix }}</strong> for
-      {{ d.target }}.
-    </p>
+    @if (d.endpoint && d.prefix && d.target) {
+      <p>
+        Use a read-only account to download <strong>{{ d.endpoint }}/{{ d.prefix }}</strong> for
+        {{ d.target }}.
+      </p>
+    } @else {
+      <p>Use a read-only account to pull images from this registry.</p>
+    }
     @if (d.share_target) {
       <p>People with access to this use case can reuse these credentials.</p>
     }
@@ -33,6 +37,9 @@
         ><input
           matInput
           type="url"
+          name="profileEndpoint"
+          autocomplete="off"
+          spellcheck="false"
           [(ngModel)]="d.endpoint"
           placeholder="https://github.com/team/models.git"
       /></mat-form-field>
@@ -54,7 +61,14 @@
       }
       <mat-form-field appearance="outline"
         ><mat-label>S3 endpoint</mat-label
-        ><input matInput type="url" [(ngModel)]="d.endpoint" placeholder="https://s3.amazonaws.com"
+        ><input
+          matInput
+          type="url"
+          name="profileEndpoint"
+          autocomplete="off"
+          spellcheck="false"
+          [(ngModel)]="d.endpoint"
+          placeholder="https://s3.amazonaws.com"
       /></mat-form-field>
       <mat-form-field appearance="outline"
         ><mat-label>Prefix (optional)</mat-label
@@ -67,6 +81,9 @@
         ><input
           matInput
           type="url"
+          name="profileEndpoint"
+          autocomplete="off"
+          spellcheck="false"
           [(ngModel)]="d.endpoint"
           placeholder="https://registry.example.com"
       /></mat-form-field>
@@ -77,11 +94,21 @@
     }
     <mat-form-field appearance="outline"
       ><mat-label>{{ d.provider === "s3" ? "Access key" : "Username" }}</mat-label
-      ><input matInput autocomplete="off" [(ngModel)]="username"
+      ><input
+        matInput
+        name="profileUsername"
+        spellcheck="false"
+        autocomplete="off"
+        [(ngModel)]="username"
     /></mat-form-field>
     <mat-form-field appearance="outline"
       ><mat-label>{{ d.provider === "s3" ? "Secret key" : "Access token or password" }}</mat-label
-      ><input matInput type="password" autocomplete="new-password" [(ngModel)]="password"
+      ><input
+        matInput
+        name="profileSecret"
+        type="password"
+        autocomplete="new-password"
+        [(ngModel)]="password"
     /></mat-form-field>
   </div>
   @if (d.revision) {
@@ -147,6 +174,6 @@
                 : "Save profile"
       }}
     </button>
-    <button mat-button (click)="cancelled.emit()">Cancel</button>
+    <button mat-stroked-button (click)="cancelled.emit()">Cancel</button>
   </div>
 </fieldset>

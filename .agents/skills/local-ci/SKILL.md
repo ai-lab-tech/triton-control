@@ -13,6 +13,17 @@ Start with `git status --short --branch`, `git diff` and `git diff --cached`. Pr
 4. Use `make check-push` to preview committed changes against the upstream. The push hook reads actual ref updates. If a push check fails, preserve published history, fix the failure, commit the correction and retry the authorized push. Stop if blocked by missing access, an unrelated failure or a decision about user changes.
 5. After pushing, verify the remote SHA and inspect GitHub Actions for that SHA with `gh run list --commit <sha>` when available. Follow affected runs with `gh run watch <id> --exit-status`. Report pending, skipped or inaccessible checks separately from passing checks. Keep credentials and secret findings out of logs and replies.
 
+## Playwright smoke tests
+
+For frontend, backend runtime or shared CI changes, verify that the push summary includes
+`frontend-smoke` (or its successful cache hit). Commit checks and documentation-only
+updates do not run it. The check starts disposable PostgreSQL, mock Triton, the API,
+Angular and the same Git and S3 fixtures as the PR workflow. Plain `npm run test:smoke`
+skips the publishing scenarios without those fixtures. Never seed a development or
+production database. Follow the setup and port requirements in CONTRIBUTING.md.
+Fix failures and retry the outgoing snapshot. After creating or updating a PR, check
+its pull_request runs separately because feature branch pushes skip the remote smoke job.
+
 ## Optimizing CI
 
 - Measure the slowest path before editing. Separate local commit, push, queue

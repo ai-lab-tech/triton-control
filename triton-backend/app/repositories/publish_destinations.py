@@ -3,7 +3,7 @@
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete
+from sqlalchemy import delete, update
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, select
 
@@ -16,8 +16,25 @@ from app.db.entities import (
 from app.exceptions import ConflictError, NotFoundError
 
 
-def connection(session: Session, key: UUID) -> PublishConnectionEntity:
-    row = session.get(PublishConnectionEntity, key)
+def invalidate_checks(session: Session, key: UUID | int) -> None:
+    dest = PublishDestinationEntity
+    if isinstance(key, int):
+        ids = select(PublishConnectionEntity.id).where(PublishConnectionEntity.s3_profile_id == key)
+        matches = col(dest.model_connection).in_(ids) | col(dest.metadata_connection).in_(ids)
+    else:
+        matches = (col(dest.model_connection) == key) | (col(dest.metadata_connection) == key)
+    session.execute(update(dest).where(matches).values(last_check=None).execution_options(synchronize_session=False))
+
+
+def locked_destination(session: Session, key: UUID) -> PublishDestinationEntity:
+    row = session.get(PublishDestinationEntity, key, with_for_update=True)
+    if row is None:
+        raise NotFoundError("Publish destination not found")
+    return row
+
+
+def connection(session: Session, key: UUID, *, lock: bool = False) -> PublishConnectionEntity:
+    row = session.get(PublishConnectionEntity, key, with_for_update=lock)
     if row is None:
         raise NotFoundError("Publication connection not found")
     return row

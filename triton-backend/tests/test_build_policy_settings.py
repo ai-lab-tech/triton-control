@@ -9,16 +9,16 @@ from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
-from app.core.crypto import encrypt_secret
 from app.api.build_settings_api import router
+from app.core.crypto import encrypt_secret
 from app.core.security import get_claims
 from app.db.database import get_session
 from app.db.entities import S3ProfileEntity, UserEntity
-from app.schemas.build_policy import LocalArchivePolicy, ManagedRegistryPolicy
-from app.services.registry_settings import encrypt_registry_secret
 from app.repositories import build_config, registry_config
+from app.schemas.build_policy import LocalArchivePolicy, ManagedRegistryPolicy
 from app.services.builds.contexts_storage import binding
 from app.services.builds.contexts_storage import policy as runtime_policy
+from app.services.registry_settings import encrypt_registry_secret
 from tests.test_build_contexts import policy
 
 
@@ -34,7 +34,8 @@ class BuildSettingsTests(unittest.TestCase):
             session.add(UserEntity(id=2, email="user@test", name="Engineer", role="member"))
             session.commit()
             session.add(S3ProfileEntity(owner_user_id=1, name="staging", endpoint="https://storage.test",
-                                        bucket="contexts", access_key="fixture", secret_key_enc=encrypt_secret("fixture"), prefix=""))
+                                        bucket="contexts", access_key="fixture",
+                                        secret_key_enc=encrypt_secret("fixture"), prefix=""))
             session.commit()
         self.claims = {"email": "admin@test", "sub": "admin@test"}
 
@@ -69,7 +70,8 @@ class BuildSettingsTests(unittest.TestCase):
     def test_member_and_delegated_admin_cannot_manage_settings(self):
         for claims in ({"email": "user@test", "sub": "user@test"}, {**self.claims, "token_use": "deployment"}):
             self.claims = claims
-            for response in (self.client.get(self.url), self.client.put(self.url, json=policy().model_dump(mode="json")),
+            for response in (self.client.get(self.url),
+                             self.client.put(self.url, json=policy().model_dump(mode="json")),
                              self.client.delete(self.url)):
                 self.assertEqual(response.status_code, 403)
 
@@ -88,7 +90,8 @@ class BuildSettingsTests(unittest.TestCase):
         candidate = policy()
         self.client.put(self.url, json=candidate.model_dump(mode="json")).raise_for_status()
         url = self.url + "/destination"
-        destination = {"namespace": "other-builds", "push_secret": "writer", "allowed_repositories": ["registry.test/team/image"]}
+        destination = {"namespace": "other-builds", "push_secret": "writer",
+                       "allowed_repositories": ["registry.test/team/image"]}
 
         self.client.put(url, json=destination).raise_for_status()
 
@@ -238,3 +241,19 @@ class BuildSettingsTests(unittest.TestCase):
                 restored = runtime_policy(session)
                 self.assertIsInstance(restored, ManagedRegistryPolicy)
                 self.assertTrue(restored.permits_destination("registry.test/team/model:v1"))
+
+    def test_destination_check_uses_runtime_scope_without_starting_builds(self):
+        endpoint = self.url + "/destination/test"
+        with patch.dict(os.environ, TRITON_LOCAL_BUILD_NAMESPACE="builds", TRITON_BUILD_DESTINATION_REPOSITORIES="[]"):
+            response = self.client.post(endpoint, params={"repository": ""})
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertIn("Local build policy", response.json()["detail"])
+            repository = "ghcr.io/org/model"
+            self.assertEqual(self.client.post(endpoint, params={"repository": repository}).status_code, 400)
+            self.client.put(self.url + "/destination", json={
+                "namespace": "builds", "allowed_repositories": [repository],
+            }).raise_for_status()
+            self.assertEqual(self.client.post(endpoint, params={"repository": repository}).status_code, 200)
+            self.assertEqual(self.client.post(endpoint, params={"repository": "ghcr.io/other/model"}).status_code, 400)
+            self.claims = {"email": "user@test", "sub": "user@test"}
+            self.assertEqual(self.client.post(endpoint, params={"repository": repository}).status_code, 403)

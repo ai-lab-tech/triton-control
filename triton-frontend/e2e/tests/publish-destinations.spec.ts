@@ -48,7 +48,7 @@ test.beforeEach(async ({ page, request }) => {
 async function selectProfile(page: Page) {
   const name = s3ProfileName();
   await page
-    .getByLabel("S3 profile", { exact: true })
+    .getByLabel("Publishing S3 profile", { exact: true })
     .selectOption({ label: name + " · " + (process.env.PUBLISH_TEST_S3_BUCKET ?? "models") });
   await expect(page.getByText("Add S3 connection…")).toHaveCount(0);
 }
@@ -72,8 +72,7 @@ for (const provider of ["GitHub", "GitLab"]) {
     }
     await page.getByRole("button", { name: "Save profile" }).click();
     await expect(page.getByRole("heading", { name: profileName })).toBeVisible();
-    await page.goto(frontend + "/settings");
-    await page.getByRole("tab", { name: "Publish destinations" }).click();
+    await page.goto(frontend + "/connections/destinations");
     await expect(page.getByRole("tab", { name: /^(Model|Release) sources$/ })).toHaveCount(0);
     await page.getByRole("button", { name: "Add destination", exact: true }).click();
     await page.getByLabel("Destination name").fill(name);
@@ -85,13 +84,17 @@ for (const provider of ["GitHub", "GitLab"]) {
     }
 
     // Act
+    const next = page.getByRole("button", { name: "Next", exact: true });
+    await next.click();
     await selectProfile(page);
+    await next.click();
     await page
-      .getByLabel("Release metadata")
+      .getByLabel("Deployment configuration")
       .selectOption({ label: profileName + " · " + provider });
     await expect(page.locator('#publication-branches option[value="trunk"]')).toHaveCount(1);
     await page.getByLabel("Publication branch").fill("trunk");
     await expect(page.getByLabel("Repository access token")).toHaveCount(0);
+    await next.click();
     await page.getByRole("button", { name: "Test connection", exact: true }).click();
     await expect(
       page
@@ -101,17 +104,15 @@ for (const provider of ["GitHub", "GitLab"]) {
     await page.getByRole("button", { name: "Save destination", exact: true }).click();
     await expect(page.getByText("Destination saved.", { exact: true })).toBeVisible();
     await page.goto(frontend + "/git-profiles");
-    await page.getByRole("button", { name: new RegExp(profileName) }).click();
-    await expect(page.getByRole("button", { name: new RegExp(profileName) })).toContainText(
+    await page.getByRole("button", { name: new RegExp("^" + profileName) }).click();
+    await expect(page.getByRole("button", { name: new RegExp("^" + profileName) })).toContainText(
       "Publish destination",
     );
     await expect(page.getByRole("region", { name: "Git profile details" })).toContainText(name);
     await page.goto(frontend + "/s3-profiles");
-    const s3Profile = page.getByRole("button", {
-      name: s3ProfileName() + " Publish destination",
-      exact: true,
-    });
-    await expect(s3Profile).toContainText("Publish destination");
+    await page.getByRole("tab", { name: /Publishing/ }).click();
+    const s3Profile = page.locator(".profile-entry").filter({ hasText: s3ProfileName() });
+    await expect(s3Profile).toBeVisible();
     await s3Profile.click();
     await expect(page.locator(".profile-usage")).toContainText(name);
     await page.goto(frontend + "/preparation/tasks/" + task);
@@ -152,9 +153,13 @@ test("configures a private S3 destination in the task dialog and previews the ve
   // Act
   await dialog.getByRole("button", { name: "Add destination" }).click();
   await dialog.getByLabel("Destination name").fill(name);
+  const next = dialog.getByRole("button", { name: "Next", exact: true });
+  await next.click();
   await selectProfile(page);
+  await next.click();
   await dialog.getByText("Storage folders", { exact: true }).click();
   await dialog.getByLabel("Metadata folder").fill("connection-tests/metadata");
+  await next.click();
   await dialog.getByRole("button", { name: "Save destination" }).click();
   await dialog.getByRole("button", { name: "Use " + name, exact: true }).click();
   await dialog

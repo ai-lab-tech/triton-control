@@ -57,3 +57,10 @@ def save_destination(
 @translate_app_errors
 def reset_destination(session: Session = Depends(admin_session)) -> BuildDestinationSettings:
     return settings.set_destination(session, None)
+
+
+@router.post("/destination/test")
+@translate_app_errors
+def test_build_destination(repository: str, session: Session = Depends(admin_session)) -> dict[str, str]:
+    """Check the active build policy without submitting a job or writing to the registry."""
+    return {"detail": settings.check_destination(session, repository)}

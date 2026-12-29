@@ -175,6 +175,11 @@ def check(base, tip, *, staged=False, full=False, cache=False):
     backend = common or any(
         p.startswith((BE + "/", "contracts/", "examples/workflows/")) or p == SPEC for p in names
     )
+    smoke = not staged and (common or any(
+        p.startswith((FE + "/", BE + "/app/", BE + "/scripts/"))
+        or p in {BE + "/main.py", BE + "/pyproject.toml", BE + "/openapi.json"}
+        for p in names if not p.endswith(".md")
+    ))
     chart = common or any(p.startswith("charts/") for p in names)
     print(f"Local CI {tip[:10]} ({len(names)} paths)", flush=True)
     with tempfile.TemporaryDirectory(prefix="triton-ci-") as dirname:
@@ -267,7 +272,7 @@ def check(base, tip, *, staged=False, full=False, cache=False):
             common or any(p.startswith("code-server-extensions/triton-deploy/") for p in names)
         ):
             task("extension-tests")
-        if frontend:
+        if frontend or smoke:
             modules = ROOT / FE / "node_modules"
             if not (modules / ".bin/eslint").is_file():
                 raise SystemExit("Missing frontend dependencies. Run make setup.")
@@ -323,12 +328,23 @@ def check(base, tip, *, staged=False, full=False, cache=False):
 
             def frontend_checks():
                 key = cache_file(FE, tip, env) if cache else None
-                checks = ("frontend-lint", "format", "frontend-types", "frontend-tests", "frontend-build")
-                # Generated sources live only in this snapshot. Recreate them on partial retries.
-                if any(not fresh(marker(key, name)) for name in checks):
+                tasks = []
+                if frontend:
+                    tasks.extend((key, name) for name in (
+                        "frontend-lint", "format", "frontend-types", "frontend-tests", "frontend-build"
+                    ))
+                if smoke:
+                    # Browser tests exercise both trees, including non-OpenAPI backend edits.
+                    combined = None
+                    if key:
+                        backend_key = cache_file(BE, tip, env)
+                        combined = key.with_name(key.name + "-" + backend_key.name)
+                    tasks.append((combined, "frontend-smoke"))
+                # Even a smoke-only retry needs a generated client in the fresh snapshot.
+                if any(not fresh(marker(group, name)) for group, name in tasks):
                     task("generate")
-                for name in checks:
-                    checked(key, name)
+                for group, name in tasks:
+                    checked(group, name)
 
             def backend_checks():
                 key = cache_file(BE, tip, env) if cache else None
@@ -349,7 +365,7 @@ def check(base, tip, *, staged=False, full=False, cache=False):
                 task("backend-security")
             with ThreadPoolExecutor(max_workers=2) as pool:
                 jobs = []
-                for selected, checks in ((frontend, frontend_checks), (backend, backend_checks)):
+                for selected, checks in ((frontend or smoke, frontend_checks), (backend, backend_checks)):
                     if selected:
                         jobs.append(pool.submit(checks))
                 for job in jobs:

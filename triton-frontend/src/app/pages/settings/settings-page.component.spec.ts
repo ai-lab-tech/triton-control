@@ -26,11 +26,11 @@ describe("SettingsPageComponent", () => {
   };
 
   for (const [mode, index] of [
-    ["development", 6],
-    ["production", 3],
+    ["development", 3],
+    ["production", 0],
     ["unknown", 0],
   ] as const) {
-    it(`resolves the Registries deep link in ${mode} mode`, () => {
+    it(`resolves the Model preparation deep link in ${mode} mode`, () => {
       // Arrange
       const fixture = TestBed.createComponent(SettingsPageComponent);
       const installation = TestBed.inject(InstallationService);
@@ -42,7 +42,7 @@ describe("SettingsPageComponent", () => {
         });
       if (mode === "unknown") installation.snapshot.set(null);
       // Act
-      settingsQuery.next(convertToParamMap({ tab: "registries" }));
+      settingsQuery.next(convertToParamMap({ tab: "preparation" }));
       // Assert
       expect(fixture.componentInstance.initialTabIndex()).toBe(index);
     });
@@ -248,14 +248,7 @@ describe("SettingsPageComponent", () => {
     ).map((tab) => tab.textContent?.trim());
 
     // Assert
-    expect(tabLabels).toEqual([
-      "OIDC",
-      "Email",
-      "Endpoints",
-      "Publish destinations",
-      "Model preparation",
-      "Registries",
-    ]);
+    expect(tabLabels).toEqual(["OIDC", "Email", "Endpoints", "Model preparation"]);
   });
 
   it("omits Model sources in production", async () => {

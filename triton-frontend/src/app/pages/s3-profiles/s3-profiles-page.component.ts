@@ -1,7 +1,13 @@
+import { NgTemplateOutlet } from "@angular/common";
+import { MatTabsModule } from "@angular/material/tabs";
+import { ActivatedRoute } from "@angular/router";
+import { ConnectionChecks } from "../connections/connections";
+import { ProfileListComponent, CheckStatusComponent } from "../connections/profile-list.component";
+import { RouterLink } from "@angular/router";
 import { ImportProfileListComponent } from "../models/import-profile-list.component";
 import { InstallationService } from "../../shared/installation/installation.service";
 import { S3ProfileLabelComponent } from "../../shared/s3-profile-label.component";
-import { Component, HostListener, inject, signal } from "@angular/core";
+import { Component, HostListener, computed, inject, signal, viewChild } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { HttpClient } from "@angular/common/http";
 import { firstValueFrom } from "rxjs";
@@ -17,6 +23,7 @@ import { AuthStore } from "../../shared/auth/auth.store";
 import { mapApiErrorMessage } from "../../shared/api-error-message";
 
 type S3Profile = {
+  workflow_credentials?: string[];
   publication_only?: boolean;
   used_by_mlflow?: boolean;
   used_by_publish_destination?: boolean;
@@ -37,6 +44,11 @@ type S3Profile = {
   selector: "app-s3-profiles-page",
   standalone: true,
   imports: [
+    NgTemplateOutlet,
+    MatTabsModule,
+    ProfileListComponent,
+    CheckStatusComponent,
+    RouterLink,
     ImportProfileListComponent,
     S3ProfileLabelComponent,
     FormsModule,
@@ -57,6 +69,23 @@ export class S3ProfilesPageComponent {
     .trim()
     .replace(/\/$/, "");
 
+  private readonly checks = inject(ConnectionChecks);
+  private readonly route = inject(ActivatedRoute).snapshot;
+  private readonly profileId = this.route.queryParamMap.get("profile");
+  private add = this.route.queryParamMap.get("add") === "true";
+  readonly globalTab = signal(!!this.profileId);
+  readonly showTabs = computed(
+    () => this.canManage() && this.installation.snapshot()?.mode === "development",
+  );
+  readonly publishing = computed(() => this.showTabs() && this.route.data["publishing"] === true);
+  readonly publishingCount = computed(
+    () => this.profiles().filter((p) => p.publication_only).length,
+  );
+  readonly visibleProfiles = computed(() =>
+    this.showTabs()
+      ? this.profiles().filter((p) => !!p.publication_only === this.publishing())
+      : this.profiles(),
+  );
   readonly profiles = signal<S3Profile[]>([]);
   readonly loading = signal(false);
   readonly saving = signal(false);
@@ -100,8 +129,13 @@ export class S3ProfilesPageComponent {
         }),
       );
       this.profiles.set(profiles);
-      if (profiles.length && !this.selectedId) {
-        this.selectProfile(String(profiles[0].id));
+      if (this.add) {
+        this.add = false;
+        this.newProfile();
+      } else if (!this.selectedId) {
+        const visible = this.visibleProfiles();
+        const selected = visible.find((p) => String(p.id) === this.profileId) ?? visible[0];
+        this.selectProfile(selected ? String(selected.id) : "");
       }
     } catch (error) {
       this.setMessage(mapApiErrorMessage(error, "Failed to load S3 profiles."), "error");
@@ -110,10 +144,39 @@ export class S3ProfilesPageComponent {
     }
   }
 
+  async action(action: "credentials" | "test", profile: S3Profile) {
+    if (this.mode !== "view" || this.saving()) return;
+    this.openProfile(String(profile.id));
+    if (action === "credentials") {
+      this.editProfile();
+      setTimeout(() => document.getElementById("s3-profile-access-key")?.focus());
+    }
+
+    if (action === "test") {
+      this.saving.set(true);
+      try {
+        const result = await firstValueFrom(
+          this.http.post<{ status: string }>(
+            this.apiUrl("/api/s3-profiles/" + profile.id + "/test"),
+            {},
+          ),
+        );
+        if (result.status !== "listed") throw new Error();
+        this.checks.record("s3", profile.id, true);
+        this.setMessage("S3 list check passed. Write access was not tested.", "success");
+      } catch (e) {
+        this.checks.record("s3", profile.id, false);
+        this.setMessage(mapApiErrorMessage(e, "S3 list check failed."), "error");
+      } finally {
+        this.saving.set(false);
+      }
+    }
+  }
+
   selectProfile(id: string): void {
     this.mode = "view";
-    this.selectedId = id;
-    const profile = this.profiles().find((item) => String(item.id) === id);
+    const profile = this.visibleProfiles().find((item) => String(item.id) === id);
+    this.selectedId = profile ? id : "";
     this.draft = profile ? { ...profile, secret_key: "" } : this.emptyDraft();
     this.baseline = JSON.stringify(this.draft);
   }
@@ -142,9 +205,12 @@ export class S3ProfilesPageComponent {
     if (this.hasChanges()) event.preventDefault();
   }
 
+  private readonly imports = viewChild(ImportProfileListComponent);
   canLeave(): boolean {
     return (
-      !this.saving() && (!this.hasChanges() || window.confirm("Discard unsaved profile changes?"))
+      !this.saving() &&
+      (this.imports()?.canLeave() ?? true) &&
+      (!this.hasChanges() || window.confirm("Discard unsaved profile changes?"))
     );
   }
 
@@ -200,9 +266,10 @@ export class S3ProfilesPageComponent {
         : await firstValueFrom(
             this.http.post<S3Profile>(this.apiUrl("/api/s3-profiles"), {
               ...payload,
-              publication_only: !!this.draft.publication_only,
+              publication_only: this.publishing(),
             }),
           );
+      this.checks.clear("s3", saved.id);
       this.setMessage(this.selectedId ? "Changes saved." : "Profile created.", "success");
       this.profiles.update((items) =>
         items.some((item) => item.id === saved.id)
@@ -224,6 +291,7 @@ export class S3ProfilesPageComponent {
     this.saving.set(true);
     try {
       await firstValueFrom(this.http.delete(this.apiUrl(`/api/s3-profiles/${this.selectedId}`)));
+      this.checks.clear("s3", this.selectedId);
       this.setMessage("S3 profile deleted.", "success");
       this.profiles.update((items) => items.filter((item) => String(item.id) !== this.selectedId));
       this.selectProfile("");
@@ -238,7 +306,7 @@ export class S3ProfilesPageComponent {
   private emptyDraft(): S3Profile {
     return {
       id: 0,
-      publication_only: false,
+      publication_only: this.publishing(),
       name: "",
       endpoint: "",
       bucket: "",

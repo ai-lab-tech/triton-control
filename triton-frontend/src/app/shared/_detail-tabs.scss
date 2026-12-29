@@ -1,0 +1,10 @@
+@mixin appearance {
+  --mat-tab-active-label-text-color: #00796b;
+  --mat-tab-active-indicator-color: #00897b;
+  --mat-tab-active-indicator-height: 3px;
+  --mat-tab-inactive-label-text-color: #52637a;
+  --mat-tab-label-text-weight: 600;
+  --mat-tab-label-text-tracking: 0;
+  --mat-tab-divider-color: #cbd5e1;
+  --mat-tab-divider-height: 1px;
+}

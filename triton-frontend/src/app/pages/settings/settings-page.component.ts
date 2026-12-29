@@ -1,8 +1,5 @@
-import { PublishDestinationsComponent } from "../publication/publish-destinations.component";
-import { BuildSettingsComponent } from "./build-settings.component";
 import { PreparationSettingsComponent } from "./preparation-settings.component";
 import { InstallationService } from "../../shared/installation/installation.service";
-import { RegistrySettingsComponent } from "./registry-settings.component";
 import { Component, computed, inject, signal } from "@angular/core";
 import { ActivatedRoute, RouterLink } from "@angular/router";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
@@ -62,9 +59,6 @@ type EmailValidationField = (typeof EMAIL_VALIDATION_FIELDS)[number];
   standalone: true,
   imports: [
     RouterLink,
-    PublishDestinationsComponent,
-    BuildSettingsComponent,
-    RegistrySettingsComponent,
     PreparationSettingsComponent,
     FormsModule,
     MatCardModule,
@@ -82,22 +76,11 @@ type EmailValidationField = (typeof EMAIL_VALIDATION_FIELDS)[number];
 export class SettingsPageComponent {
   readonly installation = inject(InstallationService);
   private readonly queryParams = toSignal(inject(ActivatedRoute).queryParamMap);
-  readonly initialTabIndex = computed(() => {
-    if (this.queryParams()?.get("tab") === "preparation") {
-      if (!this.installation.allows("development_jobs")) return 0;
-      const credentials = this.installation.allows("credential_admin");
-      return 3 + Number(credentials);
-    }
-    if (
-      this.queryParams()?.get("tab") !== "registries" ||
-      !this.installation.allows("trust_admin")
-    ) {
-      return 0;
-    }
-    const development = this.installation.allows("development_jobs");
-    const credentials = this.installation.allows("credential_admin");
-    return 3 + 2 * Number(development) + Number(development && credentials);
-  });
+  readonly initialTabIndex = computed(() =>
+    this.queryParams()?.get("tab") === "preparation" && this.installation.allows("development_jobs")
+      ? 3
+      : 0,
+  );
   private readonly store = inject(Store);
   private readonly usersApi = inject(UsersService);
   private readonly deploymentsApi = inject(DeploymentsService);

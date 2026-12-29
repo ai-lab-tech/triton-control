@@ -1,3 +1,4 @@
+import { ActivatedRoute, provideRouter } from "@angular/router";
 import { InstallationService } from "../../shared/installation/installation.service";
 import { provideHttpClient } from "@angular/common/http";
 import { provideHttpClientTesting, HttpTestingController } from "@angular/common/http/testing";
@@ -13,6 +14,7 @@ describe("S3ProfilesPageComponent", () => {
     await TestBed.configureTestingModule({
       imports: [NoopAnimationsModule, S3ProfilesPageComponent],
       providers: [
+        provideRouter([]),
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: BASE_PATH, useValue: "http://localhost:8000/" },
@@ -56,6 +58,55 @@ describe("S3ProfilesPageComponent", () => {
     return fixture;
   }
 
+  for (const publishing of [false, true]) {
+    it(
+      "isolates " +
+        (publishing ? "publishing" : "development") +
+        " profiles and assigns the scope on creation",
+      async () => {
+        TestBed.inject(ActivatedRoute).snapshot.data = { publishing };
+        const items = [
+          { id: 1, name: "Training", bucket: "train" },
+          { id: 2, name: "Releases", bucket: "prod", publication_only: true },
+        ];
+        const fixture = createComponent(items);
+        await fixture.whenStable();
+        fixture.detectChanges();
+        const page = fixture.componentInstance;
+        const root = fixture.nativeElement as HTMLElement;
+        expect(root.querySelectorAll('[role="tab"]').length).toBe(2);
+        expect(root.textContent).toContain("Development (1)");
+        expect(root.textContent).toContain("Publishing (1)");
+        expect(root.querySelector(".profile-entry")?.textContent).toContain(
+          publishing ? "Releases" : "Training",
+        );
+        expect(root.textContent).not.toContain(publishing ? "Training" : "Releases");
+        expect(page.selectedId).toBe(publishing ? "2" : "1");
+        page.newProfile();
+        fixture.detectChanges();
+        expect(root.querySelector("#s3-profile-access")).toBeNull();
+        expect(page.draft.publication_only).toBe(publishing);
+        Object.assign(page.draft, {
+          name: "Storage",
+          endpoint: "https://example.com",
+          bucket: "models",
+          access_key: "access",
+          secret_key: "key",
+        });
+        const saving = page.saveProfile();
+        const http = TestBed.inject(HttpTestingController);
+        const request = http.expectOne("http://localhost:8000/api/s3-profiles");
+        expect(request.request.body.publication_only).toBe(publishing);
+        const saved = { ...request.request.body, secret_key: "", id: 3 };
+        request.flush(saved);
+        await Promise.resolve();
+        http.expectOne((req) => req.url.endsWith("/api/s3-profiles")).flush([...items, saved]);
+        await saving;
+        expect(page.selectedId).toBe("3");
+        expect(page.visibleProfiles().length).toBe(2);
+      },
+    );
+  }
   it("MemberCanViewGlobalProfilesWithoutManagementControls", async () => {
     // Arrange
     TestBed.inject(AuthStore).setAuthenticatedUser({ name: "Member", role: "member" });
@@ -94,6 +145,34 @@ describe("S3ProfilesPageComponent", () => {
     });
   }
 
+  it("shows workflow links and only marks a successful S3 list check as passed", async () => {
+    const fixture = createComponent([
+      {
+        id: 7,
+        name: "Models",
+        workflow_credentials: ["daily"],
+        endpoint: "https://s3",
+        bucket: "models",
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const page = fixture.componentInstance;
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.textContent).toContain("Not tested");
+
+    fixture.detectChanges();
+    expect(root.textContent).toContain("Workflow credential · daily");
+    const check = page.action("test", page.profiles()[0]);
+    const req = TestBed.inject(HttpTestingController).expectOne(
+      "http://localhost:8000/api/s3-profiles/7/test",
+    );
+    expect(req.request.method).toBe("POST");
+    req.flush({ status: "listed" });
+    await check;
+    fixture.detectChanges();
+    expect(root.textContent).toContain("List passed");
+  });
   it("shows MLflow usage separately from the editable profile name", async () => {
     // Arrange
     const fixture = createComponent([
@@ -106,7 +185,7 @@ describe("S3ProfilesPageComponent", () => {
     fixture.detectChanges();
     // Assert
     expect(fixture.nativeElement.querySelector("#s3-profile-name")).toBeNull();
-    expect(fixture.nativeElement.querySelector(".profile-summary").textContent).toContain("dev");
+    expect(fixture.nativeElement.querySelector(".editor h2").textContent).toContain("dev");
     expect(fixture.nativeElement.querySelector(".profile-usage dt").textContent).toBe("Usage");
     expect(fixture.nativeElement.querySelector(".profile-usage dd").textContent).toBe(
       "MLflow artifact store",
@@ -341,6 +420,36 @@ describe("S3ProfilesPageComponent", () => {
     expect(component.selectedId).toBe("");
     expect(component.message()).toBe("S3 profile deleted.");
   });
+  for (const withGlobal of [false, true]) {
+    it("shows production tabs only alongside global S3 profiles: " + withGlobal, async () => {
+      TestBed.inject(InstallationService).snapshot.set({
+        mode: "production",
+        explanation: "Production",
+        capabilities: { artifact_read: true, credential_admin: true },
+      });
+      const fixture = createComponent(
+        withGlobal
+          ? [{ id: 7, name: "global-store", bucket: "global", endpoint: "https://s3" }]
+          : [],
+      );
+      fixture.detectChanges();
+      TestBed.inject(HttpTestingController)
+        .expectOne((req) => req.url.endsWith("/api/models"))
+        .flush({ bindings: [], role: "admin" });
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const root = fixture.nativeElement as HTMLElement;
+      const tabs = root.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+      expect(tabs.length).toBe(withGlobal ? 2 : 0);
+      expect(root.textContent).toContain("Add S3 profile");
+      if (withGlobal) {
+        tabs[1].click();
+        fixture.detectChanges();
+        expect(root.querySelector("app-import-profile-list")?.closest("[hidden]")).toBeTruthy();
+        expect(root.querySelector(".editor h2")?.textContent).toContain("global-store");
+      }
+    });
+  }
   it("production admins can rotate credentials but cannot edit scope or create profiles", async () => {
     // Arrange
     TestBed.inject(InstallationService).snapshot.set({

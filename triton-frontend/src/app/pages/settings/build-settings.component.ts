@@ -1,20 +1,32 @@
+import { NgTemplateOutlet } from "@angular/common";
 import { HttpClient } from "@angular/common/http";
-import { Component, inject, signal } from "@angular/core";
+import {
+  Component,
+  computed,
+  ElementRef,
+  inject,
+  input,
+  output,
+  signal,
+  viewChild,
+} from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { MatButtonModule } from "@angular/material/button";
-import { MatFormFieldModule } from "@angular/material/form-field";
-import { MatInputModule } from "@angular/material/input";
+import { MatIconModule } from "@angular/material/icon";
+import { MatMenuModule } from "@angular/material/menu";
+import { MatTooltipModule } from "@angular/material/tooltip";
 import { firstValueFrom } from "rxjs";
 import { BASE_PATH } from "../../api/generated";
 import { mapApiErrorMessage } from "../../shared/api-error-message";
+import { registryName } from "./registry-display";
 
 interface Destination {
   reuse_pull_credentials?: boolean;
   dockerconfigjson?: string;
+  push_secret?: string | null;
   namespace: string;
   allowed_repositories: string[];
 }
-
 interface Settings {
   builder: { executor_image: string; release: string };
   destination: Destination | null;
@@ -23,113 +35,19 @@ interface Settings {
   push_credentials_saved: boolean;
   reuse_pull_credentials: boolean;
 }
-
+type Action = "add" | "edit" | "remove" | "default" | "details" | "reset";
 @Component({
   selector: "app-build-settings",
-  standalone: true,
-  imports: [FormsModule, MatButtonModule, MatFormFieldModule, MatInputModule],
-  styleUrl: "./settings-form.scss",
-  template: `
-    <h2 class="card-title">Push images from builds</h2>
-    <p>
-      Choose where to publish images built in code-server. Leave credentials empty for anonymous
-      access.
-    </p>
-    @if (settings(); as current) {
-      <p>{{ current.status }}</p>
-      <form #form="ngForm" (ngSubmit)="save()">
-        <div class="limits-grid">
-          <mat-form-field appearance="outline" subscriptSizing="dynamic">
-            <mat-label>Destination repositories (optional)</mat-label>
-            <textarea
-              matInput
-              name="repositories"
-              rows="2"
-              placeholder="ghcr.io/my-team/models"
-              [(ngModel)]="repositories"
-              [disabled]="busy()"
-            ></textarea>
-            <mat-hint
-              >Leave blank to save image.tar in the cluster. To push images, enter one repository
-              per line.</mat-hint
-            >
-          </mat-form-field>
-          <mat-form-field appearance="outline">
-            <mat-label>Build namespace</mat-label>
-            <input matInput required name="namespace" [(ngModel)]="namespace" [disabled]="busy()" />
-          </mat-form-field>
-        </div>
-        <details>
-          <summary class="app-disclosure">Push credentials (optional)</summary>
-          <label>
-            <input type="checkbox" name="reusePull" [(ngModel)]="reusePull" [disabled]="busy()" />
-            Use the saved pull credentials for pushing
-          </label>
-          @if (reusePull) {
-            <p>The registry account must have write access to the destination.</p>
-          } @else {
-            <mat-form-field appearance="outline" subscriptSizing="dynamic">
-              <mat-label>Push credentials (Docker config JSON)</mat-label>
-              <textarea
-                matInput
-                rows="3"
-                name="pushCredentials"
-                [(ngModel)]="pushCredentials"
-                autocomplete="off"
-                spellcheck="false"
-                [disabled]="busy()"
-              ></textarea>
-              <mat-hint>
-                @if (current.push_credentials_saved) {
-                  Push credentials saved. Paste new JSON to replace them.
-                } @else {
-                  For a private registry, paste Docker config JSON with write access. Triton Control
-                  creates the build secret.
-                }
-              </mat-hint>
-            </mat-form-field>
-          }
-        </details>
-        @if (current.builder; as builder) {
-          <details>
-            <summary class="app-disclosure">Advanced</summary>
-            <p>
-              Build executor:
-              <strong>{{ builder.executor_image.split("@")[0] }} {{ builder.release }}</strong>
-            </p>
-            <p>
-              Image digest: <code>{{ builder.executor_image.split("@")[1] }}</code>
-            </p>
-          </details>
-        }
-        <div class="actions form-actions">
-          @if (current.push_credentials_saved && !reusePull) {
-            <button
-              mat-stroked-button
-              type="button"
-              [disabled]="busy() || form.invalid"
-              (click)="save(true)"
-            >
-              Remove saved push credentials
-            </button>
-          }
-          @if (current.has_override) {
-            <button mat-stroked-button type="button" [disabled]="busy()" (click)="reset()">
-              Use installation defaults
-            </button>
-          }
-          <button mat-flat-button color="primary" type="submit" [disabled]="busy() || form.invalid">
-            Save changes
-          </button>
-        </div>
-      </form>
-    } @else if (!busy()) {
-      <button mat-stroked-button (click)="load()">Retry loading destination</button>
-    }
-    @if (message()) {
-      <p role="status">{{ message() }}</p>
-    }
-  `,
+  imports: [
+    NgTemplateOutlet,
+    FormsModule,
+    MatButtonModule,
+    MatIconModule,
+    MatMenuModule,
+    MatTooltipModule,
+  ],
+  styleUrl: "./registry-settings.component.scss",
+  templateUrl: "./build-settings.component.html",
 })
 export class BuildSettingsComponent {
   private readonly http = inject(HttpClient);
@@ -137,52 +55,166 @@ export class BuildSettingsComponent {
     (inject(BASE_PATH, { optional: true }) ?? "").replace(/\/$/, "") +
     "/api/settings/serving-image-builds/destination";
   readonly settings = signal<Settings | null>(null);
+  readonly addresses = input<string[]>([]);
+  readonly addRegistry = output<void>();
+  readonly panel = viewChild.required<ElementRef<HTMLDialogElement>>("panel");
+  readonly repositories = computed(() => this.settings()?.destination?.allowed_repositories ?? []);
+  readonly usedRegistries = computed(() =>
+    this.settings()?.reuse_pull_credentials ? this.repositories().map((r) => r.split("/")[0]) : [],
+  );
   readonly busy = signal(false);
   readonly message = signal("");
-  namespace = "triton-builds";
-  repositories = "";
+  readonly name = registryName;
+  readonly titles = {
+    add: "Add build destination",
+    edit: "Edit destination",
+    remove: "Remove destination",
+    details: "Build details",
+    default: "Set as default",
+    reset: "Use installation defaults",
+  };
+  readonly status = computed(() => {
+    const status = this.settings()?.status;
+    if (status === "Builder qualified.") return "Ready";
+    if (
+      status?.startsWith("Local images are saved") ||
+      status === "Builds publish to the selected repository."
+    )
+      return "Configured";
+    return status === "The cluster builder still needs setup."
+      ? "Setup required"
+      : "Needs attention";
+  });
+  action: Action = "add";
+  index = -1;
+  namespace = "";
+  target = "";
+  path = "";
   pushCredentials = "";
   reusePull = false;
-
+  anonymous = false;
   constructor() {
     void this.load();
   }
-
-  load(): Promise<void> {
+  load() {
     return this.request("GET");
   }
-  reset(): Promise<void> {
-    return this.request("DELETE");
+  open(action: Action, index = -1) {
+    const current = this.settings();
+    if (!current) return;
+    this.message.set("");
+    this.action = action;
+    this.index = index;
+    this.namespace = current.destination?.namespace ?? "triton-builds";
+    this.pushCredentials = "";
+    this.reusePull = current.reuse_pull_credentials ?? false;
+    this.anonymous = false;
+    const repo = this.repositories()[index] ?? "";
+    const host = repo.split("/")[0];
+    const known = this.addresses().includes(host);
+    this.target = known ? host : repo || (action === "add" && current.destination) ? "custom" : "";
+    this.path = known ? repo.slice(host.length + 1) : repo;
+    this.panel().nativeElement.showModal();
   }
-  save(removeCredentials = false): Promise<void> {
+  close() {
+    this.panel().nativeElement.close();
+    this.pushCredentials = "";
+    this.message.set("");
+  }
+  registryAdded(host: string) {
+    if (this.panel().nativeElement.open) this.select(host);
+  }
+  select(target: string) {
+    if (target === "add") {
+      this.addRegistry.emit();
+      return;
+    }
+    this.target = target;
+    this.path = "";
+    if (
+      !this.repositories().length &&
+      !this.settings()?.push_credentials_saved &&
+      !this.settings()?.destination?.push_secret
+    ) {
+      this.reusePull =
+        !!target && target !== "custom" && !this.anonymous && !this.pushCredentials.trim();
+    }
+  }
+  async test(repo: string) {
+    this.busy.set(true);
+    this.message.set("Checking destination…");
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ detail: string }>(this.url + "/test", null, {
+          params: { repository: repo },
+        }),
+      );
+      this.message.set(result.detail);
+    } catch (error) {
+      this.message.set(mapApiErrorMessage(error, "Destination check failed."));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+  save() {
+    const repos = [...this.repositories()];
+    if (this.action === "reset") return this.request("DELETE");
+    if (this.action === "default") {
+      repos.unshift(...repos.splice(this.index, 1));
+    } else if (this.action === "remove") {
+      repos.splice(this.index, 1);
+    } else if (this.target) {
+      const repo = (this.target === "custom" ? "" : this.target + "/") + this.path.trim();
+      if (
+        !/^[a-z0-9.-]+(:[0-9]+)?\/[a-z0-9._-]+(\/[a-z0-9._-]+)*$/.test(repo) ||
+        repo.includes("..")
+      ) {
+        this.message.set("Enter a registry and repository without a tag.");
+        return;
+      }
+      if (repos.some((r, i) => i !== this.index && r === repo)) {
+        this.message.set("Destination already exists.");
+        return;
+      }
+      repos[this.index < 0 ? repos.length : this.index] = repo;
+    } else if (this.index >= 0) {
+      repos.splice(this.index, 1);
+    }
+    if (!this.namespace.trim()) {
+      this.message.set("Enter a build namespace in Advanced build settings.");
+      return;
+    }
+    if (!repos.length && this.repositories().length) this.reusePull = false;
+    const clear =
+      this.anonymous ||
+      (!this.reusePull && this.settings()?.reuse_pull_credentials && !this.pushCredentials.trim());
     return this.request("PUT", {
       namespace: this.namespace.trim(),
+      allowed_repositories: repos,
       reuse_pull_credentials: this.reusePull,
       dockerconfigjson: this.reusePull
         ? undefined
-        : removeCredentials
+        : clear
           ? ""
           : this.pushCredentials.trim() || undefined,
-      allowed_repositories: this.repositories
-        .split("\n")
-        .map((value) => value.trim())
-        .filter(Boolean),
     });
   }
-
-  private async request(method: "GET" | "PUT" | "DELETE", body?: Destination): Promise<void> {
+  private async request(method: "GET" | "PUT" | "DELETE", body?: Destination) {
     if (this.busy()) return;
     this.busy.set(true);
     this.message.set("");
     try {
       const result = await firstValueFrom(this.http.request<Settings>(method, this.url, { body }));
       this.settings.set(result);
+      this.namespace = result.destination?.namespace ?? "triton-builds";
       this.reusePull = result.reuse_pull_credentials ?? false;
       this.pushCredentials = "";
-      this.namespace = result.destination?.namespace ?? "triton-builds";
-      this.repositories = result.destination?.allowed_repositories.join("\n") ?? "";
-      if (method === "PUT") this.message.set("Build destination saved.");
-      if (method === "DELETE") this.message.set("Using installation defaults.");
+      if (method !== "GET") {
+        this.close();
+        this.message.set(
+          method === "PUT" ? "Build destination saved." : "Using installation defaults.",
+        );
+      }
     } catch (error) {
       this.message.set(mapApiErrorMessage(error, "Could not access the build destination."));
     } finally {

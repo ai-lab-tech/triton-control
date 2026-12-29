@@ -13,6 +13,7 @@ from app.schemas.publish_destinations import (
     Choices,
     ConnectionDetails,
     Destination,
+    DestinationCheck,
     DestinationInput,
     FolderPreflight,
     FolderPublish,
@@ -88,6 +89,12 @@ def delete_destination(key: UUID, session: Database, claims: Claims) -> Response
 @translate_app_errors
 def list_branches(key: UUID, session: Database, claims: Claims) -> list[str]:
     return service.branches(session, claims, key)
+
+
+@router.post("/{key}/test")
+@translate_app_errors
+def check_saved_destination(key: UUID, session: Database, claims: Claims) -> DestinationCheck:
+    return service.check_saved(session, claims, key)
 
 
 @router.post("/test")

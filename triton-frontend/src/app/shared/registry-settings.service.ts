@@ -27,4 +27,18 @@ export class RegistrySettingsService {
   update(dockerconfigjson: string) {
     return this.http.put<RegistryStatus>(this.url, { dockerconfigjson });
   }
+  change(dockerconfigjson: string, address?: string) {
+    return this.http.patch<RegistryStatus>(
+      this.url,
+      { dockerconfigjson },
+      { params: address ? { address } : {} },
+    );
+  }
+  test(address: string) {
+    return this.http.post<"connected" | "reachable" | "denied" | "unknown">(
+      this.url + "/test",
+      null,
+      { params: { address } },
+    );
+  }
 }

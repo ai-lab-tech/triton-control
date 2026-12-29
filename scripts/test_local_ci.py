@@ -55,6 +55,7 @@ class HookTests(unittest.TestCase):
             f'set -eu\necho "$1" >> "{self.repo}/checks"\ncase "$1" in\n'
             'format) [ "$#" -lt 2 ] || sed -i.bak "s/UGLY/CLEAN/g" "triton-frontend/$2" ;;\n'
             'frontend-tests) if grep -q FAIL "triton-frontend/example file.ts"; then exit 1; fi ;;\n'
+            'frontend-smoke) if grep -q BROKEN "triton-frontend/example file.ts"; then exit 1; fi ;;\n'
             "esac\n"
         )
         frontend = self.repo / "triton-frontend"
@@ -191,6 +192,39 @@ class HookTests(unittest.TestCase):
         self.git("add", "scripts/test_local_ci.py")
         self.git("commit", "-qm", "hook only")
         self.assertEqual(push(), ["hook-tests"])
+
+    def test_smoke_checks_outgoing_runtime_changes_and_retries_with_client(self):
+        self.git("init", "--bare", "-q", "remote.git")
+        log = self.repo / "checks"
+
+        def push(success=True):
+            log.write_text("")
+            self.git("push", "./remote.git", "main", success=success)
+            return log.read_text().splitlines()
+
+        self.assertIn("frontend-smoke", push())
+        (self.repo / "README.md").write_text("docs")
+        self.git("add", "README.md")
+        self.git("commit", "-qm", "docs")
+        self.assertNotIn("frontend-smoke", push())
+        self.file.write_text("BROKEN")
+        self.git("commit", "-am", "frontend regression")
+        self.assertNotIn("frontend-smoke", log.read_text())
+        for _ in range(2):
+            failed = push(success=False)
+            self.assertIn("frontend-smoke", failed)
+            self.assertIn("generate", failed)
+        self.file.write_text("fixed")
+        self.git("commit", "-am", "fix")
+        self.assertIn("frontend-smoke", push())
+        app = self.repo / "triton-backend/app"
+        app.mkdir(parents=True)
+        (app / "service.py").touch()
+        self.git("add", "triton-backend")
+        self.git("commit", "-qm", "backend change without contract change")
+        changed = push()
+        self.assertIn("frontend-smoke", changed)
+        self.assertIn("generate", changed)
 
     def test_push_checks_outgoing_tip_and_skips_deletions(self):
         self.git("init", "--bare", "-q", "remote.git")

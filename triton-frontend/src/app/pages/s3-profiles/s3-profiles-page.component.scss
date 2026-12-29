@@ -1,4 +1,43 @@
+@use "../../shared/detail-tabs";
+.profile-tabs {
+  @include detail-tabs.appearance;
+  margin-top: 0.15rem;
+  [mat-tab-link] {
+    min-width: auto;
+    padding: 0 1rem;
+  }
+  mat-icon {
+    width: 1rem;
+    height: 1rem;
+    font-size: 1rem;
+    margin-left: 0.4rem;
+  }
+}
+.profile-intro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1.2rem;
+}
+.profile-intro p {
+  color: #52637a;
+  line-height: 1.5;
+  margin: 0;
+  flex: 1 1 22rem;
+}
+.profile-layout.empty {
+  grid-template-columns: 1fr;
+  grid-template-areas: "profiles";
+}
+@media (max-width: 480px) {
+  .profile-tabs [mat-tab-link] {
+    padding-inline: 0.5rem;
+  }
+}
 .s3-profiles {
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: var(--page-gap);
 }
@@ -15,13 +54,13 @@
   gap: var(--page-gap);
 }
 .profile-list {
+  min-width: 0;
   grid-area: profiles;
 }
 .editor {
   grid-area: editor;
 }
-.pane-heading,
-.profile-entry {
+.pane-heading {
   display: flex;
   align-items: center;
   gap: 0.75rem;
@@ -35,23 +74,6 @@
   font-size: 1.125rem;
   overflow-wrap: anywhere;
 }
-.profile-entry {
-  width: 100%;
-  padding: 0.75rem;
-  border: 0;
-  border-radius: 0.625rem;
-  background: transparent;
-  text-align: start;
-  font: inherit;
-  cursor: pointer;
-}
-.profile-entry:hover {
-  background: var(--mist-100);
-}
-.profile-entry[aria-current="true"] {
-  background: #ccfbf1;
-  color: #115e59;
-}
 .form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -61,10 +83,6 @@
 .form-row {
   display: grid;
   gap: 0.4rem;
-}
-
-.profile-access {
-  width: min(100%, 24rem);
 }
 
 .wide {
@@ -141,7 +159,7 @@
   margin: 0.3rem 0 0;
   overflow-wrap: anywhere;
 }
-@media (max-width: 720px) {
+@media (max-width: 850px) {
   .profile-layout {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: "profiles" "editor";
@@ -149,4 +167,26 @@
   .form-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.editor {
+  min-width: 0;
+}
+.profile-usage dd {
+  display: grid;
+  gap: 0.3rem;
+  overflow-wrap: anywhere;
+}
+.profile-usage a {
+  color: #00695c;
+  text-decoration: underline;
+}
+.actions {
+  display: flex;
+  gap: 0.7rem;
+  flex-wrap: wrap;
+}
+button[mat-flat-button] {
+  --mat-button-filled-container-color: #006d68;
+  --mat-button-filled-label-text-color: white;
 }

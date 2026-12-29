@@ -1754,6 +1754,54 @@
         }
       }
     },
+    "/api/publish-destinations/{key}/test": {
+      "post": {
+        "tags": [
+          "publish-destinations"
+        ],
+        "summary": "Check Saved Destination",
+        "operationId": "check_saved_destination_api_publish_destinations__key__test_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DestinationCheck"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/publish-destinations/test": {
       "post": {
         "tags": [
@@ -2471,6 +2519,11 @@
         ],
         "summary": "Get Registry Settings",
         "operationId": "get_registry_settings_api_settings_registry_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -2482,12 +2535,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       },
       "put": {
         "tags": [
@@ -2495,15 +2543,20 @@
         ],
         "summary": "Put Registry Settings",
         "operationId": "put_registry_settings_api_settings_registry_put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/RegistryUpdate"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
@@ -2526,12 +2579,128 @@
               }
             }
           }
-        },
+        }
+      },
+      "patch": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Change Registry",
+        "description": "Add entries, or replace/remove only the specified registry.",
+        "operationId": "change_registry_api_settings_registry_patch",
         "security": [
           {
             "HTTPBearer": []
           }
-        ]
+        ],
+        "parameters": [
+          {
+            "name": "address",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Address"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistryUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryStatus"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/registry/test": {
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Test Registry Connection",
+        "operationId": "test_registry_connection_api_settings_registry_test_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "address",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "title": "Address"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "enum": [
+                    "connected",
+                    "reachable",
+                    "denied",
+                    "unknown"
+                  ],
+                  "type": "string",
+                  "title": "Response Test Registry Connection Api Settings Registry Test Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/settings/model-preparation": {
@@ -2814,6 +2983,58 @@
             "HTTPBearer": []
           }
         ]
+      }
+    },
+    "/api/settings/serving-image-builds/destination/test": {
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Test Build Destination",
+        "description": "Check the active build policy without submitting a job or writing to the registry.",
+        "operationId": "test_build_destination_api_settings_serving_image_builds_destination_test_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "repository",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Repository"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Test Build Destination Api Settings Serving Image Builds Destination Test Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/local-bindings/policy": {
@@ -10478,6 +10699,57 @@
         }
       }
     },
+    "/api/s3-profiles/{profile_id}/test": {
+      "post": {
+        "tags": [
+          "s3-profiles"
+        ],
+        "summary": "Test S3 Profile",
+        "operationId": "test_s3_profile_api_s3_profiles__profile_id__test_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "profile_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Profile Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Test S3 Profile Api S3 Profiles  Profile Id  Test Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/s3-profiles/{profile_id}": {
       "put": {
         "tags": [
@@ -12807,6 +13079,13 @@
       },
       "Choices": {
         "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/DestinationCheck"
+            },
+            "type": "array",
+            "title": "Checks"
+          },
           "destinations": {
             "items": {
               "$ref": "#/components/schemas/Destination"
@@ -15024,6 +15303,37 @@
           "id"
         ],
         "title": "Destination"
+      },
+      "DestinationCheck": {
+        "properties": {
+          "destination_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Destination Id"
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Checked At"
+          },
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "destination_id",
+          "checked_at",
+          "ok"
+        ],
+        "title": "DestinationCheck"
       },
       "DestinationInput": {
         "properties": {
@@ -22193,6 +22503,13 @@
             "type": "boolean",
             "title": "Used By Publish Destination",
             "default": false
+          },
+          "workflow_credentials": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Workflow Credentials"
           },
           "publish_destinations": {
             "items": {

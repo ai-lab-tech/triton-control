@@ -44,6 +44,16 @@ def create_s3_profile(
     return s3_profile_service.create_profile(session, claims, request)
 
 
+@router.post("/{profile_id}/test")
+@translate_app_errors
+def test_s3_profile(
+    profile_id: int,
+    session: Session = Depends(get_session),
+    claims: dict[str, Any] = Depends(get_claims),
+) -> dict[str, str]:
+    return s3_profile_service.check_access(session, claims, profile_id)
+
+
 @router.put("/{profile_id}", response_model=S3ProfileDTO)
 @translate_app_errors
 def update_s3_profile(

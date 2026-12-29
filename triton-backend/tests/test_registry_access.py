@@ -87,3 +87,32 @@ class RegistryAccessTests(unittest.TestCase):
                 return await registry_access.check_image_access(image)
 
         return asyncio.run(check())
+
+    def test_connections_do_not_forward_credentials_to_foreign_token_endpoints(self):
+        async def run(challenge):
+            requests = []
+
+            def handle(request):
+                requests.append(request)
+                if len(requests) == 1:
+                    return httpx.Response(401, headers={"WWW-Authenticate": challenge})
+                if request.url.path == "/token":
+                    return httpx.Response(200, json={"token": "test-token"})
+                return httpx.Response(200)
+
+            client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+            with (
+                patch.object(asyncio.get_running_loop(), "getaddrinfo", return_value=[
+                    (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443)),
+                ]),
+                patch.object(registry_access.httpx, "AsyncClient", return_value=client),
+            ):
+                return await registry_access.check_connection("ghcr.io", "YTpi"), requests
+
+        result, calls = asyncio.run(run('Bearer realm="https://other.example/token"'))
+        self.assertEqual((result, len(calls)), ("unknown", 1))
+        self.assertNotIn("Authorization", calls[0].headers)
+        result, calls = asyncio.run(run('Bearer realm="https://ghcr.io/token"'))
+        self.assertEqual(result, "connected")
+        self.assertEqual(calls[1].headers["Authorization"], "Basic YTpi")
+        self.assertEqual(calls[2].headers["Authorization"], "Bearer test-token")

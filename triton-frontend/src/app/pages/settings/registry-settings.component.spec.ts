@@ -17,7 +17,10 @@ describe("RegistrySettingsComponent", () => {
   );
   afterEach(() => TestBed.inject(HttpTestingController).verify());
   async function configuredComponent() {
-    const component = TestBed.createComponent(RegistrySettingsComponent).componentInstance;
+    const fixture = TestBed.createComponent(RegistrySettingsComponent);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+    component.imported = true;
     TestBed.inject(HttpTestingController)
       .expectOne("/api/settings/registry")
       .flush({ configured: true });
@@ -42,9 +45,21 @@ describe("RegistrySettingsComponent", () => {
     expect(component.draft).toBe("");
     const card: HTMLElement = fixture.nativeElement;
     expect(
-      Array.from(card.querySelectorAll(".registry-addresses li"), (item) => item.textContent),
+      Array.from(
+        card.querySelectorAll(".entry"),
+        (item) =>
+          item.querySelector("small")?.textContent ?? item.querySelector("strong")?.textContent,
+      ),
     ).toEqual(["ghcr.io", "localhost:5000"]);
     expect(card.querySelector("textarea")).toBeNull();
+    const actions = card.querySelectorAll<HTMLButtonElement>(".row-actions button");
+    expect(actions.length).toBe(6);
+    expect(card.querySelector("[aria-haspopup=menu]")).toBeNull();
+    actions[2].click();
+    fixture.detectChanges();
+    expect(card.querySelector("dialog[open]")?.textContent).toContain("ghcr.io");
+    expect(component.configured()).toBeTrue();
+    component.close();
   });
 
   it("shows an unavailable status after a load failure and updates the badge on retry", async () => {
@@ -73,8 +88,8 @@ describe("RegistrySettingsComponent", () => {
     expect(loading).toContain("Loading status");
     expect(unavailable).toContain("Status unavailable");
     expect(retry?.textContent).toContain("Retry");
-    expect(card.querySelector(".chip")?.textContent).toContain("No credentials saved");
-    expect(card.querySelector("button")?.textContent).toContain("Add pull credentials");
+    expect(card.textContent).toContain("No registries connected");
+    expect(card.querySelector("button")?.textContent).toContain("Add registry");
   });
 
   it("saves credentials and clears the editor after success", async () => {
@@ -89,7 +104,7 @@ describe("RegistrySettingsComponent", () => {
     req.flush({ configured: true });
     await saved;
     // Assert
-    expect(req.request.method).toBe("PUT");
+    expect(req.request.method).toBe("PATCH");
     expect(req.request.body).toEqual({ dockerconfigjson: secret });
     expect(component.draft).toBe("");
     expect(component.configured()).toBeTrue();
@@ -100,8 +115,9 @@ describe("RegistrySettingsComponent", () => {
     const component = await configuredComponent();
     const http = TestBed.inject(HttpTestingController);
     // Act
+    component.open("remove", "ghcr.io");
     const saved = component.save(true);
-    const req = http.expectOne("/api/settings/registry");
+    const req = http.expectOne("/api/settings/registry?address=ghcr.io");
     req.flush({ configured: false });
     await saved;
     // Assert
@@ -124,5 +140,33 @@ describe("RegistrySettingsComponent", () => {
     expect(component.draft).toBe("invalid");
     expect(component.busy()).toBeFalse();
     expect(component.message()).toContain("Invalid config");
+  });
+
+  it("uses a single scoped credential change and forgets the token", async () => {
+    const c = await configuredComponent();
+    c.open("edit", "ghcr.io");
+    c.user = "demo";
+    c.token = "sample";
+    const saved = c.save();
+    const req = TestBed.inject(HttpTestingController).expectOne(
+      "/api/settings/registry?address=ghcr.io",
+    );
+    expect(JSON.parse(req.request.body.dockerconfigjson)).toEqual({
+      auths: { "ghcr.io": { auth: btoa("demo:sample") } },
+    });
+    req.flush({ configured: true, registry_addresses: ["ghcr.io", "docker.io"] });
+    await saved;
+    expect(c.token).toBe("");
+    expect(c.registryAddresses()).toEqual(["ghcr.io", "docker.io"]);
+    expect(c.checks().size).toBe(0);
+  });
+  it("distinguishes reachability from authentication", async () => {
+    const c = await configuredComponent();
+    const check = c.test("ghcr.io");
+    TestBed.inject(HttpTestingController)
+      .expectOne("/api/settings/registry/test?address=ghcr.io")
+      .flush("reachable");
+    await check;
+    expect(c.checks().get("ghcr.io")?.status).toBe("Reachable");
   });
 });

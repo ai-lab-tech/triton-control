@@ -6,6 +6,8 @@ from datetime import datetime
 from typing import Any
 from urllib.parse import urlparse
 
+from botocore.config import Config
+from botocore.exceptions import BotoCoreError, ClientError
 from sqlmodel import Session
 
 from app.core import installation_policy
@@ -16,7 +18,7 @@ from app.db.entities import S3ProfileEntity
 from app.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from app.repositories import mlflow, publish_destinations, s3_profiles, workflow_s3_credentials
 from app.schemas import CreateS3ProfileRequest, S3ProfileDTO, UpdateS3ProfileRequest
-from app.services.storage.s3_client import normalize_s3_path
+from app.services.storage.s3_client import S3Config, build_s3_client, normalize_s3_path
 from app.services.workflows.credentials import sync_profile_credentials
 
 
@@ -37,8 +39,14 @@ def profile_dtos(
     installation = mlflow.get(session)
     profile_id = installation.s3_profile_id if installation else None
     usage = publish_destinations.destination_usage(session)
+    workflows: dict[int, list[str]] = {}
+    if include_destination_names:
+        for credential in workflow_s3_credentials.list_all(session):
+            if credential.s3_profile_id is not None:
+                workflows.setdefault(credential.s3_profile_id, []).append(credential.name)
     return [
         _to_dto(profile, include_secret=include_secret, used_by_mlflow=profile.id == profile_id).model_copy(update={
+            "workflow_credentials": workflows.get(profile.id or 0, []),
             "used_by_publish_destination": profile.id in usage,
             "publish_destinations": usage.get(profile.id or 0, []) if include_destination_names else [],
         })
@@ -154,6 +162,38 @@ def update_profile(
     if installation_policy.mode() == "development" and not profile.publication_only:
         sync_profile_credentials(session, profile_id)
     return _to_dto(profile)
+
+
+def check_access(session: Session, claims: dict[str, Any], profile_id: int) -> dict[str, str]:
+    """Probe only the saved prefix. Never return object names or provider errors."""
+    installation_policy.require("trust_admin")
+    require_admin(claims)
+    _require_interactive_publisher(claims)
+    user = require_user_entity(session, claims)
+    if not user.is_active or user.role.lower() != "admin":
+        raise ForbiddenError("Active administrator required")
+    profile = _get_profile(session, profile_id)
+    prefix = normalize_s3_path(profile.prefix)
+    config = S3Config(
+        s3_endpoint=profile.endpoint, s3_bucket=profile.bucket, s3_region=profile.region,
+        s3_access_key=profile.access_key, s3_secret_key_enc=profile.secret_key_enc,
+        s3_use_https=urlparse(profile.endpoint).scheme == "https",
+        s3_verify_ssl=True, s3_ca_certificate=profile.ca_certificate,
+        s3_address_style="path" if profile.force_path_style else "virtual",
+    )
+    try:
+        client = build_s3_client(
+            config, client_config=Config(connect_timeout=3, read_timeout=5, retries={"max_attempts": 0}),
+        )
+        try:
+            client.list_objects_v2(Bucket=profile.bucket, Prefix=f"{prefix}/" if prefix else "", MaxKeys=1)
+        finally:
+            client.close()
+    except (BotoCoreError, ClientError, ValueError):
+        raise BadRequestError(
+            "Cannot list this S3 prefix. Check the endpoint, credentials and ListBucket access."
+        ) from None
+    return {"status": "listed"}
 
 
 def delete_profile(session: Session, claims: dict[str, Any], profile_id: int) -> dict[str, str]:

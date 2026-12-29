@@ -1,8 +1,6 @@
 import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
-import { TestbedHarnessEnvironment } from "@angular/cdk/testing/testbed";
 import { TestBed } from "@angular/core/testing";
-import { MatSelectHarness } from "@angular/material/select/testing";
 import { PreparationSettingsComponent } from "./preparation-settings.component";
 
 const url = "/api/settings/model-preparation";
@@ -25,138 +23,125 @@ describe("PreparationSettingsComponent", () => {
   });
   afterEach(() => http.verify());
 
-  it("shows the expanded settings as soon as the first request finishes", async () => {
+  async function load(values = limits, source = "deployment") {
     const fixture = TestBed.createComponent(PreparationSettingsComponent);
     fixture.autoDetectChanges();
-    expect(fixture.nativeElement.textContent).toContain("Loading settings");
-    http.expectOne(url).flush({ limits, defaults: limits, source: "deployment" });
-    await Promise.resolve();
-    await fixture.whenStable();
-    const details = fixture.nativeElement.querySelector("details") as HTMLDetailsElement;
-    expect(details.open).toBeTrue();
-    details.querySelector("summary")!.click();
-    expect(details.open).toBeFalse();
-  });
-
-  it("loads deployment defaults and saves administrator overrides", async () => {
-    // Arrange
-    const fixture = TestBed.createComponent(PreparationSettingsComponent);
-    http.expectOne(url).flush({ limits, defaults: limits, source: "deployment" });
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.textContent).toContain("Loading settings");
+    http.expectOne(url).flush({ limits: values, defaults: limits, source });
     await fixture.whenStable();
     const component = fixture.componentInstance;
-    component.draft = {
+    async function open(mode: "resources" | "requirements" | "restore") {
+      component.open(mode);
+      fixture.detectChanges();
+      await fixture.whenStable();
+    }
+    async function save() {
+      const pending = component.save();
+      const req = http.expectOne({ method: "PUT", url });
+      req.flush({ limits: req.request.body, defaults: limits, source: "admin" });
+      await pending;
+      return req.request.body;
+    }
+    return { fixture, component, root, open, save };
+  }
+  it("shows two summaries with installation units and no open editor", async () => {
+    const { root } = await load();
+    expect(root.querySelectorAll("section").length).toBe(2);
+    expect(root.querySelector("form")).toBeNull();
+    expect(root.textContent).toContain("1 hour");
+    expect(root.textContent).toContain("Using installation defaults");
+    expect(root.textContent).not.toContain("Restore defaults");
+  });
+  it("calculates the workspace minimum and applies it only on request", async () => {
+    const { component, fixture, root, open, save } = await load();
+    await open("resources");
+    expect(component.recommendation()).toBe(23);
+    component.draft!.max_input_gib = 4;
+    expect(component.recommendation()).toBe(9);
+    component.draft!.max_input_gib = 100;
+    fixture.detectChanges();
+    expect(component.valid()).toBeTrue();
+    expect(component.draft!.max_workspace_storage_gib).toBe(50);
+    root.querySelector<HTMLButtonElement>(".warning button")!.click();
+    component.duration = 2;
+    expect(await save()).toEqual({
       ...limits,
-      max_input_gib: 40,
-      max_workspace_storage_gib: 100,
+      max_input_gib: 100,
+      max_workspace_storage_gib: 150,
       transfer_timeout_seconds: 7200,
-    };
-    // Act
-    const pending = component.save();
-    const put = http.expectOne({ method: "PUT", url });
-    const body = put.request.body;
-    put.flush({ limits: body, defaults: limits, source: "admin" });
-    await pending;
-    // Assert
-    expect(body).toEqual({
-      max_input_gib: 40,
-      max_workspace_storage_gib: 100,
-      transfer_timeout_seconds: 7200,
-      require_s3_versioning: true,
-      require_model_validation: true,
     });
-    expect(component.source()).toBe("admin");
+    expect(component.settings()?.source).toBe("admin");
     expect(component.message()).toContain("saved");
   });
-
-  it("disables the versioning requirement and displays the warning", async () => {
-    // Arrange
-    const fixture = TestBed.createComponent(PreparationSettingsComponent);
-    http.expectOne(url).flush({ limits, defaults: limits, source: "deployment" });
-    await fixture.whenStable();
-    fixture.detectChanges();
-    const loader = TestbedHarnessEnvironment.loader(fixture);
-    const select = await loader.getHarness(MatSelectHarness);
-
-    // Act
-    await select.clickOptions({ text: "Disabled" });
-    const pending = fixture.componentInstance.save();
-    const put = http.expectOne({ method: "PUT", url });
-    put.flush({ limits: put.request.body, defaults: limits, source: "admin" });
-    await pending;
-    fixture.detectChanges();
-
-    // Assert
-    expect(put.request.body.require_s3_versioning).toBeFalse();
-    expect(fixture.nativeElement.textContent).toContain("Engineers can receive unversioned files");
-  });
-
-  it("saves optional versioning independently from required validation", async () => {
-    // Arrange
-    const fixture = TestBed.createComponent(PreparationSettingsComponent);
-    http.expectOne(url).flush({ limits, defaults: limits, source: "deployment" });
-    await fixture.whenStable();
-    const select = await TestbedHarnessEnvironment.loader(fixture).getHarness(MatSelectHarness);
-    // Act
-    await select.clickOptions({ text: "Optional" });
-    const save = fixture.componentInstance.save();
-    const put = http.expectOne({ method: "PUT", url });
-    put.flush({ limits: put.request.body, defaults: limits, source: "admin" });
-    await save;
-    // Assert
-    expect(put.request.body.require_s3_versioning).toBe("optional");
-    expect(put.request.body.require_model_validation).toBeTrue();
-  });
-
-  it("lets an admin turn off the publication test requirement", async () => {
-    const fixture = TestBed.createComponent(PreparationSettingsComponent);
-    http.expectOne(url).flush({ limits, defaults: limits, source: "deployment" });
-    await fixture.whenStable();
-    const loader = TestbedHarnessEnvironment.loader(fixture);
-    const select = await loader.getHarness(
-      MatSelectHarness.with({ selector: "#require_model_validation" }),
-    );
-    expect(await select.getValueText()).toBe("Required");
-    await select.clickOptions({ text: "Disabled" });
-    const save = fixture.componentInstance.save();
-    const put = http.expectOne({ method: "PUT", url });
-    expect(put.request.body.require_model_validation).toBeFalse();
-    put.flush({ limits: put.request.body, defaults: limits, source: "admin" });
-    await save;
-    fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain("Not tested");
-  });
-
-  it("rejects inconsistent or fractional sizes before sending requests", async () => {
-    // Arrange
-    const fixture = TestBed.createComponent(PreparationSettingsComponent);
-    http.expectOne(url).flush({ limits, defaults: limits, source: "deployment" });
-    await fixture.whenStable();
-    const component = fixture.componentInstance;
-    component.draft = { ...limits, max_input_gib: 20.5 };
-    // Act
-    await component.save();
-    // Assert
+  for (const [key, option, value, notice] of [
+    ["require_s3_versioning", 2, false, "Engineers can receive unversioned files"],
+    ["require_s3_versioning", 1, "optional", "submitter decides"],
+    ["require_model_validation", 2, false, "Not tested"],
+  ] as const) {
+    it("saves " + key + " as " + value + " without changing the other fields", async () => {
+      const { root, open, save, fixture } = await load({
+        ...limits,
+        transfer_timeout_seconds: 3601,
+      });
+      await open("requirements");
+      root.querySelectorAll<HTMLInputElement>("#" + key + " input")[option].click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(root.textContent).toContain(notice);
+      expect(await save()).toEqual({ ...limits, transfer_timeout_seconds: 3601, [key]: value });
+    });
+  }
+  it("rejects fractional sizes and invalid durations before sending requests", async () => {
+    const { component, open } = await load();
+    await open("resources");
+    component.draft!.max_input_gib = 20.5;
     expect(component.valid()).toBeFalse();
+    await component.save();
+    component.draft!.max_input_gib = 20;
+    component.factor = 1;
+    for (const duration of [59, 60.1, 604801]) {
+      component.duration = duration;
+      expect(component.valid()).toBeFalse();
+      await component.save();
+    }
+    component.factor = 60;
+    component.duration = 90;
+    expect(component.valid()).toBeTrue();
     http.expectNone(url);
   });
-
-  it("reset removes the database override and displays deployment values", async () => {
-    // Arrange
-    const fixture = TestBed.createComponent(PreparationSettingsComponent);
-    http.expectOne(url).flush({
-      limits: { ...limits, transfer_timeout_seconds: 7200 },
-      defaults: limits,
-      source: "admin",
-    });
-    await fixture.whenStable();
-    // Act
-    const pending = fixture.componentInstance.reset();
+  it("discards unsaved edits and restores defaults only after confirmation", async () => {
+    const { component, open, root } = await load(
+      { ...limits, transfer_timeout_seconds: 7200, max_input_gib: 100 },
+      "admin",
+    );
+    await open("resources");
+    component.draft!.max_input_gib = 42;
+    component.close();
+    await open("restore");
+    expect(root.querySelector("table")?.textContent).toContain("100 GiB");
+    expect(root.querySelector("table")?.textContent).toContain("1 hour");
+    expect(root.textContent).toContain("Lower limits");
+    http.expectNone(url);
+    const pending = component.save();
     http
       .expectOne({ method: "DELETE", url })
       .flush({ limits, defaults: limits, source: "deployment" });
     await pending;
-    // Assert
-    expect(fixture.componentInstance.source()).toBe("deployment");
-    expect(fixture.componentInstance.draft?.transfer_timeout_seconds).toBe(3600);
+    expect(component.settings()?.source).toBe("deployment");
+    expect(component.settings()?.limits).toEqual(limits);
+  });
+  it("preserves the draft when saving fails", async () => {
+    const { component, open } = await load();
+    await open("resources");
+    component.draft!.max_input_gib = 30;
+    const pending = component.save();
+    http
+      .expectOne(url)
+      .flush({ detail: "Invalid settings" }, { status: 400, statusText: "Invalid" });
+    await pending;
+    expect(component.draft?.max_input_gib).toBe(30);
+    expect(component.settings()?.limits.max_input_gib).toBe(15);
+    expect(component.message()).toContain("Invalid settings");
   });
 });
