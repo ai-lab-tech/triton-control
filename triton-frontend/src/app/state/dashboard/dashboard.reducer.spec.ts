@@ -70,6 +70,8 @@ describe("dashboardReducer", () => {
       dashboardDataLoadFailed(),
     );
     expect(state.loading).toBeFalse();
+    expect(state.failed).toBeTrue();
+    expect(dashboardReducer(state, dashboardPageOpened()).failed).toBeFalse();
     expect(state.instances).toEqual([]);
     expect(state.alerts).toEqual([]);
   });

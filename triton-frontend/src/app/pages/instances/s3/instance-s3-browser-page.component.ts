@@ -1,5 +1,14 @@
 import { InstallationService } from "../../../shared/installation/installation.service";
-import { Component, computed, inject, input, OnInit, signal } from "@angular/core";
+import {
+  Component,
+  computed,
+  HostListener,
+  inject,
+  input,
+  OnDestroy,
+  OnInit,
+  signal,
+} from "@angular/core";
 import { takeUntilDestroyed, toSignal } from "@angular/core/rxjs-interop";
 import { Actions, ofType } from "@ngrx/effects";
 import { Store } from "@ngrx/store";
@@ -24,6 +33,7 @@ import {
   s3EditorContentLoaded,
   s3EditorOpenRequested,
   s3EditorSaveRequested,
+  s3EditorSaveFailed,
   s3EditorSaveSucceeded,
   s3FileUploadRequested,
   s3FolderTreeRemoved,
@@ -75,7 +85,7 @@ import { mapApiErrorMessage } from "../../../shared/api-error-message";
   styleUrl: "./instance-s3-browser-page.component.scss",
   templateUrl: "./instance-s3-browser-page.component.html",
 })
-export class InstanceS3BrowserPageComponent implements OnInit {
+export class InstanceS3BrowserPageComponent implements OnInit, OnDestroy {
   readonly embedded = input(false);
   readonly installation = inject(InstallationService);
   private readonly store = inject(Store);
@@ -145,6 +155,9 @@ export class InstanceS3BrowserPageComponent implements OnInit {
   creatingFolder = false;
   newFolderName = "";
   editorContent = "";
+  readonly original = signal<string | null>(null);
+  readonly loadFailed = signal(false);
+  readonly saving = signal(false);
   editorOptions = {
     theme: "vs-dark",
     language: "plaintext",
@@ -198,22 +211,30 @@ export class InstanceS3BrowserPageComponent implements OnInit {
     this.actions$
       .pipe(ofType(s3EditorContentLoaded), takeUntilDestroyed())
       .subscribe(({ content }) => {
+        this.original.set(content);
+        this.loadFailed.set(false);
         this.editorContent = content;
         this.editorInstance?.setValue(content);
       });
 
-    this.actions$
-      .pipe(ofType(s3EditorContentLoadFailed), takeUntilDestroyed())
-      .subscribe(({ filePath }) => {
-        const errorContent = `Failed to load file content for ${filePath}.`;
-        this.editorContent = errorContent;
-        this.editorInstance?.setValue(errorContent);
-      });
+    this.actions$.pipe(ofType(s3EditorContentLoadFailed), takeUntilDestroyed()).subscribe(() => {
+      this.original.set(null);
+      this.loadFailed.set(true);
+    });
+
+    this.actions$.pipe(ofType(s3EditorSaveFailed), takeUntilDestroyed()).subscribe(() => {
+      this.saving.set(false);
+      this.editorInstance?.updateOptions({ readOnly: false });
+    });
 
     this.actions$
       .pipe(ofType(s3EditorClosed, s3EditorSaveSucceeded), takeUntilDestroyed())
       .subscribe(() => {
         this.editorContent = "";
+        this.original.set(null);
+        this.loadFailed.set(false);
+        this.saving.set(false);
+        this.editorInstance = null;
       });
   }
 
@@ -271,11 +292,44 @@ export class InstanceS3BrowserPageComponent implements OnInit {
     this.store.dispatch(s3EditorOpenRequested({ instanceId, filePath, fileName: entry.name }));
   }
 
+  retryLoad(): void {
+    const instanceId = this.instanceId();
+    if (!instanceId || !this.loadFailed() || !this.canWriteInstances()) return;
+    this.loadFailed.set(false);
+    this.store.dispatch(
+      s3EditorOpenRequested({
+        instanceId,
+        fileName: this.editorFileName(),
+        filePath: this.editorFilePath(),
+      }),
+    );
+  }
+
+  @HostListener("window:beforeunload", ["$event"])
+  protectDraft(event: BeforeUnloadEvent): void {
+    if (this.saving() || (this.original() !== null && this.editorContent !== this.original()))
+      event.preventDefault();
+  }
+
+  canLeave(): boolean {
+    if (this.saving()) return false;
+    return (
+      this.original() === null ||
+      this.original() === this.editorContent ||
+      window.confirm('Discard unsaved changes to "' + this.editorFileName() + '"?')
+    );
+  }
+
+  ngOnDestroy(): void {
+    if (this.editorOpen()) this.store.dispatch(s3EditorClosed());
+  }
+
   closeEditor(): void {
-    this.store.dispatch(s3EditorClosed());
+    if (this.canLeave()) this.store.dispatch(s3EditorClosed());
   }
 
   saveAndCloseEditor(): void {
+    if (this.original() === null || this.editorLoading() || this.saving()) return;
     const instanceId = (this.instanceId() ?? "").trim();
     const filePath = this.editorFilePath();
     if (!instanceId || !filePath || !this.canWriteInstances()) {
@@ -290,6 +344,8 @@ export class InstanceS3BrowserPageComponent implements OnInit {
       }
     }
 
+    this.saving.set(true);
+    this.editorInstance?.updateOptions({ readOnly: true });
     this.store.dispatch(
       s3EditorSaveRequested({ instanceId, filePath, content: this.editorContent }),
     );

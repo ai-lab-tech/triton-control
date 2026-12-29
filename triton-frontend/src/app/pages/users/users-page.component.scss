@@ -4,7 +4,6 @@
   min-width: 0;
 }
 
-.header-row,
 .user-heading {
   display: flex;
   justify-content: space-between;
@@ -19,7 +18,7 @@
   margin: 0;
 }
 
-.header-actions .material-icons,
+.page-actions .material-icons,
 .actions-cell .material-icons {
   margin-inline-end: 0.35rem;
   vertical-align: middle;

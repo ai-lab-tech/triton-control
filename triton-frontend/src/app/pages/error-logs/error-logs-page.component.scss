@@ -9,21 +9,6 @@
   gap: var(--page-gap);
 }
 
-.header-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 1.5rem;
-  flex-wrap: wrap;
-}
-
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.8rem;
-  flex-wrap: wrap;
-}
-
 .card {
   min-height: 0;
   min-width: 0;
@@ -70,29 +55,6 @@
   cursor: pointer;
 }
 
-.open-event {
-  display: block;
-  width: 100%;
-  min-height: var(--control-height);
-  padding: 0;
-  background: transparent;
-  border: 0;
-  color: var(--action-link);
-  font: inherit;
-  font-weight: 600;
-  text-align: left;
-  cursor: pointer;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  &:focus-visible {
-    outline: 2px solid var(--action-border);
-    outline-offset: -2px;
-  }
-  &:hover {
-    text-decoration: underline;
-  }
-}
 .log-row:focus-within,
 .log-row.selected,
 .log-row:hover {
@@ -158,4 +120,26 @@ pre {
   .detail-card {
     max-height: 30dvh;
   }
+}
+
+.inspect {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: none;
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--ink-700);
+  cursor: pointer;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.inspect:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
 }

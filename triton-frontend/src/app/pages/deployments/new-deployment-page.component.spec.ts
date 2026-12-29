@@ -57,6 +57,26 @@ describe("NewDeploymentPageComponent", () => {
     return fixture;
   }
 
+  it("summarizes the repository, copies and exposure without showing passwords", () => {
+    const fixture = createComponent();
+    const page = fixture.componentInstance;
+    page.s3ProfileChanged();
+    page.deploymentName = "example";
+    page.s3Prefix = "iris";
+    page.replicas = 3;
+    page.accessMode = "ingress";
+    page.ingressScheme = "https";
+    page.baseDomain.set("example.org");
+    page.ingressHost = "iris";
+    page.basicAuthEnabled = true;
+    page.basicAuthUsername = "test";
+    page.basicAuthPassword = "fixture-only";
+    fixture.detectChanges();
+    const summary = fixture.nativeElement.querySelector(".deploy-review").textContent;
+    expect(summary).toContain("models/iris");
+    expect(summary).toContain("https://iris.example.org");
+    expect(summary).not.toContain(page.basicAuthPassword);
+  });
   it("defaults to one copy", () => {
     // Arrange
     const fixture = createComponent();
@@ -204,6 +224,7 @@ describe("NewDeploymentPageComponent", () => {
     const component = fixture.componentInstance;
     component.deploymentName = "test";
     component.selectedS3ProfileId = "";
+    expect(component.deploymentBlocker()).toContain("S3 profile");
 
     // Act
     const canDeploy = component.canDeploy();
@@ -282,6 +303,7 @@ describe("NewDeploymentPageComponent", () => {
     component.deploymentName = "triton-minio";
     component.image = "nvcr.io/nvidia/tritonserver:26.06-py3";
     component.memoryGi = 1.5;
+    expect(component.deploymentBlocker()).toContain("Memory Request");
 
     // Act
     const canDeploy = component.canDeploy();

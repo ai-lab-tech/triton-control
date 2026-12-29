@@ -257,8 +257,8 @@ describe("Community serving", () => {
 
       // Assert
       expect(links.map((link) => link.textContent?.trim())).toEqual([
-        "View details · opt-125m-v1",
-        "View details · opt-125m-v2",
+        "View deployment · opt-125m-v1 · Failed",
+        "View deployment · opt-125m-v2 · Failed",
       ]);
       expect(links.map((link) => link.getAttribute("href"))).toEqual([
         "/instances/serving/opt-125m-v1",
@@ -442,7 +442,7 @@ describe("Community serving", () => {
 
     // Assert
     const link = host.querySelector('a[href="/instances/serving/blue"]');
-    expect(link?.textContent).toContain("View details · blue");
+    expect(link?.textContent).toContain("View deployment · blue");
     expect(text).not.toContain("replicas serving");
     expect(text).not.toContain("http://blue.serve.svc:8000");
     expect(text).not.toContain("Manage instance");

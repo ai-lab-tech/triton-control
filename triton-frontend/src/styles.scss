@@ -485,3 +485,89 @@ details[open] > summary.app-disclosure::before {
 .breadcrumb-separator {
   color: #94a3b8;
 }
+
+// Shared page hierarchy and list controls
+.page-heading,
+.page-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+.page-heading {
+  justify-content: space-between;
+  gap: 1rem;
+}
+.page-heading > div:first-child {
+  min-width: 0;
+  flex: 1 1 19rem;
+}
+.page-heading .page-title {
+  color: var(--ink-900);
+  font:
+    600 1.625rem/1.25 "Space Grotesk",
+    "IBM Plex Sans",
+    sans-serif;
+  letter-spacing: -0.025em;
+  margin: 0;
+}
+.page-heading .page-subtitle {
+  margin: 0.3rem 0 0;
+  color: var(--ink-700);
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+.filter-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+  padding: 1rem;
+  background: white;
+  border: 1px solid var(--mist-200);
+  border-radius: var(--radius-lg);
+}
+.filter-bar mat-form-field {
+  min-width: 0;
+  flex: 1 1 11rem;
+}
+.filter-bar mat-form-field:first-child {
+  flex: 2 1 18rem;
+}
+.filter-bar .material-icons {
+  margin: 0 0.6rem 0 0.85rem;
+  color: var(--ink-500);
+  font-size: 1.25rem;
+}
+@media (max-width: 600px) {
+  .page-heading .page-title {
+    font-size: 1.5rem;
+  }
+  .filter-bar mat-form-field {
+    flex-basis: 100%;
+  }
+}
+
+.page :is(a, button, summary):focus-visible,
+.topbar button:focus-visible {
+  outline: 2px solid #00695c;
+  outline-offset: 2px;
+}
+.page
+  :is(
+    .page-breadcrumbs a,
+    .instance-row-link,
+    p a:not([mat-button], [mat-flat-button], [mat-stroked-button])
+  ) {
+  color: #00695c;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.page :is(.page-breadcrumbs a, .instance-row-link, p a):hover {
+  text-decoration-thickness: 2px;
+}
+.page .page-actions .material-icons {
+  margin-inline-end: 0.35rem;
+  font-size: 1.125rem;
+  vertical-align: middle;
+}

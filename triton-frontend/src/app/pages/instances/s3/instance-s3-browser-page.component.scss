@@ -168,7 +168,10 @@
 }
 
 .upload-btn input {
-  display: none;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
 }
 
 .upload-btn.uploading {
@@ -232,32 +235,58 @@
   border-top: 1px solid rgba(148, 163, 184, 0.12);
   background: transparent;
   text-align: left;
-  cursor: pointer;
   border-left: none;
   border-right: none;
-  outline: none;
 }
 
-.browser-row:hover {
+.browser-row.actionable:hover {
+  cursor: pointer;
   background: rgba(15, 23, 42, 0.03);
 }
 
-.browser-grid:focus-visible,
-.entry-link:focus-visible,
-.tree-item:focus-visible,
-.breadcrumbs button:focus-visible {
-  outline: 2px solid var(--action-border);
-  outline-offset: -2px;
-}
 .entry-link {
+  border: 0;
   background: transparent;
   color: inherit;
   font: inherit;
-  text-align: left;
-  border: none;
-  padding: 0;
   cursor: pointer;
-  min-height: var(--control-height);
+  text-align: left;
+  padding: 0;
+  min-height: 44px;
+}
+.entry-link:hover {
+  text-decoration: underline;
+}
+.browser-grid:focus-visible,
+.entry-link:focus-visible,
+.tree-item:focus-visible,
+.breadcrumbs button:focus-visible,
+.row-action:focus-visible,
+.upload-btn:focus-within {
+  outline: 2px solid var(--ink-700);
+  outline-offset: 2px;
+}
+.mobile-label {
+  display: none;
+}
+.load-error {
+  padding: 1rem;
+  text-align: center;
+}
+.cell.name,
+.tree-item,
+.editor-title,
+.page-subtitle,
+.entry-link {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.path,
+.explorer-main,
+.explorer-tree,
+.toolbar-actions {
+  min-width: 0;
+  max-width: 100%;
 }
 .cell {
   display: inline-flex;
@@ -287,8 +316,8 @@
 }
 
 .row-action {
-  width: 34px;
-  height: 34px;
+  width: 44px;
+  height: 44px;
   border-radius: 8px;
   color: var(--ink-600);
   background: rgba(100, 116, 139, 0.08);
@@ -386,16 +415,27 @@
     padding-bottom: 0.8rem;
   }
 
-  .browser-head,
-  .browser-row {
-    grid-template-columns: minmax(0, 1fr) 108px 72px 124px;
-    gap: 0.65rem;
+  .browser-head {
+    display: none;
   }
-
+  .browser-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+    padding: 0.8rem 0;
+  }
+  .mobile-label {
+    display: inline;
+  }
+  .cell.modified,
+  .cell.size {
+    justify-content: flex-start;
+    overflow-wrap: anywhere;
+  }
+  .cell.actions:empty {
+    display: none;
+  }
   .cell.actions {
-    justify-content: flex-end;
-    min-width: 124px;
-    gap: 0.25rem;
+    gap: 0.5rem;
   }
 
   .row-action {

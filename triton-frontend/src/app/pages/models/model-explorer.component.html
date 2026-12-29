@@ -1,0 +1,124 @@
+<header class="page-heading">
+  <div>
+    <h1 class="page-title">Models</h1>
+    <p class="page-subtitle">Find a version across Triton instances and test inference.</p>
+  </div>
+  <div class="page-actions">
+    <button mat-stroked-button type="button" (click)="refresh()" [disabled]="loading()">
+      <span class="material-icons" aria-hidden="true">refresh</span>Refresh
+    </button>
+    @if (installation.allows("development_jobs")) {
+      <a mat-flat-button color="primary" routerLink="/preparation/handoffs/new">Submit model</a>
+    }
+  </div>
+</header>
+@if (!loading() && !failed() && instances().length >= 100) {
+  <p role="status">Search covers the first 100 visible instances returned by the server.</p>
+}
+@if (loading()) {
+  <p role="status">Loading model versions…</p>
+} @else if (failed()) {
+  <p role="alert">Could not load models. Refresh to try again.</p>
+} @else if (!rows().length) {
+  <section class="empty card">
+    <h2>No models reported</h2>
+    <p>Check that an instance is connected and its model repository is available.</p>
+    <a mat-stroked-button routerLink="/instances">View instances</a>
+  </section>
+} @else {
+  <div class="filter-bar">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <mat-label>Search models</mat-label
+      ><span matPrefix class="material-icons" aria-hidden="true">search</span>
+      <input
+        matInput
+        type="search"
+        name="modelSearch"
+        autocomplete="off"
+        spellcheck="false"
+        placeholder="Model, version or instance…"
+        [ngModel]="query()"
+        (ngModelChange)="query.set($event); saveFilters()"
+      />
+    </mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <mat-label>Status</mat-label
+      ><mat-select [ngModel]="status()" (ngModelChange)="status.set($event); saveFilters()">
+        <mat-option value="all">All statuses</mat-option><mat-option value="ready">Ready</mat-option
+        ><mat-option value="other">Not ready or unknown</mat-option>
+      </mat-select></mat-form-field
+    >
+  </div>
+  <section class="results card">
+    <div class="summary" role="status">
+      <span>
+        @if (query() || status() !== "all") {
+          {{ filtered().length }} of
+        }
+        {{ rows().length }} {{ rows().length === 1 ? "model entry" : "model entries" }}</span
+      >
+      @if (query() || status() !== "all") {
+        <button mat-button (click)="clear()">Clear filters</button>
+      }
+    </div>
+    @for (m of visible(); track [m.id, m.name, m.version].join("|")) {
+      <article>
+        <div class="identity">
+          <span class="material-icons" aria-hidden="true">view_in_ar</span>
+          <div>
+            <h2 translate="no">{{ m.name }}</h2>
+            <span>{{ m.version ? "Version " + m.version : "Version unknown" }}</span>
+          </div>
+        </div>
+        @let canTest = m.ready && installation.allows("interactive_inference");
+        @if (canTest) {
+          <a class="instance" translate="no" [routerLink]="['/instances', m.id]">
+            <span class="material-icons" aria-hidden="true">dns</span>{{ m.instance }}
+          </a>
+        } @else {
+          <span class="instance" translate="no">
+            <span class="material-icons" aria-hidden="true">dns</span>{{ m.instance }}
+          </span>
+        }
+        <div class="status">
+          <span class="chip" [attr.data-tone]="m.ready ? 'ok' : 'warn'">{{ m.status }}</span>
+        </div>
+        @if (canTest) {
+          <a
+            mat-stroked-button
+            [attr.aria-label]="
+              'Test inference for ' + m.name + ' version ' + m.version + ' on ' + m.instance
+            "
+            [routerLink]="['/instances', m.id, 'models', m.name, 'versions', m.version, 'infer']"
+            >Test inference</a
+          >
+        } @else {
+          <a
+            mat-button
+            [attr.aria-label]="
+              'View instance ' +
+              m.instance +
+              ' for ' +
+              m.name +
+              (m.version ? ' version ' + m.version : '')
+            "
+            [routerLink]="['/instances', m.id]"
+            >View instance</a
+          >
+        }
+      </article>
+    } @empty {
+      <p class="empty">No models match these filters.</p>
+    }
+    @if (filtered().length > size) {
+      <mat-paginator
+        [length]="filtered().length"
+        [pageIndex]="page()"
+        [pageSize]="size"
+        hidePageSize
+        (page)="saveFilters($event.pageIndex)"
+        aria-label="Model results"
+      />
+    }
+  </section>
+}

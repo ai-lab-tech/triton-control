@@ -9,7 +9,7 @@ import { map } from "rxjs/operators";
 import { interval } from "rxjs";
 
 import { MatSidenavModule } from "@angular/material/sidenav";
-import { MatListModule } from "@angular/material/list";
+import { MatTooltipModule } from "@angular/material/tooltip";
 import { MatIconModule } from "@angular/material/icon";
 import { MatButtonModule } from "@angular/material/button";
 import { MatToolbarModule } from "@angular/material/toolbar";
@@ -22,7 +22,10 @@ import { ChromeService } from "../shared/chrome.service";
 import { WorkspaceDirectory } from "../shared/workspace-directory.service";
 import { environment } from "../../environments/environment";
 import { Store } from "@ngrx/store";
-import { selectDashboardFleetHealthPercentage } from "../state/dashboard/dashboard.selectors";
+import {
+  selectDashboardFailed,
+  selectDashboardFleetHealthPercentage,
+} from "../state/dashboard/dashboard.selectors";
 import { dashboardRefreshRequested } from "../state/dashboard/dashboard.actions";
 
 import { ConnectionChecks, connectionLinks } from "../pages/connections/connections";
@@ -45,7 +48,7 @@ type NavItem = {
     RouterLink,
     RouterLinkActive,
     MatSidenavModule,
-    MatListModule,
+    MatTooltipModule,
     MatIconModule,
     MatButtonModule,
     MatToolbarModule,
@@ -84,6 +87,7 @@ export class ShellComponent {
     const kubernetesActionDisabledReason = this.kubernetesActionDisabledReason();
     const items: NavItem[] = [
       { label: "Dashboard", icon: "grid_view", path: "/dashboard" },
+      { label: "Models", icon: "inventory_2", path: "/model-explorer", section: "Serving" },
       { label: "Models", icon: "inventory_2", path: "/models", section: "Serving" },
       {
         label: "Import model",
@@ -141,6 +145,11 @@ export class ShellComponent {
     ];
     return items.filter((item) => {
       if (item.section === "Administration") return this.isAdmin();
+      if (item.path === "/model-explorer")
+        return (
+          this.installation.snapshot()?.mode === "development" &&
+          this.installation.allows("interactive_inference")
+        );
       if (item.path === "/models")
         return (
           this.installation.snapshot()?.mode === "production" &&
@@ -184,16 +193,32 @@ export class ShellComponent {
   readonly navOpen = signal(false);
   readonly navOpened = computed(() => (this.isHandset() ? this.navOpen() : true));
   readonly navCollapsed = signal(false);
-  readonly adminMenuOpen = signal(false);
+  readonly toggleLabel = computed(() =>
+    this.isHandset()
+      ? "Close navigation"
+      : this.navCollapsed()
+        ? "Expand navigation"
+        : "Collapse navigation",
+  );
+  readonly adminLinks = computed(() => {
+    const links = [
+      { path: "/settings", label: "Settings", icon: "tune" },
+      { path: "/users", label: "User management", icon: "group" },
+    ];
+    links.push({ path: "/error-logs", label: "Error logs", icon: "bug_report" });
+    return links;
+  });
   readonly fleetHealthPercentage = toSignal(
     this.store.select(selectDashboardFleetHealthPercentage),
     { initialValue: null as number | null },
   );
+  readonly dashboardFailed = toSignal(this.store.select(selectDashboardFailed));
   readonly fleetHealthLabel = computed(() => {
     const percentage = this.fleetHealthPercentage();
     if (!this.isLoggedIn()) {
       return "Fleet health n/a";
     }
+    if (this.dashboardFailed()) return "Fleet health unavailable";
     return percentage == null ? "Fleet health loading..." : `Fleet health ${percentage}%`;
   });
 
@@ -248,6 +273,12 @@ export class ShellComponent {
     }
   }
 
+  private pageActivated = false;
+  focusPage(main: HTMLElement) {
+    if (this.pageActivated) main.focus({ preventScroll: true });
+    this.pageActivated = true;
+  }
+
   toggleNav() {
     if (this.isHandset()) {
       this.navOpen.update((open: boolean) => !open);
@@ -262,40 +293,9 @@ export class ShellComponent {
     }
   }
 
-  go(path: string) {
-    this.closeNavOnMobile();
-    this.adminMenuOpen.set(false);
-    void this.router.navigateByUrl(path);
-  }
-
-  toggleAdminMenu() {
-    this.adminMenuOpen.update((open: boolean) => !open);
-  }
-
-  dismissAccount(event: Event, trigger: HTMLButtonElement) {
-    if (!this.adminMenuOpen()) return;
-    event.stopPropagation();
-    this.closeAdminMenu();
-    trigger.focus();
-  }
-
-  onAccountBlur(event: FocusEvent, account: HTMLElement) {
-    if (!(event.relatedTarget instanceof Node && account.contains(event.relatedTarget)))
-      this.closeAdminMenu();
-  }
-
-  closeAdminMenu() {
-    this.adminMenuOpen.set(false);
-  }
-
-  login() {
-    this.oidc.login();
-    this.adminMenuOpen.set(false);
-  }
-
   logout() {
     this.oidc.logout();
-    this.adminMenuOpen.set(false);
+    this.closeNavOnMobile();
     void this.router.navigateByUrl("/signin");
   }
 }

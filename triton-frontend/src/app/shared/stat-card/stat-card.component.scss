@@ -44,7 +44,7 @@
 }
 
 .stat-trend-empty {
-  visibility: hidden;
+  display: none;
 }
 
 @media (max-width: 560px) {
@@ -86,4 +86,25 @@
 .stat-card[data-tone="sky"] .stat-icon {
   background: rgba(14, 165, 233, 0.18);
   color: #0284c7;
+}
+
+@media (max-width: 700px) {
+  .stat-card {
+    padding: 0.75rem;
+    min-height: 0;
+    gap: 0.65rem;
+  }
+  .stat-icon {
+    width: 36px;
+    height: 36px;
+    flex-shrink: 0;
+  }
+  .stat-content {
+    flex: 1;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+  }
+  .stat-trend {
+    grid-column: 1/-1;
+  }
 }

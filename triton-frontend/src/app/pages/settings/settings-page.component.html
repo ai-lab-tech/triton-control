@@ -1,10 +1,14 @@
 <div class="settings">
-  <header>
-    <h1 class="page-title">Settings</h1>
-    <p class="page-subtitle" role="note">
-      {{ installation.label() }}. Trust and endpoint policy changes require independent review in
-      production.
-    </p>
+  <header class="page-heading">
+    <div>
+      <h1 class="page-title">Settings</h1>
+      <p class="page-subtitle" role="note">
+        {{ installation.label() }}
+        @if (installation.snapshot()?.mode === "production") {
+          · Trust and endpoint policy changes require independent review in production.
+        }
+      </p>
+    </div>
   </header>
 
   <mat-tab-group

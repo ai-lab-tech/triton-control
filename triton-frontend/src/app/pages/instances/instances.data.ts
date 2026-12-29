@@ -19,6 +19,7 @@ export type Instance = {
   version: string;
   region: string;
   models: number;
+  modelNames?: string[];
   healthLive: boolean;
   healthReady: boolean;
   healthLastCheckedAt: string;

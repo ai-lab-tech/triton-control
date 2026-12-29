@@ -154,6 +154,7 @@ export class NewDeploymentPageComponent {
   memoryGi: number | null = DEFAULT_MEMORY_GI;
   readonly requirementsTxt = signal("");
   readonly s3Profiles = signal<S3Profile[]>([]);
+  readonly profilesFailed = signal(false);
   readonly s3ProfilesLoading = signal(false);
   readonly requirementsEditorOptions = {
     theme: "vs-dark",
@@ -253,12 +254,14 @@ export class NewDeploymentPageComponent {
   }
 
   async loadS3Profiles(): Promise<void> {
+    this.profilesFailed.set(false);
     this.s3ProfilesLoading.set(true);
     try {
       this.s3Profiles.set(
         await firstValueFrom(this.http.get<S3Profile[]>(this.apiUrl("/api/s3-profiles"))),
       );
     } catch {
+      this.profilesFailed.set(true);
       this.s3Profiles.set([]);
     } finally {
       this.s3ProfilesLoading.set(false);
@@ -359,25 +362,33 @@ export class NewDeploymentPageComponent {
     return this.backend === "vllm" || image.includes("trtllm") || image.includes("tensorrtllm");
   }
 
+  deploymentBlocker(): string {
+    if (!this.deploymentName.trim()) return "Enter a deployment name.";
+    if (!this.image.trim()) return "Enter a container image.";
+    if (this.s3ProfilesLoading() && !this.s3Profiles().length) return "Loading S3 profiles…";
+    if (this.profilesFailed()) return "Retry loading S3 profiles in Model repository.";
+    if (!this.s3Profiles().length) return "An S3 profile is required for the model repository.";
+    if (!this.s3Profiles().some((profile) => String(profile.id) === this.selectedS3ProfileId))
+      return "Choose an S3 profile for the model repository.";
+    if (this.accessMode !== "internal") {
+      if (!this.ingressEnabled()) return "Select cluster-only access.";
+      if (!isEndpointHostname(this.ingressHost)) return "Enter a valid ingress hostname.";
+      if ((!this.allowHttp() || this.basicAuthEnabled) && this.ingressScheme !== "https")
+        return "Choose HTTPS for this endpoint.";
+      if (this.basicAuthEnabled && (!this.basicAuthUsername || !this.basicAuthPassword))
+        return "Enter both a username and password for basic authentication.";
+    }
+    if (!validCopies(this.replicas, this.maxCopies))
+      return `Choose between 1 and ${this.maxCopies} replicas.`;
+    if (!cpuPattern.test(this.cpu)) return "Enter a valid CPU request.";
+    if (!this.hasValidMemoryGi())
+      return "Memory Request per copy must be a whole number of GiB, one or higher.";
+    if (!this.hasValidGpuCount()) return "Set the GPU count to a whole number, zero or higher.";
+    return "";
+  }
+
   canDeploy(): boolean {
-    return (
-      this.s3Profiles().some((profile) => String(profile.id) === this.selectedS3ProfileId) &&
-      this.deploymentName.trim().length > 0 &&
-      this.image.trim().length > 0 &&
-      (this.accessMode === "internal" ||
-        (this.ingressEnabled() &&
-          isEndpointHostname(this.ingressHost) &&
-          (this.allowHttp() || this.ingressScheme === "https") &&
-          (!this.basicAuthEnabled ||
-            (!!this.basicAuthUsername &&
-              !!this.basicAuthPassword &&
-              this.ingressScheme === "https")))) &&
-      validCopies(this.replicas, this.maxCopies) &&
-      cpuPattern.test(this.cpu) &&
-      this.hasValidMemoryGi() &&
-      this.hasValidGpuCount() &&
-      !this.deploying()
-    );
+    return !this.deploying() && !this.deploymentBlocker();
   }
 
   private hasValidGpuCount(): boolean {

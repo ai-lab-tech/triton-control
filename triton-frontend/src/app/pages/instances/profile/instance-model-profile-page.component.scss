@@ -233,3 +233,36 @@
     grid-template-columns: 1fr;
   }
 }
+
+:host,
+.profile-page,
+.profile-header,
+.profile-card,
+.endpoint-list,
+.form-row,
+.editor-pane,
+.editor-section > *,
+mat-form-field {
+  min-width: 0;
+  max-width: 100%;
+}
+.profile-page,
+.profile-header,
+.profile-card,
+.endpoint-list,
+.form-row,
+.editor-pane {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.endpoint-url,
+.response-block {
+  max-width: 100%;
+  overflow-x: auto;
+}
+@media (max-width: 980px) {
+  .profile-grid,
+  .editor-section {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

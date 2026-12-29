@@ -221,7 +221,10 @@ describe("InstanceDetailPageComponent", () => {
     expect(page.querySelector(".page-title")?.textContent).toContain("node-7");
     expect(page.querySelector(".detail-stats")).toBeNull();
     expect(page.querySelector('[role="tablist"]')?.textContent).toContain("Metrics");
-    expect(page.textContent).not.toContain("Test inference");
+    expect(page.querySelectorAll(".model-actions .infer-btn").length).toBe(3);
+    expect(page.querySelector(".model-actions .infer-btn")?.textContent).toContain(
+      "Test inference",
+    );
     const inference = page.querySelector<HTMLButtonElement>(".model-actions .infer-btn");
     inference!.click();
     expect(fixture.componentInstance.inferenceSelection()).toEqual({ name: "iris", version: "2" });
@@ -937,7 +940,18 @@ describe("InstanceDetailPageComponent", () => {
     expect(component.deploymentInProgress()).toBeTrue();
   });
 
+  it("does not offer inference on ready versions while the instance is unhealthy", () => {
+    const page = TestBed.createComponent(InstanceDetailPageComponent).componentInstance;
+    for (const health of [{ healthReady: false }, { healthLive: false }]) {
+      mockStore.overrideSelector(selectDetailInstance, { ...MOCK_INSTANCE, ...health });
+      mockStore.refreshState();
+      expect(page.canInferModel("READY", "18")).toBeFalse();
+      expect(page.inferenceModels().size).toBe(0);
+    }
+  });
+
   it("StatusAndModelHelpers_DifferentInputsProvided_ReturnExpectedValues", () => {
+    mockStore.overrideSelector(selectDetailInstance, MOCK_INSTANCE);
     // Arrange
     const fixture = TestBed.createComponent(InstanceDetailPageComponent);
     const component = fixture.componentInstance;
@@ -1460,6 +1474,7 @@ describe("InstanceDetailPageComponent", () => {
   });
 
   it("ModelStateHelpers_VariousStates_ReturnExpectedLabelsAndTones", () => {
+    mockStore.overrideSelector(selectDetailInstance, MOCK_INSTANCE);
     // Arrange
     const fixture = TestBed.createComponent(InstanceDetailPageComponent);
     const component = fixture.componentInstance;

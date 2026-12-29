@@ -38,70 +38,75 @@
           [title]="current.status"
           >{{ status() }}</span
         >
-        <div class="row-actions">
-          <span [matTooltip]="current.destination ? '' : 'Configure a destination first'">
+        @if (current.destination || current.has_override) {
+          <div class="row-actions">
+            <span [matTooltip]="current.destination ? '' : 'Configure a destination first'">
+              <button
+                mat-icon-button
+                matTooltip="Test destination"
+                [disabled]="busy() || !current.destination"
+                [attr.aria-label]="'Test destination for ' + (repo || 'local storage')"
+                (click)="test(repo)"
+              >
+                <mat-icon>sync</mat-icon>
+              </button>
+            </span>
             <button
               mat-icon-button
-              matTooltip="Test destination"
-              [disabled]="busy() || !current.destination"
-              [attr.aria-label]="'Test destination for ' + (repo || 'local storage')"
-              (click)="test(repo)"
+              matTooltip="Edit destination"
+              [disabled]="busy()"
+              [attr.aria-label]="'Edit destination for ' + (repo || 'image builds')"
+              (click)="open('edit', i)"
             >
-              <mat-icon>sync</mat-icon>
+              <mat-icon>edit</mat-icon>
             </button>
-          </span>
-          <button
-            mat-icon-button
-            matTooltip="Edit destination"
-            [disabled]="busy()"
-            [attr.aria-label]="'Edit destination for ' + (repo || 'image builds')"
-            (click)="open('edit', i)"
-          >
-            <mat-icon>edit</mat-icon>
-          </button>
-          <button
-            mat-icon-button
-            matTooltip="More actions"
-            [disabled]="busy()"
-            [matMenuTriggerFor]="actions"
-            [attr.aria-label]="'More actions for ' + (repo || 'image builds')"
-          >
-            <mat-icon>more_vert</mat-icon>
-          </button>
-        </div>
-        <mat-menu #actions="matMenu">
-          <button mat-menu-item (click)="open('details', i)">
-            <mat-icon>info_outline</mat-icon>View details
-          </button>
-          <button
-            mat-menu-item
-            [disabled]="!i"
-            [matTooltip]="
-              i ? '' : repo ? 'Already the default' : 'Local storage is the only destination'
-            "
-            (click)="open('default', i)"
-          >
-            <mat-icon>star_outline</mat-icon>Set as default
-          </button>
-          <button
-            mat-menu-item
-            [disabled]="!current.has_override"
-            [matTooltip]="current.has_override ? '' : 'Already using installation defaults'"
-            (click)="open('reset')"
-          >
-            <mat-icon>restore</mat-icon>Restore defaults
-          </button>
-          <button
-            mat-menu-item
-            class="remove"
-            [disabled]="!repo"
-            [matTooltip]="repo ? '' : 'Only registry destinations can be removed'"
-            (click)="open('remove', i)"
-          >
-            <mat-icon>delete_outline</mat-icon>Remove destination
-          </button>
-        </mat-menu>
+            <button
+              mat-icon-button
+              matTooltip="More actions"
+              [disabled]="busy()"
+              [matMenuTriggerFor]="actions"
+              [attr.aria-label]="'More actions for ' + (repo || 'image builds')"
+            >
+              <mat-icon>more_vert</mat-icon>
+            </button>
+          </div>
+          <mat-menu #actions="matMenu">
+            <button mat-menu-item (click)="open('details', i)">
+              <mat-icon>info_outline</mat-icon>View details
+            </button>
+            <button
+              mat-menu-item
+              [disabled]="!i"
+              [matTooltip]="
+                i ? '' : repo ? 'Already the default' : 'Local storage is the only destination'
+              "
+              (click)="open('default', i)"
+            >
+              <mat-icon>star_outline</mat-icon>Set as default
+            </button>
+            <button
+              mat-menu-item
+              [disabled]="!current.has_override"
+              [matTooltip]="current.has_override ? '' : 'Already using installation defaults'"
+              (click)="open('reset')"
+            >
+              <mat-icon>restore</mat-icon>Restore defaults
+            </button>
+            <button
+              mat-menu-item
+              class="remove"
+              [disabled]="!repo"
+              [matTooltip]="repo ? '' : 'Only registry destinations can be removed'"
+              (click)="open('remove', i)"
+            >
+              <mat-icon>delete_outline</mat-icon>Remove destination
+            </button>
+          </mat-menu>
+        }
       </div>
+    }
+    @if (!current.destination && status() === "Setup required") {
+      <p>Ask a cluster administrator to set up the builder. You can save a destination now.</p>
     }
   } @else if (busy()) {
     <p>Loading image builds…</p>

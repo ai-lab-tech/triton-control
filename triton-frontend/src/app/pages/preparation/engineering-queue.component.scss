@@ -19,21 +19,6 @@
   gap: var(--page-gap);
 }
 
-.header-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.75rem 1rem;
-}
-
-.header-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.65rem;
-}
-
 .queue-surface {
   overflow: hidden;
   border: 1px solid #dbe4ed;
@@ -371,7 +356,7 @@ a.task-link {
     width: 100%;
   }
   .search-field {
-    flex: 1;
+    flex: 1 1 15rem;
   }
   .search-field input {
     width: 100%;
@@ -469,6 +454,8 @@ a.task-link {
   gap: 0.8rem;
 }
 .search-form select {
+  min-height: var(--control-height);
+  font: inherit;
   padding: 0.55rem;
   border: 1px solid #ccd5de;
   border-radius: 0.5rem;

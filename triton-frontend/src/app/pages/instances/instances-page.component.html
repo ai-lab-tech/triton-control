@@ -1,61 +1,63 @@
 ﻿<div class="instances">
-  <div class="header-row">
+  <div class="page-heading">
     <div>
-      <h1 class="page-title">Triton Instances</h1>
+      <h1 class="page-title">Instances</h1>
       <p class="page-subtitle">
         {{
           serving.enabled()
             ? "Monitor serving targets and connected instances."
-            : "Manage runtime health, model catalogs, and S3 connectivity per instance."
+            : "Check Triton health, model versions and storage connections."
         }}
       </p>
     </div>
-    @if (serving.enabled()) {
-      <a mat-stroked-button routerLink="/models">Models</a>
-    }
-    @if (canWriteInstances()) {
-      <div class="header-actions">
+    <div class="page-actions">
+      <button
+        mat-stroked-button
+        type="button"
+        (click)="refresh()"
+        [disabled]="loading() || serving.loading()"
+      >
+        <span class="material-icons" aria-hidden="true">refresh</span>Refresh
+      </button>
+      @if (serving.enabled()) {
+        <a mat-stroked-button routerLink="/models">Browse models</a>
+      }
+      @if (canWriteInstances()) {
         <button mat-stroked-button type="button" (click)="openNewInstanceDialog()">
           Connect existing instance
         </button>
         @if (kubernetesEnabled()) {
           <a mat-flat-button color="primary" routerLink="/deployments/new">Add deployment</a>
         }
-      </div>
-    }
-  </div>
-
-  <div class="filters card">
-    <div class="filter-row">
-      <label class="field-label" for="instance-search">Search instances</label>
-      <mat-form-field appearance="outline">
-        <input id="instance-search" matInput [(ngModel)]="query" placeholder="Name" />
-      </mat-form-field>
-    </div>
-    <div class="filter-row">
-      <span class="field-label" id="instance-status-label">Status</span>
-      <mat-form-field appearance="outline">
-        <mat-select
-          aria-labelledby="instance-status-label"
-          id="instance-status"
-          [(ngModel)]="status"
-        >
-          <mat-option value="all">All</mat-option>
-          <mat-option value="healthy">Healthy</mat-option>
-          <mat-option value="warning">Warning</mat-option>
-          <mat-option value="down">Down</mat-option>
-        </mat-select>
-      </mat-form-field>
-    </div>
-    <div class="filter-actions">
-      <button mat-stroked-button type="button" (click)="refresh()">
-        <span class="material-icons" aria-hidden="true">sync</span>
-        Refresh
-      </button>
+      }
     </div>
   </div>
-
+  <div class="filter-bar">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <mat-label>Search instances</mat-label>
+      <span matPrefix class="material-icons" aria-hidden="true">search</span>
+      <input
+        id="instance-search"
+        matInput
+        type="search"
+        [(ngModel)]="query"
+        placeholder="Instance, model or version"
+      />
+    </mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"
+      ><mat-label>Status</mat-label>
+      <mat-select id="instance-status" [(ngModel)]="status">
+        <mat-option value="all">All statuses</mat-option>
+        <mat-option value="healthy">Healthy</mat-option>
+        <mat-option value="warning">Warning</mat-option>
+        <mat-option value="down">Down</mat-option>
+      </mat-select>
+    </mat-form-field>
+  </div>
   <div class="list">
+    @if (loadFailed()) {
+      <p role="alert">Could not refresh registered instances. Results may be out of date.</p>
+    }
     @if (serving.error()) {
       <p role="alert">{{ serving.error() }}</p>
     }
@@ -74,7 +76,7 @@
       />
     }
     @if (
-      serving.enabled() &&
+      !loadFailed() &&
       !filteredInstances().length &&
       !filteredTargets().length &&
       !loading() &&
@@ -89,6 +91,9 @@
               : "No instances are visible to your account."
         }}
       </p>
+      @if (!serving.loading() && (query || status !== "all")) {
+        <button mat-stroked-button (click)="query = ''; status = 'all'">Clear filters</button>
+      }
     }
     @for (instance of filteredInstances(); track instance.id) {
       <app-instance-card
@@ -100,6 +105,7 @@
         [health]="instance.status"
         [starting]="deploymentStarting(instance)"
         [models]="instance.models"
+        [subtitle]="modelSummary(instance)"
         [metrics]="instance.resourceMetrics"
         [link]="['/instances', instance.id]"
       >
@@ -114,15 +120,25 @@
         }
         @if (canDeleteInstances()) {
           <button
-            mat-stroked-button
+            mat-icon-button
             type="button"
-            class="delete-instance-btn"
-            (click)="deleteInstance(instance.id, instance.name, instance.isSelfDeployed)"
-            color="warn"
+            [matMenuTriggerFor]="actions"
+            [attr.aria-label]="'More actions for ' + instance.name"
           >
-            Delete
-            <span class="material-icons">delete</span>
+            <mat-icon>more_vert</mat-icon>
           </button>
+          <mat-menu #actions="matMenu">
+            <button
+              type="button"
+              mat-menu-item
+              (click)="deleteInstance(instance.id, instance.name, instance.isSelfDeployed)"
+            >
+              <mat-icon color="warn">{{
+                instance.isSelfDeployed ? "delete" : "link_off"
+              }}</mat-icon>
+              {{ instance.isSelfDeployed ? "Delete deployment" : "Disconnect instance" }}
+            </button>
+          </mat-menu>
         }
       </app-instance-card>
     }

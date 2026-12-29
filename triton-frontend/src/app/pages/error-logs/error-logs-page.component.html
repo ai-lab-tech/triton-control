@@ -1,10 +1,10 @@
 <div class="error-logs">
-  <div class="header-row">
+  <div class="page-heading">
     <div>
-      <h1 class="page-title">Error Logs</h1>
-      <p class="page-subtitle">Admin view of captured frontend and backend application errors.</p>
+      <h1 class="page-title">Error logs</h1>
+      <p class="page-subtitle">Inspect frontend and backend errors by source.</p>
     </div>
-    <div class="header-actions">
+    <div class="page-actions">
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>Source</mat-label>
         <mat-select [value]="source()" (valueChange)="selectSource($event)">
@@ -14,7 +14,7 @@
         </mat-select>
       </mat-form-field>
       <button mat-stroked-button type="button" (click)="refresh()" [disabled]="loading()">
-        <span aria-hidden="true" class="material-icons">refresh</span>
+        <span class="material-icons" aria-hidden="true">refresh</span>
         Refresh
       </button>
     </div>
@@ -30,96 +30,102 @@
         <p role="alert" class="error-text">{{ error() }}</p>
       }
       @if (!loading() && !error() && !events().length) {
-        <p role="status" class="muted">No captured errors.</p>
+        <p class="muted" role="status">
+          {{ source() ? "No matching errors." : "No captured errors." }}
+        </p>
       }
 
-      <div class="table-scroll" tabindex="0" role="region" aria-label="Recent errors">
-        <table mat-table [dataSource]="events()" class="logs-table">
-          <ng-container matColumnDef="created_at">
-            <th mat-header-cell *matHeaderCellDef>Time</th>
-            <td mat-cell *matCellDef="let row">{{ row.created_at | date: "short" }}</td>
-          </ng-container>
+      @if (events().length) {
+        <div class="table-scroll" tabindex="0" role="region" aria-label="Recent errors">
+          <table mat-table [dataSource]="events()" class="logs-table">
+            <ng-container matColumnDef="created_at">
+              <th mat-header-cell *matHeaderCellDef>Time</th>
+              <td mat-cell *matCellDef="let row">{{ row.created_at | date: "short" }}</td>
+            </ng-container>
 
-          <ng-container matColumnDef="source">
-            <th mat-header-cell *matHeaderCellDef>Source</th>
-            <td mat-cell *matCellDef="let row">
-              <span class="chip" [attr.data-tone]="row.source === 'backend' ? 'warn' : 'info'">
-                {{ row.source }}
-              </span>
-            </td>
-          </ng-container>
+            <ng-container matColumnDef="source">
+              <th mat-header-cell *matHeaderCellDef>Source</th>
+              <td mat-cell *matCellDef="let row">
+                <span class="chip" [attr.data-tone]="row.source === 'backend' ? 'warn' : 'info'">
+                  {{ row.source }}
+                </span>
+              </td>
+            </ng-container>
 
-          <ng-container matColumnDef="level">
-            <th mat-header-cell *matHeaderCellDef>Level</th>
-            <td mat-cell *matCellDef="let row">{{ row.level }}</td>
-          </ng-container>
+            <ng-container matColumnDef="level">
+              <th mat-header-cell *matHeaderCellDef>Level</th>
+              <td mat-cell *matCellDef="let row">{{ row.level }}</td>
+            </ng-container>
 
-          <ng-container matColumnDef="status_code">
-            <th mat-header-cell *matHeaderCellDef>Status</th>
-            <td mat-cell *matCellDef="let row">{{ row.status_code || "-" }}</td>
-          </ng-container>
+            <ng-container matColumnDef="status_code">
+              <th mat-header-cell *matHeaderCellDef>Status</th>
+              <td mat-cell *matCellDef="let row">{{ row.status_code || "-" }}</td>
+            </ng-container>
 
-          <ng-container matColumnDef="path">
-            <th mat-header-cell *matHeaderCellDef>Path</th>
-            <td mat-cell *matCellDef="let row" class="path-cell">{{ row.path || "-" }}</td>
-          </ng-container>
+            <ng-container matColumnDef="path">
+              <th mat-header-cell *matHeaderCellDef>Path</th>
+              <td mat-cell *matCellDef="let row" class="path-cell">{{ row.path || "-" }}</td>
+            </ng-container>
 
-          <ng-container matColumnDef="message">
-            <th mat-header-cell *matHeaderCellDef>Message</th>
-            <td mat-cell *matCellDef="let row" class="message-cell">
-              <button
-                type="button"
-                class="open-event"
-                [attr.aria-pressed]="selected()?.id === row.id"
-                aria-controls="log-details"
-                (click)="$event.stopPropagation(); selectEvent(row)"
-              >
-                {{ row.message || "View error details" }}
-              </button>
-            </td>
-          </ng-container>
+            <ng-container matColumnDef="message">
+              <th mat-header-cell *matHeaderCellDef>Message</th>
+              <td mat-cell *matCellDef="let row" class="message-cell">
+                <button
+                  type="button"
+                  class="inspect"
+                  aria-controls="log-details"
+                  [attr.aria-pressed]="selected()?.id === row.id"
+                  (click)="$event.stopPropagation(); selectEvent(row)"
+                >
+                  {{ row.message || "View details" }}
+                </button>
+              </td>
+            </ng-container>
 
-          <tr mat-header-row *matHeaderRowDef="displayedColumns; sticky: true"></tr>
-          <tr
-            mat-row
-            *matRowDef="let row; columns: displayedColumns"
-            class="log-row"
-            [class.selected]="selected()?.id === row.id"
-            (click)="selectEvent(row)"
-          ></tr>
-        </table>
-      </div>
-    </mat-card>
-
-    <mat-card class="card detail-card" id="log-details" aria-live="polite">
-      <div class="card-title">Details</div>
-      @if (selected(); as event) {
-        <dl class="metadata">
-          <div>
-            <dt>Message</dt>
-            <dd>{{ event.message }}</dd>
-          </div>
-          <div>
-            <dt>Path</dt>
-            <dd>{{ event.path || "-" }}</dd>
-          </div>
-          <div>
-            <dt>User</dt>
-            <dd>{{ event.user_email || "Unknown" }}</dd>
-          </div>
-          <div>
-            <dt>Method</dt>
-            <dd>{{ event.method || "-" }}</dd>
-          </div>
-          <div>
-            <dt>User agent</dt>
-            <dd>{{ event.user_agent || "-" }}</dd>
-          </div>
-        </dl>
-        <pre>{{ selectedDetail() }}</pre>
-      } @else {
-        <p class="muted">Select an error message to inspect its details.</p>
+            <tr mat-header-row *matHeaderRowDef="displayedColumns; sticky: true"></tr>
+            <tr
+              mat-row
+              *matRowDef="let row; columns: displayedColumns"
+              class="log-row"
+              [class.selected]="selected()?.id === row.id"
+              (click)="selectEvent(row)"
+            ></tr>
+          </table>
+        </div>
       }
     </mat-card>
+
+    @if (events().length) {
+      <mat-card class="card detail-card" id="log-details" aria-live="polite">
+        <div class="card-title">Details</div>
+        @if (selected(); as event) {
+          <dl class="metadata">
+            <div>
+              <dt>Message</dt>
+              <dd>{{ event.message }}</dd>
+            </div>
+            <div>
+              <dt>Path</dt>
+              <dd>{{ event.path || "-" }}</dd>
+            </div>
+            <div>
+              <dt>User</dt>
+              <dd>{{ event.user_email || "Unknown" }}</dd>
+            </div>
+            <div>
+              <dt>Method</dt>
+              <dd>{{ event.method || "-" }}</dd>
+            </div>
+            <div>
+              <dt>User agent</dt>
+              <dd>{{ event.user_agent || "-" }}</dd>
+            </div>
+          </dl>
+          <pre>{{ selectedDetail() }}</pre>
+        } @else {
+          <p class="muted">Select an error message to inspect its details.</p>
+        }
+      </mat-card>
+    }
   </div>
 </div>

@@ -41,6 +41,15 @@ export class DashboardEffects {
               name: row.name ?? "",
               url: row.url ?? "",
               models: (row.model_names ?? []).length,
+              modelNames: row.model_names ?? [],
+              phase:
+                row.health_live === false
+                  ? "Offline"
+                  : row.health_ready === false
+                    ? "Not ready"
+                    : row.health_live && row.health_ready
+                      ? "Ready"
+                      : "Unknown",
               createdAt: row.created_at ? new Date(row.created_at).toLocaleString() : "",
             }));
 
@@ -52,6 +61,7 @@ export class DashboardEffects {
                 name: t.name,
                 url: t.endpoint || t.detail || t.namespace,
                 models: t.models?.length ?? 0,
+                modelNames: t.models ?? [],
                 release: t.release_id,
                 createdAt: t.created_at ? new Date(t.created_at).toLocaleString() : "Not deployed",
                 phase: t.phase,
@@ -62,7 +72,7 @@ export class DashboardEffects {
               safeRows.filter((r) => !!r.health_live && !!r.health_ready).length +
               targets.filter((t) => t.phase === "Ready").length;
             const downCount =
-              safeRows.filter((r) => !r.health_live).length +
+              safeRows.filter((r) => r.health_live === false).length +
               targets.filter((t) => ["Failed", "Degraded"].includes(t.phase)).length;
 
             const stats: StatCard[] = [
@@ -82,9 +92,9 @@ export class DashboardEffects {
               },
               {
                 icon: "shield",
-                label: "Alerts",
+                label: "Offline or degraded",
                 value: downCount,
-                trend: "down Triton instances",
+                trend: "Instances and serving targets",
                 tone: "rose",
               },
             ];

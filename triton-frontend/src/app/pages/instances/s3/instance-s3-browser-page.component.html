@@ -178,19 +178,38 @@
                 entry of filteredEntries;
                 track entry.path + "|" + entry.type + "|" + entry.name
               ) {
-                <div class="browser-row" (click)="openEntry(entry)">
-                  <button
-                    class="cell name entry-link"
-                    type="button"
-                    (click)="$event.stopPropagation(); openEntry(entry)"
-                  >
-                    <span class="material-icons" [class.folder]="entry.type === 'folder'">
-                      {{ entry.type === "folder" ? "folder" : "insert_drive_file" }}
-                    </span>
-                    {{ entry.name }}
-                  </button>
-                  <div class="cell">{{ entry.modified }}</div>
-                  <div class="cell">{{ entry.size || "-" }}</div>
+                <div
+                  class="browser-row"
+                  [class.actionable]="entry.type === 'folder' || canEditEntry(entry)"
+                  (click)="openEntry(entry)"
+                >
+                  @if (entry.type === "folder" || canEditEntry(entry)) {
+                    <button
+                      class="cell name entry-link"
+                      type="button"
+                      (click)="$event.stopPropagation(); openEntry(entry)"
+                    >
+                      <span
+                        aria-hidden="true"
+                        class="material-icons"
+                        [class.folder]="entry.type === 'folder'"
+                      >
+                        {{ entry.type === "folder" ? "folder" : "insert_drive_file" }}
+                      </span>
+                      {{ entry.name }}
+                    </button>
+                  } @else {
+                    <div class="cell name">
+                      <span class="material-icons" aria-hidden="true">insert_drive_file</span
+                      >{{ entry.name }}
+                    </div>
+                  }
+                  <div class="cell modified">
+                    <span class="mobile-label">Modified</span>{{ entry.modified }}
+                  </div>
+                  <div class="cell size">
+                    <span class="mobile-label">Size</span>{{ entry.size || "-" }}
+                  </div>
                   <div class="cell actions" (click)="$event.stopPropagation()">
                     @if (entry.type === "file" && hasValidId()) {
                       <a
@@ -251,22 +270,31 @@
               <span id="editor-dialog-title">Edit {{ editorFileName() }}</span>
             </div>
 
-            <button mat-icon-button type="button" aria-label="Close editor" (click)="closeEditor()">
+            <button
+              mat-icon-button
+              type="button"
+              [disabled]="saving()"
+              aria-label="Close editor"
+              (click)="closeEditor()"
+            >
               <span class="material-icons" aria-hidden="true">close</span>
             </button>
           </div>
           <div class="editor-wrapper">
-            <ngx-monaco-editor
-              class="editor"
-              [options]="editorOptions"
-              [(ngModel)]="editorContent"
-              (onInit)="onEditorInit($event)"
-            ></ngx-monaco-editor>
-            @if (editorLoading()) {
-              <div class="editor-loading">
-                <span class="material-icons">hourglass_top</span>
-                <span>Loading file…</span>
+            @if (loadFailed()) {
+              <div class="load-error">
+                <p role="alert">Could not load {{ editorFileName() }}. No changes were made.</p>
+                <button type="button" mat-stroked-button (click)="retryLoad()">Retry</button>
               </div>
+            } @else if (editorLoading() || original() === null) {
+              <div role="status" class="editor-loading">Loading file…</div>
+            } @else {
+              <ngx-monaco-editor
+                class="editor"
+                [options]="editorOptions"
+                [(ngModel)]="editorContent"
+                (onInit)="onEditorInit($event)"
+              ></ngx-monaco-editor>
             }
           </div>
           <div class="form-actions editor-footer">
@@ -275,9 +303,9 @@
               color="primary"
               type="button"
               (click)="saveAndCloseEditor()"
-              [disabled]="editorLoading()"
+              [disabled]="editorLoading() || original() === null || saving()"
             >
-              Save
+              {{ saving() ? "Saving…" : "Save" }}
             </button>
           </div>
         </div>

@@ -33,10 +33,9 @@ describe("BuildSettingsComponent", () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector("form")).toBeNull();
     const actions = fixture.nativeElement.querySelectorAll(".row-actions button");
-    expect(actions.length).toBe(3);
-    expect(actions[0].disabled).toBeTrue();
-    expect(actions[1].getAttribute("aria-label")).toContain("Edit destination");
-    expect(actions[2].getAttribute("aria-haspopup")).toBe("menu");
+    expect(actions.length).toBe(0);
+    expect(fixture.nativeElement.textContent).toContain("set up the builder");
+    expect(fixture.nativeElement.textContent).toContain("Add build destination");
     fixture.nativeElement.querySelector("button").click();
     fixture.detectChanges();
     await fixture.whenStable();
@@ -111,6 +110,11 @@ describe("BuildSettingsComponent", () => {
     http.expectOne(url).flush(state);
     await fixture.whenStable();
     fixture.detectChanges();
+    const buttons = fixture.nativeElement.querySelectorAll(".row-actions button");
+    expect(buttons.length).toBe(3);
+    expect(buttons[0].disabled).toBeFalse();
+    expect(buttons[1].getAttribute("aria-label")).toContain("Edit destination");
+    expect(buttons[2].getAttribute("aria-haspopup")).toBe("menu");
     const c = fixture.componentInstance;
     for (const action of ["add", "default", "remove"] as const) {
       c.open(action, action === "add" ? -1 : 1);

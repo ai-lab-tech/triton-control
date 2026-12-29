@@ -19,6 +19,9 @@ import {
 } from "../../../state/instances-s3/instances-s3.selectors";
 import {
   s3EditorClosed,
+  s3EditorSaveFailed,
+  s3EditorContentLoadFailed,
+  s3EditorOpenRequested,
   s3EditorContentLoaded,
   s3EditorSaveRequested,
 } from "../../../state/instances-s3/instances-s3.actions";
@@ -251,6 +254,43 @@ describe("InstanceS3BrowserPageComponent", () => {
     expect(goToSpy).toHaveBeenCalledWith("/models");
   });
 
+  it("blocks saves before loading and retries a failed read without writing error text", () => {
+    mockStore.overrideSelector(selectS3EditorFilePath, "/model.py");
+    mockStore.overrideSelector(selectS3EditorFileName, "model.py");
+    const page = TestBed.createComponent(InstanceS3BrowserPageComponent).componentInstance;
+    const dispatch = spyOn(mockStore, "dispatch");
+    page.saveAndCloseEditor();
+    actionsSubject.next(s3EditorContentLoadFailed({ filePath: "/model.py" }));
+    page.saveAndCloseEditor();
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(page.editorContent).toBe("");
+    page.retryLoad();
+    expect(dispatch).toHaveBeenCalledWith(
+      jasmine.objectContaining({ type: s3EditorOpenRequested.type, filePath: "/model.py" }),
+    );
+  });
+
+  it("keeps edits on cancellation or failed save and prevents duplicate writes", () => {
+    mockStore.overrideSelector(selectS3EditorFilePath, "/model.py");
+    const page = TestBed.createComponent(InstanceS3BrowserPageComponent).componentInstance;
+    const dispatch = spyOn(mockStore, "dispatch");
+    const confirm = spyOn(window, "confirm").and.returnValue(false);
+    actionsSubject.next(s3EditorContentLoaded({ content: "" }));
+    expect(page.canLeave()).toBeTrue();
+    page.editorContent = "draft";
+    page.closeEditor();
+    expect(dispatch).not.toHaveBeenCalled();
+    page.saveAndCloseEditor();
+    page.saveAndCloseEditor();
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(page.canLeave()).toBeFalse();
+    actionsSubject.next(s3EditorSaveFailed({ message: "offline" }));
+    expect(page.editorContent).toBe("draft");
+    confirm.and.returnValue(true);
+    page.closeEditor();
+    expect(dispatch).toHaveBeenCalledWith(s3EditorClosed());
+  });
+
   it("SaveAndCloseEditor_ValidContent_DispatchesSaveAction", () => {
     mockStore.overrideSelector(selectS3EditorFilePath, "/models/config.pbtxt");
     mockStore.overrideSelector(selectS3EditorFileName, "config.pbtxt");
@@ -258,6 +298,7 @@ describe("InstanceS3BrowserPageComponent", () => {
     const fixture = TestBed.createComponent(InstanceS3BrowserPageComponent);
     const component = fixture.componentInstance as any;
     component.editorContent = 'name: "x"';
+    actionsSubject.next(s3EditorContentLoaded({ content: "" }));
     spyOn(component, "getPbtxtSyntaxError").and.returnValue(null);
     spyOn(mockStore, "dispatch");
 
@@ -274,6 +315,7 @@ describe("InstanceS3BrowserPageComponent", () => {
     mockStore.refreshState();
     const fixture = TestBed.createComponent(InstanceS3BrowserPageComponent);
     const component = fixture.componentInstance as any;
+    actionsSubject.next(s3EditorContentLoaded({ content: "" }));
     spyOn(component, "getPbtxtSyntaxError").and.returnValue("invalid pbtxt");
     spyOn(mockStore, "dispatch");
 

@@ -383,6 +383,69 @@ describe("Production model imports", () => {
     expect(articles[1].textContent).toContain("iris · 2");
   });
 
+  it("keeps a failed deployment out of Live without turning it into an approval candidate", async () => {
+    const { page } = await arrangeReview();
+    page.catalog.live["prod"].status = "failed";
+    page.filter = "live";
+    expect(page.groups).toEqual([]);
+    page.filter = "approval";
+    expect(page.groups[0].primary.map((e) => e.digest)).toEqual(["r3"]);
+    page.filter = "all";
+    page.query = "iris v2";
+    expect(page.groups[0].primary.map((e) => e.digest)).toEqual(["r2"]);
+  });
+  it("offers a read-only status refresh when a failed release has no reachable target", async () => {
+    const { fixture, page, service } = await arrangeReview();
+    page.catalog.live["prod"].status = "failed";
+    fixture.detectChanges();
+    const recovery = fixture.nativeElement.querySelector(".recovery");
+    expect(recovery.textContent).toContain("Deployment target unavailable");
+    expect(recovery.textContent).toContain("Refresh status");
+    recovery.querySelector("button").click();
+    await fixture.whenStable();
+    expect(service.catalogApiModelsGet).toHaveBeenCalledTimes(2);
+    expect(service.approveRollout).not.toHaveBeenCalled();
+  });
+  it("refreshes import profiles without losing the selected use case or link", async () => {
+    const { page } = await setup("member");
+    page.importing = true;
+    page.target = "prod";
+    page.link = entry.link;
+    await page.reloadCatalog();
+    expect(page.target).toBe("prod");
+    expect(page.link).toBe(entry.link);
+    expect(page.importing).toBeTrue();
+  });
+  it("uses target health for Live and marks stale data unavailable", async () => {
+    const { page } = await arrangeReview();
+    const current = page.catalog.entries[1];
+    page.deployments.set([
+      { catalog: "prod", active: "r2", phase: "Degraded" } as ReturnType<
+        typeof page.deployments
+      >[number],
+    ]);
+    expect(page.deploymentStatus(current)).toBe("degraded");
+    page.refreshError.set("offline");
+    expect(page.deploymentStatus(current)).toBe("unavailable");
+    expect(page.isReady(current)).toBeFalse();
+  });
+  it("counts a ready shared model as live and excludes a requested-only release", async () => {
+    const { page } = await arrangeReview();
+    page.catalog.live = {};
+    page.deployments.set([
+      {
+        catalog: "prod",
+        phase: "Ready",
+        active_models: [{ digest: "r2" }],
+        requested_models: [{ digest: "r3" }],
+      } as ReturnType<typeof page.deployments>[number],
+    ]);
+
+    page.filter = "live";
+
+    expect(page.groups[0].primary.map((entry) => entry.digest)).toEqual(["r2"]);
+  });
+
   it("filters approval candidates separately from the active release", async () => {
     const { page } = await arrangeReview();
     page.filter = "approval";

@@ -17,6 +17,8 @@ import { AuthService } from "../../shared/auth/auth.service";
 import { dashboardPageOpened, dashboardReset } from "../../state/dashboard/dashboard.actions";
 import {
   selectDashboardAlerts,
+  selectDashboardFailed,
+  selectDashboardLoading,
   selectDashboardInstances,
   selectDashboardStats,
 } from "../../state/dashboard/dashboard.selectors";
@@ -57,7 +59,12 @@ export class DashboardPageComponent {
     initialValue: [] as AlertItem[],
   });
 
-  readonly displayedColumns = ["name", "url", "models", "createdAt"];
+  readonly displayedColumns = ["name", "models", "createdAt"];
+  readonly failed = toSignal(this.store.select(selectDashboardFailed));
+  readonly loading = toSignal(this.store.select(selectDashboardLoading));
+  retry() {
+    this.store.dispatch(dashboardPageOpened());
+  }
 
   constructor() {
     // Reset + reload whenever login state changes

@@ -76,8 +76,8 @@ fieldset h2[tabindex] {
     padding-inline-start: 0.5rem;
   }
 }
-.models-header .page-title {
-  margin: 0;
+.models-header {
+  margin-bottom: var(--page-gap);
 }
 h1,
 h2,
@@ -223,7 +223,6 @@ summary {
   margin-bottom: 12px;
 }
 
-.filters,
 .profile-layout {
   display: grid;
   grid-template-columns: 2fr 1fr 1fr;
@@ -444,7 +443,7 @@ mat-form-field {
   color: var(--ink-600);
   font-size: 21px;
 }
-.filters mat-form-field {
+.filter-bar mat-form-field {
   background: white;
   border-radius: 10px;
 }
@@ -469,7 +468,6 @@ mat-form-field {
   }
 }
 @media (max-width: 720px) {
-  .filters,
   .profile-layout {
     grid-template-columns: 1fr;
   }
@@ -596,4 +594,20 @@ mat-form-field {
 .import-panel button.selected-source {
   background: var(--action-tint);
   border-color: var(--action-border);
+}
+.version-line {
+  overflow-wrap: anywhere;
+  margin-bottom: 0.5rem;
+}
+.recovery {
+  margin-top: 0.75rem;
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  background: var(--mist-100);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.chip + .chip {
+  margin-inline-start: 0.5rem;
 }
