@@ -55,6 +55,10 @@ triton-admin-angular-material/tls/*.pem
 **/playwright-report/
 /docs/evidence/builder-qualification/
 
-# Local UX review screenshots
+# Local UX reviews and screenshots
 /docs/assets/product-ux/
 /docs/assets/ux-review/
+/docs/model-platform-ux.md
+/docs/product-ux-review.html
+/docs/product-ux-review.md
+/docs/ux-audit.md

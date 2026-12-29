@@ -6,7 +6,7 @@ Fix failures within the requested work and rerun the failing checks. Preserve ot
 
 # Triton Control frontend guidance
 
-Consult [the UX audit](docs/ux-audit.md) for priorities. Use the user-installed UI UX Pro Max skill for Angular and accessibility reviews when available. Keep the project's visual language when applying its recommendations.
+Consult the local UX audit for priorities when available. Use the user-installed UI UX Pro Max skill for Angular and accessibility reviews when available. Keep the project's visual language when applying its recommendations.
 
 ## Design and interaction
 
@@ -24,6 +24,6 @@ Run the Angular tests for changed flows, lint changed files and build from `trit
 
 ## Model platform workflows
 
-Use [the model platform review](docs/model-platform-ux.md) for workflow decisions. Lead with model identity, version, validation and serving state. Keep release import, approval, active deployment, readiness and a successful inference distinct. Preserve role and installation boundaries. Check failed rollouts, stale data and saved results as well as successful requests.
+Use the local model platform review for workflow decisions when available. Lead with model identity, version, validation and serving state. Keep release import, approval, active deployment, readiness and a successful inference distinct. Preserve role and installation boundaries. Check failed rollouts, stale data and saved results as well as successful requests.
 
 Use the shared `.page-heading` with `.page-title`, `.page-subtitle` and `.page-actions` for standard page headers. For searchable lists, use `.filter-bar` with labelled outline Material fields, search first and scoped filters next. Keep model version and instance together when the same model can appear on multiple servers.
