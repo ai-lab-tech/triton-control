@@ -1,3 +1,5 @@
+@use "@angular/material" as mat;
+
 :host {
   display: block;
   max-width: 1280px;
@@ -6,6 +8,27 @@
 }
 :host(app-models) {
   max-width: none;
+
+  @include mat.button-overrides(
+    (
+      filled-container-color: #00695c,
+      filled-label-text-color: white,
+      filled-label-text-weight: 600,
+      outlined-outline-color: #397c76,
+      outlined-label-text-color: #005e55,
+      outlined-label-text-weight: 600,
+      text-label-text-color: #00695c,
+    )
+  );
+  @include mat.form-field-overrides(
+    (
+      outlined-outline-color: #64748b,
+      outlined-label-text-color: #334155,
+      outlined-label-text-weight: 500,
+      outlined-hover-outline-color: #00695c,
+      outlined-focus-outline-color: #00695c,
+    )
+  );
 }
 .model-page {
   color: #0f766e;
@@ -24,7 +47,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  padding: 8px 0;
+  padding: 4px 0;
 }
 fieldset h2[tabindex] {
   scroll-margin-top: 84px;
@@ -48,7 +71,7 @@ section {
   min-width: 0;
 }
 section {
-  background: var(--mat-sys-surface-container-low);
+  background: var(--mat-sys-surface-container-low, #f8fafc);
 }
 .grid {
   display: grid;
@@ -90,7 +113,7 @@ summary {
 }
 dl {
   display: grid;
-  grid-template-columns: minmax(80px, 22%) 1fr;
+  grid-template-columns: clamp(7rem, 22%, 14rem) 1fr;
   gap: 10px;
   font-size: 14px;
 }
@@ -217,8 +240,56 @@ mat-form-field {
 .row {
   align-items: center;
 }
-.group {
-  margin-top: 24px;
+.group-heading,
+.release-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+.group-heading {
+  margin-top: 1.5rem;
+}
+.group,
+.release-heading h3 {
+  margin: 0;
+}
+.release-heading {
+  margin-bottom: 0.75rem;
+}
+.release-heading h3 {
+  font-size: 1.2rem;
+}
+.imported-by {
+  margin: 0 0 1rem;
+  color: #475569;
+  font-size: 0.9rem;
+}
+.search-icon {
+  padding-inline: 0.875rem 0.5rem;
+  color: #475569;
+  font-size: 21px;
+}
+.filters mat-form-field {
+  background: white;
+  border-radius: 10px;
+}
+.panel a[mat-stroked-button] {
+  color: #005e55;
+  background: #f0fdfa;
+  max-width: 100%;
+  min-height: var(--control-height);
+  height: auto;
+  padding-block: 0.5rem;
+}
+.panel a[mat-stroked-button]:hover {
+  background: #ccfbf1;
+}
+@media (max-width: 480px) {
+  .panel .row a[mat-stroked-button],
+  article > button[mat-flat-button] {
+    width: 100%;
+  }
 }
 @media (max-width: 720px) {
   .filters,
