@@ -230,8 +230,7 @@ class ImportTests(unittest.TestCase):
         self.assertCountEqual([row["provider"] for row in catalog.json()["bindings"]], ["git", "s3"])
         self.assertNotIn("secret-token", catalog.text)
 
-    def test_new_git_and_s3_profiles_follow_membership_not_legacy_users(self):
-        # Arrange
+    def _profiles_with_legacy_user(self):
         self.create_use_case("production")
         self.save(self.binding)
         self.uid = 2
@@ -241,39 +240,76 @@ class ImportTests(unittest.TestCase):
         row.scope = {**row.scope, "users": [2]}
         self.session.commit()
 
-        # Act
+    def test_new_git_and_s3_profiles_follow_membership_not_legacy_users(self):
+        # Arrange
+        self._profiles_with_legacy_user()
         self.uid = 4
+
+        # Act
         profiles = self.api.get("/api/models").json()["bindings"]
 
         # Assert
         self.assertCountEqual([p["provider"] for p in profiles], ["git", "s3"])
         self.assertFalse(any(p["editable"] for p in profiles))
+
+    def test_legacy_user_cannot_browse_after_removal(self):
+        # Arrange
+        self._profiles_with_legacy_user()
         self.uid = 1
         self.api.put(f"/api/access-groups/{self.group['id']}", json={**self.group, "user_ids": [4]}).raise_for_status()
         self.uid = 2
-        self.assertEqual(self.api.get("/api/models").json()["bindings"], [])
-        self.assertEqual(self.api.post("/api/models/browse", json=SOURCE).status_code, 403)
+
+        # Act
+        bindings = self.api.get("/api/models").json()["bindings"]
+        browse = self.api.post("/api/models/browse", json=SOURCE)
+
+        # Assert
+        self.assertEqual(bindings, [])
+        self.assertEqual(browse.status_code, 403)
 
     def test_admin_cannot_share_profiles_with_individuals(self):
+        # Arrange
         self.create_use_case("production")
+
+        # Act
         response = self.api.put("/api/models/bindings", json={**self.binding, "users": [4]})
+
+        # Assert
         self.assertEqual(response.status_code, 400)
 
-    def test_only_explicit_group_sharing_publishes_existing_restricted_credentials(self):
+    def _restricted_profile(self):
         self.create_use_case("production")
         self.save({**self.binding, "share_target": False})
-        edit = {k: v for k, v in self.binding.items() if k not in {"username", "password"}}
+        return {k: v for k, v in self.binding.items() if k not in {"username", "password"}}
+
+    def test_edit_preserves_restricted_credentials(self):
+        # Arrange
+        edit = self._restricted_profile()
+
+        # Act
         self.save({**edit, "revision": 1})
         self.uid = 2
-        self.assertEqual(self.api.get("/api/models").json()["bindings"], [])
-        self.uid = 1
+        profiles = self.api.get("/api/models").json()["bindings"]
+
+        # Assert
+        self.assertEqual(profiles, [])
+
+    def test_only_explicit_group_sharing_publishes_existing_restricted_credentials(self):
+        # Arrange
+        edit = self._restricted_profile()
+        self.save({**edit, "revision": 1})
+
+        # Act
         self.save({**edit, "revision": 2, "share_target": True})
         self.uid = 2
         profiles = self.api.get("/api/models").json()["bindings"]
+        self.uid = 3
+        viewer_profiles = self.api.get("/api/models").json()["bindings"]
+
+        # Assert
         self.assertEqual([p["name"] for p in profiles], ["releases"])
         self.assertFalse(profiles[0]["editable"])
-        self.uid = 3
-        self.assertEqual(self.api.get("/api/models").json()["bindings"], [])
+        self.assertEqual(viewer_profiles, [])
 
     def test_removed_group_member_loses_shared_profiles(self):
         # Arrange

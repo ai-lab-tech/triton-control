@@ -161,9 +161,9 @@ def status(db: Session, target: ServingTargetEntity, role: str, uid: int | None 
     if not community:
         phase = "Externally managed"
         detail = "This target is managed outside Community. Use its assigned approval workflow."
+    assigned = community and assigned_member(db, target, uid, role)
     can_stop = bool(
-        community and latest and not target.retiring and phase in {"Ready", "Degraded", "Failed"}
-        and assigned_member(db, target, uid, role)
+        assigned and latest and not target.retiring and phase in {"Ready", "Degraded", "Failed"}
     )
     controls: dict[str, Any] = {}
     if community and role == "admin":
@@ -171,9 +171,6 @@ def status(db: Session, target: ServingTargetEntity, role: str, uid: int | None 
     elif can_stop or (community and role == "member" and current and current.workload_uid and current.generation
           and current.phase == "Ready" and not target.retiring and phase in {"Ready", "Degraded", "Failed"}):
         controls["token"] = management(db, target)["token"]
-    team_member = (
-        role == "member" and team_access(db, target) and uid in access_groups.use_case_members(db, target.catalog)
-    )
     changes = changes_for(db, target, current.digest) if community and current else ReleaseChanges()
     active_models = composition.models(db, target, current)
     info = summary(db, target.catalog, current.digest if current else None)
@@ -189,7 +186,7 @@ def status(db: Session, target: ServingTargetEntity, role: str, uid: int | None 
     return TargetStatus(
         **controls,
         can_stop=can_stop,
-        can_manage_access=bool(community and team_member and current and access_available(target, latest)),
+        can_manage_access=bool(assigned and current and access_available(target, latest)),
         **info,
         active_models=active_models,
         requested_models=composition.models(db, target, latest),
@@ -232,8 +229,7 @@ def endpoint_access(
     target = store.get(db, name) if request is None else store.lock(db, name)
     if not target or not owned(target) or not can_monitor(db, target, uid, role):
         raise ForbiddenError("You do not have access to this endpoint.")
-    if request and (not team_access(db, target) or role != "member"
-                    or uid not in access_groups.use_case_members(db, target.catalog)):
+    if request is not None and not assigned_member(db, target, uid, role):
         raise ForbiddenError("Only members assigned to this endpoint can manage model access.")
     if not target.service_uid or not access_available(target, store.operation(db, name, target.revision)):
         raise ConflictError("Start this endpoint before changing access.")
@@ -249,9 +245,9 @@ def endpoint_access(
 
 
 def _visible_targets(db: Session, uid: int, role: str) -> Iterator[tuple[ServingTargetEntity, TargetStatus]]:
-    cases = access_groups.use_cases(db, None if role == "admin" else uid) if role != "viewer" else []
-    labels = access_groups.group_names(db, [case.name for case in cases])
-    for target in store.targets(db):
+    targets = store.targets(db)
+    labels = access_groups.group_names(db, list({target.catalog for target in targets}))
+    for target in targets:
         if permitted(db, target, uid, role):
             view = status(db, target, role, uid)
             view.group_name = labels.get(target.catalog)
@@ -305,6 +301,8 @@ def serving_catalog(db: Session, claims: Claims) -> dict[str, Any]:
     targets = []
     for target, view in _visible_targets(db, uid, role):
         targets.append(view)
+        if view.can_view_releases and view.group_name:
+            result["group_names"][target.catalog] = view.group_name
         if view.can_view_releases and role != "admin" and owned(target):
             for release in store.matching(db, target):
                 if matches(target, release.snapshot):
@@ -479,7 +477,6 @@ def access_summary(db: Session, claims: Claims) -> dict[int, ProductionAccessSum
     grants: dict[int, ProductionAccessSummary] = {}
     targets = store.targets(db)
     options = serving_options(targets)
-    reviewed = review_targets() or set()
 
     def allowed(uid: int, catalog: str) -> bool:
         return catalog not in rules or uid in rules[catalog].user_ids
@@ -500,8 +497,6 @@ def access_summary(db: Session, claims: Claims) -> dict[int, ProductionAccessSum
             if not allowed(uid, case.name):
                 continue
             grants.setdefault(uid, ProductionAccessSummary()).groups.append(case.name)
-            if case.name in reviewed:
-                add_endpoint(uid, case.name, group_id)
             for name in team:
                 add_endpoint(uid, name, group_id)
             for name, target_catalog in monitored:

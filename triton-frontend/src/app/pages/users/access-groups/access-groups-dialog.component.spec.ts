@@ -129,7 +129,17 @@ describe("AccessGroupsDialogComponent", () => {
     // Assert
     expect(api.instances).toHaveBeenCalledOnceWith(true);
     expect(result.direct).toEqual(["Local", "North"]);
-    expect(result.rows).toEqual([{ name: "Vision", instances: ["blue", "East", "West"] }]);
+    expect(result.rows).toEqual([
+      {
+        name: "Vision",
+        instances: ["blue", "East", "West"],
+        modes: new Map([
+          ["West", "View only"],
+          ["blue", "View only"],
+        ]),
+        sources: new Map(),
+      },
+    ]);
     expect(result.count).toBe(5);
   });
 
@@ -268,32 +278,50 @@ describe("AccessGroupsDialogComponent", () => {
   });
 
   it("marks governed and registered instances as read-only in the picker", async () => {
+    // Arrange
     const { component } = await useCase();
+    // Act
     component.name = "Vision";
+    // Assert
     expect(
       component.instanceLabel({ id: "rollout:vision:prod:blue", name: "blue", catalog: "vision" }),
     ).toBe("blue · Governed · view only");
     expect(component.instanceLabel({ id: 3, name: "East" })).toBe("East · View only");
   });
 
-  it("transliterates group names and blocks an invalid catalog", async () => {
-    const { component, fixture } = await useCase();
+  it("transliterates group names", async () => {
+    // Arrange
+    const { component } = await useCase();
+
+    // Act
     component.name = "Ärzte Süd";
+
+    // Assert
     expect(component.useCase).toBe("aerzte-sued");
+  });
+
+  it("blocks an invalid group key", async () => {
+    // Arrange
+    const { component, fixture } = await useCase();
     component.name = "!!!";
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
+    // Act
     await component.save();
+    // Assert
     expect(api.save).not.toHaveBeenCalled();
     expect(fixture.nativeElement.textContent).toContain("Use letters or digits");
     expect(fixture.nativeElement.textContent).toContain("activate a member account");
   });
 
   it("renames a group without moving it to a new catalog", async () => {
+    // Arrange
     const { component, existing } = await useCase(true);
     component.name = "Team Vision";
+    // Act
     await component.save();
+    // Assert
     expect(api.save).toHaveBeenCalledWith(
       jasmine.objectContaining({ name: "Team Vision", use_case: "vision" }),
       existing,
@@ -301,11 +329,14 @@ describe("AccessGroupsDialogComponent", () => {
   });
 
   it("requires a pair only for a governed use case", async () => {
+    // Arrange
     const { component } = await useCase();
     component.name = "Vision";
     component.governed = ["vision"];
     component.userIds = [1];
+    // Act
     await component.save();
+    // Assert
     expect(api.save).not.toHaveBeenCalled();
   });
 

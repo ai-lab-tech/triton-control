@@ -394,6 +394,61 @@ describe("UsersPageComponent", () => {
     instances: ["iris"],
     isActive: true,
   };
+  it("keeps the saved member grants visible during an admin promotion", async () => {
+    // Arrange
+    TestBed.inject(InstallationService).snapshot.set({
+      mode: "production",
+      capabilities: { identity_admin: true },
+      explanation: "Production",
+    });
+    const user = { ...alice, id: 2, role: " Member " };
+    mockStore.overrideSelector(selectUsers, [user]);
+    const fixture = TestBed.createComponent(UsersPageComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    // Act
+    fixture.componentInstance.stage(user, { role: "admin" });
+    fixture.detectChanges();
+
+    // Assert
+    expect(fixture.nativeElement.querySelector("details.grants").textContent).toContain("blue");
+    expect(fixture.nativeElement.textContent).not.toContain("All groups, models and instances");
+  });
+
+  it("matches normalized roles when filtering and discards unchanged roles", () => {
+    // Arrange
+    const user = { ...alice, role: " Member " };
+    mockStore.overrideSelector(selectUsers, [user]);
+    const page = TestBed.createComponent(UsersPageComponent).componentInstance;
+
+    // Act
+    page.roleFilter.set("member");
+    page.stage(user, { role: "member" });
+
+    // Assert
+    expect(page.visible()).toEqual([user]);
+    expect(page.drafts()[user.id]).toBeUndefined();
+  });
+
+  it("restores the engineer filter from history in development", () => {
+    // Arrange
+    TestBed.inject(InstallationService).snapshot.set({
+      mode: "development",
+      capabilities: { development_jobs: true },
+      explanation: "Development",
+    });
+    const page = TestBed.createComponent(UsersPageComponent).componentInstance;
+    page.engineerOnly.set(true);
+
+    // Act
+    page.saveFilters();
+    const restored = TestBed.createComponent(UsersPageComponent).componentInstance;
+
+    // Assert
+    expect(restored.engineerOnly()).toBeTrue();
+  });
+
   it("limits the rendered accounts and clamps the page after filtering", () => {
     mockStore.overrideSelector(
       selectUsers,

@@ -5,7 +5,7 @@ import { ModelImportService } from "../../api/generated";
 import { ImportProfileListComponent } from "./import-profile-list.component";
 
 describe("Production profiles", () => {
-  it("keeps a test result with its original group when searching identical profile names", async () => {
+  async function matchingProfiles() {
     const bindings = ["north", "south"].map((target) => ({
       target,
       provider: "git",
@@ -30,22 +30,45 @@ describe("Production profiles", () => {
     const page = fixture.componentInstance;
     fixture.detectChanges();
     await fixture.whenStable();
+    return { fixture, page };
+  }
+
+  it("keeps connection results scoped to the tested group", async () => {
+    // Arrange
+    const { fixture, page } = await matchingProfiles();
     await page.action(page.current!, false);
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain("North connected");
+    const before = fixture.nativeElement.textContent;
+
+    // Act
     page.query = "south";
     fixture.detectChanges();
+
+    // Assert
+    expect(before).toContain("North connected");
     expect(fixture.nativeElement.textContent).toContain("git.example.org/south");
     expect(fixture.nativeElement.textContent).not.toContain("North connected");
+  });
+
+  it("restores the filtered selection on cancel", async () => {
+    // Arrange
+    const { fixture, page } = await matchingProfiles();
+    page.query = "south";
+    fixture.detectChanges();
     page.add();
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector(".profile-list")).toBeNull();
+    const list = fixture.nativeElement.querySelector(".profile-list");
+
+    // Act
     page.cancel();
     fixture.detectChanges();
+
+    // Assert
+    expect(list).toBeNull();
     expect(page.current?.target).toBe("south");
   });
 
-  it("preserves the original group on cancel and clears credentials on a confirmed switch", async () => {
+  async function editor() {
     TestBed.configureTestingModule({
       imports: [ImportProfileListComponent],
       providers: [
@@ -68,28 +91,49 @@ describe("Production profiles", () => {
     page.changeGroup("north", picker);
     fixture.detectChanges();
     const form = page.form()!;
+    return { fixture, page, picker, form };
+  }
+
+  it("shows URL and username errors for an empty profile", async () => {
+    // Arrange
+    const { fixture, form } = await editor();
+
+    // Act
     await form.save();
     fixture.detectChanges();
+
+    // Assert
     expect(fixture.nativeElement.textContent).toContain("Enter an HTTPS URL");
     expect(fixture.nativeElement.textContent).toContain("Enter the username");
-    form.username = "reader";
-    form.password = "sample";
-    const confirm = spyOn(window, "confirm").and.returnValue(false);
-    expect(page.canLeave()).toBeFalse();
-    page.changeGroup("south", picker);
-    expect(page.editor?.target).toBe("north");
-    expect(form.password).toBe("sample");
-    confirm.and.returnValue(true);
-    page.changeGroup("south", picker);
-    fixture.detectChanges();
-    expect(page.editor?.target).toBe("south");
-    expect(page.form()?.password).toBe("");
-    expect(page.form()?.username).toBe("");
-    expect(page.canLeave()).toBeTrue();
   });
 
+  for (const confirmed of [false, true]) {
+    it(
+      confirmed
+        ? "clears credentials on group change"
+        : "keeps credentials on cancelled group change",
+      async () => {
+        // Arrange
+        const { fixture, page, picker, form } = await editor();
+        form.username = "reader";
+        form.password = "sample";
+        spyOn(window, "confirm").and.returnValue(confirmed);
+
+        // Act
+        page.changeGroup("south", picker);
+        fixture.detectChanges();
+
+        // Assert
+        expect(page.editor?.target).toBe(confirmed ? "south" : "north");
+        expect(page.form()?.password).toBe(confirmed ? "" : "sample");
+        expect(page.form()?.username).toBe(confirmed ? "" : "reader");
+        expect(page.canLeave()).toBe(confirmed);
+      },
+    );
+  }
+
   for (const provider of ["git", "s3"]) {
-    it("lists only authorized " + provider + " connections and respects edit grants", async () => {
+    async function profiles() {
       const bindings = ["git", "s3"].map((kind) => ({
         target: "production",
         provider: kind,
@@ -116,17 +160,46 @@ describe("Production profiles", () => {
       fixture.detectChanges();
       await fixture.whenStable();
       fixture.detectChanges();
+      return fixture;
+    }
+
+    it("lists authorized " + provider + " connections with edit permissions", async () => {
+      // Arrange
+      const fixture = await profiles();
+
+      // Act
+      fixture.detectChanges();
+
+      // Assert
       expect(fixture.nativeElement.querySelectorAll("article").length).toBe(1);
       expect(fixture.nativeElement.textContent).toContain(provider + ".example.org");
       expect(fixture.nativeElement.textContent).toContain("Revision 4");
       expect(fixture.nativeElement.textContent).toContain("Test connection");
       expect(fixture.nativeElement.textContent).not.toContain("Delete unused profile");
       expect(fixture.nativeElement.textContent.includes("Edit profile")).toBe(provider === "s3");
+    });
+
+    it("shows an empty result for an unmatched " + provider + " search", async () => {
+      // Arrange
+      const fixture = await profiles();
+
+      // Act
       fixture.componentInstance.query = "another";
       fixture.detectChanges();
+      // Assert
       expect(fixture.nativeElement.textContent).toContain("No matching profiles.");
+    });
+
+    it("shows the group name when adding a " + provider + " profile", async () => {
+      // Arrange
+      const fixture = await profiles();
+      fixture.componentInstance.query = "another";
+      fixture.detectChanges();
+
+      // Act
       fixture.componentInstance.add();
       fixture.detectChanges();
+      // Assert
       expect(fixture.nativeElement.textContent).toContain("Group · prod1");
       expect(fixture.componentInstance.editor?.target).toBe("production");
       expect(fixture.nativeElement.textContent).not.toContain("production");

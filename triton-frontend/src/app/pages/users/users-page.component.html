@@ -193,7 +193,7 @@
               </td>
               <td>
                 @if (production()) {
-                  @if (role === "admin") {
+                  @if (savedRole === "admin") {
                     All groups, models and instances
                   } @else if (grantsError()) {
                     <span role="alert">Production access unavailable</span>
@@ -218,8 +218,8 @@
                                 <strong>{{ group.name }}</strong>
                                 @for (name of group.instances; track name) {
                                   <span
-                                    >{{ name }} · {{ grantsForUser.modes.get(name) ?? "View only" }}
-                                    @if (grantsForUser.sources.get(name); as source) {
+                                    >{{ name }} · {{ group.modes.get(name) ?? "View only" }}
+                                    @if (group.sources.get(name); as source) {
                                       <small>{{ source }}</small>
                                     }
                                   </span>
@@ -234,7 +234,7 @@
                                 @for (name of grantsForUser.direct; track name) {
                                   <span
                                     >{{ name }} ·
-                                    {{ grantsForUser.modes.get(name) ?? "View only" }}</span
+                                    {{ grantsForUser.directModes.get(name) ?? "View only" }}</span
                                   >
                                 }
                               </div>
@@ -392,7 +392,7 @@
                         @if (draft.role === "admin") {
                           <div>Grants administrative access to all instances.</div>
                         }
-                        @if (row.role === "admin") {
+                        @if (savedRole === "admin") {
                           <div>Removes administrative access.</div>
                         }
                       }

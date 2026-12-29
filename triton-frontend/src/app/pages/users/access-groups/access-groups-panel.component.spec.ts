@@ -70,21 +70,47 @@ describe("AccessGroupsPanelComponent", () => {
   });
 
   it("ignores legacy profile grants when determining deployment access", () => {
-    const { fixture } = setup();
+    // Arrange
+    const panel = setup().fixture.componentInstance;
     const user = { id: 1, role: "member", instances: [] };
     const access = { group_endpoints: { new: ["West"] }, groups: ["ops"] };
-    const panel = fixture.componentInstance;
-    expect(panel.assignments(user, access).modes.get("West")).toBe("View only");
-    const viaProfile = panel.assignments(user, { ...access, profile_catalogs: ["vision"] });
+
+    // Act
+    const normal = panel.assignments(user, access).rows[0];
+    const viaProfile = panel.assignments(user, { ...access, profile_catalogs: ["vision"] }).rows[0];
+    const viewer = panel.assignments({ ...user, role: "viewer" }, access).rows[0];
+
+    // Assert
+    expect(normal.modes.get("West")).toBe("View only");
     expect(viaProfile.modes.get("West")).toBe("View only");
     expect(viaProfile.sources.has("West")).toBeFalse();
-    expect(panel.assignments(user, access).sources.has("West")).toBeFalse();
-    expect(panel.assignments(user, { ...access, groups: ["vision"] }).sources.get("West")).toBe(
-      "Group access",
+    expect(normal.sources.has("West")).toBeFalse();
+    expect(viewer.modes.get("West")).toBeUndefined();
+  });
+
+  it("separates direct, own-group and cross-group permissions for one instance", () => {
+    // Arrange
+    const panel = setup().fixture.componentInstance;
+    const team = panel.useCases()[0];
+    panel.groups.set([team, { ...team, id: "ops", name: "Ops", use_case: "ops" }]);
+
+    // Act
+    const result = panel.assignments(
+      { id: 1, role: "member", instances: [] },
+      {
+        groups: ["vision", "ops"],
+        direct_endpoints: ["West"],
+        group_endpoints: { new: ["West"], ops: ["West"] },
+      },
     );
-    expect(
-      panel.assignments({ ...user, role: "viewer" }, access).modes.get("West"),
-    ).toBeUndefined();
+
+    // Assert
+    expect(result.directModes.get("West")).toBe("Deploy & scale");
+    const own = result.rows.find((row) => row.name === "Vision")!;
+    expect(own.modes.get("West")).toBe("Deploy, scale & stop");
+    expect(own.sources.has("West")).toBeFalse();
+    expect(result.rows.find((row) => row.name === "Ops")!.sources.get("West")).toBe("Group access");
+    expect(result.count).toBe(2);
   });
 
   it("opens a legacy group in viewer mode and refreshes after revocation", () => {

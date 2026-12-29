@@ -4,7 +4,7 @@ import { ErrorLogEvent, ErrorLogReporterService } from "../../shared/error-log-r
 import { ErrorLogsPageComponent } from "./error-logs-page.component";
 
 describe("Production error logs", () => {
-  it("supports a native details button and never shows stale or empty results on failure", () => {
+  function setup() {
     const row: ErrorLogEvent = {
       id: 1,
       source: "frontend",
@@ -24,12 +24,32 @@ describe("Production error logs", () => {
     });
     const fixture = TestBed.createComponent(ErrorLogsPageComponent);
     fixture.detectChanges();
+    return { fixture, row, pending };
+  }
+
+  it("opens details with a native button", () => {
+    // Arrange
+    const { fixture, row } = setup();
+
+    // Act
     fixture.nativeElement.querySelector("button.open-event").click();
+
+    // Assert
     expect(fixture.componentInstance.selected()).toBe(row);
+  });
+
+  it("ignores late results after a failed source switch", () => {
+    // Arrange
+    const { fixture, row, pending } = setup();
+    fixture.nativeElement.querySelector("button.open-event").click();
     fixture.componentInstance.refresh();
+
+    // Act
     fixture.componentInstance.selectSource("backend");
     pending.next([row]);
     fixture.detectChanges();
+
+    // Assert
     expect(fixture.componentInstance.selected()).toBeNull();
     expect(fixture.nativeElement.textContent).not.toContain("Lost connection");
     expect(fixture.nativeElement.textContent).not.toContain("No captured errors.");

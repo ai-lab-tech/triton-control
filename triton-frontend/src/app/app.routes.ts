@@ -2,7 +2,7 @@ import { inject } from "@angular/core";
 import { InstallationService } from "./shared/installation/installation.service";
 import { installationGuard } from "./shared/installation/installation.guard";
 import { Routes } from "@angular/router";
-import { adminGuard, authGuard } from "./shared/auth/auth.guard";
+import { adminGuard, authGuard, profileGuard } from "./shared/auth/auth.guard";
 import type { ImportProfileListComponent } from "./pages/models/import-profile-list.component";
 import type { SettingsPageComponent } from "./pages/settings/settings-page.component";
 import type { UsersPageComponent } from "./pages/users/users-page.component";
@@ -202,6 +202,7 @@ export const APP_ROUTES: Routes = [
       {
         path: "git-profiles",
         title: "Git Profiles | Triton Control",
+        canActivate: [profileGuard],
         canDeactivate: [(page: ImportProfileListComponent) => page.canLeave()],
         canMatch: [
           async () => {
@@ -233,6 +234,7 @@ export const APP_ROUTES: Routes = [
           import("./pages/s3-profiles/s3-profiles-page.component").then(
             (m) => m.S3ProfilesPageComponent,
           ),
+        canActivate: [profileGuard],
         canDeactivate: [(page: S3ProfilesPageComponent) => page.canLeave()],
       },
       {

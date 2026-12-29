@@ -189,7 +189,7 @@ export class UsersPageComponent {
       const term = this.search().trim().toLowerCase();
       return (
         (!term || [u.name, u.email].some((s) => s.toLowerCase().includes(term))) &&
-        (!this.roleFilter() || u.role === this.roleFilter()) &&
+        (!this.roleFilter() || u.role.trim().toLowerCase() === this.roleFilter()) &&
         (!this.engineerOnly() || this.isEngineer(u.id)) &&
         (!this.statusFilter() || this.statusFilter() === this.status(u))
       );
@@ -213,10 +213,11 @@ export class UsersPageComponent {
       search: this.search(),
       role: this.roleFilter(),
       status: this.statusFilter(),
+      engineerOnly: this.engineerOnly(),
       page,
     };
     this.location.replaceState(this.location.path(true), "", {
-      ...window.history.state,
+      ...(this.location.getState() as object),
       userFilters: filters,
     });
   }
@@ -235,7 +236,8 @@ export class UsersPageComponent {
     const draft = { ...this.drafts()[user.id], ...patch };
     delete draft.error;
     if (draft.role === "admin") delete draft.instances;
-    if (draft.role === user.role || user.id === this.lastActiveAdminId()) delete draft.role;
+    if (draft.role === user.role.trim().toLowerCase() || user.id === this.lastActiveAdminId())
+      delete draft.role;
     if (draft.engineer === this.isEngineer(user.id)) delete draft.engineer;
     if (
       draft.instances &&
@@ -319,7 +321,10 @@ export class UsersPageComponent {
     };
     try {
       // Reduce privileges before adding assignments. Apply elevations last.
-      if (pending.role && this.roles.indexOf(pending.role) < this.roles.indexOf(user.role))
+      if (
+        pending.role &&
+        this.roles.indexOf(pending.role) < this.roles.indexOf(user.role.trim().toLowerCase())
+      )
         await saveRole(pending.role);
       if (pending.instances && !this.production()) {
         const instances = pending.instances;
@@ -370,8 +375,19 @@ export class UsersPageComponent {
   );
 
   constructor() {
-    const filters = window.history.state?.userFilters;
+    const filters = (
+      this.location.getState() as {
+        userFilters?: {
+          search: string;
+          role: string;
+          status: string;
+          page: number;
+          engineerOnly: boolean;
+        };
+      } | null
+    )?.userFilters;
     if (filters) {
+      this.engineerOnly.set(this.engineering() && filters.engineerOnly === true);
       this.search.set(typeof filters.search === "string" ? filters.search : "");
       if (this.roles.includes(filters.role)) this.roleFilter.set(filters.role);
       if (["active", "inactive", "invitation_pending", "approval_pending"].includes(filters.status))
@@ -391,11 +407,16 @@ export class UsersPageComponent {
 
     // Sync pendingRoleByUserId when data loads or a role update settles
     actions$.pipe(ofType(usersDataLoaded), takeUntilDestroyed()).subscribe(({ users }) => {
-      this.pendingRoleByUserId = Object.fromEntries(users.map((u) => [u.id, u.role]));
+      this.pendingRoleByUserId = Object.fromEntries(
+        users.map((u) => [u.id, u.role.trim().toLowerCase()]),
+      );
     });
 
     actions$.pipe(ofType(createUserSucceeded), takeUntilDestroyed()).subscribe(({ user }) => {
-      this.pendingRoleByUserId = { ...this.pendingRoleByUserId, [user.id]: user.role };
+      this.pendingRoleByUserId = {
+        ...this.pendingRoleByUserId,
+        [user.id]: user.role.trim().toLowerCase(),
+      };
     });
 
     actions$
@@ -452,16 +473,18 @@ export class UsersPageComponent {
     if (!role || this.blocked() || this.lastActiveAdminId() === user.id) {
       return;
     }
-    if (role === user.role && user.isActive) {
+    if (role === user.role.trim().toLowerCase() && user.isActive) {
       return;
     }
     this.savingRoleFor.set(user.id);
 
-    this.store.dispatch(updateUserRoleRequested({ userId: user.id, role, prevRole: user.role }));
+    this.store.dispatch(
+      updateUserRoleRequested({ userId: user.id, role, prevRole: user.role.trim().toLowerCase() }),
+    );
   }
 
   approveUser(user: UserRow): void {
-    const role = this.pendingRoleByUserId[user.id] || user.role || "viewer";
+    const role = this.pendingRoleByUserId[user.id] || user.role.trim().toLowerCase() || "viewer";
     this.updateRole(user, role);
   }
 

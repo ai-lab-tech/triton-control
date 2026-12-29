@@ -83,49 +83,47 @@ export class AccessGroupsPanelComponent {
     const member = user.role.trim().toLowerCase() === "member";
     const groups = member ? this.useCases() : this.viewerGroups();
     const catalogs = new Set(access?.groups ?? []);
-    const modes = new Map<string, string>();
-    const sources = new Map<string, string>();
-    const label = (name: string) => {
-      const display = this.serving.get(name) ?? name;
-      const option = this.servingOptions.get(name);
-      const catalog = option?.catalog;
-      let permission = "View only";
-      if (member && catalog && catalogs.has(catalog)) {
-        if (String(option.id).startsWith("rollout:")) permission = "Two-person approval";
-        else if (Object.values(access?.group_endpoints ?? {}).some((names) => names.includes(name)))
-          permission = "Deploy, scale & stop";
-      }
-      if (
-        member &&
-        permission === "View only" &&
-        access?.direct_endpoints?.includes(name) &&
-        !String(option?.id).startsWith("rollout:")
-      )
-        permission = "Deploy & scale";
-      if (
-        catalog &&
-        (permission === "Deploy, scale & stop" || permission === "Two-person approval")
-      ) {
-        sources.set(display, "Group access");
-      }
-      modes.set(display, permission);
-      return display;
-    };
+    const directModes = new Map<string, string>();
     const direct = [
       ...user.instances.map((name) => this.registered.get(name) ?? name),
-      ...(access?.direct_endpoints ?? []).map(label),
+      ...(access?.direct_endpoints ?? []).map((name) => {
+        const display = this.serving.get(name) ?? name;
+        if (member && !String(this.servingOptions.get(name)?.id).startsWith("rollout:"))
+          directModes.set(display, "Deploy & scale");
+        return display;
+      }),
     ];
     const rows = groups
       .filter((g) => g.user_ids.includes(user.id))
-      .map((g) => ({
-        name: g.name,
-        instances: [
-          ...g.instance_ids.map((id) => this.instances().get(id) ?? "Unavailable instance"),
-          ...(access?.group_endpoints?.[g.id] ?? []).map(label),
-        ].sort((a, b) => a.localeCompare(b)),
-      }));
+      .map((g) => {
+        const modes = new Map<string, string>();
+        const sources = new Map<string, string>();
+        const instances = g.instance_ids.map(
+          (id) => this.instances().get(id) ?? "Unavailable instance",
+        );
+        for (const name of access?.group_endpoints?.[g.id] ?? []) {
+          const display = this.serving.get(name) ?? name;
+          const option = this.servingOptions.get(name);
+          instances.push(display);
+          if (member && option?.catalog && catalogs.has(option.catalog)) {
+            modes.set(
+              display,
+              String(option.id).startsWith("rollout:")
+                ? "Two-person approval"
+                : "Deploy, scale & stop",
+            );
+            if (option.catalog !== g.use_case) sources.set(display, "Group access");
+          } else modes.set(display, "View only");
+        }
+        return {
+          name: g.name,
+          instances: instances.sort((a, b) => a.localeCompare(b)),
+          modes,
+          sources,
+        };
+      });
     const names = new Set([...direct, ...rows.flatMap((row) => row.instances)]);
-    return { rows, direct, modes, sources, count: names.size };
+    return { rows, direct, directModes, count: names.size };
   }
 
   memberNames(group: AccessGroup) {
