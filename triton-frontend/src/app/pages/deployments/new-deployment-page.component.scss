@@ -6,13 +6,6 @@
   margin-inline: auto;
 }
 
-.header-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
 .deployment-sections {
   display: grid;
   gap: var(--page-gap);
@@ -62,7 +55,7 @@
 .field-hint {
   font-size: 0.75rem;
   font-weight: 400;
-  color: #94a3b8;
+  color: var(--ink-500);
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
@@ -306,5 +299,34 @@
   .actions {
     justify-content: stretch;
     flex-direction: column-reverse;
+  }
+}
+
+.deploy-review {
+  background: var(--mist-100);
+  padding: var(--card-padding);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.deploy-review h2 {
+  font-size: 1.1rem;
+  margin: 0;
+}
+.deploy-review dl {
+  display: grid;
+  grid-template-columns: minmax(0, 9rem) minmax(0, 1fr);
+  gap: 0.5rem;
+  margin-bottom: 0;
+}
+.deploy-review dd {
+  margin: 0;
+  font-weight: 600;
+}
+@media (max-width: 600px) {
+  .deploy-review dl {
+    grid-template-columns: 1fr;
+  }
+  .deploy-review dt {
+    margin-top: 0.5rem;
   }
 }

@@ -128,7 +128,8 @@
   align-items: center;
   gap: 0.4rem;
   font-weight: 600;
-  color: var(--sky-500);
+  color: #00695c;
+  min-height: var(--control-height);
 }
 
 .details-link .material-icons {
@@ -146,4 +147,13 @@
   font-weight: 700;
   line-height: 1.2;
   letter-spacing: 0.01em;
+}
+.chip[data-tone="ok"] {
+  color: #00695c;
+}
+.chip[data-tone="warn"] {
+  color: #834600;
+}
+.chip[data-tone="down"] {
+  color: #9f1239;
 }

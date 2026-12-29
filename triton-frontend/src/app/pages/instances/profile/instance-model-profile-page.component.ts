@@ -1,5 +1,6 @@
 import {
   Component,
+  viewChild,
   computed,
   inject,
   input,
@@ -163,6 +164,11 @@ export class InstanceModelProfilePageComponent implements OnInit, OnChanges, OnD
       Number(this.measurementRequestCount) >= 1 &&
       /^[1-9][0-9]*(?::[0-9]+(?::[1-9][0-9]*)?)?$/.test(this.concurrencyRange.trim())
     );
+  }
+
+  private readonly browser = viewChild(InstanceS3BrowserPageComponent);
+  canLeave(): boolean {
+    return this.browser()?.canLeave() ?? true;
   }
 
   ngOnInit(): void {

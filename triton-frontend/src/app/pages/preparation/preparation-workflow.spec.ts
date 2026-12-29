@@ -463,6 +463,13 @@ describe("Engineering preparation workflow", () => {
     expect(page.source()).toBe("");
     expect(page.visible().length).toBe(1);
   });
+  it("includes missing test data in the waiting filter before a request is made", async () => {
+    const fixture = TestBed.createComponent(EngineeringQueueComponent);
+    http.expectOne((req) => req.params.get("view") === "all").flush([entry]);
+    await fixture.whenStable();
+    fixture.componentInstance.selectView("waiting");
+    expect(fixture.componentInstance.visible().map((row) => row.task.id)).toEqual([entry.task.id]);
+  });
   it("searches visible fields and prioritizes test data in the waiting view", async () => {
     const fixture = TestBed.createComponent(EngineeringQueueComponent);
     const page = fixture.componentInstance;
@@ -1240,7 +1247,7 @@ describe("Engineering preparation workflow", () => {
 
     // Assert
     expect(fixture.nativeElement.textContent).toContain(
-      "Provide the missing inputs listed under Input readiness.",
+      "Provide the missing inputs listed under Needs attention.",
     );
     expect(workspace?.disabled).toBeTrue();
     expect(workspace?.getAttribute("aria-describedby")).toBe("workspace-blocked-reason");

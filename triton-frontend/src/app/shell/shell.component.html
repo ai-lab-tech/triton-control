@@ -1,6 +1,24 @@
+<a class="skip" href="#main-content" (click)="$event.preventDefault(); main.focus()"
+  >Skip to content</a
+>
+<mat-menu #accountMenu="matMenu" xPosition="before">
+  @if (isAdmin()) {
+    @for (item of adminLinks(); track item.path) {
+      <a mat-menu-item [routerLink]="item.path" (click)="closeNavOnMobile()"
+        ><mat-icon aria-hidden="true">{{ item.icon }}</mat-icon
+        >{{ item.label }}</a
+      >
+    }
+    <mat-divider />
+  }
+  <button mat-menu-item type="button" class="sign-out" (click)="logout()">
+    <mat-icon aria-hidden="true">logout</mat-icon>Log out
+  </button>
+</mat-menu>
 <mat-sidenav-container class="layout" autosize>
   @if (isLoggedIn()) {
     <mat-sidenav
+      id="sidebar"
       class="sidenav"
       [class.collapsed]="navCollapsed() && !isHandset()"
       [mode]="isHandset() ? 'over' : 'side'"
@@ -8,68 +26,65 @@
       (openedChange)="isHandset() && navOpen.set($event)"
     >
       <div class="brand">
+        @if (isHandset() || !navCollapsed()) {
+          <a
+            class="brand-icon"
+            routerLink="/dashboard"
+            aria-label="Triton Control dashboard"
+            (click)="closeNavOnMobile()"
+            ><span class="material-icons" aria-hidden="true">dns</span></a
+          >
+          <div class="brand-copy">
+            <div class="brand-title">Triton Control</div>
+            <div class="brand-sub">{{ installation.label() }}</div>
+          </div>
+        }
         <button
           type="button"
-          class="brand-icon"
-          [attr.aria-label]="navCollapsed() ? 'Expand navigation' : 'Collapse navigation'"
-          [attr.data-label]="navCollapsed() ? 'Expand navigation' : 'Collapse navigation'"
-          (click)="toggleNav(); $event.stopPropagation()"
+          class="brand-toggle"
+          [attr.aria-label]="toggleLabel()"
+          [matTooltip]="toggleLabel()"
+          aria-controls="primary-links"
+          [attr.aria-expanded]="isHandset() || !navCollapsed()"
+          (click)="toggleNav()"
         >
-          <span class="material-icons">dns</span>
+          <span class="material-icons" aria-hidden="true">{{
+            isHandset() ? "close" : navCollapsed() ? "menu_open" : "chevron_left"
+          }}</span>
         </button>
-        <div class="brand-copy">
-          <div class="brand-title-row">
-            <div class="brand-title">Triton Control</div>
-            @if (!isHandset()) {
-              <button
-                mat-icon-button
-                type="button"
-                class="brand-toggle"
-                [attr.aria-label]="navCollapsed() ? 'Expand navigation' : 'Collapse navigation'"
-                [attr.data-label]="navCollapsed() ? 'Expand navigation' : 'Collapse navigation'"
-                (click)="toggleNav(); $event.stopPropagation()"
-              >
-                <span class="material-icons">{{
-                  navCollapsed() ? "chevron_right" : "chevron_left"
-                }}</span>
-              </button>
-            }
-          </div>
-          <div class="brand-sub" role="status">{{ installation.label() }}</div>
-        </div>
       </div>
-
-      <nav class="nav" aria-label="Main navigation">
+      <nav id="primary-links" class="nav" aria-label="Main navigation">
         @for (item of navItems(); track item.label; let index = $index) {
           @if (item.section && item.section !== navItems()[index - 1]?.section) {
             <hr class="nav-divider" />
             <div class="nav-section">{{ item.section }}</div>
           }
           @if (item.disabledReason) {
-            <span
-              mat-list-item
-              class="disabled-nav-item"
-              [attr.aria-disabled]="true"
-              [attr.data-label]="item.disabledReason"
+            <button
+              type="button"
+              class="nav-link unavailable"
+              [attr.aria-label]="item.label + '. ' + item.disabledReason"
+              [matTooltip]="item.label + ' · ' + item.disabledReason"
+              matTooltipPosition="after"
+              #reason="matTooltip"
+              (click)="reason.show()"
             >
-              <span class="nav-item-content">
-                <span
-                  class="material-icons nav-icon disabled-nav-icon"
-                  [style.color]="'rgba(174, 187, 204, 0.74)'"
-                  [style.opacity]="'0.74'"
-                  >{{ item.icon }}</span
-                >
-                <span class="disabled-nav-label nav-label">{{ item.label }}</span>
-              </span>
-            </span>
+              <span class="material-icons nav-icon" aria-hidden="true">{{ item.icon }}</span>
+              <span class="nav-label">{{ item.label }}</span>
+              <span class="material-icons nav-label info" aria-hidden="true">info_outline</span>
+            </button>
           } @else {
             <a
-              mat-list-item
+              class="nav-link"
+              [matTooltip]="navCollapsed() && !isHandset() ? item.label : ''"
+              matTooltipPosition="after"
               [routerLink]="item.path"
               [queryParams]="item.queryParams"
-              [routerLinkActiveOptions]="{
-                exact: item.path === '/models',
-              }"
+              [routerLinkActiveOptions]="
+                item.path === '/models' && !item.queryParams && importing()
+                  ? { exact: true }
+                  : { exact: false }
+              "
               routerLinkActive="active"
               ariaCurrentWhenActive="page"
               (click)="closeNavOnMobile()"
@@ -77,7 +92,7 @@
               [attr.aria-label]="item.label"
             >
               <span class="nav-item-content">
-                <span class="material-icons nav-icon">{{ item.icon }}</span>
+                <span class="material-icons nav-icon" aria-hidden="true">{{ item.icon }}</span>
                 <span class="nav-label">{{ item.label }}</span>
               </span>
             </a>
@@ -116,68 +131,38 @@
       </nav>
 
       <div class="sidenav-footer">
-        <div class="fleet-chip" [attr.data-label]="fleetHealthLabel()">
-          <span class="material-icons">bolt</span>
+        <a
+          class="fleet-chip"
+          routerLink="/dashboard"
+          (click)="closeNavOnMobile()"
+          [attr.aria-label]="fleetHealthLabel() + '. Open dashboard'"
+          [matTooltip]="fleetHealthLabel() + ' · Open dashboard'"
+          matTooltipPosition="after"
+        >
+          <span aria-hidden="true" class="material-icons">bolt</span>
           <span class="fleet-label">{{ fleetHealthLabel() }}</span>
-        </div>
+        </a>
         <div class="version">{{ appVersion }}</div>
       </div>
 
-      <div class="sidenav-account" (click)="$event.stopPropagation()">
-        @if (adminMenuOpen()) {
-          <div class="account-menu app-menu-panel">
-            @if (!isLoggedIn()) {
-              <button type="button" class="account-item app-menu-item" (click)="login()">
-                <span class="material-icons">login</span>
-                <span>Log in</span>
-              </button>
-            }
-            @if (isLoggedIn() && isAdmin()) {
-              <button type="button" class="account-item app-menu-item" (click)="go('/users')">
-                <span class="material-icons">group</span>
-                <span>User Management</span>
-              </button>
-            }
-            @if (isLoggedIn() && isAdmin()) {
-              <button type="button" class="account-item app-menu-item" (click)="go('/settings')">
-                <span class="material-icons">tune</span>
-                <span>Settings</span>
-              </button>
-              <button type="button" class="account-item app-menu-item" (click)="go('/error-logs')">
-                <span class="material-icons">bug_report</span>
-                <span>Error Logs</span>
-              </button>
-            }
-            @if (isLoggedIn()) {
-              <button
-                type="button"
-                class="account-item app-menu-item app-menu-danger"
-                (click)="logout()"
-              >
-                <span class="material-icons">logout</span>
-                <span>Log out</span>
-              </button>
-            }
-          </div>
-        }
+      <div class="sidenav-account">
         <button
           type="button"
           class="account-trigger"
-          [class.open]="adminMenuOpen()"
-          (click)="toggleAdminMenu()"
-          [attr.data-label]="userName()"
-          aria-haspopup="menu"
-          [attr.aria-expanded]="adminMenuOpen()"
+          [matMenuTriggerFor]="accountMenu"
+          [attr.aria-label]="'Account menu for ' + userName()"
+          [matTooltip]="navCollapsed() && !isHandset() ? 'Account menu' : ''"
+          matTooltipPosition="after"
         >
-          <span class="avatar">{{ initials() }}</span>
-          <span class="account-name">{{ userName() }}</span>
-          <span class="material-icons account-caret">expand_less</span>
+          <span class="avatar">{{ initials() }}</span
+          ><span class="account-name">{{ userName() }}</span>
+          <span class="material-icons account-caret" aria-hidden="true">expand_less</span>
         </button>
       </div>
     </mat-sidenav>
   }
 
-  <mat-sidenav-content class="content" (click)="closeAdminMenu()">
+  <mat-sidenav-content class="content">
     @if (!topbarHidden() || isHandset()) {
       <mat-toolbar class="topbar">
         @if (isLoggedIn() && isHandset()) {
@@ -186,22 +171,38 @@
             type="button"
             class="menu-btn"
             aria-label="Open navigation"
+            aria-controls="sidebar"
+            [attr.aria-expanded]="navOpen()"
             (click)="toggleNav(); $event.stopPropagation()"
           >
             <span class="material-icons">menu</span>
           </button>
         }
-        <div class="topbar-title">Triton Control</div>
+        <div class="topbar-title">
+          {{
+            (isHandset() || navCollapsed()) && installation.snapshot()
+              ? installation.snapshot()?.mode === "production"
+                ? "Production"
+                : "Development"
+              : "Triton Control"
+          }}
+        </div>
         <span class="spacer"></span>
 
         @if (isLoggedIn()) {
           @if (installation.allows("development_jobs")) {
             <app-handoff-notifications />
           }
-          <div class="user-chip">
+          <button
+            type="button"
+            class="user-chip"
+            [matMenuTriggerFor]="accountMenu"
+            [attr.aria-label]="'Account menu for ' + userName()"
+          >
             <span class="avatar">{{ initials() }}</span>
-            <span class="user-name">{{ userName() }}</span>
-          </div>
+            <span class="user-name">{{ userName() }}</span
+            ><span class="material-icons" aria-hidden="true">expand_more</span>
+          </button>
         }
       </mat-toolbar>
     } @else if (isLoggedIn() && isHandset()) {
@@ -210,14 +211,16 @@
         type="button"
         class="menu-btn floating-menu-btn"
         aria-label="Open navigation"
+        aria-controls="sidebar"
+        [attr.aria-expanded]="navOpen()"
         (click)="toggleNav(); $event.stopPropagation()"
       >
         <span class="material-icons">menu</span>
       </button>
     }
 
-    <div class="page">
-      <router-outlet></router-outlet>
-    </div>
+    <main id="main-content" tabindex="-1" class="page" #main>
+      <router-outlet (activate)="focusPage(main)"></router-outlet>
+    </main>
   </mat-sidenav-content>
 </mat-sidenav-container>

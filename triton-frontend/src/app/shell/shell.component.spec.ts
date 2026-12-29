@@ -12,6 +12,34 @@ import { ShellComponent } from "./shell.component";
 import { HandoffsApiService } from "../pages/handoffs/handoffs-api.service";
 import { selectDashboardFleetHealthPercentage } from "../state/dashboard/dashboard.selectors";
 
+describe("Account navigation", () => {
+  for (const role of ["admin", "viewer"]) {
+    it("uses links for account destinations and limits admin links for " + role, async () => {
+      await TestBed.configureTestingModule({
+        imports: [ShellComponent],
+        providers: [
+          provideRouter([]),
+          provideMockStore({
+            selectors: [{ selector: selectDashboardFleetHealthPercentage, value: null }],
+          }),
+          {
+            provide: AuthService,
+            useValue: { getAuthOptions: async () => ({ kubernetesEnabled: false }) },
+          },
+          { provide: DevelopmentService, useValue: {} },
+        ],
+      }).compileComponents();
+      TestBed.inject(AuthStore).setAuthenticatedUser({ name: "Alex", role });
+      const fixture = TestBed.createComponent(ShellComponent);
+      fixture.detectChanges();
+      fixture.nativeElement.querySelector(".user-chip").click();
+      fixture.detectChanges();
+      await Promise.resolve();
+      expect(!!document.querySelector('[role=menu] a[href="/settings"]')).toBe(role === "admin");
+      expect(document.querySelector("[role=menu] button.sign-out")).toBeTruthy();
+    });
+  }
+});
 describe("Workspace navigation", () => {
   it("lists multiple workspaces under Workspaces and removes the list when only one remains", async () => {
     // Arrange
@@ -146,6 +174,16 @@ describe("ShellComponent", () => {
     mockStore?.resetSelectors();
   });
 
+  it("offers a single development model entry without the production import action", () => {
+    const shell = TestBed.createComponent(ShellComponent).componentInstance;
+    expect(
+      shell
+        .navItems()
+        .filter((item) => item.label === "Models")
+        .map((item) => item.path),
+    ).toEqual(["/model-explorer"]);
+    expect(shell.navItems().some((item) => item.path === "/models")).toBeFalse();
+  });
   it("CreateComponent_TestBedInitialized_CreatesComponentInstance", () => {
     // Arrange
     const fixture = TestBed.createComponent(ShellComponent);
@@ -157,17 +195,21 @@ describe("ShellComponent", () => {
     expect(component).toBeTruthy();
   });
 
-  it("Go_PathProvided_NavigatesAndClosesAdminMenu", () => {
-    // Arrange
-    const fixture = TestBed.createComponent(ShellComponent);
-    const component = fixture.componentInstance;
+  it("keeps the skip link first on initial load and focuses subsequent pages", () => {
+    const page = TestBed.createComponent(ShellComponent).componentInstance;
+    const main = document.createElement("main");
+    const focus = spyOn(main, "focus");
+    page.focusPage(main);
+    expect(focus).not.toHaveBeenCalled();
+    page.focusPage(main);
+    expect(focus).toHaveBeenCalledTimes(1);
+  });
 
-    // Act
-    component.go("/dashboard");
-
-    // Assert
-    expect(routerMock.navigateByUrl).toHaveBeenCalledWith("/dashboard");
-    expect(component.adminMenuOpen()).toBeFalse();
+  it("labels the persistent control with the next navigation action", () => {
+    const page = TestBed.createComponent(ShellComponent).componentInstance;
+    expect(page.toggleLabel()).toBe("Collapse navigation");
+    page.toggleNav();
+    expect(page.toggleLabel()).toBe("Expand navigation");
   });
 
   it("FleetHealth_UserLoggedInAndRowsReturned_ComputesHealthPercentage", () => {
@@ -262,51 +304,19 @@ describe("ShellComponent", () => {
     expect(perfAnalyzer).toBeUndefined();
   });
 
-  it("ToggleAdminMenu_InvokedTwice_TogglesOpenState", () => {
-    // Arrange
-    const fixture = TestBed.createComponent(ShellComponent);
-    const component = fixture.componentInstance;
-
-    // Act
-    component.toggleAdminMenu();
-    component.toggleAdminMenu();
-
-    // Assert
-    expect(component.adminMenuOpen()).toBeFalse();
-  });
-
-  it("CloseAdminMenu_AdminMenuOpen_ClosesAdminMenu", () => {
-    // Arrange
-    const fixture = TestBed.createComponent(ShellComponent);
-    const component = fixture.componentInstance;
-    component.adminMenuOpen.set(true);
-
-    // Act
-    component.closeAdminMenu();
-
-    // Assert
-    expect(component.adminMenuOpen()).toBeFalse();
-  });
-
-  it("Login_MethodInvoked_CallsAuthLoginAndClosesAdminMenu", () => {
-    // Arrange
-    const fixture = TestBed.createComponent(ShellComponent);
-    const component = fixture.componentInstance;
-    component.adminMenuOpen.set(true);
-
-    // Act
-    component.login();
-
-    // Assert
-    expect(authServiceMock.login).toHaveBeenCalled();
-    expect(component.adminMenuOpen()).toBeFalse();
+  it("keeps development profile links out of the production account menu", () => {
+    authState.setAuthenticatedUser({ name: "Admin", role: "admin", accessAllowed: true });
+    const page = TestBed.createComponent(ShellComponent).componentInstance;
+    expect(page.navItems().map((i) => i.path)).toContain("/s3-profiles");
+    const install = TestBed.inject(InstallationService);
+    install.snapshot.set({ ...install.snapshot()!, mode: "production" });
+    expect(page.adminLinks().map((i) => i.path)).toEqual(["/settings", "/users", "/error-logs"]);
   });
 
   it("Logout_MethodInvoked_CallsAuthLogoutAndNavigatesToLogin", () => {
     // Arrange
     const fixture = TestBed.createComponent(ShellComponent);
     const component = fixture.componentInstance;
-    component.adminMenuOpen.set(true);
 
     // Act
     component.logout();
@@ -314,7 +324,6 @@ describe("ShellComponent", () => {
     // Assert
     expect(authServiceMock.logout).toHaveBeenCalled();
     expect(routerMock.navigateByUrl).toHaveBeenCalledWith("/signin");
-    expect(component.adminMenuOpen()).toBeFalse();
   });
 
   it("FleetHealth_HealthPercentageIsNull_ReturnsNullFromSignal", () => {

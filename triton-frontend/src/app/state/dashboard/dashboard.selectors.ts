@@ -5,6 +5,7 @@ export const {
   selectStats: selectDashboardStats,
   selectInstances: selectDashboardInstances,
   selectAlerts: selectDashboardAlerts,
+  selectFailed: selectDashboardFailed,
   selectLoading: selectDashboardLoading,
 } = dashboardFeature;
 

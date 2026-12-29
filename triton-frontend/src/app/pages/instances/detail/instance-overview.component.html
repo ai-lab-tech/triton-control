@@ -74,7 +74,7 @@
         <strong>{{ item.value }}</strong>
         @if (item.percent !== null) {
           <div class="track" aria-hidden="true">
-            <div [style.width.%]="item.percent ?? 0" [class.nonzero]="item.percent"></div>
+            <div [style.width.%]="item.percent" [class.nonzero]="item.percent"></div>
           </div>
         }
       </div>

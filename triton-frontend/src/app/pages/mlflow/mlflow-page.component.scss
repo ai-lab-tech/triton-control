@@ -11,18 +11,6 @@
   gap: var(--page-gap);
 }
 
-.header-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.page-subtitle {
-  margin: 0.2rem 0 0;
-  color: var(--ink-500);
-}
-
 .create-view {
   display: flex;
   flex-direction: column;

@@ -15,6 +15,7 @@ import { toObservable } from "@angular/core/rxjs-interop";
 import { Injector } from "@angular/core";
 import { MatButtonModule } from "@angular/material/button";
 import { MatDialog, MatDialogModule } from "@angular/material/dialog";
+import { MatMenuModule } from "@angular/material/menu";
 import { MatIconModule } from "@angular/material/icon";
 import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatInputModule } from "@angular/material/input";
@@ -32,6 +33,7 @@ import {
 } from "../../state/instances-list/instances-list.actions";
 import {
   selectInstances,
+  selectInstancesLoadFailed,
   selectInstancesListLoading,
 } from "../../state/instances-list/instances-list.selectors";
 import { isSelfDeployedStarting } from "../../state/instances.utils";
@@ -43,6 +45,7 @@ import { type Instance } from "./instances.data";
   providers: [ServingTargets],
   imports: [
     FormsModule,
+    MatMenuModule,
     RouterLink,
     InstanceCardComponent,
     MatButtonModule,
@@ -87,6 +90,7 @@ export class InstancesPageComponent implements OnInit {
   }
 
   readonly instances = toSignal(this.store.select(selectInstances), { initialValue: [] });
+  readonly loadFailed = toSignal(this.store.select(selectInstancesLoadFailed));
   readonly loading = toSignal(this.store.select(selectInstancesListLoading), {
     initialValue: false,
   });
@@ -167,12 +171,33 @@ export class InstancesPageComponent implements OnInit {
     ].join(" · ");
   }
 
+  private modelLabels(instance: Instance) {
+    const rows = instance.repositoryModels ?? [];
+    const names = new Set(rows.map((m) => m.name));
+    return [
+      ...new Set([
+        ...rows.map((m) => m.name + (m.version ? " v" + m.version : "")),
+        ...(instance.modelNames ?? []).filter((name) => !names.has(name)),
+      ]),
+    ];
+  }
+  modelSummary(instance: Instance) {
+    const labels = this.modelLabels(instance);
+    const q = this.query.trim().toLowerCase();
+    const matches = labels.filter((label) => label.toLowerCase().includes(q));
+    const visible = matches.length ? matches : labels;
+    return visible.slice(0, 3).join(", ") + (visible.length > 3 ? " +" + (visible.length - 3) : "");
+  }
+
   readonly filteredInstances = computed(() => {
     const q = this._query().trim().toLowerCase();
     const status = this._status();
     return this.instances().filter((instance) => {
       const matchesQuery =
-        !q || instance.name.toLowerCase().includes(q) || instance.region.toLowerCase().includes(q);
+        !q ||
+        instance.name.toLowerCase().includes(q) ||
+        instance.region.toLowerCase().includes(q) ||
+        this.modelLabels(instance).some((label) => label.toLowerCase().includes(q));
       const matchesStatus = status === "all" || instance.status === status;
       return matchesQuery && matchesStatus;
     });
@@ -229,10 +254,11 @@ export class InstancesPageComponent implements OnInit {
     if (!this.canDeleteInstances()) {
       return;
     }
+    const environment = this.installation.snapshot()?.mode ?? "this installation";
     const confirmed = window.confirm(
       isSelfDeployed
-        ? `Delete self-deployed Triton instance "${instanceName}"? This also runs Kubernetes cleanup.`
-        : `Delete Triton instance "${instanceName}"? This removes it from Triton Control.`,
+        ? `Delete deployment "${instanceName}" in ${environment}? This removes the deployment and cleans up Kubernetes resources.`
+        : `Disconnect instance "${instanceName}" in ${environment}? This removes the connection from Triton Control. The external server will keep running.`,
     );
     if (!confirmed) {
       return;

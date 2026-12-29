@@ -396,7 +396,7 @@ describe("Community serving", () => {
 
     // Assert
     const link = host.querySelector('a[href="/instances/serving/blue"]');
-    expect(link?.textContent).toContain("View details · blue");
+    expect(link?.textContent).toContain("View deployment · blue");
     expect(text).not.toContain("replicas serving");
     expect(text).not.toContain("http://blue.serve.svc:8000");
     expect(text).not.toContain("Manage endpoint");

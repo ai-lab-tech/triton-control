@@ -23,11 +23,11 @@
 .view-scroll {
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  padding: 0.25rem 0.25rem 1.5rem;
+  padding: 1rem clamp(1rem, 2vw, 2rem) 1.5rem;
+  gap: var(--page-gap);
 }
 
 .create-view {
@@ -56,24 +56,10 @@
   }
 }
 
-.create-view .header-row {
+.create-view .page-heading {
   width: 100%;
   max-width: 1100px;
 }
-
-.header-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.page-subtitle {
-  margin: 0.2rem 0 0;
-  color: #64748b;
-  font-size: 0.86rem;
-}
-
 .create-card {
   width: 100%;
   max-width: 1100px;

@@ -1,6 +1,6 @@
-import { Component, computed, inject, signal } from "@angular/core";
+import { Component, DestroyRef, computed, inject, signal } from "@angular/core";
 import { DatePipe } from "@angular/common";
-import { finalize } from "rxjs";
+import { Subscription, finalize } from "rxjs";
 
 import { MatButtonModule } from "@angular/material/button";
 import { MatCardModule } from "@angular/material/card";
@@ -29,6 +29,7 @@ import { ErrorLogEvent, ErrorLogReporterService } from "../../shared/error-log-r
 export class ErrorLogsPageComponent {
   private readonly logs = inject(ErrorLogReporterService);
 
+  private request?: Subscription;
   readonly source = signal("");
   readonly events = signal<ErrorLogEvent[]>([]);
   readonly loading = signal(false);
@@ -39,27 +40,35 @@ export class ErrorLogsPageComponent {
   readonly displayedColumns = ["created_at", "source", "level", "status_code", "path", "message"];
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => this.request?.unsubscribe());
     this.refresh();
   }
 
   refresh(): void {
+    this.request?.unsubscribe();
     this.loading.set(true);
     this.error.set("");
-    this.logs
+    this.request = this.logs
       .list(this.source(), 200)
       .pipe(finalize(() => this.loading.set(false)))
       .subscribe({
         next: (events) => {
           this.events.set(events);
-          if (this.selected() && !events.some((event) => event.id === this.selected()?.id)) {
-            this.selected.set(null);
-          }
+          const selectedId = this.selected()?.id;
+          this.selected.set(events.find((event) => event.id === selectedId) ?? null);
         },
-        error: () => this.error.set("Failed to load error logs."),
+        error: () =>
+          this.error.set(
+            this.events().length
+              ? "Refresh failed. Showing previous results."
+              : "Could not load error logs. Try Refresh.",
+          ),
       });
   }
 
   selectSource(source: string): void {
+    this.events.set([]);
+    this.selected.set(null);
     this.source.set(source);
     this.refresh();
   }

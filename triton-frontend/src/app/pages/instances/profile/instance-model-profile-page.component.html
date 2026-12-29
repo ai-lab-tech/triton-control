@@ -14,7 +14,7 @@
       }
       <div class="profile-title-row">
         @if (!target()) {
-          <h1 class="page-title">Model Perf</h1>
+          <h1 class="page-title">Run benchmark</h1>
         }
         <div role="status" aria-live="polite">
           @if (activeRun(); as run) {
@@ -81,25 +81,13 @@
           <span class="endpoint-label">Instance</span>
           <span class="endpoint-value">{{ instanceName || "Instance #" + instanceId() }}</span>
         </div>
-        <div class="endpoint-row">
-          <span class="endpoint-label">Target</span>
-          <code class="endpoint-url">{{ modelName() }}:{{ version() }}</code>
-        </div>
+        @if (target()) {
+          <div class="endpoint-row">
+            <span class="endpoint-label">Target</span>
+            <code class="endpoint-url">{{ modelName() }}:{{ version() }}</code>
+          </div>
+        }
       </div>
-
-      <div class="form-row">
-        <label class="field-label" for="perf-image">Analyzer image</label>
-        <mat-form-field appearance="outline">
-          <input
-            id="perf-image"
-            matInput
-            [(ngModel)]="image"
-            [disabled]="hasActiveRun() || busy()"
-          />
-        </mat-form-field>
-      </div>
-
-      <p>Image pull credentials are managed centrally in admin Settings.</p>
 
       <div class="profile-grid">
         <div class="form-row">
@@ -132,6 +120,20 @@
           </mat-form-field>
         </div>
       </div>
+
+      <div class="form-row">
+        <label class="field-label" for="perf-image">Analyzer image</label>
+        <mat-form-field appearance="outline">
+          <input
+            id="perf-image"
+            matInput
+            [(ngModel)]="image"
+            [disabled]="hasActiveRun() || busy()"
+          />
+        </mat-form-field>
+      </div>
+
+      <p>Administrators manage image pull credentials in Connections → Container Registries.</p>
 
       <div class="editor-section">
         <div class="editor-pane">
@@ -199,7 +201,7 @@
           [disabled]="!canRun()"
         >
           <span class="material-icons">speed</span>
-          {{ busy() ? "Please wait..." : "Start" }}
+          {{ busy() ? "Please wait..." : "Start benchmark" }}
         </button>
       </div>
 

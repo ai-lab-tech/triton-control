@@ -19,6 +19,11 @@ import {
 } from "../../../state/instances-infer/instances-infer.selectors";
 
 describe("InstanceModelInferPageComponent", () => {
+  const readyInstance = {
+    health_live: true,
+    health_ready: true,
+    repository_models: [{ name: "model-a", version: "1", state: "READY" }],
+  };
   let instancesApiMock: jasmine.SpyObj<InstancesService>;
   let mockStore: MockStore;
   let routeParamMap$: BehaviorSubject<ParamMap>;
@@ -41,6 +46,7 @@ describe("InstanceModelInferPageComponent", () => {
     ]);
     instancesApiMock.getInstanceApiInstancesInstanceIdGet.and.returnValue(
       of({
+        ...readyInstance,
         name: "node-7",
         url: "http://localhost:8000",
         s3: { enabled: true, endpoint: "https://s3.local", bucket: "models", prefix: "repo" },
@@ -86,10 +92,80 @@ describe("InstanceModelInferPageComponent", () => {
     mockStore?.resetSelectors();
   });
 
+  it("blocks a stale link when only a different version is ready", async () => {
+    // Arrange
+    routeParamMap$.next(convertToParamMap({ id: "7", modelName: "model-a", version: "2" }));
+    const page = TestBed.createComponent(InstanceModelInferPageComponent).componentInstance;
+    await page.ngOnInit();
+    const dispatch = spyOn(mockStore, "dispatch");
+
+    // Act
+    await page.sendInference();
+
+    // Assert
+    expect(page.readinessIssue()).toContain("missing");
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("waits for endpoint selection before allowing copy or send", async () => {
+    // Arrange
+    const config = new Subject<any>();
+    instancesApiMock.getInstanceModelConfigApiInstancesInstanceIdModelsModelNameVersionsVersionConfigGet.and.returnValue(
+      config,
+    );
+    const page = TestBed.createComponent(InstanceModelInferPageComponent).componentInstance;
+    const loading = page.ngOnInit();
+    await Promise.resolve();
+    const dispatch = spyOn(mockStore, "dispatch");
+
+    // Act
+    await page.sendInference();
+    const pendingUrl = page.requestUrl();
+    config.next({ backend: "vllm" });
+    await loading;
+
+    // Assert
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(pendingUrl).toBe("");
+    expect(page.requestUrl()).toContain("/generate");
+    expect(page.readinessIssue()).toBe("");
+  });
+
+  it("keeps an empty draft when retrying a failed readiness check", async () => {
+    // Arrange
+    localStorage.setItem("triton-infer-body:7:model-a:1", "");
+    instancesApiMock.getInstanceApiInstancesInstanceIdGet.and.returnValues(
+      throwError(() => new Error("offline")),
+      of({ ...readyInstance, inference_examples: { "model-a": { inputs: [] } } } as any),
+    );
+    const fixture = TestBed.createComponent(InstanceModelInferPageComponent);
+    await fixture.componentInstance.ngOnInit();
+
+    // Act
+    await fixture.componentInstance.retryReadiness();
+
+    // Assert
+    expect(fixture.componentInstance.editorContent).toBe("");
+    expect(fixture.componentInstance.readinessIssue()).toBe("");
+    expect(fixture.componentInstance.displayError()).toBe("");
+  });
+
+  it("prevents a direct link from sending to a known unready instance", async () => {
+    instancesApiMock.getInstanceApiInstancesInstanceIdGet.and.returnValue(
+      of({ health_ready: false, health_live: true } as any),
+    );
+    const page = TestBed.createComponent(InstanceModelInferPageComponent).componentInstance;
+    await page.ngOnInit();
+    const dispatch = spyOn(mockStore, "dispatch");
+    await page.sendInference();
+    expect(page.readinessIssue()).toContain("Instance not ready");
+    expect(dispatch).not.toHaveBeenCalled();
+  });
   it("uses the database example without requiring an S3 request file", async () => {
     const payload = { inputs: [{ name: "x", datatype: "INT64", shape: [1], data: [42] }] };
     instancesApiMock.getInstanceApiInstancesInstanceIdGet.and.returnValue(
       of({
+        ...readyInstance,
         name: "node-7",
         url: "http://localhost:8000",
         s3: { enabled: false },
@@ -117,6 +193,7 @@ describe("InstanceModelInferPageComponent", () => {
   it("prefers the database example over a repository example", async () => {
     instancesApiMock.getInstanceApiInstancesInstanceIdGet.and.returnValue(
       of({
+        ...readyInstance,
         name: "node-7",
         url: "http://localhost:8000",
         s3: { enabled: true, prefix: "repo" },
@@ -138,6 +215,7 @@ describe("InstanceModelInferPageComponent", () => {
     localStorage.setItem("triton-infer-body:7:model-a:1", '{"inputs":[],"id":"saved"}');
     instancesApiMock.getInstanceApiInstancesInstanceIdGet.and.returnValue(
       of({
+        ...readyInstance,
         name: "node-7",
         url: "http://localhost:8000",
         inference_examples: { "model-a": { inputs: [], id: "database" } },
@@ -151,6 +229,7 @@ describe("InstanceModelInferPageComponent", () => {
   it("does not use a database example belonging to a different model", async () => {
     instancesApiMock.getInstanceApiInstancesInstanceIdGet.and.returnValue(
       of({
+        ...readyInstance,
         name: "node-7",
         url: "http://localhost:8000",
         s3: { enabled: false },
@@ -166,6 +245,7 @@ describe("InstanceModelInferPageComponent", () => {
     const payload = { inputs: [{ name: "x", datatype: "INT64", shape: [1], data: [42] }] };
     instancesApiMock.getInstanceApiInstancesInstanceIdGet.and.returnValue(
       of({
+        ...readyInstance,
         name: "node-7",
         url: "http://localhost:8000",
         inference_examples: { "model-a": payload },
@@ -193,6 +273,7 @@ describe("InstanceModelInferPageComponent", () => {
   it("loads the correct database snapshot when the model route changes", async () => {
     instancesApiMock.getInstanceApiInstancesInstanceIdGet.and.returnValue(
       of({
+        ...readyInstance,
         name: "node-7",
         url: "http://localhost:8000",
         inference_examples: {
@@ -224,6 +305,7 @@ describe("InstanceModelInferPageComponent", () => {
     localStorage.setItem("triton-infer-body:7:model-a:1", '{"inputs":[],"id":"saved"}');
     instancesApiMock.getInstanceApiInstancesInstanceIdGet.and.returnValue(
       of({
+        ...readyInstance,
         name: "node-7",
         url: "http://localhost:8000",
         inference_examples: { "model-a": { inputs: [], id: "snapshot" } },
@@ -412,6 +494,10 @@ describe("InstanceModelInferPageComponent", () => {
     await component.ngOnInit();
 
     // Assert
+    expect(component.restoredResult()).toBeTrue();
+    component.editorContent = '{"inputs":[]}';
+    await component.sendInference();
+    expect(component.restoredResult()).toBeFalse();
     expect(mockStore.dispatch).toHaveBeenCalledWith(
       inferResultHydrated({
         responseJson: '{"outputs":[]}',
@@ -474,6 +560,7 @@ describe("InstanceModelInferPageComponent", () => {
     // Arrange
     const fixture = TestBed.createComponent(InstanceModelInferPageComponent);
     const component = fixture.componentInstance;
+    await component.ngOnInit();
     component.editorContent = "{ invalid-json";
 
     // Act
@@ -483,10 +570,11 @@ describe("InstanceModelInferPageComponent", () => {
     expect(component.displayError()).toContain("Invalid JSON");
   });
 
-  it("SendInference_ApiReturnsResponse_StoresFormattedResponseJson", async () => {
+  it("SendInference_ReadyModel_DispatchesRequest", async () => {
     // Arrange
     const fixture = TestBed.createComponent(InstanceModelInferPageComponent);
     const component = fixture.componentInstance;
+    await component.ngOnInit();
     component.editorContent = '{"inputs": []}';
     spyOn(mockStore, "dispatch");
 
@@ -511,17 +599,20 @@ describe("InstanceModelInferPageComponent", () => {
     expect(component.displayError()).toBe("bad request");
   });
 
-  it("SendInference_ApiThrowsError_ShowsMappedErrorMessage", async () => {
+  it("SendInference_PreviousRequestFailed_AllowsRetry", async () => {
     // Arrange
+    mockStore.overrideSelector(selectInferError, "Request failed");
+    mockStore.refreshState();
     const fixture = TestBed.createComponent(InstanceModelInferPageComponent);
     const component = fixture.componentInstance;
+    await component.ngOnInit();
     component.editorContent = '{"inputs": []}';
     spyOn(mockStore, "dispatch");
 
     // Act
     await component.sendInference();
 
-    // Assert — sendInference dispatches inferRequestStarted (error handling is in effects)
+    // Assert
     expect(mockStore.dispatch).toHaveBeenCalledWith(
       jasmine.objectContaining({ type: inferRequestStarted.type }),
     );
@@ -597,17 +688,20 @@ describe("InstanceModelInferPageComponent", () => {
     expect(component.resolvingInstance).toBeFalse();
   });
 
-  it("SendInference_TimeoutError_ShowsTimeoutMessage", async () => {
+  it("SendInference_PreviousTimeout_AllowsRetry", async () => {
     // Arrange
+    mockStore.overrideSelector(selectInferError, "Request timed out");
+    mockStore.refreshState();
     const fixture = TestBed.createComponent(InstanceModelInferPageComponent);
     const component = fixture.componentInstance;
+    await component.ngOnInit();
     component.editorContent = '{"inputs": []}';
     spyOn(mockStore, "dispatch");
 
     // Act
     await component.sendInference();
 
-    // Assert — timeout handling is in the infer effect; sendInference dispatches the action
+    // Assert
     expect(mockStore.dispatch).toHaveBeenCalledWith(
       jasmine.objectContaining({ type: inferRequestStarted.type }),
     );
@@ -687,6 +781,7 @@ describe("InstanceModelInferPageComponent", () => {
     mockStore.refreshState();
     const fixture = TestBed.createComponent(InstanceModelInferPageComponent);
     const component = fixture.componentInstance;
+    await component.ngOnInit();
     component.editorContent = '{"inputs": []}';
     spyOn(mockStore, "dispatch");
 

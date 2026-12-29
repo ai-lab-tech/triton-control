@@ -1,7 +1,7 @@
 ﻿<div class="deployment">
-  <div class="header-row">
+  <div class="page-heading">
     <div>
-      <h1 class="page-title">Add Deployment</h1>
+      <h1 class="page-title">Add deployment</h1>
       <p class="page-subtitle">Deploy Triton on Kubernetes from an S3 model repository.</p>
     </div>
   </div>
@@ -62,29 +62,47 @@
             </div>
           </div>
           <div class="form-row wide">
-            <label class="field-label" for="deployment-s3-profile">S3 profile</label>
-            <mat-form-field appearance="outline">
-              <mat-select
-                id="deployment-s3-profile"
-                [(ngModel)]="selectedS3ProfileId"
-                (selectionChange)="s3ProfileChanged()"
-              >
-                <mat-select-trigger>
-                  @for (profile of s3Profiles(); track profile.id) {
-                    @if (profile.id.toString() === selectedS3ProfileId) {
-                      <app-s3-profile-label [profile]="profile" />
+            @if (profilesFailed()) {
+              <p role="alert">Could not load S3 profiles.</p>
+              <button mat-stroked-button type="button" (click)="loadS3Profiles()">Retry</button>
+            } @else if (!s3ProfilesLoading() && !s3Profiles().length) {
+              <p>
+                No S3 profiles available. Add a profile before configuring deployment resources.
+                <a mat-button routerLink="/s3-profiles" target="_blank" rel="noopener"
+                  >Open S3 Profiles in a new tab</a
+                >
+              </p>
+              <button mat-stroked-button type="button" (click)="loadS3Profiles()">
+                Refresh profiles
+              </button>
+            }
+            @if (s3ProfilesLoading()) {
+              <p role="status">Loading S3 profiles…</p>
+            } @else if (s3Profiles().length) {
+              <label class="field-label" for="deployment-s3-profile">S3 profile</label>
+              <mat-form-field appearance="outline">
+                <mat-select
+                  id="deployment-s3-profile"
+                  [(ngModel)]="selectedS3ProfileId"
+                  (selectionChange)="s3ProfileChanged()"
+                >
+                  <mat-select-trigger>
+                    @for (profile of s3Profiles(); track profile.id) {
+                      @if (profile.id.toString() === selectedS3ProfileId) {
+                        <app-s3-profile-label [profile]="profile" />
+                      }
                     }
+                  </mat-select-trigger>
+                  <mat-option value="">Select an S3 profile</mat-option>
+                  @for (profile of s3Profiles(); track profile.id) {
+                    <mat-option [value]="profile.id.toString()"
+                      ><app-s3-profile-label [profile]="profile"
+                    /></mat-option>
                   }
-                </mat-select-trigger>
-                <mat-option value="">Select an S3 profile</mat-option>
-                @for (profile of s3Profiles(); track profile.id) {
-                  <mat-option [value]="profile.id.toString()"
-                    ><app-s3-profile-label [profile]="profile"
-                  /></mat-option>
-                }
-              </mat-select>
-              <mat-hint>Choose an admin-configured S3 profile.</mat-hint>
-            </mat-form-field>
+                </mat-select>
+                <mat-hint>Choose an admin-configured S3 profile.</mat-hint>
+              </mat-form-field>
+            }
           </div>
           @if (selectedS3ProfileId) {
             <div class="form-row wide">
@@ -434,6 +452,33 @@
       </mat-accordion>
     </details>
 
+    @if (canDeploy()) {
+      <section class="deploy-review" aria-label="Deployment summary">
+        <h2>Review deployment · {{ deploymentName.trim() }}</h2>
+        <dl>
+          <dt>Image</dt>
+          <dd>{{ image.trim() }}</dd>
+          <dt>Fixed repository</dt>
+          <dd>{{ s3Destination() }}</dd>
+          <dt>Copies</dt>
+          <dd>{{ replicas }}</dd>
+          <dt>Per copy</dt>
+          <dd>{{ cpu }} CPU · {{ memoryGi }} GiB memory · {{ gpuCount ?? 0 }} GPU</dd>
+          <dt>Access</dt>
+          <dd>
+            {{
+              accessMode === "internal"
+                ? "Cluster only"
+                : endpointPreview() +
+                  (basicAuthEnabled ? " · Basic authentication" : " · No basic authentication")
+            }}
+          </dd>
+        </dl>
+      </section>
+    }
+    @if (!deploying() && deploymentBlocker()) {
+      <p role="status">{{ deploymentBlocker() }}</p>
+    }
     <div class="actions form-actions">
       <button mat-stroked-button type="button" [routerLink]="['/instances']">Cancel</button>
       <button

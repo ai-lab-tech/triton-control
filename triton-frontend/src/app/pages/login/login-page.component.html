@@ -108,11 +108,11 @@
             }
 
             @if (notice()) {
-              <div class="notice">{{ notice() }}</div>
+              <div class="notice" role="status">{{ notice() }}</div>
             }
 
             @if (error()) {
-              <div class="error" [class.pending-error]="isPendingApprovalError()">
+              <div class="error" role="alert" [class.pending-error]="isPendingApprovalError()">
                 {{ error() }}
               </div>
             }
@@ -133,7 +133,9 @@
             <span>Password login is disabled. Use OIDC to sign in.</span>
           </div>
           @if (error()) {
-            <div class="error" [class.pending-error]="isPendingApprovalError()">{{ error() }}</div>
+            <div class="error" role="alert" [class.pending-error]="isPendingApprovalError()">
+              {{ error() }}
+            </div>
           }
         }
       }

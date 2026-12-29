@@ -1,3 +1,5 @@
+import type { InstanceModelProfilePageComponent } from "./pages/instances/profile/instance-model-profile-page.component";
+import type { InstanceS3BrowserPageComponent } from "./pages/instances/s3/instance-s3-browser-page.component";
 import { connectionGuard } from "./pages/connections/connections";
 import type { ImportProfileListComponent } from "./pages/models/import-profile-list.component";
 import { inject } from "@angular/core";
@@ -102,6 +104,12 @@ export const APP_ROUTES: Routes = [
           import("./pages/handoffs/handoff-page.component").then((m) => m.HandoffPageComponent),
       },
       {
+        path: "model-explorer",
+        data: { capability: "interactive_inference" },
+        loadComponent: () =>
+          import("./pages/models/model-explorer.component").then((m) => m.ModelExplorerComponent),
+      },
+      {
         path: "models",
         data: { productionOnly: true },
         loadComponent: () =>
@@ -170,6 +178,7 @@ export const APP_ROUTES: Routes = [
       },
       {
         path: "instances/:id/models/:modelName/versions/:version/profile",
+        canDeactivate: [(page: InstanceModelProfilePageComponent) => page.canLeave()],
         data: { capability: "development_jobs" },
         loadComponent: () =>
           import("./pages/instances/profile/instance-model-profile-page.component").then(
@@ -178,6 +187,7 @@ export const APP_ROUTES: Routes = [
       },
       {
         path: "instances/:id/s3",
+        canDeactivate: [(page: InstanceS3BrowserPageComponent) => page.canLeave()],
         loadComponent: () =>
           import("./pages/instances/s3/instance-s3-browser-page.component").then(
             (m) => m.InstanceS3BrowserPageComponent,

@@ -1,3 +1,5 @@
+import { inferenceIssue } from "../inference-readiness";
+import { dtoToInstance } from "../../../state/instances.utils";
 import { Component, computed, effect, inject, input, OnInit, signal } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { firstValueFrom, of } from "rxjs";
@@ -73,6 +75,7 @@ export class InstanceModelInferPageComponent implements OnInit {
 
   instanceName = "";
   readonly instanceUrl = signal("");
+  private resolution = 0;
   resolvingInstance = false;
   readonly instanceS3 = signal<InstanceS3ConfigDTO | null>(null);
   readonly usesGenerateEndpoint = signal(false);
@@ -93,9 +96,10 @@ export class InstanceModelInferPageComponent implements OnInit {
   });
   readonly inferenceMetricRows = computed(() => this.inferenceMetrics()?.models ?? []);
   readonly displayError = computed(() => this.resolveError() || this.inferError());
+  readonly restoredResult = signal(false);
   private readonly canPersistResult = signal(false);
   private readonly persistResult = effect(() => {
-    if (!this.canPersistResult()) {
+    if (!this.canPersistResult() || this.initializedRouteKey !== this.inferResultStorageKey()) {
       return;
     }
     const responseJson = this.responseJson();
@@ -104,12 +108,13 @@ export class InstanceModelInferPageComponent implements OnInit {
     }
     this.saveInferResult(responseJson, this.requestLatencyMs(), this.inferenceMetrics());
   });
+  readonly readinessIssue = signal("Checking instance readiness…");
   readonly sendLabel = computed(() =>
     this.submitting()
       ? "Sending..."
       : this.processingResponse()
         ? "Processing response..."
-        : "Send / Infer",
+        : "Send request",
   );
   inferUrlCopied = false;
   responseCopied = false;
@@ -144,15 +149,14 @@ export class InstanceModelInferPageComponent implements OnInit {
 }`;
   private _editorContent = this.inferBodyDefault;
   private initializedRouteKey = "";
-  private bodyRevision = 0;
-  private hasSavedBody = false;
+  private hasDraft = false;
 
   get editorContent(): string {
     return this._editorContent;
   }
 
   set editorContent(value: string) {
-    this.bodyRevision++;
+    this.hasDraft = true;
     this._editorContent = value;
     try {
       localStorage.setItem(this.inferBodyStorageKey(), value);
@@ -194,31 +198,26 @@ export class InstanceModelInferPageComponent implements OnInit {
       this.loadRouteState();
     }
 
-    const navState = (history.state ?? {}) as { instanceName?: unknown; instanceUrl?: unknown };
-    const stateName = typeof navState.instanceName === "string" ? navState.instanceName.trim() : "";
-    const stateUrl = typeof navState.instanceUrl === "string" ? navState.instanceUrl.trim() : "";
-    if (stateName) {
-      this.instanceName = stateName;
-    }
-    if (stateUrl) {
-      this.instanceUrl.set(stateUrl);
-    }
-
     await this.resolveInstance();
   }
 
   private loadRouteState(): void {
-    this.bodyRevision++;
-    this.hasSavedBody = false;
+    this.instanceName = "";
+    this.instanceUrl.set("");
+    this.instanceS3.set(null);
+    this.inferUrlCopied = false;
+    this.responseCopied = false;
+    this.hasDraft = false;
     this.resolveError.set("");
     this.usesGenerateEndpoint.set(false);
     this.canPersistResult.set(false);
+    this.restoredResult.set(false);
     this.clearInferResult();
 
     try {
       const saved = localStorage.getItem(this.inferBodyStorageKey());
-      this.hasSavedBody = saved !== null;
-      this._editorContent = saved || this.inferBodyDefault;
+      this.hasDraft = saved !== null;
+      this._editorContent = saved ?? this.inferBodyDefault;
       this.loadSavedInferResult();
     } catch {
       this._editorContent = this.inferBodyDefault;
@@ -228,7 +227,12 @@ export class InstanceModelInferPageComponent implements OnInit {
   }
 
   async sendInference(): Promise<void> {
-    if (!this.hasValidRoute() || this.submitting() || this.processingResponse()) {
+    if (
+      !this.hasValidRoute() ||
+      this.readinessIssue() ||
+      this.submitting() ||
+      this.processingResponse()
+    ) {
       return;
     }
 
@@ -242,6 +246,7 @@ export class InstanceModelInferPageComponent implements OnInit {
 
     this.resolveError.set("");
 
+    this.restoredResult.set(false);
     this.store.dispatch(
       inferRequestStarted({
         payload,
@@ -343,6 +348,7 @@ export class InstanceModelInferPageComponent implements OnInit {
       return;
     }
 
+    this.restoredResult.set(true);
     this.store.dispatch(
       inferResultHydrated({
         responseJson: parsed.responseJson,
@@ -389,38 +395,53 @@ export class InstanceModelInferPageComponent implements OnInit {
     );
   }
 
+  async retryReadiness(): Promise<void> {
+    if (!this.resolvingInstance) await this.resolveInstance();
+  }
+
   private async resolveInstance(): Promise<void> {
     const routeKey = this.inferBodyStorageKey();
-    const revision = this.bodyRevision;
+    const request = ++this.resolution;
+    const isCurrent = () => request === this.resolution && routeKey === this.inferBodyStorageKey();
     const instanceId = this.instanceId();
     const modelName = this.modelName();
     this.resolvingInstance = true;
+    this.instanceUrl.set("");
+    this.inferUrlCopied = false;
+    this.readinessIssue.set("Checking instance readiness…");
     this.resolveError.set("");
     try {
       const instance = (await firstValueFrom(
         this.instancesApi.getInstanceApiInstancesInstanceIdGet(instanceId),
       )) as TritonInstanceDTO;
 
-      if (routeKey !== this.inferBodyStorageKey()) return;
+      if (!isCurrent()) return;
 
-      this.instanceName = instance?.name ?? this.instanceName;
-      this.instanceUrl.set(instance?.url ?? this.instanceUrl());
-      this.instanceS3.set((instance?.s3 ?? null) as InstanceS3ConfigDTO | null);
+      const snapshot = dtoToInstance(instance);
+      const current = snapshot.repositoryModels.find(
+        (row) => row.name === modelName && row.version === this.version(),
+      );
+      this.instanceName = instance.name ?? "";
+      this.instanceS3.set(instance.s3 ?? null);
       const usesGenerate = await this.resolveUsesGenerateEndpoint();
-      if (routeKey !== this.inferBodyStorageKey()) return;
+      if (!isCurrent()) return;
+
       this.usesGenerateEndpoint.set(usesGenerate);
-      const payload = instance?.inference_examples?.[modelName];
+      this.instanceUrl.set(instance.url ?? "");
+      this.readinessIssue.set(inferenceIssue(snapshot, current));
+      const payload = instance.inference_examples?.[modelName];
       const example = payload != null ? JSON.stringify(payload, null, 2) : null;
-      if (routeKey !== this.inferBodyStorageKey()) return;
-      if (!this.hasSavedBody && revision === this.bodyRevision) {
+      if (!this.hasDraft) {
         this._editorContent =
           example ?? (usesGenerate ? this.generateBodyDefault : this.inferBodyDefault);
       }
     } catch {
-      if (routeKey === this.inferBodyStorageKey())
+      if (isCurrent()) {
+        this.readinessIssue.set("Could not check instance readiness.");
         this.resolveError.set("Failed to load instance details.");
+      }
     } finally {
-      if (routeKey === this.inferBodyStorageKey()) this.resolvingInstance = false;
+      if (isCurrent()) this.resolvingInstance = false;
     }
   }
 

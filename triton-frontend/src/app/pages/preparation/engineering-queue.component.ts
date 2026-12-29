@@ -15,9 +15,14 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
   styleUrl: "./engineering-queue.component.scss",
   template: `
     <div class="queue-page">
-      <header class="header-row">
-        <h1 class="page-title">Engineering queue</h1>
-        <div class="header-actions">
+      <header class="page-heading">
+        <div>
+          <h1 class="page-title">Engineering queue</h1>
+          <p class="page-subtitle">
+            Track model submissions from preparation through validation and publishing.
+          </p>
+        </div>
+        <div class="page-actions">
           <button mat-stroked-button type="button" (click)="load(true)" [disabled]="busy()">
             <span class="material-icons queue-action-icon" aria-hidden="true">refresh</span>
             Refresh
@@ -75,6 +80,7 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
             <div class="search-field">
               <span class="material-icons search-icon" aria-hidden="true">search</span>
               <input
+                #taskSearch
                 type="search"
                 maxlength="200"
                 aria-label="Search model, version, title, source or owner"
@@ -93,8 +99,12 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
               }
             </select>
             <label
-              ><input type="checkbox" (change)="breaking.set($any($event.target).checked)" /> Apps
-              need an update</label
+              ><input
+                type="checkbox"
+                [checked]="breaking()"
+                (change)="breaking.set($any($event.target).checked)"
+              />
+              Breaking API</label
             >
           </div>
         </div>
@@ -295,6 +305,18 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
                   : emptyMessages[view()]
               }}
             </p>
+            @if (search() || source() || breaking()) {
+              <button
+                mat-stroked-button
+                (click)="clearFilters(); taskSearch.value = ''; taskSearch.focus()"
+              >
+                Clear filters
+              </button>
+            } @else if (view() === "all" && canSubmit()) {
+              <p>
+                Submit a model to start preparation or open Published to find completed releases.
+              </p>
+            }
           </div>
         }
 
@@ -369,6 +391,12 @@ export class EngineeringQueueComponent {
             : this.inputLabel(e.source.kind);
   }
   readonly kinds = computed(() => Array.from(new Set(this.entries().map((e) => this.kind(e)))));
+  clearFilters() {
+    clearTimeout(this.timer);
+    this.search.set("");
+    this.source.set("");
+    this.breaking.set(false);
+  }
   filter(q: string) {
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.search.set(q.trim().toLowerCase()), 220);
@@ -401,7 +429,12 @@ export class EngineeringQueueComponent {
       all,
       unassigned: all.filter((e) => e.task.assignee_user_id === null),
       mine: all.filter((e) => e.assigned_to_me),
-      waiting: all.filter((e) => e.test_data_needed || e.task.state === "awaiting_information"),
+      waiting: all.filter(
+        (e) =>
+          e.test_data_needed ||
+          e.task.state === "awaiting_information" ||
+          e.task.missing_inputs.includes("test_data"),
+      ),
       submitted: all.filter((e) => e.submitted_by_me).reverse(),
       published: rows
         .filter((e) => e.current_release_link)

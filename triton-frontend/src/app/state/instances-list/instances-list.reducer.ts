@@ -19,6 +19,7 @@ export const INSTANCES_LIST_FEATURE_KEY = "instancesList";
 export interface InstancesListState {
   instances: Instance[];
   loading: boolean;
+  loadFailed: boolean;
   creating: boolean;
   deleting: boolean;
   createError: string | null;
@@ -28,6 +29,7 @@ export interface InstancesListState {
 export const initialInstancesListState: InstancesListState = {
   instances: [],
   loading: false,
+  loadFailed: false,
   creating: false,
   deleting: false,
   createError: null,
@@ -41,12 +43,13 @@ export const instancesListReducer = createReducer(
   on(instancesListLoaded, (_state, { instances }) => ({
     instances,
     loading: false,
+    loadFailed: false,
     creating: false,
     deleting: false,
     createError: null,
     deleteError: null,
   })),
-  on(instancesListLoadFailed, (state) => ({ ...state, loading: false })),
+  on(instancesListLoadFailed, (state) => ({ ...state, loading: false, loadFailed: true })),
   on(createInstanceRequested, (state) => ({ ...state, creating: true, createError: null })),
   on(createInstanceSucceeded, (state) => ({ ...state, creating: false })),
   on(createInstanceFailed, (state, { message }) => ({

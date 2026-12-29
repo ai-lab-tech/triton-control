@@ -25,6 +25,7 @@ export interface InstanceRow {
   id: string;
   name: string;
   models: number;
+  modelNames?: string[];
   url: string;
   createdAt: string;
 }
@@ -40,6 +41,7 @@ export interface DashboardState {
   instances: InstanceRow[];
   alerts: AlertItem[];
   loading: boolean;
+  failed: boolean;
 }
 
 const initialStats: StatCard[] = [
@@ -65,6 +67,7 @@ const initialState: DashboardState = {
   instances: [],
   alerts: [],
   loading: false,
+  failed: false,
 };
 
 export const dashboardReducer = createReducer(
@@ -73,6 +76,7 @@ export const dashboardReducer = createReducer(
   on(dashboardPageOpened, dashboardReset, (state) => ({
     ...state,
     loading: true,
+    failed: false,
     instances: [],
     alerts: [],
     stats: initialStats,
@@ -81,6 +85,7 @@ export const dashboardReducer = createReducer(
   on(dashboardDataLoaded, (state, { instances, alerts, stats }) => ({
     ...state,
     loading: false,
+    failed: false,
     instances,
     alerts,
     stats,
@@ -89,6 +94,7 @@ export const dashboardReducer = createReducer(
   on(dashboardDataLoadFailed, (state) => ({
     ...state,
     loading: false,
+    failed: true,
     instances: [],
     alerts: [],
     stats: initialStats,

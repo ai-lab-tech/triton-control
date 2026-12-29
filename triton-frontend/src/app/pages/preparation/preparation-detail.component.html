@@ -114,6 +114,25 @@
       }
     </header>
 
+    @if (item.task.blocked_reasons.length) {
+      <section class="task-blockers" aria-label="Task blockers">
+        <strong>Needs attention</strong>
+        <ul class="blockers">
+          @for (reason of item.task.blocked_reasons; track reason) {
+            <li>{{ label(reason) }}</li>
+          }
+        </ul>
+        @if (item.actions.add_test_data && item.source.handoff_id) {
+          <button mat-stroked-button type="button" (click)="editTests()">Add test data</button>
+        } @else if (item.test_data_requested) {
+          <p>Waiting for the submitter to provide test data.</p>
+        } @else if (item.actions.claim) {
+          <p>An engineer can claim this task to review the missing inputs.</p>
+        } @else if (item.assignee_name) {
+          <p>Assigned to {{ item.assignee_name }}</p>
+        }
+      </section>
+    }
     <ol class="milestones" aria-label="Task progress">
       @for (step of milestones(item); track step.name) {
         <li [class.done]="step.state === 'Complete' || step.state === 'Passed'">
@@ -532,13 +551,7 @@
               </p>
             }
           }
-          @if (item.task.blocked_reasons.length) {
-            <ul class="blockers">
-              @for (reason of item.task.blocked_reasons; track reason) {
-                <li>{{ label(reason) }}</li>
-              }
-            </ul>
-          } @else if (!item.handoff_inputs) {
+          @if (!item.task.blocked_reasons.length && !item.handoff_inputs) {
             <p class="ready-note">No recorded task blockers.</p>
           }
           @if (item.actions.request_information) {

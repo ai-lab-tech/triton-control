@@ -1,4 +1,4 @@
-import { Component, input } from "@angular/core";
+import { Component, computed, input } from "@angular/core";
 import { RouterLink } from "@angular/router";
 import { MatCardModule } from "@angular/material/card";
 import type { Instance } from "./instances.data";
@@ -22,5 +22,12 @@ export class InstanceCardComponent {
   readonly subtitle = input("");
   readonly models = input.required<number | string>();
   readonly metrics = input<Instance["resourceMetrics"]>();
+  readonly metricsUnavailable = computed(() => {
+    const metrics = this.metrics();
+    return (
+      !!metrics?.length &&
+      metrics.every((metric) => metric.value === "Unavailable" && !metric.coverage)
+    );
+  });
   readonly link = input.required<string[]>();
 }
