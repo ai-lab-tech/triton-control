@@ -3,7 +3,6 @@ import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatInputModule } from "@angular/material/input";
 import { MatDialog } from "@angular/material/dialog";
 import { MatSelectModule } from "@angular/material/select";
-import { MatAutocompleteModule } from "@angular/material/autocomplete";
 import { ProductionConfirmComponent } from "./production-confirm.component";
 import { Component, inject, input, OnInit, signal } from "@angular/core";
 import { FormsModule } from "@angular/forms";
@@ -22,7 +21,6 @@ import { Profile, newProfile } from "./import-profiles";
     MatFormFieldModule,
     MatInputModule,
     MatSelectModule,
-    MatAutocompleteModule,
     MatButtonModule,
     ImportProfileEditorComponent,
   ],
@@ -39,10 +37,19 @@ import { Profile, newProfile } from "./import-profiles";
           }}
         </p>
       </div>
-      @if ((admin || targets.length) && !editor) {
+      @if (targets.length && !editor) {
         <button mat-flat-button [disabled]="busy()" (click)="add()">Add {{ label }} profile</button>
       }
     </header>
+    @if (!loading() && !error() && !targets.length) {
+      <p role="status">
+        {{
+          admin
+            ? "Create a use case group in User Management to add profiles."
+            : "No group profiles are available to your account."
+        }}
+      </p>
+    }
     @if (error()) {
       <p role="alert" class="problem">{{ error() }}</p>
     }
@@ -57,7 +64,7 @@ import { Profile, newProfile } from "./import-profiles";
               matInput
               type="search"
               [(ngModel)]="query"
-              placeholder="Name, catalog or location"
+              placeholder="Name, group or location"
             />
           </mat-form-field>
           @for (p of filtered; track p.target + ":" + p.name) {
@@ -69,7 +76,7 @@ import { Profile, newProfile } from "./import-profiles";
               (click)="select(p)"
             >
               <strong>{{ p.name }}</strong
-              ><span>{{ p.target }} · Revision {{ p.revision }}</span>
+              ><span>{{ groupName(p.target) }} · Revision {{ p.revision }}</span>
             </button>
           } @empty {
             <p>{{ query ? "No matching profiles." : "No saved profiles." }}</p>
@@ -77,32 +84,23 @@ import { Profile, newProfile } from "./import-profiles";
         </mat-card>
         @if (editor; as draft) {
           <mat-card class="panel">
-            @if (!draft.revision && admin) {
+            @if (!draft.revision && targets.length > 1) {
               <mat-form-field appearance="outline"
-                ><mat-label>Catalog</mat-label>
-                <input matInput [(ngModel)]="draft.target" [matAutocomplete]="groups" />
-                <mat-autocomplete #groups="matAutocomplete">
-                  @for (t of targets; track t) {
-                    <mat-option [value]="t">{{ t }}</mat-option>
-                  }
-                </mat-autocomplete>
-              </mat-form-field>
-            } @else if (!draft.revision && targets.length > 1) {
-              <mat-form-field appearance="outline"
-                ><mat-label>Catalog</mat-label
+                ><mat-label>Use case group</mat-label
                 ><mat-select [(ngModel)]="draft.target">
                   @for (t of targets; track t) {
-                    <mat-option [value]="t">{{ t }}</mat-option>
+                    <mat-option [value]="t">{{ groupName(t) }}</mat-option>
                   }
                 </mat-select></mat-form-field
               >
             } @else {
               <p>
-                Catalog · <strong>{{ draft.target }}</strong>
+                Group · <strong>{{ groupName(draft.target) }}</strong>
               </p>
             }
             <app-import-profile-editor
               [profile]="draft"
+              [groupName]="groupName(draft.target)"
               [testAfterSave]="true"
               [admin]="admin"
               (saved)="saved($event)"
@@ -120,8 +118,8 @@ import { Profile, newProfile } from "./import-profiles";
                 {{ profile.in_use ? "In use" : "Unused" }}
               </p>
               <dl>
-                <dt>Catalog</dt>
-                <dd>{{ profile.target }}</dd>
+                <dt>Use case group</dt>
+                <dd>{{ groupName(profile.target) }}</dd>
                 <dt>{{ profile.bucket ? "S3 endpoint" : "Repository" }}</dt>
                 <dd>{{ profile.endpoint }}</dd>
                 @if (profile.bucket) {
@@ -129,7 +127,7 @@ import { Profile, newProfile } from "./import-profiles";
                   <dd>s3://{{ profile.bucket }}/{{ profile.prefix || "" }}</dd>
                 }
                 <dt>Access</dt>
-                <dd>{{ profile.share_target ? "Shared with catalog" : "Restricted" }}</dd>
+                <dd>{{ profile.share_target ? "Shared with group" : "Restricted" }}</dd>
               </dl>
               <div class="row profile-actions">
                 <button mat-stroked-button [disabled]="busy()" (click)="action(profile, false)">
@@ -174,7 +172,10 @@ export class ImportProfileListComponent implements OnInit {
   get filtered() {
     const term = this.query.trim().toLowerCase();
     return this.profiles().filter((p) =>
-      [p.name, p.target, p.endpoint, p.bucket, p.prefix].join(" ").toLowerCase().includes(term),
+      [p.name, this.groupName(p.target), p.endpoint, p.bucket, p.prefix]
+        .join(" ")
+        .toLowerCase()
+        .includes(term),
     );
   }
   private readonly dialog = inject(MatDialog);
@@ -215,7 +216,9 @@ export class ImportProfileListComponent implements OnInit {
                 action: "Delete profile",
                 name: p.name,
                 message:
-                  "Remove saved credentials from " + p.target + "? Files will stay in storage.",
+                  "Remove saved credentials from " +
+                  this.groupName(p.target) +
+                  "? Files will stay in storage.",
               },
             })
             .afterClosed(),
@@ -236,6 +239,10 @@ export class ImportProfileListComponent implements OnInit {
     }
   }
   admin = false;
+  private groupNames: Record<string, string> = {};
+  groupName(key: string) {
+    return this.groupNames[key] ?? key;
+  }
   targets: string[] = [];
   editor?: Profile;
   ngOnInit() {
@@ -250,6 +257,7 @@ export class ImportProfileListComponent implements OnInit {
     try {
       const catalog = await firstValueFrom(this.api.catalogApiModelsGet());
       const profiles: Profile[] = catalog.bindings;
+      this.groupNames = catalog.group_names ?? {};
       this.admin = catalog.role === "admin";
       this.targets =
         catalog.role === "viewer"

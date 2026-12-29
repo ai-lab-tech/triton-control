@@ -32,7 +32,10 @@
         </div>
         <div class="hero-meta">
           @if (target) {
-            Kubernetes · {{ target.namespace }} · Catalog {{ target.catalog }}
+            Kubernetes · {{ target.namespace }}
+            @if (target.group_name) {
+              · {{ target.group_name }}
+            }
           } @else if (instance(); as instance) {
             Triton {{ instance.version || "Unavailable" }} ·
             @if (instance.isSelfDeployed) {

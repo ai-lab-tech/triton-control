@@ -4,24 +4,24 @@
     <h3>Container image access</h3>
     <p>
       Use a read-only account to download <strong>{{ d.endpoint }}/{{ d.prefix }}</strong> for
-      {{ d.target }}.
+      {{ groupName() || d.target }}.
     </p>
     @if (d.share_target) {
-      <p>People with access to this catalog can reuse these credentials.</p>
+      <p>People with access to this group can reuse these credentials.</p>
     }
   } @else {
     <h3>{{ d.revision ? "Edit" : "Add" }} {{ d.provider === "s3" ? "S3" : "Git" }} profile</h3>
     @if (d.revision || retry()) {
       <p>
         {{ d.provider === "s3" ? "s3://" + d.bucket + "/" + (d.prefix || "") : d.endpoint }} ·
-        {{ d.target }}
+        {{ groupName() || d.target }}
       </p>
     }
     <p>
       Use read-only credentials.
       {{
         d.share_target
-          ? "People with access to this catalog can reuse this profile."
+          ? "People with access to this group can reuse this profile."
           : "Only authorized users can reuse this profile."
       }}
     </p>
@@ -79,10 +79,12 @@
       ><mat-label>{{ d.provider === "s3" ? "Access key" : "Username" }}</mat-label
       ><input matInput autocomplete="off" [(ngModel)]="username"
     /></mat-form-field>
-    <mat-form-field appearance="outline"
-      ><mat-label>{{ d.provider === "s3" ? "Secret key" : "Access token or password" }}</mat-label
-      ><input matInput type="password" autocomplete="new-password" [(ngModel)]="password"
-    /></mat-form-field>
+    <label class="credential-field">
+      <span>{{ d.provider === "s3" ? "Secret key" : "Access token or password" }}</span>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <input matInput type="password" autocomplete="new-password" [(ngModel)]="password" />
+      </mat-form-field>
+    </label>
   </div>
   @if (d.revision) {
     <p>Leave both credential fields empty to keep the current credentials.</p>
@@ -112,15 +114,15 @@
   }
   @if (admin()) {
     <p>
-      Adding people under Profile sharing grants access to the entire catalog
-      <strong>{{ d.target }}</strong
-      >, including its releases.
+      Adding people here gives them access to all releases and group-shared profiles in
+      <strong>{{ groupName() || d.target }}</strong
+      >.
     </p>
     <details (toggle)="$any($event.target).open && loadPeople()">
       <summary>Profile sharing</summary>
       <label
         ><input type="checkbox" [(ngModel)]="d.share_target" /> Share with everyone who has access
-        to this catalog</label
+        to this group</label
       >
       <p>Viewers have read-only access.</p>
       @for (person of people(); track person.id) {

@@ -132,7 +132,7 @@ describe("Community serving", () => {
     const note = host.querySelector(".read-only");
 
     // Assert
-    expect(note?.textContent).toContain("access to lab");
+    expect(note?.textContent).toContain("monitoring only");
     expect(note?.querySelectorAll("a").length).toBe(2);
     expect(host.textContent).not.toContain("Start serving");
   });

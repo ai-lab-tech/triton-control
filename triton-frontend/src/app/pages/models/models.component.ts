@@ -2,7 +2,6 @@ import { trainingMetricLabel } from "../../shared/training-metric";
 import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatInputModule } from "@angular/material/input";
 import { MatSelectModule } from "@angular/material/select";
-import { MatAutocompleteModule } from "@angular/material/autocomplete";
 import { CopyValueComponent } from "../../shared/copy-value.component";
 import { MatCardModule } from "@angular/material/card";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
@@ -89,7 +88,6 @@ import { SharedModelsComponent } from "./shared-models.component";
     MatFormFieldModule,
     MatInputModule,
     MatSelectModule,
-    MatAutocompleteModule,
     RouterLink,
     ServingPanelComponent,
     SharedModelsComponent,
@@ -170,7 +168,7 @@ export class ModelsComponent implements OnInit {
         const active = entries.filter((e) => this.isLive(e));
         const firstLive = entries.findIndex((e) => this.isLive(e));
         const candidates = entries.slice(0, firstLive < 0 ? 1 : firstLive);
-        const matchesGroup = name.toLowerCase().includes(term);
+        const matchesGroup = this.groupName(name).toLowerCase().includes(term);
         const matches = (e: Entry) =>
           matchesGroup ||
           [
@@ -354,7 +352,7 @@ export class ModelsComponent implements OnInit {
       } else {
         if (!this.currentRelease(result)) {
           await this.load();
-          this.notice = "The running release changed. Review the refreshed catalog.";
+          this.notice = "The running release changed. Review the updated releases.";
           return;
         }
         this.review = result;
@@ -413,6 +411,9 @@ export class ModelsComponent implements OnInit {
     this.catalog = { ...catalog, live: catalog.live ?? {} };
     this.deployments.set(this.catalog.targets ?? []);
     if (!this.target) this.target = this.targets.length === 1 ? this.targets[0] : "";
+  }
+  groupName(key: string): string {
+    return this.catalog.group_names?.[key] ?? key;
   }
   get targets() {
     const existing = [
@@ -542,8 +543,8 @@ export class ModelsComponent implements OnInit {
       if (targets.length === 1) this.target = targets[0];
       else {
         this.error = this.targets.length
-          ? "Choose a catalog."
-          : "No catalog is available for import.";
+          ? "Choose a use case group."
+          : "No use case group is available for import.";
         return;
       }
     }
@@ -597,8 +598,8 @@ export class ModelsComponent implements OnInit {
       await this.load();
       this.cancelImport();
       this.notice = result.reused
-        ? "Already in the catalog."
-        : "Imported into the catalog. Running workloads are unchanged.";
+        ? "This release has already been imported."
+        : "Release imported. Running workloads are unchanged.";
     });
   }
 }

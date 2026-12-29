@@ -16,7 +16,7 @@
           <p>
             {{
               useCase
-                ? "Membership grants access to the group’s catalog. Other instances are read-only until members get access to their catalog."
+                ? "Members can import models and use shared profiles. Each instance shows what members can do."
                 : "Viewers have read-only access to assigned instances."
             }}
           </p>
@@ -47,9 +47,6 @@
               <tr>
                 <th scope="row">
                   {{ group.name }}
-                  @if (group.use_case) {
-                    <small>Catalog · {{ group.use_case }}</small>
-                  }
                 </th>
                 <td [attr.data-label]="useCase ? 'Members' : 'Viewers'">
                   {{ memberNames(group) }}
@@ -59,12 +56,7 @@
                     <span class="instance"
                       >{{ instance.name }}
                       @if (useCase) {
-                        <small>
-                          @if (instance.catalog && instance.catalog !== group.use_case) {
-                            {{ instance.catalog }} ·
-                          }
-                          {{ instance.permission }}</small
-                        >
+                        <small> {{ instance.permission }}</small>
                       }
                     </span>
                   } @empty {

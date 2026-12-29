@@ -62,6 +62,16 @@ describe("Production model imports", () => {
     fixture.detectChanges();
     return { fixture, service, directory, page: fixture.componentInstance };
   }
+  it("uses the display name for filtering and keeps the release key for imports", async () => {
+    const { fixture, page } = await setup("member");
+    page.catalog.group_names = { prod: "Vision Team" };
+    page.query = "vision team";
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector("h2.group").textContent.trim()).toBe("Vision Team");
+    expect(page.target).toBe("prod");
+    expect(page.groups[0].name).toBe("prod");
+  });
+
   it("shows assigned monitoring instances even without a visible release", async () => {
     const { fixture, page } = await setup("member");
     page.catalog.entries = [];
@@ -534,7 +544,7 @@ describe("Production model imports", () => {
         link: entry.link,
       }),
     );
-    expect(page.notice).toContain("Already");
+    expect(page.notice).toContain("already been imported");
   });
 
   it("requires a fresh preview after cancelling an import", async () => {

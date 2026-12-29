@@ -249,9 +249,12 @@ def endpoint_access(
 
 
 def _visible_targets(db: Session, uid: int, role: str) -> Iterator[tuple[ServingTargetEntity, TargetStatus]]:
+    cases = access_groups.use_cases(db, None if role == "admin" else uid) if role != "viewer" else []
+    labels = access_groups.group_names(db, [case.name for case in cases])
     for target in store.targets(db):
         if permitted(db, target, uid, role):
             view = status(db, target, role, uid)
+            view.group_name = labels.get(target.catalog)
             view.can_view_releases = True
             yield target, view
         elif owned(target) and instance_grants.readable(

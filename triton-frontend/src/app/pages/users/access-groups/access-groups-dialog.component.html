@@ -38,12 +38,9 @@
             <mat-option [value]="key">{{ key }}</mat-option>
           }
         </mat-autocomplete>
-        @if (!invalidCatalog) {
-          <mat-hint>Catalog · {{ useCase }}{{ selected ? " (fixed)" : "" }}</mat-hint>
-        }
         <mat-error role="alert">{{
           name.trim()
-            ? "Use letters or digits to create a catalog ID of 1–63 characters."
+            ? "Use letters or digits and keep the group name under 64 characters."
             : "Enter a group name."
         }}</mat-error>
       </mat-form-field>
@@ -67,16 +64,13 @@
           <mat-hint>Create or activate a member account in User Management first.</mat-hint>
         }
       </mat-form-field>
-      <p>
-        @if (!selected && !invalidCatalog && !existing.includes(useCase)) {
-          Saving creates the catalog <strong>{{ useCase }}</strong> and gives members import access.
-        } @else {
-          Members can import into
-          <strong>{{ invalidCatalog ? "the group catalog" : useCase }}</strong
+      @if (!selected && existing.includes(useCase)) {
+        <p>
+          Members will gain access to the existing releases and shared profiles for
+          <strong>{{ name }}</strong
           >.
-        }
-        Other catalogs require separate access.
-      </p>
+        </p>
+      }
       @if (governed.includes(useCase)) {
         <p>A second member must approve deployments.</p>
       }

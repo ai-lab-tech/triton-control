@@ -35,6 +35,7 @@ export interface InstancesS3State {
   currentPath: string;
   entries: BrowserEntry[];
   knownFolderPaths: string[];
+  pageError: string;
   pageLoading: boolean;
   editorOpen: boolean;
   editorLoading: boolean;
@@ -51,6 +52,7 @@ export const initialInstancesS3State: InstancesS3State = {
   currentPath: "/",
   entries: [],
   knownFolderPaths: ["/"],
+  pageError: "",
   pageLoading: false,
   editorOpen: false,
   editorLoading: false,
@@ -65,12 +67,25 @@ export const instancesS3Reducer = createReducer(
   on(s3PageOpened, () => ({ ...initialInstancesS3State, pageLoading: true })),
   on(s3PageDataLoaded, (state, { instanceName, bucketName, prefix }) => ({
     ...state,
+    pageLoading: !!bucketName,
+    pageError: "",
     instanceName,
     bucketName,
     prefix,
   })),
-  on(s3PageDataLoadFailed, (state) => ({ ...state, pageLoading: false })),
-  on(s3NavigateTo, (state, { path }) => ({ ...state, currentPath: path })),
+  on(s3PageDataLoadFailed, s3EntriesLoadFailed, (state, { message }) => ({
+    ...state,
+    entries: [],
+    pageError: message,
+    pageLoading: false,
+  })),
+  on(s3NavigateTo, (state, { path }) => ({
+    ...state,
+    pageError: "",
+    pageLoading: true,
+    entries: [],
+    currentPath: path,
+  })),
   on(s3EntriesLoaded, (state, { path, entries, newFolderPaths }) => ({
     ...state,
     currentPath: path,
@@ -78,7 +93,7 @@ export const instancesS3Reducer = createReducer(
     knownFolderPaths: [...new Set([...state.knownFolderPaths, ...newFolderPaths])],
     pageLoading: false,
   })),
-  on(s3EntriesLoadFailed, (state) => ({ ...state, pageLoading: false })),
+
   on(s3FolderTreeRemoved, (state, { path }) => {
     const folderPath = normalizePath(path);
     return {

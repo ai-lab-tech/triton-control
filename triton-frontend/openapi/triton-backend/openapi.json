@@ -23676,6 +23676,17 @@
             "type": "string",
             "title": "Catalog"
           },
+          "group_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Name"
+          },
           "replicas": {
             "type": "integer",
             "title": "Replicas"

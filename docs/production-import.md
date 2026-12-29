@@ -1,12 +1,12 @@
 # Import a published model
 
 1. In Dev, choose **Copy release link**.
-2. In production, choose **+ Import model** in the left sidebar. Select a catalog and paste the Git or S3 link.
+2. In production, choose **+ Import model** in the left sidebar. Select a use case group and paste the Git or S3 link.
 3. If prompted, check the repository or bucket, enter read-only credentials and choose **Save and check access**.
 4. Review the release and choose **Import release**. Serving starts separately.
 
 Manage credentials in **Git Profiles**, **S3 Profiles** or **Models → Container image access**.
-Members can see import profiles shared with them or their use case. Adding a person under **Profile sharing** grants access to the entire catalog. **Revision 1** is the first saved version. Each save increments the revision.
+Members can see import profiles shared with them or their use case. Adding a person under **Profile sharing** grants access to all releases and group-shared profiles in that use case. **Revision 1** is the first saved version. Each save increments the revision.
 
 **Test connection** checks profile access. Import also verifies the release files and image.
 
@@ -28,7 +28,7 @@ worker before importing releases with the new summary.
 To switch versions, choose **Update** or **Restore** on the desired release.
 When the release history crosses a declared breaking change, review the warning
 and confirm that existing clients can handle the change. This also applies when
-restoring an earlier version. Keep intermediate releases in the catalog so the
+restoring an earlier version. Keep intermediate releases in the group so the
 history can be followed. Allow capacity for both versions until the new one is ready.
 
 Under **Instances → Manage instance**, group members can scale or **Stop serving**. Stopping removes the pods for all models on that instance. Only admins can delete the instance and its history or remove legacy individual grants.

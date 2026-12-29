@@ -43,16 +43,17 @@ export class InstancesS3Effects {
       ofType(s3PageOpened),
       switchMap(({ instanceId }) =>
         forkJoin([
-          this.instancesApi
-            .getInstanceApiInstancesInstanceIdGet(instanceId)
-            .pipe(catchError(() => of(null))),
-          this.instancesApi
-            .getInstanceS3ApiInstancesInstanceIdS3Get(instanceId)
-            .pipe(catchError(() => of(null))),
+          this.instancesApi.getInstanceApiInstancesInstanceIdGet(instanceId),
+          this.instancesApi.getInstanceS3ApiInstancesInstanceIdS3Get(instanceId),
         ]).pipe(
           mergeMap(([instance, s3Raw]) => {
             const dto = instance as TritonInstanceDTO | null;
             const s3 = s3Raw as InstanceS3ConfigDTO | null;
+            if (!s3?.bucket?.trim() || s3.enabled === false) {
+              return of(
+                s3PageDataLoaded({ instanceName: dto?.name ?? "", bucketName: "", prefix: "" }),
+              );
+            }
             return of(
               s3PageDataLoaded({
                 instanceName: dto?.name ?? "",
@@ -65,7 +66,10 @@ export class InstancesS3Effects {
           catchError((error) =>
             of(
               s3PageDataLoadFailed({
-                message: mapApiErrorMessage(error, "Failed to load S3 browser data."),
+                message:
+                  error?.status === 403
+                    ? "You do not have access to this S3 location."
+                    : mapApiErrorMessage(error, "Could not load the S3 location."),
               }),
             ),
           ),
@@ -221,13 +225,6 @@ export class InstancesS3Effects {
     this.actions$.pipe(
       ofType(s3FileUploadFailed),
       mergeMap(({ message }) => of(displayFailure({ title: "Upload failed", message }))),
-    ),
-  );
-
-  readonly pageDataFailureToast$ = createEffect(() =>
-    this.actions$.pipe(
-      ofType(s3PageDataLoadFailed),
-      mergeMap(({ message }) => of(displayFailure({ title: "S3 browser error", message }))),
     ),
   );
 

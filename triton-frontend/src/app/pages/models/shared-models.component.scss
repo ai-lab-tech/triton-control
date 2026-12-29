@@ -41,7 +41,7 @@ header select {
   width: 100%;
   font-size: 1rem;
   font-weight: 500;
-  border-color: #397c76;
+  border-color: var(--action-border);
 }
 h2 {
   font-size: 20px;
@@ -141,8 +141,8 @@ a {
 }
 .warning,
 .tag[data-action="Remove"] {
-  color: var(--mat-sys-on-error-container, #991b1b);
-  background: var(--mat-sys-error-container, #fee2e2);
+  color: var(--mat-sys-on-error-container, var(--error-strong));
+  background: var(--mat-sys-error-container, var(--error-tint));
 }
 .warning {
   padding: 12px;

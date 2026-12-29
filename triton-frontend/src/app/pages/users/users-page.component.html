@@ -12,8 +12,10 @@
     </div>
     <div class="header-actions">
       <button mat-flat-button color="primary" (click)="openNewUserDialog()">
-        <span class="material-icons" aria-hidden="true">person_add</span>
-        Add user
+        <span class="material-icons" aria-hidden="true">{{
+          registrationOnly() ? "help_outline" : "person_add"
+        }}</span>
+        {{ registrationOnly() ? "How to add users" : "Add user" }}
       </button>
     </div>
   </div>
@@ -175,7 +177,7 @@
               <td>
                 @if (production()) {
                   @if (role === "admin") {
-                    All groups, catalogs and instances
+                    All groups, models and instances
                   } @else if (grantsError()) {
                     <span role="alert">Production access unavailable</span>
                   } @else if (grants(); as access) {
@@ -186,8 +188,8 @@
                       @let grantsForUser = panel.assignments(row, access[row.id]);
                       @let count = grantsForUser.count;
                       @let groups = grantsForUser.rows.length;
-                      @let catalogs = access[row.id]?.profile_catalogs;
-                      @if (count || groups || catalogs?.length) {
+                      @let shared = grantsForUser.shared;
+                      @if (count || groups || shared.length) {
                         <details class="grants">
                           <summary>
                             {{ groups }} {{ savedRole === "member" ? "use case" : "viewer" }}
@@ -221,10 +223,10 @@
                                 }
                               </div>
                             }
-                            @if (catalogs?.length) {
+                            @if (shared.length) {
                               <div>
-                                <strong>Catalog access via profiles</strong
-                                ><span>{{ catalogs?.join(", ") }}</span>
+                                <strong>Models shared through profiles</strong
+                                ><span>{{ shared.join(", ") }}</span>
                               </div>
                             }
                           </div>

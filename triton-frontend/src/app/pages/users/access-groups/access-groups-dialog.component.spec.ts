@@ -68,7 +68,7 @@ describe("AccessGroupsDialogComponent", () => {
     return { fixture, component: fixture.componentInstance, existing };
   }
 
-  it("shows the catalog for instances assigned from a different use case", async () => {
+  it("explains when a group can only monitor an instance", async () => {
     // Arrange
     const instance = { id: "instance:abc", name: "iris", catalog: "vision" };
     api.instances.and.returnValue(of([instance]));
@@ -78,7 +78,7 @@ describe("AccessGroupsDialogComponent", () => {
     component.name = "Support";
 
     // Assert
-    expect(component.instanceLabel(instance)).toBe("iris · vision · Deploy with catalog access");
+    expect(component.instanceLabel(instance)).toBe("iris · View only unless models are shared");
   });
 
   for (const editing of [true, false]) {
@@ -188,7 +188,7 @@ describe("AccessGroupsDialogComponent", () => {
     ).toEqual(["East", "West"]);
   });
 
-  it("shows the group ID and instance selection without endpoint instructions", async () => {
+  it("shows instance selection without technical IDs", async () => {
     // Arrange
     const { fixture, component } = await useCase();
     component.name = "Fraud Detection";
@@ -197,7 +197,7 @@ describe("AccessGroupsDialogComponent", () => {
     fixture.detectChanges();
 
     // Assert
-    expect(fixture.nativeElement.textContent).toContain("Catalog · fraud-detection");
+    expect(fixture.nativeElement.textContent).not.toContain("fraud-detection");
     expect(fixture.nativeElement.textContent).not.toContain("endpoint");
     expect(fixture.nativeElement.textContent).toContain("Instances");
   });
@@ -272,7 +272,7 @@ describe("AccessGroupsDialogComponent", () => {
     component.name = "Vision";
     expect(
       component.instanceLabel({ id: "rollout:vision:prod:blue", name: "blue", catalog: "vision" }),
-    ).toBe("blue · vision · Governed · view only");
+    ).toBe("blue · Governed · view only");
     expect(component.instanceLabel({ id: 3, name: "East" })).toBe("East · View only");
   });
 

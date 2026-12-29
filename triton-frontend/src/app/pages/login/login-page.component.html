@@ -8,7 +8,7 @@
         } @else if (oidcEnabled()) {
           Sign in with your identity provider
         } @else {
-          Sign in with email and password
+          {{ registerMode() ? "Create an account" : "Sign in with email and password" }}
         }
       </mat-card-subtitle>
     </mat-card-header>
@@ -45,19 +45,20 @@
           </div>
         }
       } @else {
-        <div class="status warn" [attr.role]="localAdminSetupRequired() ? 'alert' : null">
-          <span class="material-icons">lock</span>
-          <span>
-            @if (needsBootstrap()) {
-              No users found. Register the first admin account.
-            } @else if (localAdminSetupRequired()) {
-              A cluster operator must set up the first local admin.
-            } @else {
-              You are not signed in.
-            }
-          </span>
-        </div>
-
+        @if (!registerMode()) {
+          <div class="status warn" [attr.role]="localAdminSetupRequired() ? 'alert' : null">
+            <span class="material-icons">lock</span>
+            <span>
+              @if (needsBootstrap()) {
+                No users found. Register the first admin account.
+              } @else if (localAdminSetupRequired()) {
+                A cluster operator must set up the first local admin.
+              } @else {
+                You are not signed in.
+              }
+            </span>
+          </div>
+        }
         @if (!oidcEnabled()) {
           <form
             class="form"
@@ -82,7 +83,9 @@
                 [(ngModel)]="password"
                 name="password"
                 type="password"
-                autocomplete="current-password"
+                [attr.autocomplete]="
+                  needsBootstrap() || registerMode() ? 'new-password' : 'current-password'
+                "
                 minlength="12"
                 maxlength="128"
               />
@@ -181,6 +184,15 @@
             Log in with password
           </button>
         } @else if (!needsBootstrap() && registerMode()) {
+          <button
+            type="button"
+            mat-stroked-button
+            class="action-btn action-btn-secondary"
+            [disabled]="loading()"
+            (click)="backToSignIn()"
+          >
+            Back to sign in
+          </button>
           <button
             mat-flat-button
             color="primary"

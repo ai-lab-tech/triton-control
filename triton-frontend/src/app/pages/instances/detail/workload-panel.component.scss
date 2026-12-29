@@ -214,7 +214,7 @@ mat-form-field {
   font-size: 12px;
 }
 .console-status {
-  border-bottom: 1px solid #263449;
+  border-bottom: 1px solid var(--console-border);
   font-variant-numeric: tabular-nums;
 }
 .log-viewport {
@@ -238,7 +238,7 @@ mat-form-field {
   padding: 10px 16px;
   background: #182337;
   border-top: 1px solid var(--ink-700);
-  border-bottom: 1px solid #263449;
+  border-bottom: 1px solid var(--console-border);
   font-size: 12px;
 }
 .stream-heading > mat-icon {
@@ -378,7 +378,7 @@ pre {
 }
 .notice {
   border-radius: 8px;
-  background: #fff1f2;
+  background: var(--error-surface);
   color: #9f1239;
 }
 .stream-error {
@@ -1098,7 +1098,7 @@ summary:focus-visible {
 }
 
 .failure-group {
-  border: 1px solid #fecaca;
+  border: 1px solid var(--error-border);
   border-left: 3px solid #dc2626;
   border-radius: 10px;
   background: #fff;
@@ -1110,7 +1110,7 @@ summary:focus-visible {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  color: #991b1b;
+  color: var(--error-strong);
   font-size: 13px;
   overflow-wrap: anywhere;
   mat-icon {
@@ -1120,7 +1120,7 @@ summary:focus-visible {
   }
   span {
     margin-left: auto;
-    background: #fef2f2;
+    background: var(--error-surface);
     padding: 4px 8px;
     border-radius: 12px;
   }
@@ -1217,7 +1217,7 @@ summary:focus-visible {
 }
 .pod-row[aria-pressed="true"] {
   background: #ecf9f6;
-  box-shadow: inset 3px 0 #008577;
+  box-shadow: inset 3px 0 var(--action-border);
 }
 .pod-row:focus-visible {
   outline: 2px solid teal;
@@ -1292,7 +1292,7 @@ summary:focus-visible {
   font: inherit;
 }
 .inline-search:focus-within {
-  outline: 2px solid #008577;
+  outline: 2px solid var(--action-border);
 }
 .compact .workbench {
   display: block;

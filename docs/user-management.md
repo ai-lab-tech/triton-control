@@ -186,11 +186,11 @@ responsibility. Changes are idempotent and retained in the audit history.
 
 ## Production use cases
 
-1. In **User Management → Use case groups**, choose **Add use case group** or **Edit**. Check the catalog ID below the group name. Renaming a group keeps its catalog ID.
+1. In **User Management → Use case groups**, choose **Add use case group** or **Edit**. Use the group name shown in Models and Profiles.
 2. Select **Members** to allow imports using their own or shared Git and S3 profiles.
-3. Select one or more **Instances** and save. Members can deploy, scale and stop models on assigned Community instances when they also have access to the release catalog. Group membership grants access to the matching catalog. Without catalog access, members can only monitor the instance. Registered servers stay read-only. [Governed deployments](production-import.md#update-an-existing-endpoint) still require independent approval.
+3. Select one or more **Instances** and save. Members can import models, reuse shared profiles and deploy, scale or stop their group’s models on assigned Community instances. Other assignments allow monitoring unless the member also has model access. Registered servers stay read-only. [Governed deployments](production-import.md#update-an-existing-endpoint) still require independent approval.
 
-**Production access** counts use case groups and instances. Catalogs granted through profiles are listed separately. Expand the count to see instances by group and any direct grants. Removing an assignment leaves other grants intact.
+**Production access** counts use case groups and instances. Separate model grants appear under **Models shared through profiles**. Expand the count to see instances by group and any direct grants. Removing an assignment leaves other grants intact.
 
 ### Viewer access
 

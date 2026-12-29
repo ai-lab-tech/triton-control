@@ -108,6 +108,7 @@ class CommunityTests(unittest.TestCase):
         self.assertEqual(models["group_names"], {"production": "prod1"})
         self.assertEqual({e["target"] for e in models["entries"]}, {"production"})
         self.assertTrue(models["targets"][0]["writable"])
+        self.assertEqual(self.api.get("/api/models/targets").json()[0]["group_name"], "prod1")
         self.case.uid = 2
         self.assertEqual(self.api.get("/api/models").json()["group_names"], {})
 

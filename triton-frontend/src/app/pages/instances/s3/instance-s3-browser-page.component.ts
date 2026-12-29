@@ -31,6 +31,8 @@ import {
   s3PageOpened,
 } from "../../../state/instances-s3/instances-s3.actions";
 import {
+  selectS3PageError,
+  selectS3PageLoading,
   selectS3BucketName,
   selectS3CurrentPath,
   selectS3EditorFileName,
@@ -91,6 +93,8 @@ export class InstanceS3BrowserPageComponent implements OnInit {
 
   // Store state
   readonly instanceName = toSignal(this.store.select(selectS3InstanceName), { initialValue: "" });
+  readonly pageError = toSignal(this.store.select(selectS3PageError), { initialValue: "" });
+  readonly pageLoading = toSignal(this.store.select(selectS3PageLoading), { initialValue: false });
   readonly bucketName = toSignal(this.store.select(selectS3BucketName), { initialValue: "" });
   readonly prefix = toSignal(this.store.select(selectS3Prefix), { initialValue: "" });
   readonly currentPath = toSignal(this.store.select(selectS3CurrentPath), { initialValue: "/" });
@@ -214,6 +218,9 @@ export class InstanceS3BrowserPageComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    this.reload();
+  }
+  reload(): void {
     if (!this.hasValidId()) {
       return;
     }

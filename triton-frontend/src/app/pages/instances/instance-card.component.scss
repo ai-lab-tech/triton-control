@@ -79,7 +79,7 @@
   padding: 0.62rem 0.72rem;
   border-radius: 10px;
   background: var(--info-surface);
-  color: #1e3a8a;
+  color: var(--info-text);
   font-size: 0.86rem;
   font-weight: 600;
   line-height: 1.35;
@@ -145,8 +145,8 @@
   align-items: center;
   padding: 0.22rem 0.72rem;
   border-radius: 999px;
-  background: #bfe8e6;
-  color: var(--action-link);
+  background: var(--action-tint);
+  color: var(--action-strong);
   font-size: 0.78rem;
   font-weight: 700;
   line-height: 1.2;

@@ -17,202 +17,221 @@
           <h1 class="page-title">Model Repository</h1>
         }
         <p class="page-subtitle">
-          {{ instanceName() || "Instance #" + instanceId() }} ·
-          {{ repositoryRootPath() }}
+          {{ instanceName() || "Instance #" + instanceId() }}
+          @if (bucketName()) {
+            · {{ repositoryRootPath() }}
+          }
         </p>
       </div>
     </div>
     <mat-card class="card browser-card">
-      <div class="explorer">
-        <aside class="explorer-tree">
-          <div class="tree-title">S3 location</div>
-          <button
-            class="tree-item"
-            type="button"
-            (click)="goTo('/')"
-            [class.active]="isActivePath('/')"
-          >
-            <span class="material-icons">storage</span>
-            <span class="location-summary">
-              <span>Bucket: {{ bucketName() || "bucket" }}</span>
-              <span>Prefix: {{ prefixLabel() }}</span>
-            </span>
-          </button>
-          @for (node of treeNodes; track node.path) {
+      @if (pageError()) {
+        <div role="alert">
+          <p>{{ pageError() }}</p>
+          <button mat-stroked-button (click)="reload()">Try again</button>
+        </div>
+      } @else if (!bucketName()) {
+        <p role="status">
+          {{
+            pageLoading() ? "Loading S3 location…" : "No S3 location configured for this instance."
+          }}
+        </p>
+      } @else {
+        <div class="explorer">
+          <aside class="explorer-tree">
+            <div class="tree-title">S3 location</div>
             <button
               class="tree-item"
               type="button"
-              (click)="goTo(node.path)"
-              [class.active]="isActivePath(node.path)"
-              [style.paddingLeft.px]="12 + node.level * 16"
+              (click)="goTo('/')"
+              [class.active]="isActivePath('/')"
             >
-              <span class="material-icons">folder</span>
-              {{ node.label }}
+              <span class="material-icons">storage</span>
+              <span class="location-summary">
+                <span>Bucket: {{ bucketName() }}</span>
+                <span>Prefix: {{ prefixLabel() }}</span>
+              </span>
             </button>
-          }
-        </aside>
-        <section class="explorer-main">
-          <div class="browser-toolbar">
-            <div class="path">
+            @for (node of treeNodes; track node.path) {
               <button
-                mat-icon-button
+                class="tree-item"
                 type="button"
-                aria-label="Go up one level"
-                (click)="goUp()"
-                [disabled]="currentPath() === '/'"
+                (click)="goTo(node.path)"
+                [class.active]="isActivePath(node.path)"
+                [style.paddingLeft.px]="12 + node.level * 16"
               >
-                <span class="material-icons">arrow_upward</span>
+                <span class="material-icons">folder</span>
+                {{ node.label }}
               </button>
-              <div class="breadcrumbs">
-                @for (crumb of breadcrumbs; track crumb.path) {
-                  <button mat-button type="button" (click)="goTo(crumb.path)">
-                    {{ crumb.label }}
-                  </button>
+            }
+          </aside>
+          <section class="explorer-main">
+            <div class="browser-toolbar">
+              <div class="path">
+                <button
+                  mat-icon-button
+                  type="button"
+                  aria-label="Go up one level"
+                  (click)="goUp()"
+                  [disabled]="currentPath() === '/'"
+                >
+                  <span class="material-icons">arrow_upward</span>
+                </button>
+                <div class="breadcrumbs">
+                  @for (crumb of breadcrumbs; track crumb.path) {
+                    <button mat-button type="button" (click)="goTo(crumb.path)">
+                      {{ crumb.label }}
+                    </button>
+                  }
+                </div>
+              </div>
+              <div class="toolbar-actions">
+                <mat-form-field appearance="outline" class="search">
+                  <mat-label>Search</mat-label>
+                  <input matInput [(ngModel)]="query" placeholder="Filter files" />
+                </mat-form-field>
+                @if (canWriteInstances()) {
+                  @if (creatingFolder) {
+                    <mat-form-field appearance="outline" class="folder-name-field">
+                      <mat-label>Folder name</mat-label>
+                      <input
+                        matInput
+                        [(ngModel)]="newFolderName"
+                        (keyup.enter)="createFolder()"
+                        (keyup.escape)="cancelCreateFolder()"
+                      />
+                    </mat-form-field>
+                    <button
+                      mat-icon-button
+                      type="button"
+                      aria-label="Create folder"
+                      (click)="createFolder()"
+                    >
+                      <span class="material-icons">check</span>
+                    </button>
+                    <button
+                      mat-icon-button
+                      type="button"
+                      aria-label="Cancel folder creation"
+                      (click)="cancelCreateFolder()"
+                    >
+                      <span class="material-icons">close</span>
+                    </button>
+                  } @else {
+                    <button
+                      mat-stroked-button
+                      type="button"
+                      class="new-folder-btn"
+                      (click)="startCreateFolder()"
+                      [disabled]="uploadBusy()"
+                    >
+                      <span class="material-icons">create_new_folder</span>
+                      <span>New Folder</span>
+                    </button>
+                  }
+                  <label
+                    class="upload-btn"
+                    [class.uploading]="uploadBusy()"
+                    [attr.aria-busy]="uploadBusy()"
+                  >
+                    <input type="file" (change)="onUpload($event)" [disabled]="uploadBusy()" />
+                    @if (uploadBusy()) {
+                      <span class="material-icons upload-spin" aria-hidden="true">sync</span>
+                      <span>{{ uploadStatusLabel() }}</span>
+                    } @else {
+                      <span class="material-icons">upload</span>
+                      <span>Upload File</span>
+                    }
+                  </label>
+                  <label
+                    class="upload-btn folder-upload-btn"
+                    [class.uploading]="uploadBusy()"
+                    [attr.aria-busy]="uploadBusy()"
+                  >
+                    <input
+                      type="file"
+                      multiple
+                      webkitdirectory
+                      directory
+                      (change)="onUploadFolder($event)"
+                      [disabled]="uploadBusy()"
+                    />
+                    @if (uploadBusy()) {
+                      <span class="material-icons upload-spin" aria-hidden="true">sync</span>
+                      <span>{{ uploadStatusLabel() }}</span>
+                    } @else {
+                      <span class="material-icons">drive_folder_upload</span>
+                      <span>Upload Folder</span>
+                    }
+                  </label>
                 }
               </div>
             </div>
-            <div class="toolbar-actions">
-              <mat-form-field appearance="outline" class="search">
-                <mat-label>Search</mat-label>
-                <input matInput [(ngModel)]="query" placeholder="Filter files" />
-              </mat-form-field>
-              @if (canWriteInstances()) {
-                @if (creatingFolder) {
-                  <mat-form-field appearance="outline" class="folder-name-field">
-                    <mat-label>Folder name</mat-label>
-                    <input
-                      matInput
-                      [(ngModel)]="newFolderName"
-                      (keyup.enter)="createFolder()"
-                      (keyup.escape)="cancelCreateFolder()"
-                    />
-                  </mat-form-field>
+            <div class="browser-grid" role="region" aria-label="Repository files" tabindex="0">
+              <div class="browser-head">
+                <div>Name</div>
+                <div>Modified</div>
+                <div>Size</div>
+                <div>Actions</div>
+              </div>
+              @for (
+                entry of filteredEntries;
+                track entry.path + "|" + entry.type + "|" + entry.name
+              ) {
+                <div class="browser-row" (click)="openEntry(entry)">
                   <button
-                    mat-icon-button
+                    class="cell name entry-link"
                     type="button"
-                    aria-label="Create folder"
-                    (click)="createFolder()"
+                    (click)="$event.stopPropagation(); openEntry(entry)"
                   >
-                    <span class="material-icons">check</span>
+                    <span class="material-icons" [class.folder]="entry.type === 'folder'">
+                      {{ entry.type === "folder" ? "folder" : "insert_drive_file" }}
+                    </span>
+                    {{ entry.name }}
                   </button>
-                  <button
-                    mat-icon-button
-                    type="button"
-                    aria-label="Cancel folder creation"
-                    (click)="cancelCreateFolder()"
-                  >
-                    <span class="material-icons">close</span>
-                  </button>
-                } @else {
-                  <button
-                    mat-stroked-button
-                    type="button"
-                    class="new-folder-btn"
-                    (click)="startCreateFolder()"
-                    [disabled]="uploadBusy()"
-                  >
-                    <span class="material-icons">create_new_folder</span>
-                    <span>New Folder</span>
-                  </button>
-                }
-                <label
-                  class="upload-btn"
-                  [class.uploading]="uploadBusy()"
-                  [attr.aria-busy]="uploadBusy()"
-                >
-                  <input type="file" (change)="onUpload($event)" [disabled]="uploadBusy()" />
-                  @if (uploadBusy()) {
-                    <span class="material-icons upload-spin" aria-hidden="true">sync</span>
-                    <span>{{ uploadStatusLabel() }}</span>
-                  } @else {
-                    <span class="material-icons">upload</span>
-                    <span>Upload File</span>
-                  }
-                </label>
-                <label
-                  class="upload-btn folder-upload-btn"
-                  [class.uploading]="uploadBusy()"
-                  [attr.aria-busy]="uploadBusy()"
-                >
-                  <input
-                    type="file"
-                    multiple
-                    webkitdirectory
-                    directory
-                    (change)="onUploadFolder($event)"
-                    [disabled]="uploadBusy()"
-                  />
-                  @if (uploadBusy()) {
-                    <span class="material-icons upload-spin" aria-hidden="true">sync</span>
-                    <span>{{ uploadStatusLabel() }}</span>
-                  } @else {
-                    <span class="material-icons">drive_folder_upload</span>
-                    <span>Upload Folder</span>
-                  }
-                </label>
+                  <div class="cell">{{ entry.modified }}</div>
+                  <div class="cell">{{ entry.size || "-" }}</div>
+                  <div class="cell actions" (click)="$event.stopPropagation()">
+                    @if (entry.type === "file" && hasValidId()) {
+                      <a
+                        mat-icon-button
+                        [href]="downloadUrl(entry)"
+                        [download]="entry.name"
+                        class="row-action"
+                        [attr.aria-label]="'Download ' + entry.name"
+                      >
+                        <span class="material-icons">download</span>
+                      </a>
+                    }
+                    @if (canEditEntry(entry)) {
+                      <button
+                        mat-icon-button
+                        type="button"
+                        class="row-action"
+                        [attr.aria-label]="'Edit ' + entry.name"
+                        (click)="startEdit(entry); $event.stopPropagation()"
+                      >
+                        <span class="material-icons">edit</span>
+                      </button>
+                    }
+                    @if (canWriteInstances()) {
+                      <button
+                        mat-icon-button
+                        type="button"
+                        class="row-action delete-action"
+                        [attr.aria-label]="'Delete ' + entry.name"
+                        (click)="deleteEntry(entry); $event.stopPropagation()"
+                      >
+                        <span class="material-icons">delete</span>
+                      </button>
+                    }
+                  </div>
+                </div>
               }
             </div>
-          </div>
-          <div class="browser-grid">
-            <div class="browser-head">
-              <div>Name</div>
-              <div>Modified</div>
-              <div>Size</div>
-              <div>Actions</div>
-            </div>
-            @for (
-              entry of filteredEntries;
-              track entry.path + "|" + entry.type + "|" + entry.name
-            ) {
-              <div class="browser-row" (click)="openEntry(entry)">
-                <div class="cell name">
-                  <span class="material-icons" [class.folder]="entry.type === 'folder'">
-                    {{ entry.type === "folder" ? "folder" : "insert_drive_file" }}
-                  </span>
-                  {{ entry.name }}
-                </div>
-                <div class="cell">{{ entry.modified }}</div>
-                <div class="cell">{{ entry.size || "-" }}</div>
-                <div class="cell actions" (click)="$event.stopPropagation()">
-                  @if (entry.type === "file" && hasValidId()) {
-                    <a
-                      mat-icon-button
-                      [href]="downloadUrl(entry)"
-                      [download]="entry.name"
-                      class="row-action"
-                      [attr.aria-label]="'Download ' + entry.name"
-                    >
-                      <span class="material-icons">download</span>
-                    </a>
-                  }
-                  @if (canEditEntry(entry)) {
-                    <button
-                      mat-icon-button
-                      type="button"
-                      class="row-action"
-                      [attr.aria-label]="'Edit ' + entry.name"
-                      (click)="startEdit(entry); $event.stopPropagation()"
-                    >
-                      <span class="material-icons">edit</span>
-                    </button>
-                  }
-                  @if (canWriteInstances()) {
-                    <button
-                      mat-icon-button
-                      type="button"
-                      class="row-action delete-action"
-                      [attr.aria-label]="'Delete ' + entry.name"
-                      (click)="deleteEntry(entry); $event.stopPropagation()"
-                    >
-                      <span class="material-icons">delete</span>
-                    </button>
-                  }
-                </div>
-              </div>
-            }
-          </div>
-        </section>
-      </div>
+          </section>
+        </div>
+      }
     </mat-card>
 
     @if (editorOpen() && canWriteInstances()) {

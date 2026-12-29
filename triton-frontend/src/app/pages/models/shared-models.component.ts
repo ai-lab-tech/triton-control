@@ -125,7 +125,7 @@ export class SharedModelsComponent {
       );
     if (this.additions().length) return "";
     if (untested.length && untested.length === entries.length) {
-      return "No models in this catalog have passed validation. Test each model in Development as part of one release, then import the link here.";
+      return "No models in this group have passed validation. Test each model in Development as part of one release, then import the link here.";
     }
     const names = new Set(this.active().map((m) => m.name));
     if (

@@ -12,28 +12,22 @@
         Paste a release link. We’ll check the metadata, model files and image using your saved
         profiles.
       </p>
+      @if (!targets.length) {
+        <p role="status">
+          @if (catalog.role === "admin") {
+            <a mat-stroked-button routerLink="/users">Create a use case group</a>
+          } @else {
+            Join a use case group to import models.
+          }
+        </p>
+      }
       <mat-form-field subscriptSizing="dynamic" appearance="outline">
-        <mat-label>Import into catalog</mat-label>
-        @if (catalog.role === "admin") {
-          <input
-            matInput
-            [matAutocomplete]="choices"
-            placeholder="Choose or enter a catalog"
-            [(ngModel)]="target"
-            (ngModelChange)="switchTarget()"
-          />
-          <mat-autocomplete #choices="matAutocomplete">
-            @for (t of targets; track t) {
-              <mat-option [value]="t">{{ t }}</mat-option>
-            }
-          </mat-autocomplete>
-        } @else {
-          <mat-select [(ngModel)]="target" (ngModelChange)="switchTarget()">
-            @for (t of targets; track t) {
-              <mat-option [value]="t">{{ t }}</mat-option>
-            }
-          </mat-select>
-        }
+        <mat-label>Use case group</mat-label>
+        <mat-select [(ngModel)]="target" (ngModelChange)="switchTarget()">
+          @for (t of targets; track t) {
+            <mat-option [value]="t">{{ groupName(t) }}</mat-option>
+          }
+        </mat-select>
       </mat-form-field>
       <mat-form-field subscriptSizing="dynamic" appearance="outline"
         ><mat-label>Release link</mat-label>
@@ -55,7 +49,7 @@
         <code>s3://bucket/prefix/release-iris.r-123.json</code>
       </details>
       @if (!sources.length && !editor && !check) {
-        <p>Save a Git or S3 metadata profile for this catalog to browse releases.</p>
+        <p>Save a Git or S3 metadata profile for this group to browse releases.</p>
       }
       @if (sources.length && !editor && !check) {
         <details>
@@ -113,7 +107,7 @@
           @for (model of result.entry.release.spec.models; track model.name) {
             <p>{{ model.name }} · v{{ model.versions.join(", ") }}</p>
           }
-          <p>Catalog · {{ result.entry.target }}</p>
+          <p>Group · {{ groupName(result.entry.target) }}</p>
           @if (result.entry.lineage?.handoff; as handoff) {
             <span
               class="chip"
@@ -138,6 +132,7 @@
       @if (editor; as draft) {
         <app-import-profile-editor
           [profile]="draft"
+          [groupName]="groupName(draft.target)"
           [admin]="catalog.role === 'admin'"
           [retry]="true"
           (saved)="profileSaved($event)"
@@ -187,6 +182,7 @@
       @if (imageDraft; as draft) {
         <app-import-profile-editor
           [profile]="draft"
+          [groupName]="groupName(draft.target)"
           [admin]="catalog.role === 'admin'"
           (saved)="imageAccessSaved()"
           (cancelled)="imageDraft = undefined"
@@ -194,7 +190,7 @@
       } @else {
         @for (p of imageCredentials; track p.target + ":" + p.name) {
           <button mat-stroked-button (click)="editImageAccess(p)">
-            Edit {{ p.endpoint }}/{{ p.prefix }} · {{ p.target }}
+            Edit {{ p.endpoint }}/{{ p.prefix }} · {{ groupName(p.target) }}
           </button>
         }
       }
@@ -209,7 +205,7 @@
             instance.name
           }}</a>
         }
-        <span>Deployment requires access to {{ name }}.</span>
+        <span>This assignment allows monitoring only.</span>
       </div>
     }
   }
@@ -217,16 +213,16 @@
     <mat-form-field appearance="outline" subscriptSizing="dynamic"
       ><mat-label>Search releases</mat-label>
       <span matIconPrefix class="material-icons search-icon" aria-hidden="true">search</span>
-      <input matInput type="search" placeholder="Model, catalog or release" [(ngModel)]="query" />
+      <input matInput type="search" placeholder="Model, group or release" [(ngModel)]="query" />
     </mat-form-field>
     <mat-form-field appearance="outline" subscriptSizing="dynamic"
-      ><mat-label>Catalog</mat-label>
+      ><mat-label>Use case group</mat-label>
       <mat-select
         [(ngModel)]="groupFilter"
         (ngModelChange)="selectedInstance = ''; serving = undefined"
-        ><mat-option value="">All catalogs</mat-option>
+        ><mat-option value="">All groups</mat-option>
         @for (name of groupNames; track name) {
-          <mat-option [value]="name">{{ name }}</mat-option>
+          <mat-option [value]="name">{{ groupName(name) }}</mat-option>
         }
       </mat-select>
     </mat-form-field>
@@ -242,7 +238,7 @@
   </div>
   @for (group of groups; track group.name) {
     <h2 class="group">
-      {{ group.name }}
+      {{ groupName(group.name) }}
       @if (group.governed) {
         <span class="chip" data-state="review">Two-person approval</span>
       }
@@ -270,7 +266,7 @@
         {{
           query || filter !== "all" || groupFilter
             ? "No matching releases."
-            : "No imported releases are visible for your catalogs."
+            : "No imported releases are visible for your groups."
         }}
       </p>
     }
@@ -344,11 +340,11 @@
         }
       }
       @if (pending && catalog.role !== "member") {
-        <p>Waiting for another member of {{ entry.target }} to approve.</p>
+        <p>Waiting for another member of {{ groupName(entry.target) }} to approve.</p>
       }
       @if (requiresReview(entry) && catalog.role === "member" && !isLive(entry)) {
         @if (entry.imported_by_self) {
-          <p>Ask another member of {{ entry.target }} to approve this release.</p>
+          <p>Ask another member of {{ groupName(entry.target) }} to approve this release.</p>
         } @else {
           <button
             mat-flat-button
@@ -453,8 +449,8 @@
 </ng-template>
 <ng-template #summary let-entry>
   <dl>
-    <dt>Catalog</dt>
-    <dd>{{ entry.target }}</dd>
+    <dt>Use case group</dt>
+    <dd>{{ groupName(entry.target) }}</dd>
     @if (entry.lineage?.handoff; as h) {
       @if (h.source; as source) {
         @if (source.training; as training) {
@@ -584,7 +580,7 @@
             {{
               entry.release.spec.repositoryAccess === "direct-s3"
                 ? "Load directly from S3"
-                : "Local repository · catalog only"
+                : "Local repository · import only"
             }}
           </dd>
           <dt>Image</dt>

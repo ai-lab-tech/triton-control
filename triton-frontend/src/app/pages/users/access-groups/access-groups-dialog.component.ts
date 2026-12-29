@@ -103,9 +103,7 @@ export class AccessGroupsDialogComponent {
   }
   instanceLabel(option: InstanceOption) {
     if (!this.data.useCase) return option.name;
-    return [option.name, option.catalog, groupPermission(option, this.useCase)]
-      .filter(Boolean)
-      .join(" · ");
+    return [option.name, groupPermission(option, this.useCase)].filter(Boolean).join(" · ");
   }
   eligible(user: UserRow, role: string) {
     return (

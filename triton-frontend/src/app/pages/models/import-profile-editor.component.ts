@@ -13,10 +13,13 @@ import { Profile } from "./import-profiles";
   imports: [MatFormFieldModule, MatInputModule, FormsModule, MatButtonModule],
   templateUrl: "./import-profile-editor.component.html",
   styleUrl: "./models.component.scss",
-  styles: [":host{padding:0;margin:0}"],
+  styles: [
+    ":host{padding:0;margin:0}.credential-field{display:grid;min-width:0;gap:.375rem;font-weight:600;color:var(--ink-700)}.credential-field mat-form-field{min-width:0}",
+  ],
 })
 export class ImportProfileEditorComponent {
   readonly profile = input.required<Profile>();
+  readonly groupName = input<string>();
   readonly admin = input(false);
   readonly retry = input(false);
   readonly testAfterSave = input(false);

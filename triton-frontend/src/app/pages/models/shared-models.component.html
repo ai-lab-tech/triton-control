@@ -189,11 +189,7 @@
                   <p>{{ addHint() }}</p>
                 } @else {
                   <label
-                    >Choose from this catalog<select
-                      aria-label="Add a model"
-                      #picker
-                      (change)="add(picker)"
-                    >
+                    >Choose a model<select aria-label="Add a model" #picker (change)="add(picker)">
                       <option value="">Choose a published model</option>
                       @for (e of additions(); track e.digest) {
                         <option [disabled]="added.includes(e.digest)" [value]="e.digest">

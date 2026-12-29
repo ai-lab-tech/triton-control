@@ -77,10 +77,10 @@ describe("AccessGroupsPanelComponent", () => {
     expect(panel.assignments(user, access).modes.get("West")).toBe("View only");
     const viaProfile = panel.assignments(user, { ...access, profile_catalogs: ["vision"] });
     expect(viaProfile.modes.get("West")).toBe("Deploy, scale & stop");
-    expect(viaProfile.sources.get("West")).toBe("Catalog access via profile · vision");
+    expect(viaProfile.sources.get("West")).toBe("Shared through a profile");
     expect(panel.assignments(user, access).sources.has("West")).toBeFalse();
     expect(panel.assignments(user, { ...access, groups: ["vision"] }).sources.get("West")).toBe(
-      "Catalog access via group · vision",
+      "Group access",
     );
     expect(
       panel.assignments({ ...user, role: "viewer" }, access).modes.get("West"),

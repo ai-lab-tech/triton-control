@@ -107,7 +107,7 @@ export class AccessGroupsPanelComponent {
         (permission === "Deploy, scale & stop" || permission === "Two-person approval")
       ) {
         const via = access?.groups?.includes(catalog) ? "group" : "profile";
-        sources.set(display, "Catalog access via " + via + " · " + catalog);
+        sources.set(display, via === "group" ? "Group access" : "Shared through a profile");
       }
       modes.set(display, permission);
       return display;
@@ -126,7 +126,10 @@ export class AccessGroupsPanelComponent {
         ].sort((a, b) => a.localeCompare(b)),
       }));
     const names = new Set([...direct, ...rows.flatMap((row) => row.instances)]);
-    return { rows, direct, modes, sources, count: names.size };
+    const shared = (access?.profile_catalogs ?? []).map(
+      (key) => this.useCases().find((group) => group.use_case === key)?.name ?? key,
+    );
+    return { rows, direct, modes, sources, shared, count: names.size };
   }
 
   memberNames(group: AccessGroup) {
@@ -145,7 +148,6 @@ export class AccessGroupsPanelComponent {
           id,
           name: option?.name ?? "Unavailable instance",
           permission: option ? groupPermission(option, group.use_case) : "",
-          catalog: option?.catalog,
         };
       })
       .sort((a, b) => a.name.localeCompare(b.name));

@@ -1,4 +1,5 @@
 import { Component, computed, effect, inject } from "@angular/core";
+import { Title } from "@angular/platform-browser";
 import { ActivatedRoute } from "@angular/router";
 import { Router } from "@angular/router";
 import { FormsModule } from "@angular/forms";
@@ -19,6 +20,7 @@ import {
   loginWithPasswordFailed,
   loginWithPasswordRequested,
   registerModeEnabled,
+  registerModeDisabled,
   registerWithPasswordFailed,
   registerWithPasswordRequested,
 } from "../../state/login/login.actions";
@@ -104,6 +106,16 @@ export class LoginPageComponent {
   confirmPassword = "";
 
   constructor() {
+    const title = inject(Title);
+    effect(() =>
+      title.setTitle(
+        (this.registerMode()
+          ? "Create account"
+          : this.needsBootstrap()
+            ? "Set up administrator"
+            : "Sign in") + " | Triton Control",
+      ),
+    );
     this.store.dispatch(loginPageOpened());
     effect(() => {
       if (this.autoRedirectIssued) return;
@@ -188,7 +200,13 @@ export class LoginPageComponent {
 
   enableRegisterMode(): void {
     if (this.localAdminSetupRequired()) return;
+    this.password = this.confirmPassword = "";
     this.store.dispatch(registerModeEnabled());
+  }
+
+  backToSignIn(): void {
+    this.password = this.confirmPassword = "";
+    this.store.dispatch(registerModeDisabled());
   }
 
   loginWithOidc(): void {

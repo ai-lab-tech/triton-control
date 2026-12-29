@@ -108,6 +108,7 @@ class TargetStatus(Strict):
     name: str
     namespace: str
     catalog: str
+    group_name: str | None = None
     replicas: int
     cpu_request: str | None = None
     memory_request: str | None = None

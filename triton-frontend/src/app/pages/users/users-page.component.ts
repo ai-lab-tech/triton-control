@@ -47,6 +47,7 @@ import {
   selectUsers,
   selectUsersError,
   selectUsersInstances,
+  selectUsersOidcEnabled,
   selectUsersLoading,
 } from "../../state/users/users.selectors";
 
@@ -329,7 +330,13 @@ export class UsersPageComponent {
   readonly manualLink = signal("");
   readonly lifecycleActionRunning = signal(false);
   readonly passwordResetUserId = signal<number | null>(null);
+  private readonly oidcEnabled = toSignal(this.store.select(selectUsersOidcEnabled), {
+    initialValue: false,
+  });
   readonly emailLifecycleAvailable = signal(false);
+  readonly registrationOnly = computed(
+    () => !this.oidcEnabled() && !this.emailLifecycleAvailable(),
+  );
   readonly emailLifecycleStatus = signal<"loading" | "disabled" | "enabled" | "unavailable">(
     "loading",
   );

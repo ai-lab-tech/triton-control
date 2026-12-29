@@ -20,7 +20,10 @@ describe("Production profiles", () => {
         providers: [
           {
             provide: ModelImportService,
-            useValue: { catalogApiModelsGet: () => of({ bindings, role: "member" }) },
+            useValue: {
+              catalogApiModelsGet: () =>
+                of({ bindings, group_names: { production: "prod1" }, role: "member" }),
+            },
           },
         ],
       });
@@ -40,7 +43,9 @@ describe("Production profiles", () => {
       expect(fixture.nativeElement.textContent).toContain("No matching profiles.");
       fixture.componentInstance.add();
       fixture.detectChanges();
-      expect(fixture.nativeElement.textContent).toContain("Catalog · production");
+      expect(fixture.nativeElement.textContent).toContain("Group · prod1");
+      expect(fixture.componentInstance.editor?.target).toBe("production");
+      expect(fixture.nativeElement.textContent).not.toContain("production");
     });
   }
 });

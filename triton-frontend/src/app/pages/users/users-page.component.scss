@@ -116,7 +116,7 @@ th {
   padding: 0.7rem 1rem;
   border-radius: 0.5rem;
   color: #912018;
-  background: #fff2ef;
+  background: var(--error-surface);
   overflow-wrap: anywhere;
 }
 .user-email {
@@ -243,7 +243,7 @@ td:first-child:not([colspan]) {
   padding: 0.75rem 1rem;
   background: #e1f5f2;
   border-radius: 8px;
-  border-left: 4px solid #00897b;
+  border-left: 4px solid var(--action-border);
   overflow-wrap: anywhere;
   color: var(--ink-700);
   font-size: 0.93rem;

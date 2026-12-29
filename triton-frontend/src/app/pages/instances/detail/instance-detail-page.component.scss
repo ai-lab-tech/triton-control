@@ -181,7 +181,7 @@
   padding: 0.85rem 1rem;
   border-radius: 12px;
   background: var(--info-surface);
-  color: #1e3a8a;
+  color: var(--info-text);
   box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.18);
 }
 
@@ -311,7 +311,7 @@
 .detail-tabs {
   margin-top: 0.15rem;
   --mat-tab-active-label-text-color: var(--action-border);
-  --mat-tab-active-indicator-color: #00897b;
+  --mat-tab-active-indicator-color: var(--action-border);
   --mat-tab-active-indicator-height: 3px;
   --mat-tab-inactive-label-text-color: var(--text-secondary);
   --mat-tab-label-text-weight: 600;

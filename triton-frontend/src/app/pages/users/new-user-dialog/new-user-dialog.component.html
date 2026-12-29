@@ -1,5 +1,7 @@
 <div class="dialog">
-  <h2 mat-dialog-title class="dialog-title">Add user</h2>
+  <h2 mat-dialog-title class="dialog-title">
+    {{ registrationOnly ? "How to add users" : "Add user" }}
+  </h2>
 
   <mat-dialog-content class="dialog-form">
     @if (registrationOnly) {
