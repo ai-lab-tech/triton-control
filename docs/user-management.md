@@ -186,9 +186,11 @@ responsibility. Changes are idempotent and retained in the audit history.
 
 ## Production use cases
 
-1. As admin, open **User Management → Add use case**. Enter the use case name, select active members and choose **Create use case**.
-2. Share the release profile with the same use case. Create the endpoint in **Models**.
-3. In **Models**, choose **Manage access** for the use case. Check its members, choose how they can deploy to each endpoint and save. You can also edit the same settings in **User Management**.
+1. As admin, open **User Management → Add use case group**.
+2. Enter a name, select active members and one or more instances, then choose **Create group**. Every member gets access to all selected instances.
+3. Choose **Edit** to change assignments. Use **Instance access** on a member’s or viewer’s row to check direct and group access. Removing one grant leaves the others intact.
+
+Set deployment permissions separately in **Models → Manage access**.
 
 For Community endpoints, choose **Individual access only** to keep individual grants or **Members can deploy directly** to grant access to the team. Viewers remain read-only. Independent approval still applies to enrolled targets in the [separate rollout workflow](production-import.md#update-an-existing-endpoint).
 
@@ -198,7 +200,7 @@ Members manage [external access and passwords](production-import.md#model-access
 
 ### Viewer access
 
-In **User Management → Viewer access groups**, edit a group to change its viewers or assigned instances, or delete it to revoke all grants from that group. Choose **Instance access** on a viewer’s row to see direct and group assignments. Removing one assignment leaves any other grants in place.
+In **User Management → Viewer access groups**, edit a group to change its viewers or assigned instances, or delete it to revoke all grants from that group.
 
 ### Team API
 

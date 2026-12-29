@@ -209,6 +209,24 @@ class ImportTests(unittest.TestCase):
         self.uid = 4
         return files
 
+    def test_group_member_sees_shared_git_and_s3_profiles_until_revoked(self):
+        self.create_use_case()
+        shared = {**self.binding, "target": "iris", "share_target": True, "users": []}
+        self.save(shared)
+        self.save({**shared, "name": "git", "provider": "git", "bucket": "",
+                   "endpoint": "https://git.example.org/team/models.git"})
+        self.save({**shared, "name": "private", "share_target": False})
+        self.uid = 2
+        catalog = self.api.get("/api/models")
+        self.assertEqual(catalog.status_code, 200, catalog.text)
+        self.assertCountEqual([row["provider"] for row in catalog.json()["bindings"]], ["git", "s3"])
+        self.assertNotIn("secret-token", catalog.text)
+        self.uid = 1
+        update = self.api.put(f"/api/access-groups/{self.group['id']}", json={**self.group, "user_ids": [4]})
+        self.assertEqual(update.status_code, 200, update.text)
+        self.uid = 2
+        self.assertEqual(self.api.get("/api/models").json()["bindings"], [])
+
     def test_member_profiles_follow_target_grants(self):
         # Arrange
         self.shared_files()

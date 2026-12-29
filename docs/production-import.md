@@ -6,6 +6,8 @@
 4. Review the release and choose **Import release**. Serving starts separately.
 
 Manage credentials in **Git Profiles**, **S3 Profiles** or **Models → Container image access**.
+Members can see import profiles shared with them or their use case. **Revision 1** is the first saved version. Each save increments the revision.
+
 **Test connection** checks profile access. Import also verifies the release files and image.
 
 Production reads the source summary from the release itself. New workspace

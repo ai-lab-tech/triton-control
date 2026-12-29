@@ -73,7 +73,10 @@ describe("UsersPageComponent", () => {
             setMember: () => of([]),
           },
         },
-        { provide: AccessGroupsApiService, useValue: { list: () => of([]) } },
+        {
+          provide: AccessGroupsApiService,
+          useValue: { list: () => of([]), instances: () => of([]) },
+        },
         provideMockStore(),
         provideMockActions(() => actionsSubject),
         { provide: HttpClient, useValue: {} },

@@ -3,6 +3,7 @@ from uuid import UUID
 
 from sqlalchemy import delete, func
 from sqlmodel import Session, col, select
+from sqlmodel.sql.expression import Select
 
 from app.db.entities import (
     AccessGroupEntity,
@@ -42,25 +43,31 @@ def instance_ids(session: Session, group_id: UUID) -> set[int]:
     ).all())
 
 
-def granted_instance_names(session: Session, user_id: int) -> list[str]:
-    return list(session.exec(
-        select(TritonInstanceEntity.name)
-        .join(AccessGroupInstanceEntity)
-        .join(AccessGroupEntity)
-        .join(AccessGroupMemberEntity)
-        .where(AccessGroupMemberEntity.user_id == user_id)
-        .distinct()
-        .order_by(TritonInstanceEntity.name)
-    ).all())
-
-
-def granted_viewer_ids(session: Session, instance_name: str) -> set[int]:
-    return set(session.exec(
-        select(AccessGroupMemberEntity.user_id)
-        .join(AccessGroupInstanceEntity, col(AccessGroupInstanceEntity.group_id) == AccessGroupMemberEntity.group_id)
+def _instance_grants() -> Select[tuple[str, int]]:
+    role = func.lower(func.trim(UserEntity.role))
+    return (
+        select(TritonInstanceEntity.name, AccessGroupMemberEntity.user_id)
+        .select_from(AccessGroupInstanceEntity)
         .join(TritonInstanceEntity)
-        .where(TritonInstanceEntity.name == instance_name)
-    ).all())
+        .join(AccessGroupMemberEntity, col(AccessGroupMemberEntity.group_id) == AccessGroupInstanceEntity.group_id)
+        .join(UserEntity, col(UserEntity.id) == AccessGroupMemberEntity.user_id)
+        .outerjoin(UseCaseEntity, col(UseCaseEntity.group_id) == AccessGroupMemberEntity.group_id)
+        .where(
+            ((role == "viewer") & col(UseCaseEntity.group_id).is_(None))
+            | ((role == "member") & col(UserEntity.is_active).is_(True) & col(UseCaseEntity.group_id).is_not(None))
+        )
+        .distinct()
+    )
+
+
+def granted_instance_names(session: Session, user_id: int) -> list[str]:
+    query = _instance_grants().where(AccessGroupMemberEntity.user_id == user_id).order_by(TritonInstanceEntity.name)
+    return [name for name, _ in session.exec(query)]
+
+
+def granted_user_ids(session: Session, instance_name: str) -> set[int]:
+    query = _instance_grants().where(TritonInstanceEntity.name == instance_name)
+    return {uid for _, uid in session.exec(query)}
 
 
 def targets_exist(session: Session, user_ids: set[int], instance_ids: set[int]) -> bool:

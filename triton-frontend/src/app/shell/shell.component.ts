@@ -78,6 +78,13 @@ export class ShellComponent {
   readonly kubernetesEnabled = signal(false);
   readonly kubernetesCapabilityLoaded = signal(false);
 
+  readonly productionProfiles = computed(
+    () =>
+      this.installation.snapshot()?.mode === "production" &&
+      this.installation.allows("artifact_read") &&
+      this.auth.canWriteInstances(),
+  );
+
   readonly navItems = computed<NavItem[]>(() => {
     const kubernetesActionDisabledReason = this.kubernetesActionDisabledReason();
     const items: NavItem[] = [
@@ -133,12 +140,7 @@ export class ShellComponent {
       },
     ];
     return items.filter((item) => {
-      if (item.section === "Profiles")
-        return (
-          this.installation.snapshot()?.mode === "production" &&
-          this.installation.allows("artifact_read") &&
-          this.auth.canWriteInstances()
-        );
+      if (item.section === "Profiles") return this.productionProfiles();
       if (item.path === "/models")
         return (
           this.installation.snapshot()?.mode === "production" &&

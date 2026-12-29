@@ -93,7 +93,7 @@ describe("AccessGroupsDialogComponent", () => {
     );
   }
 
-  it("explains how to assign a new endpoint to a use case", async () => {
+  it("shows the group ID and instance selection without endpoint instructions", async () => {
     // Arrange
     const { fixture, component } = await useCase();
     component.name = "Fraud Detection";
@@ -103,7 +103,27 @@ describe("AccessGroupsDialogComponent", () => {
 
     // Assert
     expect(fixture.nativeElement.textContent).toContain("Use case ID · fraud-detection");
-    expect(fixture.nativeElement.textContent).toContain("Create an endpoint in Models");
+    expect(fixture.nativeElement.textContent).not.toContain("endpoint");
+    expect(fixture.nativeElement.textContent).toContain("Instances");
+  });
+
+  it("saves multiple instances without changing deployment permissions", async () => {
+    api.instances.and.returnValue(
+      of([
+        { id: 3, name: "East" },
+        { id: 4, name: "West" },
+      ]),
+    );
+    const { fixture, component, existing } = await useCase(true);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain("iris");
+    const selects = fixture.debugElement.queryAll(By.css("mat-select[multiple]"));
+    selects[1].triggerEventHandler("ngModelChange", [3, 4]);
+    await component.save();
+    expect(api.save).toHaveBeenCalledWith(
+      jasmine.objectContaining({ instance_ids: [3, 4], endpoints: { iris: "team" } }),
+      existing,
+    );
   });
 
   it("derives the use case key from the display name", async () => {
@@ -132,7 +152,7 @@ describe("AccessGroupsDialogComponent", () => {
 
   it("allows one member to deploy to a Community endpoint", async () => {
     // Arrange
-    const { component, fixture } = await useCase();
+    const { component, fixture } = await useCase(false, "vision");
     component.name = "Vision";
     component.userIds = [1];
     fixture.detectChanges();

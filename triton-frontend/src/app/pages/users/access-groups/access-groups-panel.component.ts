@@ -2,6 +2,8 @@ import { Component, computed, DestroyRef, inject, input, output, signal } from "
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { MatButtonModule } from "@angular/material/button";
 import { MatCardModule } from "@angular/material/card";
+import { forkJoin } from "rxjs";
+import { MatIconModule } from "@angular/material/icon";
 import { MatDialog } from "@angular/material/dialog";
 import { mapApiErrorMessage } from "../../../shared/api-error-message";
 import { UserRow } from "../../../state/users/users.reducer";
@@ -10,7 +12,7 @@ import { openAccessGroupsDialog } from "./access-groups-dialog.component";
 
 @Component({
   selector: "app-access-groups-panel",
-  imports: [MatButtonModule, MatCardModule],
+  imports: [MatButtonModule, MatCardModule, MatIconModule],
   templateUrl: "./access-groups-panel.component.html",
   styleUrl: "./access-groups-panel.component.scss",
 })
@@ -21,6 +23,7 @@ export class AccessGroupsPanelComponent {
   readonly users = input.required<UserRow[]>();
   readonly changed = output<void>();
   readonly usersLoading = input(false);
+  readonly instances = signal(new Map<number, string>());
   readonly groups = signal<AccessGroup[]>([]);
   readonly useCases = computed(() => this.groups().filter((group) => group.use_case));
   readonly viewerGroups = computed(() => this.groups().filter((group) => !group.use_case));
@@ -34,11 +37,11 @@ export class AccessGroupsPanelComponent {
   load(): void {
     this.loading.set(true);
     this.error.set("");
-    this.api
-      .list()
+    forkJoin({ groups: this.api.list(), instances: this.api.instances() })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (groups) => {
+        next: ({ groups, instances }) => {
+          this.instances.set(new Map(instances.map(({ id, name }) => [id, name])));
           this.groups.set(groups);
           this.loading.set(false);
         },
@@ -57,8 +60,8 @@ export class AccessGroupsPanelComponent {
         .join(", ") || "—"
     );
   }
-  endpointNames(group: AccessGroup) {
-    return Object.keys(group.endpoints ?? {}).join(", ") || "—";
+  instanceNames(group: AccessGroup) {
+    return group.instance_ids.map((id) => this.instances().get(id) ?? "#" + id).sort();
   }
 
   open(group?: AccessGroup, useCase = group ? !!group.use_case : true): void {

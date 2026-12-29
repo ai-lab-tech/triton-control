@@ -1,3 +1,7 @@
+import { HttpClient } from "@angular/common/http";
+import { RouterTestingHarness } from "@angular/router/testing";
+import { APP_ROUTES } from "../app.routes";
+import { ModelImportService } from "../api/generated";
 import { InstallationService } from "../shared/installation/installation.service";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { BreakpointObserver } from "@angular/cdk/layout";
@@ -63,6 +67,70 @@ describe("Workspace navigation", () => {
     fixture.componentInstance.workspaceDirectory.remove(task.id);
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector(".workspace-nav-list")).toBeNull();
+  });
+});
+
+describe("Production member navigation", () => {
+  it("opens authorized S3 and Git profiles with no admin capabilities", async () => {
+    const policy = {
+      mode: "production",
+      explanation: "Production",
+      capabilities: { artifact_read: true },
+    };
+    const bindings = ["s3", "git"].map((provider) => ({
+      name: provider + "-shared",
+      provider,
+      target: "vision",
+      revision: 1,
+      editable: false,
+      endpoint: "https://" + provider + ".example.org",
+    }));
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter(APP_ROUTES),
+        provideMockStore({
+          selectors: [{ selector: selectDashboardFleetHealthPercentage, value: null }],
+        }),
+        {
+          provide: AuthService,
+          useValue: { getAuthOptions: async () => ({ kubernetesEnabled: false }) },
+        },
+        {
+          provide: HttpClient,
+          useValue: { get: (url: string) => of(url.endsWith("/api/capabilities") ? policy : []) },
+        },
+        {
+          provide: ModelImportService,
+          useValue: { catalogApiModelsGet: () => of({ bindings, role: "member" }) },
+        },
+        { provide: DevelopmentService, useValue: {} },
+        { provide: HandoffsApiService, useValue: { notifications: () => of([]) } },
+      ],
+    });
+    TestBed.inject(AuthStore).setAuthenticatedUser({
+      name: "Sam",
+      role: "member",
+      accessAllowed: true,
+    });
+    const harness = await RouterTestingHarness.create();
+    for (const provider of ["s3", "git"]) {
+      const shell = await harness.navigateByUrl("/" + provider + "-profiles", ShellComponent);
+      shell.adminMenuOpen.set(true);
+      harness.detectChanges();
+      await harness.fixture.whenStable();
+      harness.detectChanges();
+      const host = harness.routeNativeElement!;
+      expect(host.querySelector("h1")?.textContent).toContain(
+        provider === "s3" ? "S3 Profiles" : "Git Profiles",
+      );
+      expect(host.querySelector(".profile-list, .profile-layout")?.textContent).toContain(
+        provider + "-shared",
+      );
+      const menu = host.querySelector(".account-menu")!;
+      expect(menu.textContent).toContain("Git Profiles");
+      expect(menu.textContent).toContain("S3 Profiles");
+      expect(menu.textContent).not.toContain("User Management");
+    }
   });
 });
 

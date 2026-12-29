@@ -1,82 +1,80 @@
-<mat-card class="groups-card">
-  <div class="groups-heading">
-    <h2>Use cases</h2>
-    <button mat-flat-button type="button" (click)="open()" [disabled]="usersLoading()">
-      Add use case
-    </button>
-  </div>
-  @if (loading()) {
-    <p role="status">Loading access groups…</p>
-  } @else if (error()) {
+@if (loading()) {
+  <p role="status">Loading access groups…</p>
+} @else if (error()) {
+  <div>
     <p role="alert">{{ error() }}</p>
-    <button mat-button type="button" (click)="load()">Retry</button>
-  } @else if (useCases().length) {
-    <table aria-label="Use cases">
-      <thead>
-        <tr>
-          <th scope="col">Use case</th>
-          <th scope="col">Members</th>
-          <th scope="col">Endpoints</th>
-          <th scope="col" aria-label="Actions"></th>
-        </tr>
-      </thead>
-      <tbody>
-        @for (group of useCases(); track group.id) {
-          <tr>
-            <th scope="row">{{ group.name }}</th>
-            <td>{{ memberNames(group) }}</td>
-            <td>{{ endpointNames(group) }}</td>
-            <td>
-              <button
-                mat-button
-                type="button"
-                (click)="open(group)"
-                [attr.aria-label]="'Edit ' + group.name"
-                [disabled]="usersLoading()"
-              >
-                Edit
-              </button>
-            </td>
-          </tr>
-        }
-      </tbody>
-    </table>
-  } @else {
-    <p>Add a use case to give a team access to its models.</p>
-  }
-</mat-card>
-
-<mat-card class="groups-card">
-  <div class="groups-heading">
-    <h2>Viewer access groups</h2>
-    <button
-      mat-flat-button
-      type="button"
-      (click)="open(undefined, false)"
-      [disabled]="usersLoading()"
-    >
-      Add viewer group
-    </button>
+    <button mat-stroked-button type="button" (click)="load()">Retry</button>
   </div>
-  @if (!loading() && !error()) {
-    @for (group of viewerGroups(); track group.id) {
+} @else {
+  @for (useCase of [true, false]; track useCase) {
+    @let groups = useCase ? useCases() : viewerGroups();
+    @let title = useCase ? "Use case groups" : "Viewer access groups";
+    <mat-card class="groups-card">
       <div class="groups-heading">
         <div>
-          <strong>{{ group.name }}</strong> · {{ group.instance_ids.length }} instances
-          <p>Viewers: {{ memberNames(group) }}</p>
+          <h2>{{ title }}</h2>
+          <p>
+            {{
+              useCase
+                ? "Members share access to assigned instances."
+                : "Viewers have read-only access to assigned instances."
+            }}
+          </p>
         </div>
         <button
-          mat-button
+          mat-flat-button
+          color="primary"
           type="button"
-          (click)="open(group)"
-          [attr.aria-label]="'Edit ' + group.name"
+          (click)="open(undefined, useCase)"
           [disabled]="usersLoading()"
         >
-          Edit
+          <mat-icon aria-hidden="true">add</mat-icon>
+          {{ useCase ? "Add use case group" : "Add viewer group" }}
         </button>
       </div>
-    } @empty {
-      <p>Add a group to give viewers read-only access to assigned instances.</p>
-    }
+      @if (groups.length) {
+        <table [attr.aria-label]="title">
+          <thead>
+            <tr>
+              <th scope="col">Group</th>
+              <th scope="col">{{ useCase ? "Members" : "Viewers" }}</th>
+              <th scope="col">Instances</th>
+              <th scope="col" aria-label="Actions"></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (group of groups; track group.id) {
+              <tr>
+                <th scope="row">{{ group.name }}</th>
+                <td [attr.data-label]="useCase ? 'Members' : 'Viewers'">
+                  {{ memberNames(group) }}
+                </td>
+                <td data-label="Instances">
+                  @for (name of instanceNames(group); track name) {
+                    <span class="instance">{{ name }}</span>
+                  } @empty {
+                    —
+                  }
+                </td>
+                <td>
+                  <button
+                    mat-stroked-button
+                    color="primary"
+                    type="button"
+                    (click)="open(group)"
+                    [attr.aria-label]="'Edit ' + group.name"
+                    [disabled]="usersLoading()"
+                  >
+                    <mat-icon aria-hidden="true">edit</mat-icon>Edit
+                  </button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      } @else {
+        <p class="empty">{{ useCase ? "No use case groups yet." : "No viewer groups yet." }}</p>
+      }
+    </mat-card>
   }
-</mat-card>
+}

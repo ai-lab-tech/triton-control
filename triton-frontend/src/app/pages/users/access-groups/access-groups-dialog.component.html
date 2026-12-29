@@ -4,8 +4,8 @@
       ? data.catalog
         ? "Use case access"
         : data.groupId
-          ? "Edit use case"
-          : "Add use case"
+          ? "Edit use case group"
+          : "Add use case group"
       : data.account
         ? "Instance access for " + data.account.name
         : data.groupId
@@ -73,23 +73,20 @@
           }
         </mat-select>
       </mat-form-field>
-      @if (useCase && !endpoints.length && !governed.includes(useCase)) {
-        <p>
-          Create an endpoint in Models, then choose “Manage access” there to set who can deploy.
-        </p>
-      }
-      @for (endpoint of endpoints; track endpoint.name) {
-        <mat-form-field appearance="outline">
-          <mat-label>{{ endpoint.name }}</mat-label>
-          <mat-select
-            [ngModel]="modes[endpoint.name] || ''"
-            (ngModelChange)="setMode(endpoint.name, $event)"
-            [disabled]="busy()"
-          >
-            <mat-option value="">Individual access only</mat-option>
-            <mat-option value="team">Members can deploy directly</mat-option>
-          </mat-select>
-        </mat-form-field>
+      @if (data.catalog) {
+        @for (endpoint of endpoints; track endpoint.name) {
+          <mat-form-field appearance="outline">
+            <mat-label>{{ endpoint.name }}</mat-label>
+            <mat-select
+              [ngModel]="modes[endpoint.name] || ''"
+              (ngModelChange)="setMode(endpoint.name, $event)"
+              [disabled]="busy()"
+            >
+              <mat-option value="">Individual access only</mat-option>
+              <mat-option value="team">Members can deploy directly</mat-option>
+            </mat-select>
+          </mat-form-field>
+        }
       }
       @if (governed.includes(useCase)) {
         <p>A second member must approve deployments.</p>
@@ -127,14 +124,17 @@
           <mat-hint>Create a viewer account in User Management first.</mat-hint>
         }
       </mat-form-field>
-      <mat-form-field>
-        <mat-label>Instances</mat-label>
-        <mat-select multiple [(ngModel)]="instanceIds" [disabled]="busy()">
-          @for (instance of instances(); track instance.id) {
-            <mat-option [value]="instance.id">{{ instance.name }}</mat-option>
-          }
-        </mat-select>
-      </mat-form-field>
+    }
+    <mat-form-field appearance="outline">
+      <mat-label>Instances</mat-label>
+      <mat-select multiple [(ngModel)]="instanceIds" [disabled]="busy()">
+        @for (instance of instances(); track instance.id) {
+          <mat-option [value]="instance.id">{{ instance.name }}</mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
+    @if (!instances().length) {
+      <p>No instances available.</p>
     }
     @if (!data.catalog && selected; as group) {
       @if (confirmingDelete) {
@@ -173,7 +173,7 @@
           (data.useCase && (!useCase || (enablingReview && userIds.length < 2)))
         "
       >
-        {{ selected ? "Save changes" : data.useCase ? "Create use case" : "Create group" }}
+        {{ selected ? "Save changes" : "Create group" }}
       </button>
     }
   }

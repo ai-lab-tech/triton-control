@@ -86,6 +86,37 @@ class AccessGroupsTest(unittest.IsolatedAsyncioTestCase):
         self.mode.return_value = "development"
         self.assertEqual(await assignees("inherited"), [])
 
+    async def test_use_case_grants_multiple_instances_and_revokes_one(self):
+        with Session(self.engine) as session:
+            member = session.get(UserEntity, self.user_id)
+            member.role = "member"
+            member.assigned_instances = []
+            session.get(UserEntity, self.local_id).role = "admin"
+            session.commit()
+        admin = {"role": "admin", "email": "local@example.invalid"}
+        self.claims = admin
+        response = await self.client.post("/api/access-groups", json={
+            "name": "Vision", "use_case": "vision", "user_ids": [self.user_id],
+            "instance_ids": [self.direct_id, self.inherited_id],
+        })
+        self.assertEqual(response.status_code, 201, response.text)
+        group = (await self.client.get("/api/access-groups")).json()[0]
+        self.assertCountEqual(group["instance_ids"], [self.direct_id, self.inherited_id])
+        users = await self.client.get("/api/auth/users", params={"instance_name": "inherited"})
+        self.assertEqual([row["id"] for row in users.json()], [self.user_id])
+        member_claims = {"role": "member", "email": self.email, "sub": self.email}
+        self.claims = member_claims
+        for instance_id in group["instance_ids"]:
+            self.assertEqual((await self.client.get(f"/api/instances/{instance_id}")).status_code, 200)
+        self.claims = admin
+        update = await self.client.put(f"/api/access-groups/{group['id']}", json={
+            **group, "instance_ids": [self.direct_id],
+        })
+        self.assertEqual(update.status_code, 200, update.text)
+        self.claims = member_claims
+        self.assertEqual((await self.client.get(f"/api/instances/{self.inherited_id}")).status_code, 403)
+        self.assertEqual((await self.client.get(f"/api/instances/{self.direct_id}")).status_code, 200)
+
     async def test_overlapping_grants_and_final_revocation(self):
         # Arrange
         first, second = await self._create("First"), await self._create("Second")

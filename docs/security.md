@@ -104,8 +104,8 @@ connection examples.
 
 ## S3 Credentials
 
-Only administrators can create, edit, or delete S3 profiles. All profiles are
-global and available to administrators and members, including legacy profiles.
+Only administrators manage global S3 deployment profiles. Members can use them,
+including legacy profiles. [Production import profiles](production-import.md) have separate sharing rules.
 The stored creator does not restrict profile visibility. Browser profile responses omit secret keys.
 Deployment and instance connection requests select profiles instead of supplying
 credentials. The authenticated workspace profile endpoint returns credentials

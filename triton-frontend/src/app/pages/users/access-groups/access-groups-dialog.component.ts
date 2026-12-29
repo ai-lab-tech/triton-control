@@ -114,12 +114,14 @@ export class AccessGroupsDialogComponent {
     await this.run(async () => {
       this.loaded.set(false);
       if (this.data.useCase) {
-        const { groups, catalog } = await firstValueFrom(
+        const { groups, catalog, instances } = await firstValueFrom(
           forkJoin({
             groups: this.api.list(),
+            instances: this.api.instances(),
             catalog: this.injector.get(ModelImportService).catalogApiModelsGet(),
           }),
         );
+        this.instances.set(instances);
         this.targets = catalog.targets ?? [];
         this.governed = catalog.review_targets ?? [];
         this.existing = [
@@ -143,13 +145,14 @@ export class AccessGroupsDialogComponent {
       const { groups, instances } = await firstValueFrom(
         forkJoin({ groups: this.api.list(), instances: this.api.instances() }),
       );
-      const viewers = groups.filter((group) => !group.use_case);
-      const group = viewers.find((group) => group.id === this.data.groupId);
+      const member = this.data.account?.role === "member";
+      const matching = groups.filter((group) => !!group.use_case === member);
+      const group = matching.find((group) => group.id === this.data.groupId);
       if (this.data.groupId && !group) {
         this.error.set("This group was deleted. Close the dialog to refresh the list.");
         return;
       }
-      this.groups.set(viewers);
+      this.groups.set(matching);
       this.instances.set(instances);
       this.choose(group);
       this.loaded.set(true);

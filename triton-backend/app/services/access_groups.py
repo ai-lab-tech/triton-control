@@ -90,7 +90,7 @@ def _configure(session: Session, claims: dict[str, Any], group: AccessGroupEntit
         return
     if actor(session, claims)[1] != "admin":
         raise ForbiddenError("Only an administrator can manage use cases.")
-    if request.instance_ids or access_groups.active_members(session, request.user_ids) != request.user_ids:
+    if access_groups.active_members(session, request.user_ids) != request.user_ids:
         raise UnprocessableEntityError("Select active members for this use case.")
     grant = policy_for(session).targets.get(request.use_case)
     if grant and not request.user_ids.issubset(grant.user_ids):

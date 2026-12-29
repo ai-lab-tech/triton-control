@@ -105,7 +105,7 @@
               <th>ML engineer</th>
             }
             <th>Status</th>
-            <th>{{ production() ? "Serving endpoints" : "Instances" }}</th>
+            <th>{{ production() ? "Production access" : "Instances" }}</th>
             <th aria-label="Actions"></th>
           </tr>
         </thead>
@@ -174,7 +174,7 @@
               <td>
                 @if (production()) {
                   @if (role === "admin") {
-                    All use cases and serving endpoints
+                    All instances, use cases and serving endpoints
                   } @else if (grantsError()) {
                     <span role="alert">Production access unavailable</span>
                   } @else if (grants(); as access) {
@@ -182,8 +182,13 @@
                       <summary>
                         @let cases = access[row.id]?.groups?.length ?? 0;
                         @let endpoints = access[row.id]?.endpoints?.length ?? 0;
-                        {{ cases }} {{ cases === 1 ? "use case" : "use cases" }} · {{ endpoints }}
-                        {{ endpoints === 1 ? "endpoint" : "endpoints" }}
+                        {{ cases }} {{ cases === 1 ? "use case" : "use cases" }}
+                        @if (endpoints) {
+                          <span
+                            >· {{ endpoints }}
+                            {{ endpoints === 1 ? "endpoint" : "endpoints" }}</span
+                          >
+                        }
                       </summary>
                       <strong>Use cases</strong>
                       <div>{{ access[row.id]?.groups?.join(", ") || "None granted" }}</div>
@@ -193,8 +198,13 @@
                   } @else {
                     Loading access…
                   }
-                  @if (row.role === "viewer") {
-                    <button mat-button type="button" (click)="showInstanceAccess(row)">
+                  @if (row.role === "viewer" || row.role === "member") {
+                    <button
+                      mat-button
+                      color="primary"
+                      type="button"
+                      (click)="showInstanceAccess(row)"
+                    >
                       Instance access
                     </button>
                   }

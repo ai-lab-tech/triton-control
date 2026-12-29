@@ -55,7 +55,8 @@ installation capabilities, and Kubernetes availability.
 - **Development → Engineering queue → Submit model** opens the handoff form. Select **Submit to engineering** to send it.
 - **Prepare for production** on a serving instance opens **Engineering Queue → Submit model** with its S3 repository prefilled. Review the served version and evaluation details, then submit. A task workspace deployment links directly to its engineering task. See [Prepare a serving model](production-preparation/prepare-serving-model.md) for the walkthrough.
 - Under **Development**, select **Workspaces**, **Argo Workflows**, or **MLflow** for the corresponding development tool.
-- Administrators can open **User Management**, **Settings**, and **Error Logs** from the account menu at the bottom of the sidebar. **S3 Profiles** appears there when credential administration is enabled.
+- Administrators can open **User Management**, **Settings**, and **Error Logs** from the account menu at the bottom of the sidebar.
+- In production, members and administrators can open **S3 Profiles** and **Git Profiles** from the sidebar or account menu.
 
 Within an instance, primary workflows are on the detail page tabs plus dedicated
 pages for Inference and Perf. The Perf view includes the S3 Browser.

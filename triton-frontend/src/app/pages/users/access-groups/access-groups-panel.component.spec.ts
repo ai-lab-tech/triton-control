@@ -20,10 +20,17 @@ describe("AccessGroupsPanelComponent", () => {
       id: "new",
       name: "Vision",
       use_case: "vision",
-      instance_ids: [],
+      instance_ids: [3, 4],
       endpoints: { iris: "team" },
     };
-    const api = { list: jasmine.createSpy().and.returnValues(of([viewer, team]), of([team])) };
+    const api = {
+      instances: () =>
+        of([
+          { id: 3, name: "East" },
+          { id: 4, name: "West" },
+        ]),
+      list: jasmine.createSpy().and.returnValues(of([viewer, team]), of([team])),
+    };
     const dialog = { open: jasmine.createSpy().and.returnValue({ afterClosed: () => of(true) }) };
     TestBed.configureTestingModule({
       imports: [AccessGroupsPanelComponent],
@@ -56,11 +63,15 @@ describe("AccessGroupsPanelComponent", () => {
       }),
     );
     expect(host.textContent).not.toContain("Readers");
-    expect(host.textContent).toContain("iris");
+    expect(Array.from(host.querySelectorAll(".instance"), (el) => el.textContent?.trim())).toEqual([
+      "East",
+      "West",
+    ]);
+    expect(host.textContent).not.toContain("iris");
     expect(changed).toHaveBeenCalledTimes(1);
   });
 
-  it("opens a use case in endpoint management mode", () => {
+  it("opens a use case in instance management mode", () => {
     // Arrange
     const { dialog, host } = setup();
 
