@@ -10,6 +10,7 @@ ServingId = Annotated[str, StringConstraints(min_length=1, max_length=255)]
 
 class ProductionAccessSummary(BaseModel):
     groups: list[str] = Field(default_factory=list)
+    profile_catalogs: list[str] = Field(default_factory=list)
     endpoints: list[str] = Field(default_factory=list)
     direct_endpoints: list[str] = Field(default_factory=list)
     group_endpoints: dict[str, list[str]] = Field(default_factory=dict)

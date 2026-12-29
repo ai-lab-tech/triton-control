@@ -1,9 +1,8 @@
-import { HostListener } from "@angular/core";
+import { HostListener, viewChild } from "@angular/core";
 import { TitleCasePipe } from "@angular/common";
 import { MatSlideToggleModule } from "@angular/material/slide-toggle";
 import { MatSnackBar } from "@angular/material/snack-bar";
 import { ProductionAccess } from "./access-groups/access-groups-api.service";
-import { AccessGroupsDialogComponent } from "./access-groups/access-groups-dialog.component";
 import { AccessGroupsPanelComponent } from "./access-groups/access-groups-panel.component";
 import { InstancePickerComponent } from "./instance-picker.component";
 import { Injector, Component, computed, inject, signal, TemplateRef } from "@angular/core";
@@ -168,17 +167,7 @@ export class UsersPageComponent {
     }
   }
 
-  showInstanceAccess(account: UserRow) {
-    this.dialog.open(AccessGroupsDialogComponent, {
-      data: {
-        users: this.users(),
-        account,
-        access: this.grants()?.[account.id] ?? { direct_endpoints: [], group_endpoints: {} },
-      },
-      width: "36rem",
-    });
-  }
-
+  readonly accessPanel = viewChild(AccessGroupsPanelComponent);
   readonly roles = ["viewer", "member", "admin"];
   readonly descriptions: Record<string, string> = {
     viewer: "Read-only access to assigned instances",

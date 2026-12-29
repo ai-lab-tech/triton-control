@@ -20196,6 +20196,13 @@
             "type": "array",
             "title": "Groups"
           },
+          "profile_catalogs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Profile Catalogs"
+          },
           "endpoints": {
             "items": {
               "type": "string"

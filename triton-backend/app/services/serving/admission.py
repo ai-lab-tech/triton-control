@@ -20,7 +20,7 @@ from app.schemas.community_serving import CreateTarget, ManageTarget, ServeRelea
 from app.schemas.deployment_access import DeploymentAccessRequest, DeploymentAccessResponse
 from app.services.deployment import access
 from app.services.deployment.policy import base_domain
-from app.services.import_bindings import Claims, actor, catalog, policy_for
+from app.services.import_bindings import Claims, actor, catalog, granted_targets, policy_for
 from app.services.serving import composition, instance_grants
 from app.services.serving.history import ReleaseChanges, release_changes
 from app.services.serving.shared_inputs import environment
@@ -62,14 +62,16 @@ def team_access(db: Session, target: ServingTargetEntity) -> bool:
 
 
 def assigned_member(db: Session, target: ServingTargetEntity, uid: int | None, role: str) -> bool:
-    """Only the owning use case can operate an assigned instance."""
+    """Require both explicit instance assignment and independent catalog access."""
     if role != "member" or uid is None:
         return False
-    case = db.get(UseCaseEntity, target.catalog, populate_existing=True)
-    return bool(case and (
-        case.endpoints.get(target.identity.hex) == "team"
-        or case.endpoints.get(instance_grants.community_id(target)) == "read"
-    ) and uid in access_groups.use_case_members(db, target.catalog))
+    if team_access(db, target) and uid in access_groups.use_case_members(db, target.catalog):
+        return True
+    key = instance_grants.community_id(target)
+    return (
+        instance_grants.readable(db, uid, role, target.catalog, key)
+        and target.catalog in granted_targets(db, uid, target.catalog)
+    )
 
 
 def permitted(db: Session, target: ServingTargetEntity, uid: int, role: str) -> bool:
@@ -507,8 +509,8 @@ def access_summary(db: Session, claims: Claims) -> dict[int, ProductionAccessSum
             if not allowed(uid, profile.target):
                 continue
             summary = grants.setdefault(uid, ProductionAccessSummary())
-            if profile.target not in summary.groups:
-                summary.groups.append(profile.target)
+            if profile.target not in summary.profile_catalogs:
+                summary.profile_catalogs.append(profile.target)
             if profile.target in reviewed:
                 add_endpoint(uid, profile.target)
     for target in targets:

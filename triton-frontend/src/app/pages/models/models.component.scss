@@ -6,7 +6,8 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
-:host(app-models) {
+:host(app-models),
+:host(app-target-admin) {
   max-width: none;
 
   @include mat.button-overrides(
@@ -33,6 +34,17 @@
       outlined-focus-outline-color: #00695c,
     )
   );
+}
+.read-only {
+  margin-block: 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  color: #475569;
+  a {
+    background: white;
+  }
 }
 .model-page {
   color: #0f766e;

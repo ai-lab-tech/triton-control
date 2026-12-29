@@ -188,9 +188,9 @@ responsibility. Changes are idempotent and retained in the audit history.
 
 1. In **User Management → Use case groups**, choose **Add use case group** or **Edit**.
 2. Select **Members** to allow imports using their own or shared Git and S3 profiles.
-3. Select one or more **Instances** and save. Members can deploy, scale and stop models on assigned Community instances of the same use case. Other use cases and registered servers are read-only. [Governed deployments](production-import.md#update-an-existing-endpoint) still require independent approval.
+3. Select one or more **Instances** and save. Members can deploy, scale and stop models on assigned Community instances when they also have access to the release catalog. Group membership grants access to the matching catalog. Without catalog access, members can only monitor the instance. Registered servers stay read-only. [Governed deployments](production-import.md#update-an-existing-endpoint) still require independent approval.
 
-**Instance access** on a user shows group and direct grants. Removing an assignment leaves other grants intact.
+**Production access** counts use case groups and instances. Catalogs granted through profiles are listed separately. Expand the count to see instances by group and any direct grants. Removing an assignment leaves other grants intact.
 
 ### Viewer access
 

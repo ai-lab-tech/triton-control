@@ -316,6 +316,14 @@ describe("ShellComponent", () => {
     );
     expect(shell.navItems().map((item) => item.path)).not.toContain("/registry-profiles");
     expect(shell.navItems().map((item) => item.path)).not.toContain("/deployments/new");
+    const adminPaths = () =>
+      shell
+        .navItems()
+        .filter((item) => item.section === "Administration")
+        .map((item) => item.path);
+    expect(adminPaths()).toEqual([]);
+    authState.setAuthenticatedUser({ name: "Admin", role: "admin", accessAllowed: true });
+    expect(adminPaths()).toEqual(["/users", "/settings", "/error-logs"]);
     authState.setAuthenticatedUser({ name: "Viewer", role: "viewer", accessAllowed: true });
     expect(shell.navItems().some((item) => item.section === "Profiles")).toBeFalse();
     expect(shell.navItems().some((item) => item.label === "Import model")).toBeFalse();

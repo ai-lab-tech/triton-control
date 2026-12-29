@@ -31,7 +31,7 @@ type NavItem = {
   path: string;
   queryParams?: { import: boolean };
   disabledReason?: string;
-  section?: "Serving" | "Development" | "Profiles";
+  section?: "Serving" | "Development" | "Profiles" | "Administration";
 };
 
 @Component({
@@ -138,8 +138,13 @@ export class ShellComponent {
         path: "/mlflow",
         disabledReason: kubernetesActionDisabledReason,
       },
+      { path: "/users", label: "User Management", icon: "group", section: "Administration" },
+      { path: "/settings", label: "Settings", icon: "tune", section: "Administration" },
+      { path: "/error-logs", label: "Error Logs", icon: "bug_report", section: "Administration" },
     ];
     return items.filter((item) => {
+      if (item.section === "Administration")
+        return this.isAdmin() && this.installation.snapshot()?.mode === "production";
       if (item.section === "Profiles") return this.productionProfiles();
       if (item.path === "/models")
         return (

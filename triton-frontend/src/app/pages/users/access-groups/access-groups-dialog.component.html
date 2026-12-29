@@ -4,11 +4,9 @@
       ? data.groupId
         ? "Edit use case group"
         : "Add use case group"
-      : data.account
-        ? "Instance access for " + data.account.name
-        : data.groupId
-          ? "Edit group"
-          : "Add group"
+      : data.groupId
+        ? "Edit group"
+        : "Add group"
   }}
 </h2>
 <mat-dialog-content>
@@ -17,26 +15,11 @@
   }
   @if (error()) {
     <p role="alert">{{ error() }}</p>
-    <button mat-button type="button" (click)="reload()" [disabled]="busy()">
+    <button mat-stroked-button type="button" (click)="reload()" [disabled]="busy()">
       {{ hasEdits ? "Discard changes and reload" : "Reload" }}
     </button>
   }
-  @if (data.account) {
-    @if (loaded()) {
-      <h3>Direct assignments</h3>
-      <p>{{ directAssignments.join(", ") || "None" }}</p>
-      <h3>Group assignments</h3>
-      @if (groupAssignments.length) {
-        <ul>
-          @for (assignment of groupAssignments; track $index) {
-            <li>{{ assignment }}</li>
-          }
-        </ul>
-      } @else {
-        <p>None</p>
-      }
-    }
-  } @else if (loaded()) {
+  @if (loaded()) {
     @if (data.useCase) {
       <mat-form-field appearance="outline">
         <mat-label>Use case</mat-label>
@@ -44,7 +27,8 @@
           matInput
           list="existing-cases"
           [(ngModel)]="name"
-          [disabled]="busy() || !!selected"
+          [disabled]="busy()"
+          [readonly]="!!selected"
           maxlength="63"
         />
         <datalist id="existing-cases">
@@ -69,7 +53,10 @@
           }
         </mat-select>
       </mat-form-field>
-      <p>Members can import models into this use case using their Git or S3 profiles.</p>
+      <p>
+        Members can import models here. To deploy on an instance from another catalog, they also
+        need access to that catalog.
+      </p>
       @if (governed.includes(useCase)) {
         <p>A second member must approve deployments.</p>
       }
@@ -83,11 +70,11 @@
         </p>
       }
     } @else {
-      <mat-form-field>
+      <mat-form-field appearance="outline">
         <mat-label>Group name</mat-label>
         <input matInput [(ngModel)]="name" [disabled]="busy()" maxlength="64" />
       </mat-form-field>
-      <mat-form-field>
+      <mat-form-field appearance="outline">
         <mat-label>Viewers</mat-label>
         <mat-select
           multiple
@@ -111,7 +98,7 @@
       <mat-label>Instances</mat-label>
       <mat-select multiple [(ngModel)]="instanceIds" [disabled]="busy()">
         @for (instance of instances(); track instance.id) {
-          <mat-option [value]="instance.id">{{ instance.name }}</mat-option>
+          <mat-option [value]="instance.id">{{ instanceLabel(instance) }}</mat-option>
         }
       </mat-select>
     </mat-form-field>
@@ -121,14 +108,31 @@
     @if (selected; as group) {
       @if (confirmingDelete) {
         <p>Delete {{ group.name }} and remove access granted by this group?</p>
-        <button mat-button type="button" (click)="remove(group)" [disabled]="busy()">
+        <button
+          mat-flat-button
+          color="warn"
+          type="button"
+          (click)="remove(group)"
+          [disabled]="busy()"
+        >
           Confirm delete
         </button>
-        <button mat-button type="button" (click)="confirmingDelete = false" [disabled]="busy()">
+        <button
+          mat-stroked-button
+          type="button"
+          (click)="confirmingDelete = false"
+          [disabled]="busy()"
+        >
           Keep group
         </button>
       } @else {
-        <button mat-button type="button" (click)="confirmingDelete = true" [disabled]="busy()">
+        <button
+          mat-stroked-button
+          color="warn"
+          type="button"
+          (click)="confirmingDelete = true"
+          [disabled]="busy()"
+        >
           {{ data.useCase ? "Delete use case group" : "Delete group" }}
         </button>
       }
@@ -136,27 +140,23 @@
   }
 </mat-dialog-content>
 <mat-dialog-actions align="end">
-  @if (data.account) {
-    <button mat-button type="button" mat-dialog-close [disabled]="busy()">Done</button>
-  } @else {
-    <button mat-button type="button" [mat-dialog-close]="false" [disabled]="busy()">
-      {{ hasEdits ? "Discard changes" : "Cancel" }}
+  <button mat-stroked-button type="button" [mat-dialog-close]="false" [disabled]="busy()">
+    {{ hasEdits ? "Discard changes" : "Cancel" }}
+  </button>
+  @if (loaded() && !confirmingDelete) {
+    <button
+      mat-flat-button
+      color="primary"
+      type="button"
+      (click)="save()"
+      [disabled]="
+        busy() ||
+        !name.trim() ||
+        !hasEdits ||
+        (data.useCase && (!useCase || (enablingReview && userIds.length < 2)))
+      "
+    >
+      {{ selected ? "Save changes" : "Create group" }}
     </button>
-    @if (loaded() && !confirmingDelete) {
-      <button
-        mat-flat-button
-        color="primary"
-        type="button"
-        (click)="save()"
-        [disabled]="
-          busy() ||
-          !name.trim() ||
-          !hasEdits ||
-          (data.useCase && (!useCase || (enablingReview && userIds.length < 2)))
-        "
-      >
-        {{ selected ? "Save changes" : "Create group" }}
-      </button>
-    }
   }
 </mat-dialog-actions>

@@ -75,11 +75,31 @@ th {
 }
 .grants summary {
   cursor: pointer;
-  color: #00695c;
+  color: #005e55;
+  font-weight: 600;
+  padding: 0.65rem 0.8rem;
+  background: #f0fdfa;
+  border: 1px solid #639992;
+  border-radius: 0.6rem;
+  width: fit-content;
 }
-.grants strong {
-  display: block;
+.grant-list {
   margin-top: 0.5rem;
+  padding-inline: 0.75rem;
+  background: #f8fafc;
+  border-radius: 0.6rem;
+  border: 1px solid #d9e3ed;
+  > div {
+    display: grid;
+    gap: 0.25rem;
+    padding-block: 0.6rem;
+  }
+  > div + div {
+    border-top: 1px solid #d9e3ed;
+  }
+  strong {
+    color: #334155;
+  }
 }
 .delete-error {
   display: flex;

@@ -57,7 +57,7 @@ import { Profile, newProfile } from "./import-profiles";
               matInput
               type="search"
               [(ngModel)]="query"
-              placeholder="Name, use case or location"
+              placeholder="Name, catalog or location"
             />
           </mat-form-field>
           @for (p of filtered; track p.target + ":" + p.name) {
@@ -79,7 +79,7 @@ import { Profile, newProfile } from "./import-profiles";
           <mat-card class="panel">
             @if (!draft.revision && admin) {
               <mat-form-field appearance="outline"
-                ><mat-label>Use case</mat-label>
+                ><mat-label>Catalog</mat-label>
                 <input matInput [(ngModel)]="draft.target" [matAutocomplete]="groups" />
                 <mat-autocomplete #groups="matAutocomplete">
                   @for (t of targets; track t) {
@@ -89,7 +89,7 @@ import { Profile, newProfile } from "./import-profiles";
               </mat-form-field>
             } @else if (!draft.revision && targets.length > 1) {
               <mat-form-field appearance="outline"
-                ><mat-label>Use case</mat-label
+                ><mat-label>Catalog</mat-label
                 ><mat-select [(ngModel)]="draft.target">
                   @for (t of targets; track t) {
                     <mat-option [value]="t">{{ t }}</mat-option>
@@ -116,7 +116,7 @@ import { Profile, newProfile } from "./import-profiles";
                 {{ profile.in_use ? "In use" : "Unused" }}
               </p>
               <dl>
-                <dt>Use case</dt>
+                <dt>Catalog</dt>
                 <dd>{{ profile.target }}</dd>
                 <dt>{{ profile.bucket ? "S3 endpoint" : "Repository" }}</dt>
                 <dd>{{ profile.endpoint }}</dd>

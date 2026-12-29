@@ -11,6 +11,7 @@ import {
   AccessGroup,
   AccessGroupsApiService,
   InstanceId,
+  ProductionAccess,
   assignedInstances,
   labelInstances,
 } from "./access-groups-api.service";
@@ -30,6 +31,8 @@ export class AccessGroupsPanelComponent {
   readonly changed = output<void>();
   readonly usersLoading = input(false);
   readonly instances = signal(new Map<InstanceId, string>());
+  private readonly registered = new Map<string, string>();
+  private readonly serving = new Map<string, string>();
   readonly groups = signal<AccessGroup[]>([]);
   readonly useCases = computed(() => this.groups().filter((group) => group.use_case));
   readonly viewerGroups = computed(() => this.groups().filter((group) => !group.use_case));
@@ -47,7 +50,14 @@ export class AccessGroupsPanelComponent {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: ({ groups, instances }) => {
-          this.instances.set(new Map(labelInstances(instances).map(({ id, name }) => [id, name])));
+          const labels = labelInstances(instances);
+          this.instances.set(new Map(labels.map(({ id, name }) => [id, name])));
+          this.registered.clear();
+          this.serving.clear();
+          instances.forEach(({ id, name }, index) => {
+            const map = typeof id === "number" ? this.registered : this.serving;
+            map.set(name, labels[index].name);
+          });
           this.groups.set(groups);
           this.loading.set(false);
         },
@@ -56,6 +66,30 @@ export class AccessGroupsPanelComponent {
           this.loading.set(false);
         },
       });
+  }
+
+  assignments(
+    user: Pick<UserRow, "role" | "instances" | "id">,
+    access?: Partial<ProductionAccess>,
+  ) {
+    const member = user.role.trim().toLowerCase() === "member";
+    const groups = member ? this.useCases() : this.viewerGroups();
+    const label = (name: string) => this.serving.get(name) ?? name;
+    const direct = [
+      ...user.instances.map((name) => this.registered.get(name) ?? name),
+      ...(access?.direct_endpoints ?? []).map(label),
+    ];
+    const rows = groups
+      .filter((g) => g.user_ids.includes(user.id))
+      .map((g) => ({
+        name: g.name,
+        instances: [
+          ...g.instance_ids.map((id) => this.instances().get(id) ?? "Unavailable instance"),
+          ...(access?.group_endpoints?.[g.id] ?? []).map(label),
+        ].sort((a, b) => a.localeCompare(b)),
+      }));
+    const names = new Set([...direct, ...rows.flatMap((row) => row.instances)]);
+    return { rows, direct, count: names.size };
   }
 
   memberNames(group: AccessGroup) {

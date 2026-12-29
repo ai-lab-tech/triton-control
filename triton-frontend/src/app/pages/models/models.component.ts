@@ -269,6 +269,17 @@ export class ModelsComponent implements OnInit {
         t.repository === entry.release.spec.image.split("@")[0],
     );
   }
+  canServe(entry: Entry) {
+    return (
+      this.catalog.role === "admin" ||
+      this.deployments().some((t) => t.writable && accepts(t, entry))
+    );
+  }
+  readOnlyInstances(catalog: string) {
+    return this.editableInstances.filter(
+      (t) => t.catalog === catalog && !t.writable && !t.governed,
+    );
+  }
   servingLabel(entry: Entry) {
     const options = this.deployments().filter((t) => t.writable && accepts(t, entry));
     const selected = options.find((t) => t.name === this.selectedInstance);
@@ -524,8 +535,8 @@ export class ModelsComponent implements OnInit {
       if (targets.length === 1) this.target = targets[0];
       else {
         this.error = this.targets.length
-          ? "Choose a use case."
-          : "Ask an administrator for access to a use case.";
+          ? "Choose a catalog."
+          : "No catalog is available for import.";
         return;
       }
     }

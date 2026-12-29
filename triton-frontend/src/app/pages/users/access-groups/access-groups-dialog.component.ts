@@ -22,13 +22,10 @@ import {
   InstanceId,
   assignedInstances,
   labelInstances,
-  ProductionAccess,
 } from "./access-groups-api.service";
 
 export interface AccessGroupsDialogData {
   users: UserRow[];
-  account?: UserRow;
-  access?: Pick<ProductionAccess, "direct_endpoints" | "group_endpoints">;
   groupId?: string;
   useCase?: boolean;
 }
@@ -48,7 +45,24 @@ function sameSelection<T>(current: T[], saved: T[]): boolean {
     MatSelectModule,
   ],
   templateUrl: "./access-groups-dialog.component.html",
-  styles: ["mat-form-field { display: block; margin-top: 0.75rem; }"],
+  styles: [
+    `
+      mat-form-field {
+        display: block;
+        margin-top: 0.75rem;
+      }
+      mat-dialog-content {
+        color: #334155;
+      }
+      mat-dialog-content button {
+        margin: 0 0.5rem 0.5rem 0;
+      }
+      mat-dialog-actions {
+        padding: 1rem 1.5rem;
+        gap: 0.5rem;
+      }
+    `,
+  ],
 })
 export class AccessGroupsDialogComponent {
   private readonly api = inject(AccessGroupsApiService);
@@ -56,6 +70,14 @@ export class AccessGroupsDialogComponent {
     inject<MatDialogRef<AccessGroupsDialogComponent, boolean>>(MatDialogRef);
   readonly data: AccessGroupsDialogData = inject(MAT_DIALOG_DATA);
   private readonly injector = inject(Injector);
+  private readonly catalogs = new Map<InstanceId, string>();
+  instanceLabel(option: InstanceOption) {
+    if (!this.data.useCase) return option.name;
+    const catalog = this.catalogs.get(option.id);
+    if (!catalog || !this.useCase) return option.name;
+    if (catalog !== this.useCase) return option.name + " · " + catalog;
+    return option.name;
+  }
   existing: string[] = [];
   governed: string[] = [];
   get useCase() {
@@ -84,8 +106,6 @@ export class AccessGroupsDialogComponent {
   selected?: AccessGroup;
   name = "";
   userIds: number[] = [];
-  directAssignments: string[] = [];
-  groupAssignments: string[] = [];
   instanceIds: InstanceId[] = [];
   confirmingDelete = false;
 
@@ -116,6 +136,16 @@ export class AccessGroupsDialogComponent {
             catalog: this.injector.get(ModelImportService).catalogApiModelsGet(),
           }),
         );
+        const ids = new Map(
+          instances
+            .filter((item) => typeof item.id === "string")
+            .map((item) => [item.name, item.id]),
+        );
+        this.catalogs.clear();
+        for (const target of catalog.targets ?? []) {
+          const id = ids.get(target.name);
+          if (id !== undefined) this.catalogs.set(id, target.catalog);
+        }
         this.instances.set(labelInstances(instances));
         this.governed = catalog.review_targets ?? [];
         this.existing = [
@@ -131,48 +161,23 @@ export class AccessGroupsDialogComponent {
         this.loaded.set(true);
         return;
       }
-      const member = this.data.account?.role.trim().toLowerCase() === "member";
       const { groups, instances } = await firstValueFrom(
         forkJoin({
           groups: this.api.list(),
-          instances: this.api.instances(member),
+          instances: this.api.instances(false),
         }),
       );
-      const matching = groups.filter((group) => !!group.use_case === member);
+      const matching = groups.filter((group) => !group.use_case);
       const group = matching.find((group) => group.id === this.data.groupId);
       if (this.data.groupId && !group) {
         this.error.set("This group was deleted. Close the dialog to refresh the list.");
         return;
       }
-      if (this.data.account) this.describeAccess(this.data.account, matching, instances);
       this.groups.set(matching);
       this.instances.set(labelInstances(instances));
       this.choose(group);
       this.loaded.set(true);
     });
-  }
-
-  private describeAccess(account: UserRow, groups: AccessGroup[], instances: InstanceOption[]) {
-    const labels = new Map(labelInstances(instances).map((option) => [option.id, option.name]));
-    const registered = new Map<string, string>();
-    const serving = new Map<string, string>();
-    for (const { id, name } of instances) {
-      const byName = typeof id === "number" ? registered : serving;
-      byName.set(name, labels.get(id) ?? name);
-    }
-    const servingLabel = (name: string) => serving.get(name) ?? name;
-    this.directAssignments = [
-      ...account.instances.map((name) => registered.get(name) ?? name),
-      ...(this.data.access?.direct_endpoints ?? []).map(servingLabel),
-    ];
-    this.groupAssignments = groups
-      .filter((group) => group.user_ids.includes(account.id))
-      .flatMap((group) => {
-        const names = group.instance_ids.map((id) => labels.get(id) ?? "Unavailable instance");
-        const grants = this.data.access?.group_endpoints?.[group.id] ?? [];
-        names.push(...grants.map(servingLabel));
-        return names.map((name) => name + " via " + group.name);
-      });
   }
 
   private choose(group?: AccessGroup): void {

@@ -62,7 +62,15 @@ describe("UsersPageComponent", () => {
         {
           provide: ModelImportService,
           useValue: {
-            productionAccess: () => of({ 2: { groups: ["iris"], endpoints: ["blue"] } }),
+            productionAccess: () =>
+              of({
+                2: {
+                  groups: ["iris"],
+                  group_endpoints: { one: ["blue"] },
+                  profile_catalogs: ["production"],
+                  endpoints: ["blue"],
+                },
+              }),
           },
         },
         {
@@ -75,7 +83,11 @@ describe("UsersPageComponent", () => {
         },
         {
           provide: AccessGroupsApiService,
-          useValue: { list: () => of([]), instances: () => of([]) },
+          useValue: {
+            list: () =>
+              of([{ id: "one", name: "iris", use_case: "iris", user_ids: [2], instance_ids: [] }]),
+            instances: () => of([]),
+          },
         },
         provideMockStore(),
         provideMockActions(() => actionsSubject),
@@ -106,7 +118,7 @@ describe("UsersPageComponent", () => {
         id: 2,
         name: "Sam",
         email: "sam@example.org",
-        role: "viewer",
+        role: "member",
         auth: "local",
         instances: [],
         isActive: true,
@@ -115,17 +127,21 @@ describe("UsersPageComponent", () => {
     const fixture = TestBed.createComponent(UsersPageComponent);
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain("Serving endpoints");
+    expect(fixture.nativeElement.textContent).toContain("1 use case group");
     expect(fixture.nativeElement.textContent).not.toContain("ML engineer");
     const grants = fixture.nativeElement.querySelector("details.grants");
-    expect(grants.querySelector("summary").textContent.trim()).toBe("1 use case · 1 endpoint");
+    expect(grants.querySelector("summary").textContent.trim()).toBe(
+      "1 use case group · 1 instance",
+    );
     expect(grants.textContent).toContain("iris");
+    expect(grants.textContent).toContain("Catalog access via profiles");
+    expect(grants.textContent).toContain("production");
     expect(grants.textContent).toContain("blue");
     expect(fixture.nativeElement.textContent).not.toContain("View details");
     expect(fixture.nativeElement.querySelector(".auth-badge").textContent).toContain("Local");
   });
 
-  it("opens instance access for a mixed-case production member", async () => {
+  it("expands instance access inline for a mixed-case production member", async () => {
     // Arrange
     TestBed.inject(InstallationService).snapshot.set({
       mode: "production",
@@ -148,18 +164,15 @@ describe("UsersPageComponent", () => {
     fixture.detectChanges();
 
     // Act
-    const button = Array.from(
-      (fixture.nativeElement as HTMLElement).querySelectorAll("button"),
-    ).find((el) => el.textContent?.trim() === "Instance access");
-    button!.click();
+    const grants = fixture.nativeElement.querySelector("details.grants");
+    grants.querySelector("summary").click();
 
     // Assert
-    expect(dialogMock.open.calls.mostRecent().args[1]?.data).toEqual(
-      jasmine.objectContaining({
-        account,
-        access: jasmine.objectContaining({ endpoints: ["blue"] }),
-      }),
-    );
+    expect(grants.open).toBeTrue();
+    expect(grants.textContent).toContain("iris");
+    expect(grants.textContent).toContain("blue");
+    expect(grants.textContent).not.toContain("Direct assignments");
+    expect(dialogMock.open).not.toHaveBeenCalled();
   });
 
   it("protects the sole active admin until a second admin becomes active", () => {

@@ -4,6 +4,7 @@ import { BASE_PATH } from "../../../api/generated";
 
 export interface ProductionAccess {
   groups: string[];
+  profile_catalogs?: string[];
   endpoints: string[];
   direct_endpoints: string[];
   group_endpoints: Record<string, string[]>;

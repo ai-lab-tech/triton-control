@@ -121,6 +121,22 @@ describe("Community serving", () => {
     expect(host.querySelector("app-serving-panel h3")?.textContent).toContain("west");
   });
 
+  it("explains read-only instances without offering deployment", async () => {
+    // Arrange
+    const { host } = await setup([
+      { ...idle, writable: false },
+      { ...idle, name: "west", writable: false },
+    ]);
+
+    // Act
+    const note = host.querySelector(".read-only");
+
+    // Assert
+    expect(note?.textContent).toContain("access to lab");
+    expect(note?.querySelectorAll("a").length).toBe(2);
+    expect(host.textContent).not.toContain("Start serving");
+  });
+
   async function breakingSwitch(restore: boolean) {
     const state = await setup([
       {
@@ -224,6 +240,32 @@ describe("Community serving", () => {
     page.filter = "live";
     expect(page.groups.length).toBe(0);
   });
+
+  for (const role of ["member", "admin"]) {
+    it("links both assigned instances of the release for " + role, async () => {
+      // Arrange
+      const { host } = await setup(
+        [
+          { ...idle, name: "opt-125m-v1", requested: "v2", phase: "Failed" },
+          { ...idle, name: "opt-125m-v2", requested: "v2", phase: "Failed" },
+        ],
+        role,
+      );
+
+      // Act
+      const links = Array.from(host.querySelectorAll("article a"));
+
+      // Assert
+      expect(links.map((link) => link.textContent?.trim())).toEqual([
+        "View details · opt-125m-v1",
+        "View details · opt-125m-v2",
+      ]);
+      expect(links.map((link) => link.getAttribute("href"))).toEqual([
+        "/instances/serving/opt-125m-v1",
+        "/instances/serving/opt-125m-v2",
+      ]);
+    });
+  }
 
   it("links failed attempts only to the release requested for that catalog", async () => {
     const { host } = await setup(

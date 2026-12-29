@@ -175,40 +175,54 @@
               <td>
                 @if (production()) {
                   @if (role === "admin") {
-                    All instances, use cases and serving endpoints
+                    All groups, catalogs and instances
                   } @else if (grantsError()) {
                     <span role="alert">Production access unavailable</span>
                   } @else if (grants(); as access) {
-                    <details class="grants">
-                      <summary>
-                        @let cases = access[row.id]?.groups?.length ?? 0;
-                        @let endpoints = access[row.id]?.endpoints?.length ?? 0;
-                        {{ cases }} {{ cases === 1 ? "use case" : "use cases" }}
-                        @if (endpoints) {
-                          <span
-                            >· {{ endpoints }}
-                            {{ endpoints === 1 ? "endpoint" : "endpoints" }}</span
-                          >
-                        }
-                      </summary>
-                      <strong>Use cases</strong>
-                      <div>{{ access[row.id]?.groups?.join(", ") || "None granted" }}</div>
-                      <strong>Serving endpoints</strong>
-                      <div>{{ access[row.id]?.endpoints?.join(", ") || "None granted" }}</div>
-                    </details>
+                    @let panel = accessPanel();
+                    @if (panel?.error()) {
+                      <span role="alert">Group information unavailable</span>
+                    } @else if (panel && !panel.loading()) {
+                      @let grantsForUser = panel.assignments(row, access[row.id]);
+                      @let count = grantsForUser.count;
+                      @let groups = grantsForUser.rows.length;
+                      @let catalogs = access[row.id]?.profile_catalogs;
+                      @if (count || groups || catalogs?.length) {
+                        <details class="grants">
+                          <summary>
+                            {{ groups }} {{ savedRole === "member" ? "use case" : "viewer" }}
+                            {{ groups === 1 ? "group" : "groups" }} · {{ count }}
+                            {{ count === 1 ? "instance" : "instances" }}
+                          </summary>
+                          <div class="grant-list">
+                            @for (group of grantsForUser.rows; track group.name) {
+                              <div>
+                                <strong>{{ group.name }}</strong
+                                ><span>{{ group.instances.join(", ") || "No instances" }}</span>
+                              </div>
+                            }
+                            @if (grantsForUser.direct.length) {
+                              <div>
+                                <strong>Direct assignments</strong
+                                ><span>{{ grantsForUser.direct.join(", ") }}</span>
+                              </div>
+                            }
+                            @if (catalogs?.length) {
+                              <div>
+                                <strong>Catalog access via profiles</strong
+                                ><span>{{ catalogs?.join(", ") }}</span>
+                              </div>
+                            }
+                          </div>
+                        </details>
+                      } @else {
+                        No assignments
+                      }
+                    } @else {
+                      Loading access…
+                    }
                   } @else {
                     Loading access…
-                  }
-                  @if (savedRole === "viewer" || savedRole === "member") {
-                    <button
-                      mat-button
-                      color="primary"
-                      type="button"
-                      [disabled]="!grants() || grantsError()"
-                      (click)="showInstanceAccess(row)"
-                    >
-                      Instance access
-                    </button>
                   }
                 } @else if (role === "admin") {
                   All instances

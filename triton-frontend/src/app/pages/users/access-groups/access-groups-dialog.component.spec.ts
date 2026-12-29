@@ -5,6 +5,7 @@ import { MAT_DIALOG_DATA, MatDialogRef } from "@angular/material/dialog";
 import { of, throwError } from "rxjs";
 import { ModelImportService } from "../../../api/generated";
 import { AccessGroupsApiService } from "./access-groups-api.service";
+import { AccessGroupsPanelComponent } from "./access-groups-panel.component";
 import { AccessGroupsDialogComponent } from "./access-groups-dialog.component";
 
 describe("AccessGroupsDialogComponent", () => {
@@ -67,6 +68,19 @@ describe("AccessGroupsDialogComponent", () => {
     return { fixture, component: fixture.componentInstance, existing };
   }
 
+  it("shows the catalog for instances assigned from a different use case", async () => {
+    // Arrange
+    const instance = { id: "instance:abc", name: "iris" };
+    api.instances.and.returnValue(of([instance]));
+    const { component } = await useCase();
+
+    // Act
+    component.name = "Support";
+
+    // Assert
+    expect(component.instanceLabel(instance)).toBe("iris · vision");
+  });
+
   for (const editing of [true, false]) {
     it("uses a single picker for " + (editing ? "existing" : "new") + " groups", async () => {
       // Arrange
@@ -104,51 +118,35 @@ describe("AccessGroupsDialogComponent", () => {
         { id: "instance:blue", name: "blue" },
       ]),
     );
-    TestBed.overrideProvider(MAT_DIALOG_DATA, {
-      useValue: {
-        users: [],
-        account: { id: 1, role: " Member ", name: "Kim", instances: ["Local"] },
-        access: { direct_endpoints: ["North"], group_endpoints: { vision: ["West", "blue"] } },
-      },
-    });
+    const fixture = TestBed.createComponent(AccessGroupsPanelComponent);
 
     // Act
-    const fixture = TestBed.createComponent(AccessGroupsDialogComponent);
-    await fixture.whenStable();
-    fixture.detectChanges();
+    const result = fixture.componentInstance.assignments(
+      { id: 1, role: " Member ", instances: ["Local"] },
+      { direct_endpoints: ["North"], group_endpoints: { vision: ["West", "blue"] } },
+    );
 
     // Assert
-    const host = fixture.nativeElement as HTMLElement;
     expect(api.instances).toHaveBeenCalledOnceWith(true);
-    expect(host.textContent).toContain("Local, North");
-    expect(Array.from(host.querySelectorAll("li"), (li) => li.textContent?.trim())).toEqual([
-      "East via Vision",
-      "West via Vision",
-      "blue via Vision",
-    ]);
+    expect(result.direct).toEqual(["Local", "North"]);
+    expect(result.rows).toEqual([{ name: "Vision", instances: ["blue", "East", "West"] }]);
+    expect(result.count).toBe(5);
   });
 
-  it("shows None when a viewer has no group assignments", async () => {
+  it("keeps viewer direct access when there are no group assignments", () => {
     // Arrange
-    TestBed.overrideProvider(MAT_DIALOG_DATA, {
-      useValue: {
-        users: [],
-        account: { id: 9, role: "Viewer", name: "Lee", instances: [] },
-        access: { direct_endpoints: ["North"], group_endpoints: {} },
-      },
-    });
+    const fixture = TestBed.createComponent(AccessGroupsPanelComponent);
 
     // Act
-    const fixture = TestBed.createComponent(AccessGroupsDialogComponent);
-    await fixture.whenStable();
-    fixture.detectChanges();
+    const result = fixture.componentInstance.assignments(
+      { id: 9, role: "Viewer", instances: [] },
+      { direct_endpoints: ["North"], group_endpoints: {} },
+    );
 
     // Assert
-    const host = fixture.nativeElement as HTMLElement;
-    expect(api.instances).toHaveBeenCalledOnceWith(false);
-    expect(host.querySelector("ul")).toBeNull();
-    expect(host.querySelector("p:last-child")?.textContent).toContain("None");
-    expect(host.textContent).toContain("North");
+    expect(result.rows).toEqual([]);
+    expect(result.direct).toEqual(["North"]);
+    expect(result.count).toBe(1);
   });
 
   it("distinguishes servers and serving instances with the same name in the picker", async () => {

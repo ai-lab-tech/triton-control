@@ -148,6 +148,24 @@ class CommunityTests(unittest.TestCase):
         self.assertEqual(stop.status_code, 403)
         self.assertEqual(self.api.get("/api/models/targets").json(), [])
 
+    def test_removing_legacy_team_assignment_preserves_individual_grants(self):
+        # Arrange
+        self.assign_case()
+        group, = self.api.get("/api/access-groups").json()
+        self.assertEqual(len(group["serving_ids"]), 1)
+        group.pop("endpoints")
+
+        # Act
+        self.api.put("/api/access-groups/" + group["id"], json={**group, "serving_ids": []}).raise_for_status()
+        self.case.uid = 4
+        team = self.submit()
+        self.case.uid = 2
+        individual = self.submit()
+
+        # Assert
+        self.assertEqual(team.status_code, 403)
+        self.assertEqual(individual.status_code, 202)
+
     def test_serving_options_match_production_instances(self):
         # Arrange
         self.assign_monitors()
@@ -179,6 +197,61 @@ class CommunityTests(unittest.TestCase):
         self.assertEqual(pods.status_code, 200)
         self.assertEqual(submit.status_code, 403)
         self.assertEqual(catalog["bindings"], [])
+
+    def test_assigned_member_with_separate_catalog_grant_can_deploy(self):
+        # Arrange
+        self.assign_monitors()
+        self.case.save({**self.case.binding, "name": "other", "users": [4]})
+        self.case.uid = 4
+
+        # Act
+        targets = self.api.get("/api/models").json()["targets"]
+        result = self.submit(name="west")
+
+        # Assert
+        self.assertCountEqual([row["name"] for row in targets if row["writable"]], ["west", "iris"])
+        self.assertEqual(result.status_code, 202, result.text)
+
+    def test_revoked_profile_leaves_assigned_instances_read_only(self):
+        # Arrange
+        self.assign_monitors()
+        binding = {**self.case.binding, "name": "other", "users": [4]}
+        self.case.save(binding)
+
+        # Act
+        self.case.save({**binding, "users": [], "revision": 1})
+        self.case.uid = 4
+        targets = self.api.get("/api/models/targets").json()
+
+        # Assert
+        self.assertCountEqual([row["name"] for row in targets], ["west", "iris"])
+        self.assertFalse(any(row["writable"] for row in targets))
+        self.assertEqual(self.submit(name="west").status_code, 403)
+
+    def test_catalog_grant_alone_does_not_allow_serving(self):
+        # Arrange
+        self.case.save({**self.case.binding, "users": [4], "revision": 1})
+        self.case.uid = 4
+
+        # Act
+        result = self.submit()
+
+        # Assert
+        self.assertEqual(result.status_code, 403)
+
+    def test_profile_catalog_is_not_a_second_group(self):
+        # Arrange
+        self.assign_monitors()
+        self.case.save({**self.case.binding, "name": "other", "users": [4]})
+        self.case.save({**self.case.binding, "name": "another", "users": [4]})
+
+        # Act
+        summary = self.api.get("/api/models/access").json()["4"]
+
+        # Assert
+        self.assertEqual(summary["groups"], ["support"])
+        self.assertEqual(summary["profile_catalogs"], ["production"])
+        self.assertCountEqual(summary["endpoints"], ["iris", "west"])
 
     def test_access_summary_reports_read_only_group_instances(self):
         # Arrange
