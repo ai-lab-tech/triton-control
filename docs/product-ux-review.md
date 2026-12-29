@@ -14,10 +14,6 @@ P1 bedeutet Risiko einer Fehlentscheidung oder ein blockierter Kernablauf. P2 be
 
 **Reproduziert.** Dev, Modell fraud_detector v18, Instanz fraud-scoring-east. Die Version meldet READY, die Instanz ist live, aber nicht bereit. Models zeigt „Instance not ready“ und „View instance“. Im Instanzdetail steht oben „Warning“. Weiter unten stehen „Ready“ und ein aktivierter grüner Button „Infer“. Für v17 ist er ausgegraut.
 
-![Model Explorer mit nicht bereiter Instanz](assets/product-ux/conflict-model-explorer.png)
-
-![Instanzdetail mit aktivem Infer für Version 18](assets/product-ux/conflict-instances_1.png)
-
 **Warum das passiert.** modelRows in pages/models/model-explorer.component.ts prüft Modell, Version und beide Health-Signale. canInferModel in pages/instances/detail/instance-detail-page.component.ts prüft Capability, Modellzustand und Version. Die Instanz kann wegen eines anderen Modells beeinträchtigt sein. Ein erfolgreicher Request lässt sich aus keinem dieser Signale sicher ableiten.
 
 **Änderung.** Beide Seiten verwenden dieselbe Entscheidungslogik. In der Zeile stehen Modellzustand und Instanzzustand getrennt. Falls ein diagnostischer Test zulässig ist, heißt er auf beiden Seiten „Try inference“ mit Hinweis auf die Instanzwarnung. Andernfalls führt „Check instance“ zur Ursache. Der Status gehört neben die Aktion, auch wenn der Seitenkopf weggescrollt ist.
@@ -27,8 +23,6 @@ P1 bedeutet Risiko einer Fehlentscheidung oder ein blockierter Kernablauf. P2 be
 ### P1 · 2 · Was mache ich nach einem fehlgeschlagenen Rollout?
 
 **Reproduziert.** Prod, Use Case payments, zugeordneter Release mit Status failed, ohne aufgelöstes Instanzziel. „Manage access“ ist die auffälligste lokale Aktion. „Not tested“ und „Deployment · failed“ haben dieselbe Farbe und stoßen aneinander. „Not tested“ und „payments“ stehen je zweimal da. Die eigentliche Modellversion steht unter den Statusmeldungen. Ohne Ziel entfällt „View details“. Auch unter „Advanced details“ gibt es keinen direkten Diagnoseweg.
-
-![Fehlgeschlagener Release ohne verknüpftes Ziel](assets/product-ux/prod-models-mobile.png)
 
 **Neue Reihenfolge für die Karte**
 
@@ -52,8 +46,6 @@ P1 bedeutet Risiko einer Fehlentscheidung oder ein blockierter Kernablauf. P2 be
 
 **Gemessen.** Bei 375 × 812 Pixeln war der Hauptinhalt von „Model Perf“ 279 Pixel breiter als der sichtbare Bereich. Breadcrumb, Eingaben und Hilfetext ragen rechts heraus. Im selben Szenario passte die Inference-Seite. Der frühere 14-Seiten-Check enthielt diese Route nicht.
 
-![Abgeschnittene Benchmark-Eingaben](assets/product-ux/dev-instances_1_models_fraud_detector_versions_18_profile-mobile.png)
-
 **Änderung.** Modell, Version und Instanz einmal kompakt zeigen. „Run benchmark“ als Titel, Lastparameter vor Analyzer-Image. Grid-Kinder einschließlich Editor auf Containerbreite begrenzen, lange Namen umbrechen und nur Code intern scrollen lassen. Veralteten Verweis auf „admin Settings“ durch „Connections → Container Registries“ oder einen Hinweis für Nutzer ohne Zugriffsrecht ersetzen.
 
 **Abnahme.** 320, 375, 768 Pixel und 200 % Browserzoom mit langen Namen und geladenem Editor. Kein horizontaler Scrollbereich auf Seitenebene. „Start benchmark“ und Ergebnis per Tastatur erreichbar. Quelle in pages/instances/profile/.
@@ -62,8 +54,6 @@ P1 bedeutet Risiko einer Fehlentscheidung oder ein blockierter Kernablauf. P2 be
 
 **Reproduziert.** In der Queue steht „Missing · Test data“. Im Detail folgen zuerst vier Phasen, dann „Release steps · 2 of 8 complete“ und ein Verweis auf „Input readiness“. Mobil beginnt „Assign to me“ bei etwa 665 px, „Input readiness“ erst bei 939 px. Beim getesteten Auftrag steht „Waiting on data (0)“, obwohl Testdaten fehlen. Der Filter zählt test_data_needed oder awaiting_information. Ein fehlender Input allein bedeutet noch keine angeforderte Nachlieferung.
 
-![Auftragsdetail vor dem Hinweis auf fehlende Testdaten](assets/product-ux/dev-preparation_tasks_task_1-mobile.png)
-
 **Änderung.** Direkt unter dem Auftragsnamen „Missing test data“ und zuständige Rolle zeigen. Nächste erlaubte Aktion daneben. Die vier Phasen als Übersicht behalten, die acht Schritte aufklappen lassen. Filter „Waiting for response“ nennen, falls nur angeforderte Nachlieferungen gemeint sind. Abnahme mit unzugewiesenem Auftrag, offener Rückfrage und bereits veröffentlichter Revision. Quelle in pages/preparation/engineering-queue.component.ts und preparation-detail.component.html.
 
 ### P2 · 6 · Wohin führt „Connections“?
@@ -71,8 +61,6 @@ P1 bedeutet Risiko einer Fehlentscheidung oder ein blockierter Kernablauf. P2 be
 **Angeklickt.** „← Connections“ auf Container Registries öffnet /s3-profiles. In app.routes.ts ist /connections eine Weiterleitung. Der Link verspricht eine übergeordnete Übersicht und öffnet eine andere Kategorie.
 
 **Änderung.** Den Link entfernen, solange Connections eine Gruppierung in der Sidebar ist. Bei Einstieg aus dem Workspace einen konkreten Rückweg zur vorherigen Aufgabe bieten. Den leeren Registry-Zustand und den kompakten Dialog beibehalten. Im leeren Build-Bereich konkurrieren „Add build destination“, Bearbeiten und ein deaktivierter Test. Ohne gespeichertes Ziel nur „Add build destination“ und den verständlichen Hinweis zur Cluster-Einrichtung zeigen. Lokales Bauen und registrierte Ziele separat behandeln.
-
-![Registries und Image Builds im leeren Zustand](assets/product-ux/dev-connections_registries-mobile.png)
 
 ### P2 · 7 · Wo fange ich beim Import an?
 

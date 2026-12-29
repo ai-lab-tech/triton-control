@@ -34,8 +34,6 @@ Paths below are relative to `triton-frontend/src/app`.
 
 **Start with Models.** In development, choose Models in the Serving sidebar or Browse models on Dashboard. Search by model name, version or instance. For example, searching for `fraud_detector v18` produces one row per matching instance. Test inference opens the selected instance, model and version directly. No request runs until the user sends it. The production Models page still opens the release catalog.
 
-[Desktop Models](assets/ux-review/models-desktop.png) · [Mobile Models](assets/ux-review/models-mobile.png) · [Instances](assets/ux-review/instances-mobile.png) · [Engineering queue](assets/ux-review/queue-mobile.png)
-
 | Observed inconsistency | Implemented change |
 | --- | --- |
 | The development sidebar offered Instances without a model index. Two instances can report different states for the same version. | New paginated Models list shows instance, version, status and action together. Inference requires a known version, a ready or active model, a live and ready instance and interactive inference access. Unknown or unavailable entries lead to instance details. |
@@ -58,7 +56,5 @@ Paths below are relative to `triton-frontend/src/app`.
 ## Browser evidence and limits
 
 Headless Chromium ran the compiled Angular frontend against synthetic HTTP responses. The test intercepted all requests and did not connect to a real cluster. Development screens covered Dashboard, Models, Instances, Engineering queue, Submit model, Add Deployment and Create Workspace. Production screens covered Dashboard and Models. The checks measured the page container at 375, 768 and 1440 CSS pixels. All 27 page-width checks showed zero page overflow. Individual controls may still truncate content. A mocked development viewer filtered five rows to three ready versions, opened the correct inference form and saw no submission action. The production policy blocked the development route. Settings, User management, Error logs and MLflow setup received shared styling but were outside the screenshot sweep.
-
-[Mobile dashboard](assets/ux-review/dashboard.png) · [Production catalog with a failed rollout](assets/ux-review/catalog.png) · [Deployment without profiles](assets/ux-review/deployment.png)
 
 The complete Angular suite passed 787 tests. Changed TypeScript and template lint checks and the application build passed. Existing compiler warnings remain in Handoffs and MLflow. Validation, publication, approval and inference were reviewed in code and component tests. Real workloads, user research, screen readers and a live end-to-end release remain unverified.
