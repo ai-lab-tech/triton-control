@@ -75,9 +75,13 @@ describe("AccessGroupsPanelComponent", () => {
     const access = { group_endpoints: { new: ["West"] }, groups: ["ops"] };
     const panel = fixture.componentInstance;
     expect(panel.assignments(user, access).modes.get("West")).toBe("View only");
-    expect(
-      panel.assignments(user, { ...access, profile_catalogs: ["vision"] }).modes.get("West"),
-    ).toBe("Deploy, scale & stop");
+    const viaProfile = panel.assignments(user, { ...access, profile_catalogs: ["vision"] });
+    expect(viaProfile.modes.get("West")).toBe("Deploy, scale & stop");
+    expect(viaProfile.sources.get("West")).toBe("Catalog access via profile · vision");
+    expect(panel.assignments(user, access).sources.has("West")).toBeFalse();
+    expect(panel.assignments(user, { ...access, groups: ["vision"] }).sources.get("West")).toBe(
+      "Catalog access via group · vision",
+    );
     expect(
       panel.assignments({ ...user, role: "viewer" }, access).modes.get("West"),
     ).toBeUndefined();

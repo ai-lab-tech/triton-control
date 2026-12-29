@@ -200,9 +200,11 @@
                                 <strong>{{ group.name }}</strong>
                                 @for (name of group.instances; track name) {
                                   <span
-                                    >{{ name }} ·
-                                    {{ grantsForUser.modes.get(name) ?? "View only" }}</span
-                                  >
+                                    >{{ name }} · {{ grantsForUser.modes.get(name) ?? "View only" }}
+                                    @if (grantsForUser.sources.get(name); as source) {
+                                      <small>{{ source }}</small>
+                                    }
+                                  </span>
                                 } @empty {
                                   <span>No instances</span>
                                 }

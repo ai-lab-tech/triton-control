@@ -28,7 +28,7 @@ import { Profile, newProfile } from "./import-profiles";
   ],
   styleUrl: "./models.component.scss",
   template: `
-    <header>
+    <header class="models-header">
       <div>
         <h1 class="page-title">{{ label }} Profiles</h1>
         <p class="page-subtitle">
@@ -131,17 +131,17 @@ import { Profile, newProfile } from "./import-profiles";
                 <dt>Access</dt>
                 <dd>{{ profile.share_target ? "Shared with catalog" : "Restricted" }}</dd>
               </dl>
-              <div class="row">
+              <div class="row profile-actions">
                 <button mat-stroked-button [disabled]="busy()" (click)="action(profile, false)">
                   Test connection
                 </button>
                 @if (profile.editable) {
-                  <button mat-button [disabled]="busy()" (click)="edit(profile)">
+                  <button mat-stroked-button [disabled]="busy()" (click)="edit(profile)">
                     Edit profile
                   </button>
                   @if (!profile.in_use) {
                     <button
-                      mat-button
+                      mat-stroked-button
                       color="warn"
                       [disabled]="busy()"
                       (click)="action(profile, true)"

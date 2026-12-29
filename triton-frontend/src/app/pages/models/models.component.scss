@@ -9,7 +9,8 @@
 :host(app-models),
 :host(app-target-admin) {
   max-width: none;
-
+}
+:host {
   @include mat.button-overrides(
     (
       filled-container-color: #00695c,
@@ -68,10 +69,11 @@
 fieldset h2[tabindex] {
   scroll-margin-top: 84px;
   &:focus {
-    outline: 2px solid #00695c;
-    outline-offset: 4px;
-    border-radius: 4px;
-    width: fit-content;
+    outline: none;
+  }
+  &:focus-visible {
+    border-inline-start: 3px solid #00695c;
+    padding-inline-start: 0.5rem;
   }
 }
 .models-header .page-title {
@@ -232,6 +234,19 @@ summary {
   grid-template-columns: minmax(240px, 1fr) minmax(0, 2fr);
   align-items: start;
 }
+.profile-actions {
+  margin: 1.25rem 0 0;
+  align-items: center;
+  gap: 0.625rem;
+}
+.panel .profile-actions button[color="warn"]:enabled {
+  background: white;
+  color: #b42318;
+  border-color: #c9837d;
+  &:hover {
+    background: #fff1f0;
+  }
+}
 .profile-item {
   display: grid;
   gap: 5px;
@@ -308,6 +323,7 @@ mat-form-field {
   background: #ccfbf1;
 }
 @media (max-width: 480px) {
+  .profile-actions button,
   .panel .row a[mat-stroked-button],
   article > button[mat-flat-button] {
     width: 100%;

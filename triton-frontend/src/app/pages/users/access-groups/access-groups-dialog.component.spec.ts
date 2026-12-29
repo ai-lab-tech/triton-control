@@ -78,9 +78,7 @@ describe("AccessGroupsDialogComponent", () => {
     component.name = "Support";
 
     // Assert
-    expect(component.instanceLabel(instance)).toBe(
-      "iris · vision · View only without catalog access",
-    );
+    expect(component.instanceLabel(instance)).toBe("iris · vision · Deploy with catalog access");
   });
 
   for (const editing of [true, false]) {
@@ -170,6 +168,24 @@ describe("AccessGroupsDialogComponent", () => {
     const host = fixture.nativeElement as HTMLElement;
     expect(host.textContent).toContain("iris · Registered server");
     expect(host.textContent).toContain("iris · Serving instance");
+  });
+
+  it("shows the count and full names when multiple instances are selected", async () => {
+    api.instances.and.returnValue(
+      of([
+        { id: 3, name: "East" },
+        { id: "instance:abc", name: "West" },
+      ]),
+    );
+    const { fixture } = await useCase(true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelector("mat-select-trigger")?.textContent).toContain("2 selected");
+    expect(
+      Array.from(host.querySelectorAll(".selection li"), (item) => item.textContent?.trim()),
+    ).toEqual(["East", "West"]);
   });
 
   it("shows the group ID and instance selection without endpoint instructions", async () => {

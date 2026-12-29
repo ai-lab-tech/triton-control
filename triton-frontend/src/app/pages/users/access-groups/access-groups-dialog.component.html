@@ -116,14 +116,22 @@
         }
       </mat-form-field>
     }
-    <mat-form-field appearance="outline">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
       <mat-label>Instances</mat-label>
       <mat-select multiple [(ngModel)]="instanceIds" [disabled]="busy()">
+        <mat-select-trigger>{{ selectedInstances.length }} selected</mat-select-trigger>
         @for (instance of instances(); track instance.id) {
           <mat-option [value]="instance.id">{{ instanceLabel(instance) }}</mat-option>
         }
       </mat-select>
     </mat-form-field>
+    @if (selectedInstances.length) {
+      <ul class="selection" aria-label="Selected instances">
+        @for (instance of selectedInstances; track instance.id) {
+          <li>{{ instance.name }}</li>
+        }
+      </ul>
+    }
     @if (!instances().length) {
       <p>No instances available.</p>
     }

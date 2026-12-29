@@ -138,7 +138,7 @@
   @if (error()) {
     <p role="alert" class="problem">{{ error() }}</p>
   }
-  <div class="row">
+  <div class="row profile-actions">
     <button mat-flat-button (click)="save()" [disabled]="!valid()">
       {{
         busy()

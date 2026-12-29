@@ -55,11 +55,31 @@ function sameSelection<T>(current: T[], saved: T[]): boolean {
         display: block;
         margin-top: 0.75rem;
       }
-      mat-dialog-content {
+      mat-dialog-content.mat-mdc-dialog-content {
         color: #334155;
+      }
+      mat-form-field:first-child {
+        padding-top: 0.625rem;
       }
       [role="alert"] {
         color: #b91c1c;
+      }
+      .selection {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.375rem;
+        margin: 0.5rem 0 1.25rem;
+        padding: 0;
+        list-style: none;
+      }
+      .selection li {
+        background: #e4f4f1;
+        color: #075953;
+        padding: 0.2rem 0.55rem;
+        border-radius: 0.375rem;
+        overflow-wrap: anywhere;
+        max-width: 100%;
+        font-size: 0.875rem;
       }
       mat-dialog-content button {
         margin: 0 0.5rem 0.5rem 0;
@@ -77,6 +97,10 @@ export class AccessGroupsDialogComponent {
     inject<MatDialogRef<AccessGroupsDialogComponent, boolean>>(MatDialogRef);
   readonly data: AccessGroupsDialogData = inject(MAT_DIALOG_DATA);
   private readonly injector = inject(Injector);
+  get selectedInstances() {
+    const ids = new Set(this.instanceIds);
+    return this.instances().filter((option) => ids.has(option.id));
+  }
   instanceLabel(option: InstanceOption) {
     if (!this.data.useCase) return option.name;
     return [option.name, option.catalog, groupPermission(option, this.useCase)]

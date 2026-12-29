@@ -93,7 +93,22 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.6rem;
-  flex-shrink: 0;
+  max-width: 100%;
+  min-width: 0;
+
+  @media (max-width: 540px) {
+    width: 100%;
+    > button,
+    > a {
+      flex: 1 1 9rem;
+      min-height: 44px;
+      height: auto;
+      padding-block: 0.5rem;
+    }
+    > a[mat-flat-button] {
+      flex-basis: 100%;
+    }
+  }
 }
 
 .connection-notice {

@@ -84,6 +84,7 @@ export class AccessGroupsPanelComponent {
     const groups = member ? this.useCases() : this.viewerGroups();
     const catalogs = new Set([...(access?.groups ?? []), ...(access?.profile_catalogs ?? [])]);
     const modes = new Map<string, string>();
+    const sources = new Map<string, string>();
     const label = (name: string) => {
       const display = this.serving.get(name) ?? name;
       const option = this.servingOptions.get(name);
@@ -101,6 +102,13 @@ export class AccessGroupsPanelComponent {
         !String(option?.id).startsWith("rollout:")
       )
         permission = "Deploy & scale";
+      if (
+        catalog &&
+        (permission === "Deploy, scale & stop" || permission === "Two-person approval")
+      ) {
+        const via = access?.groups?.includes(catalog) ? "group" : "profile";
+        sources.set(display, "Catalog access via " + via + " · " + catalog);
+      }
       modes.set(display, permission);
       return display;
     };
@@ -118,7 +126,7 @@ export class AccessGroupsPanelComponent {
         ].sort((a, b) => a.localeCompare(b)),
       }));
     const names = new Set([...direct, ...rows.flatMap((row) => row.instances)]);
-    return { rows, direct, modes, count: names.size };
+    return { rows, direct, modes, sources, count: names.size };
   }
 
   memberNames(group: AccessGroup) {

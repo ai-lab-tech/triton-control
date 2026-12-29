@@ -16,7 +16,7 @@
           <p>
             {{
               useCase
-                ? "Members get access to the group’s catalog. Other catalogs require separate access."
+                ? "Membership grants access to the group’s catalog. Other instances are read-only until members get access to their catalog."
                 : "Viewers have read-only access to assigned instances."
             }}
           </p>
@@ -38,7 +38,7 @@
             <tr>
               <th scope="col">Group</th>
               <th scope="col">{{ useCase ? "Members" : "Viewers" }}</th>
-              <th scope="col">Instances</th>
+              <th scope="col">{{ useCase ? "Instances and group access" : "Instances" }}</th>
               <th scope="col" aria-label="Actions"></th>
             </tr>
           </thead>

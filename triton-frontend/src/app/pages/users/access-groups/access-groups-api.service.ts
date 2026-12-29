@@ -39,7 +39,7 @@ export interface InstanceOption {
 export function groupPermission(option: InstanceOption, catalog?: string | null) {
   if (typeof option.id === "number" || !catalog) return "View only";
   if (option.id.startsWith("rollout:")) return "Governed · view only";
-  return option.catalog === catalog ? "Deploy, scale & stop" : "View only without catalog access";
+  return option.catalog === catalog ? "Deploy, scale & stop" : "Deploy with catalog access";
 }
 
 export function labelInstances(options: InstanceOption[]): InstanceOption[] {
