@@ -23,7 +23,9 @@ interface Profile {
       <input
         type="search"
         aria-label="Search profiles"
-        placeholder="Search profiles"
+        placeholder="Search profiles…"
+        name="profileSearch"
+        autocomplete="off"
         [ngModel]="query()"
         (ngModelChange)="query.set($event)"
       />
@@ -53,7 +55,7 @@ interface Profile {
           </small>
         </button>
       } @empty {
-        <p>
+        <p role="status">
           {{
             query()
               ? "No matching profiles."
@@ -62,6 +64,9 @@ interface Profile {
                 : "No saved profiles."
           }}
         </p>
+        @if (query()) {
+          <button type="button" class="clear" (click)="query.set('')">Clear search</button>
+        }
       }
     </div>
   `,

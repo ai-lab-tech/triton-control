@@ -183,25 +183,73 @@ class DestinationTests(TestCase):
         self.assertIs(client, model_client)
         self.assertEqual((bucket, prefix), ("models", "serving"))
 
-    def test_saved_checks_survive_reload_and_expire_on_profile_change(self):
+    def saved_check_fixture(self):
         profile = self.publication_profile()
         with patch.object(connections, "check_s3"):
             saved = self.client.post(API, json=self.payload(profile)).json()
-        url = f"{API}/{saved['id']}/test"
-        self.assertTrue(self.client.get(API).json()["checks"][0]["ok"])
+        return profile, f"{API}/{saved['id']}/test"
+
+    def test_failed_probe_is_redacted_and_persisted(self):
+        # Arrange
+        _, url = self.saved_check_fixture()
+
+        # Act
         with patch.object(connections, "check_s3", side_effect=RuntimeError(PASSWORD)):
             failed = self.client.post(url).json()
+
+        # Assert
         self.assertFalse(failed["ok"])
         self.assertNotIn(PASSWORD, str(failed))
         self.assertEqual(self.client.get(API).json()["checks"], [failed])
+
+    def test_draft_probe_does_not_replace_saved_result(self):
+        # Arrange
+        profile, url = self.saved_check_fixture()
+        with patch.object(connections, "check_s3", side_effect=RuntimeError(PASSWORD)):
+            failed = self.client.post(url).json()
+
+        # Act
         with patch.object(connections, "check_s3"):
             self.client.post(API + "/test", json=self.payload(profile)).raise_for_status()
-            self.assertEqual(self.client.get(API).json()["checks"], [failed])
-            self.assertTrue(self.client.post(url).json()["ok"])
+
+        # Assert
+        self.assertEqual(self.client.get(API).json()["checks"], [failed])
+
+    def test_saved_check_can_recover_after_failure(self):
+        # Arrange
+        _, url = self.saved_check_fixture()
+        with patch.object(connections, "check_s3", side_effect=RuntimeError(PASSWORD)):
+            self.client.post(url).raise_for_status()
+
+        # Act
+        with patch.object(connections, "check_s3"):
+            result = self.client.post(url).json()
+
+        # Assert
+        self.assertTrue(result["ok"])
+        self.assertEqual(self.client.get(API).json()["checks"], [result])
+
+    def test_saved_checks_expire_on_profile_change(self):
+        # Arrange
+        profile, _ = self.saved_check_fixture()
+        self.assertTrue(self.client.get(API).json()["checks"][0]["ok"])
+
+        # Act
         self.client.put(f"/api/s3-profiles/{profile}", json={"secret_key": "rotated-key"}).raise_for_status()
+
+        # Assert
         self.assertEqual(self.client.get(API).json()["checks"], [])
+
+    def test_member_cannot_probe_saved_destination(self):
+        # Arrange
+        _, url = self.saved_check_fixture()
         self.claims = MEMBER
-        self.assertEqual(self.client.post(url).status_code, 403)
+
+        # Act
+        result = self.client.post(url)
+
+        # Assert
+        self.assertEqual(result.status_code, 403)
 
     def test_git_rotation_invalidates_only_linked_checks(self):
         profile = self.publication_profile()

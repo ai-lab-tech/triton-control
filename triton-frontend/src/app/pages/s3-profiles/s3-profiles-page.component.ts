@@ -7,7 +7,7 @@ import { RouterLink } from "@angular/router";
 import { ImportProfileListComponent } from "../models/import-profile-list.component";
 import { InstallationService } from "../../shared/installation/installation.service";
 import { S3ProfileLabelComponent } from "../../shared/s3-profile-label.component";
-import { Component, HostListener, computed, inject, signal } from "@angular/core";
+import { Component, HostListener, computed, inject, signal, viewChild } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { HttpClient } from "@angular/common/http";
 import { firstValueFrom } from "rxjs";
@@ -205,9 +205,12 @@ export class S3ProfilesPageComponent {
     if (this.hasChanges()) event.preventDefault();
   }
 
+  private readonly imports = viewChild(ImportProfileListComponent);
   canLeave(): boolean {
     return (
-      !this.saving() && (!this.hasChanges() || window.confirm("Discard unsaved profile changes?"))
+      !this.saving() &&
+      (this.imports()?.canLeave() ?? true) &&
+      (!this.hasChanges() || window.confirm("Discard unsaved profile changes?"))
     );
   }
 

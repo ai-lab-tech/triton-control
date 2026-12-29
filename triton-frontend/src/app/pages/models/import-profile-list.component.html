@@ -24,46 +24,53 @@
   <p role="status">Loading profiles…</p>
 } @else {
   @let active = current;
-  <div class="profile-layout" [class.empty]="!active && !editor">
-    <aside class="card profile-list" aria-label="Saved profiles">
-      <div class="pane-heading">
-        <h2>{{ registry ? "Registries" : "Profiles" }} ({{ profiles().length }})</h2>
-      </div>
-      @if (profiles().length > 1 || query) {
-        <input
-          type="search"
-          aria-label="Search profiles"
-          placeholder="Search profiles"
-          [(ngModel)]="query"
-          [disabled]="!!editor || busy()"
-        />
-      }
-      <div class="list">
-        @for (p of filtered; track key(p)) {
-          <button
-            type="button"
-            class="profile-entry"
-            [attr.aria-current]="active === p ? 'true' : null"
-            [disabled]="!!editor || busy()"
-            (click)="select(p)"
-          >
-            <strong class="profile-name">{{ p.name }}</strong>
-            <small>{{ p.target }}</small>
-            <small>{{ p.bucket ? "s3://" + p.bucket : p.endpoint }}</small>
-          </button>
-        } @empty {
-          <p>
-            {{
-              query
-                ? "No matching profiles."
-                : registry
-                  ? "No saved registries."
-                  : "No saved profiles."
-            }}
-          </p>
+  <div class="profile-layout" [class.editing]="!!editor" [class.empty]="!active && !editor">
+    @if (!editor) {
+      <aside class="card profile-list" aria-label="Saved profiles">
+        <div class="pane-heading">
+          <h2>{{ registry ? "Registries" : "Profiles" }} ({{ profiles().length }})</h2>
+        </div>
+        @if (profiles().length > 1 || query) {
+          <input
+            type="search"
+            aria-label="Search profiles"
+            placeholder="Search profiles…"
+            autocomplete="off"
+            name="profileSearch"
+            [(ngModel)]="query"
+            [disabled]="busy()"
+          />
         }
-      </div>
-    </aside>
+        <div class="list">
+          @for (p of filtered; track key(p)) {
+            <button
+              type="button"
+              class="profile-entry"
+              [attr.aria-current]="active === p ? 'true' : null"
+              [disabled]="busy()"
+              (click)="select(p)"
+            >
+              <strong class="profile-name">{{ p.name }}</strong>
+              <small>{{ p.target }}</small>
+              <small>{{ p.bucket ? "s3://" + p.bucket : p.endpoint }}</small>
+            </button>
+          } @empty {
+            <p role="status">
+              {{
+                query
+                  ? "No matching profiles."
+                  : registry
+                    ? "No saved registries."
+                    : "No saved profiles."
+              }}
+            </p>
+            @if (query) {
+              <button mat-stroked-button (click)="query = ''">Clear search</button>
+            }
+          }
+        </div>
+      </aside>
+    }
     @if (editor; as draft) {
       <article class="card editor">
         <div class="pane-heading">
@@ -74,14 +81,27 @@
         @if (!draft.revision) {
           <mat-form-field appearance="outline">
             <mat-label>Profile name</mat-label>
-            <input matInput [(ngModel)]="draft.name" maxlength="63" required />
+            <input
+              matInput
+              [disabled]="!!form()?.busy()"
+              [(ngModel)]="draft.name"
+              maxlength="63"
+              required
+            />
             <mat-hint>Lowercase letters, numbers and hyphens</mat-hint>
           </mat-form-field>
         }
         @if (!draft.revision && admin) {
           <mat-form-field appearance="outline"
             ><mat-label>Use case</mat-label>
-            <input matInput [(ngModel)]="draft.target" [matAutocomplete]="groups" />
+            <input
+              matInput
+              [disabled]="!!form()?.busy()"
+              #targetInput
+              [ngModel]="draft.target"
+              (ngModelChange)="changeTarget($event, targetInput)"
+              [matAutocomplete]="groups"
+            />
             <mat-autocomplete #groups="matAutocomplete">
               @for (t of targets; track t) {
                 <mat-option [value]="t">{{ t }}</mat-option>
@@ -91,19 +111,29 @@
         } @else if (!draft.revision && targets.length > 1) {
           <mat-form-field appearance="outline"
             ><mat-label>Use case</mat-label
-            ><mat-select [(ngModel)]="draft.target">
+            ><mat-select
+              #picker
+              [disabled]="!!form()?.busy()"
+              [ngModel]="draft.target"
+              (ngModelChange)="changeTarget($event, picker)"
+            >
               @for (t of targets; track t) {
                 <mat-option [value]="t">{{ t }}</mat-option>
               }
             </mat-select></mat-form-field
           >
         }
+        @if (draft.target && (draft.revision || (!admin && targets.length === 1))) {
+          <p>
+            Use case <strong>{{ draft.target }}</strong>
+          </p>
+        }
         <app-import-profile-editor
           [profile]="draft"
           [testAfterSave]="!registry"
           [admin]="admin"
           (saved)="saved($event)"
-          (cancelled)="editor = undefined"
+          (cancelled)="cancel()"
         />
       </article>
     } @else if (active; as profile) {

@@ -518,3 +518,17 @@ details[open] label {
     overflow: auto;
   }
 }
+
+dialog {
+  overscroll-behavior: contain;
+}
+.destination-form :is(input:not([type="checkbox"]), select, textarea) {
+  min-height: 44px;
+  box-sizing: border-box;
+  width: 100%;
+  border-color: #687b91;
+}
+.destination-form :is(input, select, textarea):focus-visible {
+  outline: 2px solid #00695c;
+  outline-offset: 2px;
+}

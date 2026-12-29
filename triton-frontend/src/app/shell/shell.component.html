@@ -5,7 +5,7 @@
       [class.collapsed]="navCollapsed() && !isHandset()"
       [mode]="isHandset() ? 'over' : 'side'"
       [opened]="navOpened()"
-      (openedChange)="navOpen.set($event)"
+      (openedChange)="isHandset() && navOpen.set($event)"
     >
       <div class="brand">
         <button

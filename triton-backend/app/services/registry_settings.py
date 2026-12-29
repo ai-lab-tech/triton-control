@@ -123,10 +123,10 @@ def change_registry(
     else:
         if not existing or (hosts and hosts != {address}):
             raise BadRequestError("Registry address does not match the saved entry")
-        if updates and len(existing) > 1 and set(updates) != existing:
-            raise BadRequestError("Import Docker config JSON with the same scoped entries for this registry")
-        if updates and len(existing) == len(updates) == 1 and address in updates:
-            # Retain Docker Hub's legacy key and any repository-specific scope.
+        if updates and set(updates) != existing:
+            # A host-only credential edit must preserve the original Docker key and scope.
+            if len(existing) != 1 or set(updates) != {address}:
+                raise BadRequestError("Import Docker config JSON with the same scoped entries for this registry")
             updates = {next(iter(existing)): updates[address]}
         if not updates:
             destination = build_config.get_destination(session)
