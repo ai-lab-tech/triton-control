@@ -20,7 +20,7 @@ from app.schemas.deployment_access import DeploymentAccessRequest, DeploymentAcc
 from app.services.deployment import access
 from app.services.deployment.policy import base_domain
 from app.services.import_bindings import Claims, actor, catalog, policy_for
-from app.services.serving import composition
+from app.services.serving import composition, instance_grants
 from app.services.serving.history import ReleaseChanges, release_changes
 from app.services.serving.shared_inputs import environment
 
@@ -68,6 +68,12 @@ def permitted(db: Session, target: ServingTargetEntity, uid: int, role: str) -> 
         return False
     return uid in target.users or bool(
         role == "member" and team_access(db, target) and uid in access_groups.use_case_members(db, target.catalog)
+    )
+
+
+def can_monitor(db: Session, target: ServingTargetEntity, uid: int, role: str) -> bool:
+    return permitted(db, target, uid, role) or (
+        owned(target) and instance_grants.readable(db, uid, role, target.catalog, instance_grants.community_id(target))
     )
 
 
@@ -206,7 +212,7 @@ def endpoint_access(
 ) -> DeploymentAccessResponse:
     uid, role = actor(db, claims)
     target = store.get(db, name) if request is None else store.lock(db, name)
-    if not target or not owned(target) or not permitted(db, target, uid, role):
+    if not target or not owned(target) or not can_monitor(db, target, uid, role):
         raise ForbiddenError("You do not have access to this endpoint.")
     if request and (not team_access(db, target) or role != "member"
                     or uid not in access_groups.use_case_members(db, target.catalog)):
@@ -226,7 +232,15 @@ def endpoint_access(
 
 def visible(db: Session, claims: Claims) -> list[TargetStatus]:
     uid, role = actor(db, claims)
-    return [status(db, t, role, uid) for t in store.targets(db) if permitted(db, t, uid, role)]
+    result = []
+    for target in store.targets(db):
+        if permitted(db, target, uid, role):
+            result.append(status(db, target, role, uid))
+        elif owned(target) and instance_grants.readable(
+            db, uid, role, target.catalog, instance_grants.community_id(target)
+        ):
+            result.append(status(db, target, "viewer", uid))
+    return result
 
 
 def shared_enabled(catalog: str) -> bool:

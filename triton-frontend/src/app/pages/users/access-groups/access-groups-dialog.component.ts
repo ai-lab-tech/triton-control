@@ -19,6 +19,8 @@ import {
   AccessGroupsApiService,
   GroupAssignment,
   InstanceOption,
+  InstanceId,
+  assignedInstances,
 } from "./access-groups-api.service";
 
 export interface AccessGroupsDialogData {
@@ -29,7 +31,7 @@ export interface AccessGroupsDialogData {
   catalog?: string;
 }
 
-function sameSelection(current: number[], saved: number[]): boolean {
+function sameSelection<T>(current: T[], saved: T[]): boolean {
   return current.length === saved.length && current.every((id) => saved.includes(id));
 }
 
@@ -90,7 +92,8 @@ export class AccessGroupsDialogComponent {
   selected?: AccessGroup;
   name = "";
   userIds: number[] = [];
-  instanceIds: number[] = [];
+  readonly assignedInstances = assignedInstances;
+  instanceIds: InstanceId[] = [];
   confirmingDelete = false;
 
   constructor() {
@@ -101,7 +104,7 @@ export class AccessGroupsDialogComponent {
     return (
       this.name.trim() !== (this.selected?.name ?? "") ||
       !sameSelection(this.userIds, this.selected?.user_ids ?? []) ||
-      !sameSelection(this.instanceIds, this.selected?.instance_ids ?? []) ||
+      !sameSelection(this.instanceIds, this.selected ? assignedInstances(this.selected) : []) ||
       JSON.stringify(this.modes) !== JSON.stringify(this.selected?.endpoints ?? {})
     );
   }
@@ -117,7 +120,7 @@ export class AccessGroupsDialogComponent {
         const { groups, catalog, instances } = await firstValueFrom(
           forkJoin({
             groups: this.api.list(),
-            instances: this.api.instances(),
+            instances: this.api.instances(true),
             catalog: this.injector.get(ModelImportService).catalogApiModelsGet(),
           }),
         );
@@ -143,7 +146,10 @@ export class AccessGroupsDialogComponent {
         return;
       }
       const { groups, instances } = await firstValueFrom(
-        forkJoin({ groups: this.api.list(), instances: this.api.instances() }),
+        forkJoin({
+          groups: this.api.list(),
+          instances: this.api.instances(this.data.account?.role === "member"),
+        }),
       );
       const member = this.data.account?.role === "member";
       const matching = groups.filter((group) => !!group.use_case === member);
@@ -163,7 +169,7 @@ export class AccessGroupsDialogComponent {
     this.selected = group;
     this.name = group?.name ?? this.data.catalog ?? "";
     this.userIds = [...(group?.user_ids ?? [])];
-    this.instanceIds = [...(group?.instance_ids ?? [])];
+    this.instanceIds = group ? assignedInstances(group) : [];
     this.confirmingDelete = false;
   }
 
@@ -171,8 +177,14 @@ export class AccessGroupsDialogComponent {
     const assignment: GroupAssignment = {
       name: this.name.trim(),
       user_ids: this.userIds,
-      instance_ids: this.instanceIds,
-      ...(this.data.useCase ? { use_case: this.useCase, endpoints: this.modes } : {}),
+      instance_ids: this.instanceIds.filter((id) => typeof id === "number"),
+      ...(this.data.useCase
+        ? {
+            use_case: this.useCase,
+            endpoints: this.modes,
+            serving_ids: this.instanceIds.filter((id) => typeof id === "string"),
+          }
+        : {}),
     };
     if (!this.loaded() || !assignment.name || !this.hasEdits || this.busy()) return;
     if (this.data.useCase && (!this.useCase || (this.enablingReview && this.userIds.length < 2)))

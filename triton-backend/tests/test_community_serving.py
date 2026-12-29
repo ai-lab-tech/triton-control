@@ -82,6 +82,66 @@ class CommunityTests(unittest.TestCase):
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()
 
+    def test_existing_instances_can_be_assigned_and_revoked_independently(self):
+        self.api.post("/api/models/targets", json={**CREATE, "name": "west", "users": []}).raise_for_status()
+        self.submit().raise_for_status()
+        url = "/api/access-groups"
+        self.assertEqual(self.api.get(url + "/instance-options").json(), [])
+        options = self.api.get(url + "/instance-options?include_serving=true").json()
+        ids = {option["name"]: option["id"] for option in options}
+        self.assertCountEqual(ids, [t["name"] for t in self.api.get("/api/models/targets").json()])
+        response = self.api.post(url, json={
+            "name": "Support", "use_case": "support", "user_ids": [4], "serving_ids": list(ids.values()),
+        })
+        self.assertEqual(response.status_code, 201, response.text)
+        group, = self.api.get(url).json()
+        self.assertCountEqual(group["serving_ids"], ids.values())
+        self.case.uid = 4
+        targets = self.api.get("/api/models/targets").json()
+        self.assertCountEqual([row["name"] for row in targets], ["iris", "west"])
+        self.assertTrue(all(not row["writable"] and not row["token"] for row in targets))
+        self.assertEqual(self.api.get("/api/models/targets/iris/1/pods").status_code, 200)
+        self.assertEqual(self.submit().status_code, 403)
+        self.assertEqual(self.api.get("/api/models").json()["bindings"], [])
+        self.case.uid = 1
+        self.api.put(url + "/" + group["id"], json={**group, "serving_ids": [ids["west"]]}).raise_for_status()
+        self.case.uid = 4
+        self.assertEqual([row["name"] for row in self.api.get("/api/models/targets").json()], ["west"])
+        self.assertEqual(self.api.get("/api/models/targets/iris/1/pods").status_code, 404)
+
+    def test_replaced_instance_does_not_inherit_grants(self):
+        url = "/api/access-groups"
+        option, = self.api.get(url + "/instance-options?include_serving=true").json()
+        data = {"name": "Ops", "use_case": "ops", "user_ids": [4], "serving_ids": [option["id"]]}
+        group = self.api.post(url, json=data).json()
+        target = store.get(self.db, "iris")
+        target.identity = uuid4()
+        self.db.commit()
+        self.assertEqual(self.api.put(url + "/" + group["id"], json=group).status_code, 409)
+        self.case.uid = 4
+        self.assertEqual(self.api.get("/api/models/targets").json(), [])
+
+    def test_governed_instance_assignment_grants_monitoring_without_catalog_access(self):
+        with (
+            patch.object(admission, "review_targets", return_value={"external"}),
+            patch("app.services.production_rollout.endpoint") as endpoint,
+            patch("app.services.production_rollout.live_releases", return_value={}),
+        ):
+            endpoint.return_value.namespace = "serve"
+            endpoint.return_value.deployment = "blue"
+            options = self.api.get("/api/access-groups/instance-options?include_serving=true").json()
+            key = next(row["id"] for row in options if row["name"] == "external")
+            self.api.post("/api/access-groups", json={
+                "name": "Ops", "use_case": "ops", "user_ids": [4], "serving_ids": [key],
+            }).raise_for_status()
+            self.case.uid = 4
+            target, = self.api.get("/api/models/targets").json()
+            self.assertEqual(target["name"], "external")
+            self.assertFalse(target["writable"])
+            self.assertNotIn("external", self.api.get("/api/models").json()["use_cases"])
+            endpoint.return_value.deployment = "green"
+            self.assertEqual(self.api.get("/api/models/targets").json(), [])
+
     def test_single_team_member_can_deploy_own_import(self):
         self.assign_case(users=(4,))
         row = store.release(self.db, "production", FIRST)

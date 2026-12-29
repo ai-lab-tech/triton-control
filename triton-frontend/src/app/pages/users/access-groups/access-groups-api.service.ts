@@ -8,6 +8,7 @@ export interface GroupAssignment {
   endpoints?: Record<string, "team">;
   user_ids: number[];
   instance_ids: number[];
+  serving_ids?: string[];
 }
 
 export interface AccessGroup extends GroupAssignment {
@@ -15,8 +16,14 @@ export interface AccessGroup extends GroupAssignment {
   revision: number;
 }
 
+export type InstanceId = number | string;
+
+export function assignedInstances(group: GroupAssignment): InstanceId[] {
+  return [...group.instance_ids, ...(group.serving_ids ?? [])];
+}
+
 export interface InstanceOption {
-  id: number;
+  id: InstanceId;
   name: string;
 }
 
@@ -30,8 +37,10 @@ export class AccessGroupsApiService {
     return this.http.get<AccessGroup[]>(this.url);
   }
 
-  instances() {
-    return this.http.get<InstanceOption[]>(this.url + "/instance-options");
+  instances(includeServing = false) {
+    return this.http.get<InstanceOption[]>(this.url + "/instance-options", {
+      params: includeServing ? { include_serving: true } : {},
+    });
   }
 
   save(assignment: GroupAssignment, existing?: AccessGroup) {

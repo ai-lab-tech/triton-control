@@ -4995,27 +4995,49 @@
         ],
         "summary": "List Instance Options",
         "operationId": "list_instance_options_api_access_groups_instance_options_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "include_serving",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Serving"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/AccessGroupInstanceOption"
                   },
-                  "type": "array",
                   "title": "Response List Instance Options Api Access Groups Instance Options Get"
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       }
     },
     "/api/access-groups/{group_id}": {
@@ -10929,6 +10951,14 @@
             ],
             "title": "Use Case"
           },
+          "serving_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "uniqueItems": true,
+            "title": "Serving Ids"
+          },
           "endpoints": {
             "patternProperties": {
               "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$": {
@@ -10991,7 +11021,14 @@
       "AccessGroupInstanceOption": {
         "properties": {
           "id": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
             "title": "Id"
           },
           "name": {
@@ -11021,6 +11058,14 @@
               }
             ],
             "title": "Use Case"
+          },
+          "serving_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "uniqueItems": true,
+            "title": "Serving Ids"
           },
           "endpoints": {
             "patternProperties": {
@@ -11082,6 +11127,14 @@
               }
             ],
             "title": "Use Case"
+          },
+          "serving_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "uniqueItems": true,
+            "title": "Serving Ids"
           },
           "endpoints": {
             "patternProperties": {

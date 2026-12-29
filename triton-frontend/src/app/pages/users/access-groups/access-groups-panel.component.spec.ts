@@ -20,14 +20,15 @@ describe("AccessGroupsPanelComponent", () => {
       id: "new",
       name: "Vision",
       use_case: "vision",
-      instance_ids: [3, 4],
+      instance_ids: [3],
+      serving_ids: ["instance:west"],
       endpoints: { iris: "team" },
     };
     const api = {
       instances: () =>
         of([
           { id: 3, name: "East" },
-          { id: 4, name: "West" },
+          { id: "instance:west", name: "West" },
         ]),
       list: jasmine.createSpy().and.returnValues(of([viewer, team]), of([team])),
     };

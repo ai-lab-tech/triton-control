@@ -36,7 +36,7 @@ from app.schemas.model_import import (
 )
 from app.schemas.pods import PodLogs, ServingPods
 from app.services import import_bindings, model_import, production_rollout
-from app.services.serving import admission, model_sets, monitor
+from app.services.serving import admission, instance_grants, model_sets, monitor
 
 router = APIRouter(prefix="/api/models", tags=["model-import"])
 Claims = Annotated[dict[str, Any], Depends(get_claims)]
@@ -163,7 +163,10 @@ def list_targets(session: Database, claims: Claims) -> list[TargetStatus]:
         return targets
     uid, role = import_bindings.actor(session, claims)
     if role != "admin":
-        enrolled &= import_bindings.granted_targets(session, uid)
+        grants = import_bindings.granted_targets(session, uid)
+        enrolled = {name for name in enrolled if name in grants or instance_grants.readable(
+            session, uid, role, name, instance_grants.governed_id(name)
+        )}
     return with_governed(session, targets, enrolled, production_rollout.live_releases(enrolled, capacity=True))
 
 

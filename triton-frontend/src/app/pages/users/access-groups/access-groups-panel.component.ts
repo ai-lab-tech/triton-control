@@ -7,7 +7,12 @@ import { MatIconModule } from "@angular/material/icon";
 import { MatDialog } from "@angular/material/dialog";
 import { mapApiErrorMessage } from "../../../shared/api-error-message";
 import { UserRow } from "../../../state/users/users.reducer";
-import { AccessGroup, AccessGroupsApiService } from "./access-groups-api.service";
+import {
+  AccessGroup,
+  AccessGroupsApiService,
+  InstanceId,
+  assignedInstances,
+} from "./access-groups-api.service";
 import { openAccessGroupsDialog } from "./access-groups-dialog.component";
 
 @Component({
@@ -23,7 +28,7 @@ export class AccessGroupsPanelComponent {
   readonly users = input.required<UserRow[]>();
   readonly changed = output<void>();
   readonly usersLoading = input(false);
-  readonly instances = signal(new Map<number, string>());
+  readonly instances = signal(new Map<InstanceId, string>());
   readonly groups = signal<AccessGroup[]>([]);
   readonly useCases = computed(() => this.groups().filter((group) => group.use_case));
   readonly viewerGroups = computed(() => this.groups().filter((group) => !group.use_case));
@@ -37,7 +42,7 @@ export class AccessGroupsPanelComponent {
   load(): void {
     this.loading.set(true);
     this.error.set("");
-    forkJoin({ groups: this.api.list(), instances: this.api.instances() })
+    forkJoin({ groups: this.api.list(), instances: this.api.instances(true) })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: ({ groups, instances }) => {
@@ -61,7 +66,9 @@ export class AccessGroupsPanelComponent {
     );
   }
   instanceNames(group: AccessGroup) {
-    return group.instance_ids.map((id) => this.instances().get(id) ?? "#" + id).sort();
+    return assignedInstances(group)
+      .map((id) => this.instances().get(id) ?? "#" + id)
+      .sort();
   }
 
   open(group?: AccessGroup, useCase = group ? !!group.use_case : true): void {

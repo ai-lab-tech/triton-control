@@ -126,6 +126,30 @@ describe("AccessGroupsDialogComponent", () => {
     );
   });
 
+  it("selects production instances even with no registered servers", async () => {
+    const ids = ["instance:abc", "rollout:vision:prod:blue"];
+    api.instances.and.returnValue(
+      of([
+        { id: ids[0], name: "East" },
+        { id: ids[1], name: "Blue" },
+      ]),
+    );
+    const { fixture, component, existing } = await useCase(true);
+    fixture.detectChanges();
+    expect(api.instances).toHaveBeenCalledWith(true);
+    const select = fixture.debugElement.queryAll(By.css("mat-select[multiple]"))[1];
+    select.triggerEventHandler("ngModelChange", ids);
+    await component.save();
+    expect(api.save).toHaveBeenCalledWith(
+      jasmine.objectContaining({
+        instance_ids: [],
+        serving_ids: ids,
+        endpoints: existing.endpoints,
+      }),
+      existing,
+    );
+  });
+
   it("derives the use case key from the display name", async () => {
     // Arrange
     const { component } = await useCase();

@@ -32,7 +32,7 @@
         @for (group of groups(); track group.id) {
           @if (group.user_ids.includes(account.id)) {
             @for (instance of instances(); track instance.id) {
-              @if (group.instance_ids.includes(instance.id)) {
+              @if (assignedInstances(group).includes(instance.id)) {
                 <li>{{ instance.name }} via {{ group.name }}</li>
               }
             }
