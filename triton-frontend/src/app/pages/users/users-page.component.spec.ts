@@ -125,6 +125,43 @@ describe("UsersPageComponent", () => {
     expect(fixture.nativeElement.querySelector(".auth-badge").textContent).toContain("Local");
   });
 
+  it("opens instance access for a mixed-case production member", async () => {
+    // Arrange
+    TestBed.inject(InstallationService).snapshot.set({
+      mode: "production",
+      capabilities: { identity_admin: true },
+      explanation: "Production",
+    });
+    const account = {
+      id: 2,
+      name: "Sam",
+      email: "sam@example.org",
+      role: " Member ",
+      auth: "local" as const,
+      instances: [],
+      isActive: true,
+    };
+    mockStore.overrideSelector(selectUsers, [account]);
+    const fixture = TestBed.createComponent(UsersPageComponent);
+    (fixture.componentInstance as any).dialog = dialogMock;
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Act
+    const button = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll("button"),
+    ).find((el) => el.textContent?.trim() === "Instance access");
+    button!.click();
+
+    // Assert
+    expect(dialogMock.open.calls.mostRecent().args[1]?.data).toEqual(
+      jasmine.objectContaining({
+        account,
+        access: jasmine.objectContaining({ endpoints: ["blue"] }),
+      }),
+    );
+  });
+
   it("protects the sole active admin until a second admin becomes active", () => {
     // Arrange
     const owner = {

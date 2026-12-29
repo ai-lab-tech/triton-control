@@ -22,25 +22,11 @@ def _require_admin(claims: dict[str, Any]) -> None:
     require_admin(claims)
 
 
-def _serving_options(session: Session) -> dict[str, tuple[str, str]]:
-    enrolled = admission.review_targets() or set()
-    options = {
-        instance_grants.community_id(target): (target.name, target.catalog)
-        for target in community_serving.targets(session)
-        if target.name not in enrolled and admission.owned(target)
-    }
-    for name in sorted(enrolled):
-        key = instance_grants.governed_id(name)
-        if key:
-            options[key] = (name, name)
-    return options
-
-
 def list_groups(session: Session, claims: dict[str, Any]) -> list[AccessGroupDTO]:
     _require_admin(claims)
     cases = {item.group_id: item for item in access_groups.use_cases(session)}
     endpoints = community_serving.targets(session)
-    available = _serving_options(session).keys()
+    available = admission.serving_options(endpoints).keys()
     result = []
     for group in access_groups.list_all(session):
         case = cases.get(group.id)
@@ -66,7 +52,7 @@ def list_instance_options(
     ]
     if include_serving:
         options.extend(AccessGroupInstanceOption(id=key, name=name)
-                       for key, (name, _) in _serving_options(session).items())
+                       for key, (name, _) in admission.serving_options(community_serving.targets(session)).items())
     return options
 
 
@@ -121,7 +107,7 @@ def _configure(session: Session, claims: dict[str, Any], group: AccessGroupEntit
         raise ForbiddenError("A selected member is outside this use case’s access policy.")
     modes: dict[str, str] = {}
     if request.serving_ids or (case and "serving_ids" not in request.model_fields_set):
-        options = _serving_options(session)
+        options = admission.serving_options(community_serving.targets(session))
         if case and "serving_ids" not in request.model_fields_set:
             request.serving_ids = instance_grants.assigned(case) & options.keys()
         for key in request.serving_ids:

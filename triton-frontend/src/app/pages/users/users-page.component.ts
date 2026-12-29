@@ -2,6 +2,7 @@ import { HostListener } from "@angular/core";
 import { TitleCasePipe } from "@angular/common";
 import { MatSlideToggleModule } from "@angular/material/slide-toggle";
 import { MatSnackBar } from "@angular/material/snack-bar";
+import { ProductionAccess } from "./access-groups/access-groups-api.service";
 import { AccessGroupsDialogComponent } from "./access-groups/access-groups-dialog.component";
 import { AccessGroupsPanelComponent } from "./access-groups/access-groups-panel.component";
 import { InstancePickerComponent } from "./instance-picker.component";
@@ -86,7 +87,7 @@ export class UsersPageComponent {
   readonly production = computed(() => this.installation.snapshot()?.mode === "production");
   readonly engineering = computed(() => this.installation.allows("development_jobs"));
   private readonly injector = inject(Injector);
-  readonly grants = signal<Record<number, { groups: string[]; endpoints: string[] }> | null>(null);
+  readonly grants = signal<Record<number, ProductionAccess> | null>(null);
   readonly grantsError = signal(false);
   async loadGrants() {
     this.grantsError.set(false);
@@ -169,7 +170,11 @@ export class UsersPageComponent {
 
   showInstanceAccess(account: UserRow) {
     this.dialog.open(AccessGroupsDialogComponent, {
-      data: { users: this.users(), account },
+      data: {
+        users: this.users(),
+        account,
+        access: this.grants()?.[account.id] ?? { direct_endpoints: [], group_endpoints: {} },
+      },
       width: "36rem",
     });
   }

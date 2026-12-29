@@ -12,6 +12,7 @@ import {
   AccessGroupsApiService,
   InstanceId,
   assignedInstances,
+  labelInstances,
 } from "./access-groups-api.service";
 import { openAccessGroupsDialog } from "./access-groups-dialog.component";
 
@@ -46,7 +47,7 @@ export class AccessGroupsPanelComponent {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: ({ groups, instances }) => {
-          this.instances.set(new Map(instances.map(({ id, name }) => [id, name])));
+          this.instances.set(new Map(labelInstances(instances).map(({ id, name }) => [id, name])));
           this.groups.set(groups);
           this.loading.set(false);
         },
@@ -65,10 +66,10 @@ export class AccessGroupsPanelComponent {
         .join(", ") || "—"
     );
   }
-  instanceNames(group: AccessGroup) {
+  groupInstances(group: AccessGroup) {
     return assignedInstances(group)
-      .map((id) => this.instances().get(id) ?? "#" + id)
-      .sort();
+      .map((id) => ({ id, name: this.instances().get(id) ?? "Unavailable instance" }))
+      .sort((a, b) => a.name.localeCompare(b.name));
   }
 
   open(group?: AccessGroup, useCase = group ? !!group.use_case : true): void {

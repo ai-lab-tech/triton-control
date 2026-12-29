@@ -209,20 +209,33 @@ class ImportTests(unittest.TestCase):
         self.uid = 4
         return files
 
-    def test_group_member_sees_shared_git_and_s3_profiles_until_revoked(self):
+    def _share_group_profiles(self):
         self.create_use_case()
         shared = {**self.binding, "target": "iris", "share_target": True, "users": []}
         self.save(shared)
         self.save({**shared, "name": "git", "provider": "git", "bucket": "",
                    "endpoint": "https://git.example.org/team/models.git"})
         self.save({**shared, "name": "private", "share_target": False})
+
+    def test_group_member_sees_shared_git_and_s3_profiles(self):
+        # Arrange
+        self._share_group_profiles()
         self.uid = 2
+
+        # Act
         catalog = self.api.get("/api/models")
         self.assertEqual(catalog.status_code, 200, catalog.text)
+        # Assert
         self.assertCountEqual([row["provider"] for row in catalog.json()["bindings"]], ["git", "s3"])
         self.assertNotIn("secret-token", catalog.text)
-        self.uid = 1
+
+    def test_removed_group_member_loses_shared_profiles(self):
+        # Arrange
+        self._share_group_profiles()
+
+        # Act
         update = self.api.put(f"/api/access-groups/{self.group['id']}", json={**self.group, "user_ids": [4]})
+        # Assert
         self.assertEqual(update.status_code, 200, update.text)
         self.uid = 2
         self.assertEqual(self.api.get("/api/models").json()["bindings"], [])

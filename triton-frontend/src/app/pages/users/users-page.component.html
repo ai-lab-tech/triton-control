@@ -112,7 +112,8 @@
         <tbody>
           @for (row of visible(); track row.id) {
             @let draft = drafts()[row.id];
-            @let role = draft?.role ?? row.role;
+            @let savedRole = row.role.trim().toLowerCase();
+            @let role = draft?.role ?? savedRole;
             @let assignments = draft?.instances ?? row.instances;
             <tr [class.edited]="draft">
               <td>
@@ -198,11 +199,12 @@
                   } @else {
                     Loading access…
                   }
-                  @if (row.role === "viewer" || row.role === "member") {
+                  @if (savedRole === "viewer" || savedRole === "member") {
                     <button
                       mat-button
                       color="primary"
                       type="button"
+                      [disabled]="!grants() || grantsError()"
                       (click)="showInstanceAccess(row)"
                     >
                       Instance access

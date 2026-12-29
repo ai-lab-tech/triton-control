@@ -2,6 +2,13 @@ import { HttpClient } from "@angular/common/http";
 import { inject, Injectable } from "@angular/core";
 import { BASE_PATH } from "../../../api/generated";
 
+export interface ProductionAccess {
+  groups: string[];
+  endpoints: string[];
+  direct_endpoints: string[];
+  group_endpoints: Record<string, string[]>;
+}
+
 export interface GroupAssignment {
   name: string;
   use_case?: string | null;
@@ -25,6 +32,19 @@ export function assignedInstances(group: GroupAssignment): InstanceId[] {
 export interface InstanceOption {
   id: InstanceId;
   name: string;
+}
+
+export function labelInstances(options: InstanceOption[]): InstanceOption[] {
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const { name } of options) {
+    if (seen.has(name)) duplicates.add(name);
+    seen.add(name);
+  }
+  return options.map(({ id, name }) => {
+    const source = typeof id === "number" ? "Registered server" : "Serving instance";
+    return { id, name: duplicates.has(name) ? name + " · " + source : name };
+  });
 }
 
 @Injectable({ providedIn: "root" })

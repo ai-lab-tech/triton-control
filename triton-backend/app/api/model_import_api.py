@@ -10,6 +10,7 @@ from app.api.errors import translate_app_errors
 from app.core.security import get_claims
 from app.db.database import get_session
 from app.exceptions import ForbiddenError
+from app.schemas.access_groups import ProductionAccessSummary
 from app.schemas.community_serving import (
     ConfirmModels,
     CreateTarget,
@@ -150,7 +151,7 @@ def serve_release(data: ServeRelease, session: Database, claims: Claims) -> Targ
 
 @router.get("/access", operation_id="productionAccess")
 @translate_app_errors
-def access_summary(session: Database, claims: Claims) -> dict[int, dict[str, list[str]]]:
+def access_summary(session: Database, claims: Claims) -> dict[int, ProductionAccessSummary]:
     return admission.access_summary(session, claims)
 
 

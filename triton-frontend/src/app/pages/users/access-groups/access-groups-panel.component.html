@@ -50,8 +50,8 @@
                   {{ memberNames(group) }}
                 </td>
                 <td data-label="Instances">
-                  @for (name of instanceNames(group); track name) {
-                    <span class="instance">{{ name }}</span>
+                  @for (instance of groupInstances(group); track instance.id) {
+                    <span class="instance">{{ instance.name }}</span>
                   } @empty {
                     —
                   }

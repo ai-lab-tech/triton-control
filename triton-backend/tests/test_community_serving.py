@@ -11,7 +11,7 @@ from uuid import uuid4
 from sqlalchemy import text
 from sqlmodel import Session, create_engine
 
-from app.db.entities import CatalogReleaseEntity, ServingTargetEntity, UseCaseEntity
+from app.db.entities import CatalogReleaseEntity, LocalBindingPolicyEntity, ServingTargetEntity, UseCaseEntity
 from app.db.schema import create_tables
 from app.exceptions import ConflictError
 from app.repositories import community_serving as store
@@ -82,46 +82,157 @@ class CommunityTests(unittest.TestCase):
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()
 
-    def test_existing_instances_can_be_assigned_and_revoked_independently(self):
+    def monitoring_request(self):
+        options = self.api.get("/api/access-groups/instance-options?include_serving=true").json()
+        return {"name": "Support", "use_case": "support", "user_ids": [4],
+                "serving_ids": [option["id"] for option in options]}
+
+    def assign_monitors(self):
         self.api.post("/api/models/targets", json={**CREATE, "name": "west", "users": []}).raise_for_status()
         self.submit().raise_for_status()
-        url = "/api/access-groups"
-        self.assertEqual(self.api.get(url + "/instance-options").json(), [])
-        options = self.api.get(url + "/instance-options?include_serving=true").json()
-        ids = {option["name"]: option["id"] for option in options}
-        self.assertCountEqual(ids, [t["name"] for t in self.api.get("/api/models/targets").json()])
-        response = self.api.post(url, json={
-            "name": "Support", "use_case": "support", "user_ids": [4], "serving_ids": list(ids.values()),
-        })
-        self.assertEqual(response.status_code, 201, response.text)
-        group, = self.api.get(url).json()
-        self.assertCountEqual(group["serving_ids"], ids.values())
-        self.case.uid = 4
+        response = self.api.post("/api/access-groups", json=self.monitoring_request())
+        response.raise_for_status()
+        return response.json()
+
+    def test_serving_options_match_production_instances(self):
+        # Arrange
+        self.assign_monitors()
+
+        # Act
+        options = self.api.get("/api/access-groups/instance-options?include_serving=true").json()
         targets = self.api.get("/api/models/targets").json()
+        group, = self.api.get("/api/access-groups").json()
+
+        # Assert
+        self.assertEqual(self.api.get("/api/access-groups/instance-options").json(), [])
+        self.assertCountEqual([row["name"] for row in options], [t["name"] for t in targets])
+        self.assertCountEqual(group["serving_ids"], [row["id"] for row in options])
+
+    def test_assigned_instances_allow_monitoring_only(self):
+        # Arrange
+        self.assign_monitors()
+        self.case.uid = 4
+
+        # Act
+        targets = self.api.get("/api/models/targets").json()
+        pods = self.api.get("/api/models/targets/iris/1/pods")
+        submit = self.submit()
+        catalog = self.api.get("/api/models").json()
+
+        # Assert
         self.assertCountEqual([row["name"] for row in targets], ["iris", "west"])
         self.assertTrue(all(not row["writable"] and not row["token"] for row in targets))
-        self.assertEqual(self.api.get("/api/models/targets/iris/1/pods").status_code, 200)
-        self.assertEqual(self.submit().status_code, 403)
-        self.assertEqual(self.api.get("/api/models").json()["bindings"], [])
-        self.case.uid = 1
-        self.api.put(url + "/" + group["id"], json={**group, "serving_ids": [ids["west"]]}).raise_for_status()
+        self.assertEqual(pods.status_code, 200)
+        self.assertEqual(submit.status_code, 403)
+        self.assertEqual(catalog["bindings"], [])
+
+    def test_access_summary_reports_read_only_group_instances(self):
+        # Arrange
+        group = self.assign_monitors()
+
+        # Act
+        access = self.api.get("/api/models/access").json()["4"]
+
+        # Assert
+        self.assertCountEqual(access["endpoints"], ["iris", "west"])
+        self.assertCountEqual(access["group_endpoints"][group["id"]], ["iris", "west"])
+        self.assertEqual(access["direct_endpoints"], [])
+
+    def test_access_summary_keeps_overlapping_sources_without_double_counting(self):
+        # Arrange
+        group = self.assign_case()
+
+        # Act
+        access = self.api.get("/api/models/access").json()["2"]
+
+        # Assert
+        self.assertEqual(access["endpoints"], ["iris"])
+        self.assertEqual(access["direct_endpoints"], ["iris"])
+        self.assertEqual(access["group_endpoints"][group["id"]], ["iris"])
+
+    def test_revoking_one_instance_preserves_the_other(self):
+        # Arrange
+        group = self.assign_monitors()
+        west = store.get(self.db, "west")
+
+        # Act
+        self.api.put("/api/access-groups/" + group["id"], json={
+            **group, "serving_ids": ["instance:" + west.identity.hex],
+        }).raise_for_status()
+        summary = self.api.get("/api/models/access").json()["4"]
         self.case.uid = 4
-        self.assertEqual([row["name"] for row in self.api.get("/api/models/targets").json()], ["west"])
-        self.assertEqual(self.api.get("/api/models/targets/iris/1/pods").status_code, 404)
+        targets = self.api.get("/api/models/targets").json()
+        pods = self.api.get("/api/models/targets/iris/1/pods")
+
+        # Assert
+        self.assertEqual(summary["endpoints"], ["west"])
+        self.assertEqual([row["name"] for row in targets], ["west"])
+        self.assertEqual(pods.status_code, 404)
+
+    def restrict_catalog(self, name):
+        binding = {"provider": "s3", "profile_id": 1, "endpoint": "https://s3.example.org", "bucket": "metadata"}
+        capacity = {"cpu": "1", "memory": "1Gi", "gpu": 0}
+        self.db.merge(LocalBindingPolicyEntity(payload={
+            "source_read": {"reader": binding}, "model_storage": {"files": binding},
+            "sources": {"release": {"location": {"type": "s3", "bucket": "metadata", "key": "release.json"},
+                                    "read_binding": "reader"}},
+            "registry_pull": {"pull": {"provider": "registry", "credential": "registry"}},
+            "hardware": {"cpu": {"architecture": "amd64"}},
+            "targets": {name: {"source_ids": ["release"], "user_ids": [2], "model_storage": ["files"],
+                               "registry_pull": ["pull"], "hardware": ["cpu"], "per_replica": capacity,
+                               "total": capacity, "max_replicas": 1}},
+        }))
+        self.db.commit()
+
+    def test_policy_blocks_monitor_assignment_on_either_catalog(self):
+        for name in ("support", "production"):
+            with self.subTest(catalog=name):
+                # Arrange
+                self.restrict_catalog(name)
+
+                # Act
+                response = self.api.post("/api/access-groups", json=self.monitoring_request())
+
+                # Assert
+                self.assertEqual(response.status_code, 403, response.text)
+
+    def test_policy_change_hides_monitored_instances_on_either_catalog(self):
+        # Arrange
+        self.assign_monitors()
+        for name in ("support", "production"):
+            with self.subTest(catalog=name):
+                # Act
+                self.restrict_catalog(name)
+                self.case.uid = 1
+                summary = self.api.get("/api/models/access").json()
+                self.case.uid = 4
+                targets = self.api.get("/api/models/targets").json()
+                pods = self.api.get("/api/models/targets/iris/1/pods")
+
+                # Assert
+                self.assertEqual(summary.get("4", {}).get("endpoints", []), [])
+                self.assertEqual(targets, [])
+                self.assertEqual(pods.status_code, 404)
 
     def test_replaced_instance_does_not_inherit_grants(self):
+        # Arrange
         url = "/api/access-groups"
         option, = self.api.get(url + "/instance-options?include_serving=true").json()
         data = {"name": "Ops", "use_case": "ops", "user_ids": [4], "serving_ids": [option["id"]]}
         group = self.api.post(url, json=data).json()
         target = store.get(self.db, "iris")
+        # Act
         target.identity = uuid4()
         self.db.commit()
-        self.assertEqual(self.api.put(url + "/" + group["id"], json=group).status_code, 409)
+        update = self.api.put(url + "/" + group["id"], json=group)
+
+        # Assert
+        self.assertEqual(update.status_code, 409)
         self.case.uid = 4
         self.assertEqual(self.api.get("/api/models/targets").json(), [])
 
     def test_governed_instance_assignment_grants_monitoring_without_catalog_access(self):
+        # Arrange
         with (
             patch.object(admission, "review_targets", return_value={"external"}),
             patch("app.services.production_rollout.endpoint") as endpoint,
@@ -135,11 +246,20 @@ class CommunityTests(unittest.TestCase):
                 "name": "Ops", "use_case": "ops", "user_ids": [4], "serving_ids": [key],
             }).raise_for_status()
             self.case.uid = 4
+            # Act
             target, = self.api.get("/api/models/targets").json()
+            self.case.uid = 1
+            summary = self.api.get("/api/models/access").json()["4"]
+            self.case.uid = 4
+
+            # Assert
+            self.assertEqual(summary["endpoints"], ["external"])
             self.assertEqual(target["name"], "external")
             self.assertFalse(target["writable"])
             self.assertNotIn("external", self.api.get("/api/models").json()["use_cases"])
+            # Act: replace the governed deployment
             endpoint.return_value.deployment = "green"
+            # Assert: the replacement has no inherited grant
             self.assertEqual(self.api.get("/api/models/targets").json(), [])
 
     def test_single_team_member_can_deploy_own_import(self):

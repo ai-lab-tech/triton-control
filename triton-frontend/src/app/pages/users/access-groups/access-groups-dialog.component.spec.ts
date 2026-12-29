@@ -35,7 +35,8 @@ describe("AccessGroupsDialogComponent", () => {
     const existing = {
       ...group,
       user_ids: [1, 2],
-      instance_ids: [],
+      instance_ids: editing ? [3] : [],
+      serving_ids: editing ? ["instance:abc"] : [],
       use_case: "vision",
       endpoints: { iris: "team" as const },
     };
@@ -71,20 +72,29 @@ describe("AccessGroupsDialogComponent", () => {
     it(
       "scopes the Models dialog to " + (editing ? "an existing" : "a new") + " use case",
       async () => {
+        // Arrange
         const { fixture, component, existing } = await useCase(editing, "vision");
         fixture.detectChanges();
         await fixture.whenStable();
+        expect(api.instances).not.toHaveBeenCalled();
+        expect(fixture.nativeElement.textContent).not.toContain("Instances");
+        expect(fixture.nativeElement.textContent).not.toContain("No instances available");
         expect(component.useCase).toBe("vision");
         expect(component.userIds).toEqual(editing ? [1, 2] : []);
         expect(fixture.nativeElement.querySelector("input").disabled).toBeTrue();
         expect(fixture.nativeElement.textContent).not.toContain("Delete use case");
         expect(component.endpoints.map((t) => t.name)).toEqual(["iris"]);
+        // Act
         component.userIds = [1, 2];
         component.setMode("iris", editing ? "" : "team");
         await component.save();
+
+        // Assert
         expect(api.save).toHaveBeenCalledWith(
           jasmine.objectContaining({
             use_case: "vision",
+            instance_ids: existing.instance_ids,
+            serving_ids: existing.serving_ids,
             endpoints: editing ? {} : { iris: "team" },
           }),
           editing ? existing : undefined,
@@ -92,6 +102,93 @@ describe("AccessGroupsDialogComponent", () => {
       },
     );
   }
+
+  it("shows registered, monitored and team instances for a mixed-case member", async () => {
+    // Arrange
+    api.list.and.returnValue(
+      of([
+        {
+          ...group,
+          use_case: "vision",
+          serving_ids: ["instance:west"],
+          endpoints: { blue: "team" },
+        },
+      ]),
+    );
+    api.instances.and.returnValue(
+      of([
+        { id: 3, name: "East" },
+        { id: "instance:west", name: "West" },
+        { id: "instance:blue", name: "blue" },
+      ]),
+    );
+    TestBed.overrideProvider(MAT_DIALOG_DATA, {
+      useValue: {
+        users: [],
+        account: { id: 1, role: " Member ", name: "Kim", instances: ["Local"] },
+        access: { direct_endpoints: ["North"], group_endpoints: { vision: ["West", "blue"] } },
+      },
+    });
+
+    // Act
+    const fixture = TestBed.createComponent(AccessGroupsDialogComponent);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const host = fixture.nativeElement as HTMLElement;
+    expect(api.instances).toHaveBeenCalledOnceWith(true);
+    expect(host.textContent).toContain("Local, North");
+    expect(Array.from(host.querySelectorAll("li"), (li) => li.textContent?.trim())).toEqual([
+      "East via Vision",
+      "West via Vision",
+      "blue via Vision",
+    ]);
+  });
+
+  it("shows None when a viewer has no group assignments", async () => {
+    // Arrange
+    TestBed.overrideProvider(MAT_DIALOG_DATA, {
+      useValue: {
+        users: [],
+        account: { id: 9, role: "Viewer", name: "Lee", instances: [] },
+        access: { direct_endpoints: ["North"], group_endpoints: {} },
+      },
+    });
+
+    // Act
+    const fixture = TestBed.createComponent(AccessGroupsDialogComponent);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const host = fixture.nativeElement as HTMLElement;
+    expect(api.instances).toHaveBeenCalledOnceWith(false);
+    expect(host.querySelector("ul")).toBeNull();
+    expect(host.querySelector("p:last-child")?.textContent).toContain("None");
+    expect(host.textContent).toContain("North");
+  });
+
+  it("distinguishes servers and serving instances with the same name in the picker", async () => {
+    // Arrange
+    api.instances.and.returnValue(
+      of([
+        { id: 3, name: "iris" },
+        { id: "instance:abc", name: "iris" },
+      ]),
+    );
+    const { fixture } = await useCase(true);
+
+    // Act
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.textContent).toContain("iris · Registered server");
+    expect(host.textContent).toContain("iris · Serving instance");
+  });
 
   it("shows the group ID and instance selection without endpoint instructions", async () => {
     // Arrange
@@ -108,6 +205,7 @@ describe("AccessGroupsDialogComponent", () => {
   });
 
   it("saves multiple instances without changing deployment permissions", async () => {
+    // Arrange
     api.instances.and.returnValue(
       of([
         { id: 3, name: "East" },
@@ -118,8 +216,11 @@ describe("AccessGroupsDialogComponent", () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).not.toContain("iris");
     const selects = fixture.debugElement.queryAll(By.css("mat-select[multiple]"));
+    // Act
     selects[1].triggerEventHandler("ngModelChange", [3, 4]);
     await component.save();
+
+    // Assert
     expect(api.save).toHaveBeenCalledWith(
       jasmine.objectContaining({ instance_ids: [3, 4], endpoints: { iris: "team" } }),
       existing,
@@ -127,6 +228,7 @@ describe("AccessGroupsDialogComponent", () => {
   });
 
   it("selects production instances even with no registered servers", async () => {
+    // Arrange
     const ids = ["instance:abc", "rollout:vision:prod:blue"];
     api.instances.and.returnValue(
       of([
@@ -138,8 +240,11 @@ describe("AccessGroupsDialogComponent", () => {
     fixture.detectChanges();
     expect(api.instances).toHaveBeenCalledWith(true);
     const select = fixture.debugElement.queryAll(By.css("mat-select[multiple]"))[1];
+    // Act
     select.triggerEventHandler("ngModelChange", ids);
     await component.save();
+
+    // Assert
     expect(api.save).toHaveBeenCalledWith(
       jasmine.objectContaining({
         instance_ids: [],

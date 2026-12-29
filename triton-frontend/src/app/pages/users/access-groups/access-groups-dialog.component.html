@@ -23,22 +23,20 @@
       {{ hasEdits ? "Discard changes and reload" : "Reload" }}
     </button>
   }
-  @if (data.account; as account) {
-    <h3>Direct assignments</h3>
-    <p>{{ account.instances.join(", ") || "None" }}</p>
+  @if (data.account) {
     @if (loaded()) {
+      <h3>Direct assignments</h3>
+      <p>{{ directAssignments.join(", ") || "None" }}</p>
       <h3>Group assignments</h3>
-      <ul>
-        @for (group of groups(); track group.id) {
-          @if (group.user_ids.includes(account.id)) {
-            @for (instance of instances(); track instance.id) {
-              @if (assignedInstances(group).includes(instance.id)) {
-                <li>{{ instance.name }} via {{ group.name }}</li>
-              }
-            }
+      @if (groupAssignments.length) {
+        <ul>
+          @for (assignment of groupAssignments; track $index) {
+            <li>{{ assignment }}</li>
           }
-        }
-      </ul>
+        </ul>
+      } @else {
+        <p>None</p>
+      }
     }
   } @else if (loaded()) {
     @if (data.useCase) {
@@ -66,7 +64,8 @@
         <mat-select multiple [(ngModel)]="userIds" [disabled]="busy()">
           @for (user of data.users; track user.id) {
             @if (
-              (user.isActive && user.role.toLowerCase() === "member") || userIds.includes(user.id)
+              (user.isActive && user.role.trim().toLowerCase() === "member") ||
+              userIds.includes(user.id)
             ) {
               <mat-option [value]="user.id">{{ user.name }} · {{ user.email }}</mat-option>
             }
@@ -125,16 +124,18 @@
         }
       </mat-form-field>
     }
-    <mat-form-field appearance="outline">
-      <mat-label>Instances</mat-label>
-      <mat-select multiple [(ngModel)]="instanceIds" [disabled]="busy()">
-        @for (instance of instances(); track instance.id) {
-          <mat-option [value]="instance.id">{{ instance.name }}</mat-option>
-        }
-      </mat-select>
-    </mat-form-field>
-    @if (!instances().length) {
-      <p>No instances available.</p>
+    @if (!data.catalog) {
+      <mat-form-field appearance="outline">
+        <mat-label>Instances</mat-label>
+        <mat-select multiple [(ngModel)]="instanceIds" [disabled]="busy()">
+          @for (instance of instances(); track instance.id) {
+            <mat-option [value]="instance.id">{{ instance.name }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+      @if (!instances().length) {
+        <p>No instances available.</p>
+      }
     }
     @if (!data.catalog && selected; as group) {
       @if (confirmingDelete) {

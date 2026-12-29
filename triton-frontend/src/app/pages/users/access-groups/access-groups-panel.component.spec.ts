@@ -6,7 +6,7 @@ import { AccessGroupsPanelComponent } from "./access-groups-panel.component";
 import { AccessGroupsDialogComponent } from "./access-groups-dialog.component";
 
 describe("AccessGroupsPanelComponent", () => {
-  function setup() {
+  function setup(east = "East", west = "West") {
     const viewer = {
       id: "old",
       name: "Readers",
@@ -27,8 +27,8 @@ describe("AccessGroupsPanelComponent", () => {
     const api = {
       instances: () =>
         of([
-          { id: 3, name: "East" },
-          { id: "instance:west", name: "West" },
+          { id: 3, name: east },
+          { id: "instance:west", name: west },
         ]),
       list: jasmine.createSpy().and.returnValues(of([viewer, team]), of([team])),
     };
@@ -45,6 +45,27 @@ describe("AccessGroupsPanelComponent", () => {
     fixture.detectChanges();
     return { fixture, dialog, host: fixture.nativeElement as HTMLElement };
   }
+
+  it("tracks same-name instances by ID when one grant is removed", () => {
+    // Arrange
+    const { fixture, host } = setup("iris", "iris");
+    const panel = fixture.componentInstance;
+    const chips = () =>
+      Array.from(host.querySelectorAll('table[aria-label="Use case groups"] .instance'));
+    const before = chips();
+
+    // Act
+    panel.groups.set([{ ...panel.useCases()[0], instance_ids: [] }]);
+    fixture.detectChanges();
+
+    // Assert
+    expect(before.map((chip) => chip.textContent?.trim())).toEqual([
+      "iris · Registered server",
+      "iris · Serving instance",
+    ]);
+    expect(chips().length).toBe(1);
+    expect(chips()[0]).toBe(before[1]);
+  });
 
   it("opens a legacy group in viewer mode and refreshes after revocation", () => {
     // Arrange

@@ -15,6 +15,7 @@ from app.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFo
 from app.repositories import access_groups
 from app.repositories import community_serving as store
 from app.repositories.release_sources import lock_registry
+from app.schemas.access_groups import ProductionAccessSummary
 from app.schemas.community_serving import CreateTarget, ManageTarget, ServeRelease, TargetStatus
 from app.schemas.deployment_access import DeploymentAccessRequest, DeploymentAccessResponse
 from app.services.deployment import access
@@ -432,36 +433,68 @@ def manage(db: Session, claims: Claims, data: ManageTarget) -> TargetStatus | No
     return status(db, target, role, uid)
 
 
-def access_summary(db: Session, claims: Claims) -> dict[int, dict[str, list[str]]]:
+def serving_options(targets: list[ServingTargetEntity]) -> dict[str, tuple[str, str]]:
+    enrolled = review_targets() or set()
+    options = {
+        instance_grants.community_id(target): (target.name, target.catalog)
+        for target in targets
+        if target.name not in enrolled and owned(target)
+    }
+    for name in sorted(enrolled):
+        key = instance_grants.governed_id(name)
+        if key:
+            options[key] = (name, name)
+    return options
+
+
+def access_summary(db: Session, claims: Claims) -> dict[int, ProductionAccessSummary]:
     from app.repositories.model_import import bindings
 
     if actor(db, claims)[1] != "admin":
         raise ForbiddenError("Administrator access required.")
-    policy = policy_for(db)
-    grants: dict[int, dict[str, list[str]]] = {}
-
-    def add(uid: int, group: str, kind: str, value: str) -> None:
-        rule = policy.targets.get(group)
-        if not rule or uid in rule.user_ids:
-            values = grants.setdefault(uid, {"groups": [], "endpoints": []})[kind]
-            if value not in values:
-                values.append(value)
-
+    rules = policy_for(db).targets
+    grants: dict[int, ProductionAccessSummary] = {}
+    targets = store.targets(db)
+    options = serving_options(targets)
     reviewed = review_targets() or set()
+
+    def allowed(uid: int, catalog: str) -> bool:
+        return catalog not in rules or uid in rules[catalog].user_ids
+
+    def add_endpoint(uid: int, name: str, group_id: str | None = None) -> None:
+        summary = grants.setdefault(uid, ProductionAccessSummary())
+        source = summary.group_endpoints.setdefault(group_id, []) if group_id else summary.direct_endpoints
+        if name not in source:
+            source.append(name)
+        if name not in summary.endpoints:
+            summary.endpoints.append(name)
+
     for case in access_groups.use_cases(db):
+        group_id = str(case.group_id)
+        monitored = [options[key] for key in sorted(instance_grants.assigned(case)) if key in options]
+        team = [t.name for t in targets if t.catalog == case.name and case.endpoints.get(t.identity.hex) == "team"]
         for uid in access_groups.use_case_members(db, case.name):
-            add(uid, case.name, "groups", case.name)
+            if not allowed(uid, case.name):
+                continue
+            grants.setdefault(uid, ProductionAccessSummary()).groups.append(case.name)
             if case.name in reviewed:
-                add(uid, case.name, "endpoints", case.name)
-            for endpoint in store.targets(db):
-                if endpoint.catalog == case.name and case.endpoints.get(endpoint.identity.hex) == "team":
-                    add(uid, case.name, "endpoints", endpoint.name)
+                add_endpoint(uid, case.name, group_id)
+            for name in team:
+                add_endpoint(uid, name, group_id)
+            for name, target_catalog in monitored:
+                if allowed(uid, target_catalog):
+                    add_endpoint(uid, name, group_id)
     for profile in bindings(db):
         for uid in profile.scope["users"]:
-            add(uid, profile.target, "groups", profile.target)
+            if not allowed(uid, profile.target):
+                continue
+            summary = grants.setdefault(uid, ProductionAccessSummary())
+            if profile.target not in summary.groups:
+                summary.groups.append(profile.target)
             if profile.target in reviewed:
-                add(uid, profile.target, "endpoints", profile.target)
-    for target in store.targets(db):
+                add_endpoint(uid, profile.target)
+    for target in targets:
         for uid in target.users:
-            add(uid, target.catalog, "endpoints", target.name)
+            if allowed(uid, target.catalog):
+                add_endpoint(uid, target.name)
     return grants
