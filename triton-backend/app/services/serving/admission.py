@@ -275,7 +275,7 @@ def shared_enabled(catalog: str) -> bool:
 def pinned(db: Session, catalog: str, digest: str) -> dict[str, Any]:
     row = store.release(db, catalog, digest)
     if not row:
-        raise NotFoundError("Import this release into the target catalog first.")
+        raise NotFoundError("Import this release into the use case first.")
     entry = row.snapshot
     if entry["release"]["spec"].get("repositoryAccess") != "direct-s3":
         raise ConflictError("Republish this model with direct S3 access before serving.")

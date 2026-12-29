@@ -135,6 +135,7 @@ describe("Production member navigation", () => {
       TestBed.configureTestingModule({
         providers: [
           provideRouter(APP_ROUTES),
+          { provide: BreakpointObserver, useValue: { observe: () => of({ matches: false }) } },
           provideMockStore({
             selectors: [{ selector: selectDashboardFleetHealthPercentage, value: null }],
           }),
@@ -181,6 +182,24 @@ describe("Production member navigation", () => {
       }
       expect(menu.textContent).toContain("Log out");
       expect(menu.textContent).not.toContain("User Management");
+      expect(document.title).toBe(
+        (provider === "s3" ? "S3" : "Git") + " Profiles | Triton Control",
+      );
+      const trigger = host.querySelector<HTMLButtonElement>(".account-trigger")!;
+      const logout = menu.querySelector<HTMLButtonElement>("button")!;
+      expect(
+        trigger.compareDocumentPosition(logout) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      trigger.focus();
+      logout.focus();
+      expect(shell.adminMenuOpen()).toBeTrue();
+      logout.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      expect(document.activeElement).toBe(trigger);
+      expect(shell.adminMenuOpen()).toBeFalse();
+      trigger.click();
+      host.querySelector<HTMLAnchorElement>(".skip-link")!.click();
+      expect(document.activeElement).toBe(host.querySelector("main"));
+      expect(shell.adminMenuOpen()).toBeFalse();
     });
   }
 });

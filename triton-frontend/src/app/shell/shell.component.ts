@@ -284,6 +284,18 @@ export class ShellComponent {
     this.adminMenuOpen.update((open: boolean) => !open);
   }
 
+  dismissAccount(event: Event, trigger: HTMLButtonElement) {
+    if (!this.adminMenuOpen()) return;
+    event.stopPropagation();
+    this.closeAdminMenu();
+    trigger.focus();
+  }
+
+  onAccountBlur(event: FocusEvent, account: HTMLElement) {
+    if (!(event.relatedTarget instanceof Node && account.contains(event.relatedTarget)))
+      this.closeAdminMenu();
+  }
+
   closeAdminMenu() {
     this.adminMenuOpen.set(false);
   }

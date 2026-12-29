@@ -21,9 +21,9 @@ import { MatButtonModule } from "@angular/material/button";
       button {
         margin-left: auto;
         flex: none;
-        height: 32px;
+        min-height: var(--control-height);
         border: 1px solid #9abbb7;
-        color: #005e55;
+        color: var(--action-hover);
         background: white;
       }
     `,

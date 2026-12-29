@@ -1,3 +1,6 @@
+<a class="skip-link" href="#main-content" (click)="$event.preventDefault(); mainContent.focus()"
+  >Skip to main content</a
+>
 <mat-sidenav-container class="layout" autosize>
   @if (isLoggedIn()) {
     <mat-sidenav
@@ -124,12 +127,32 @@
         <div class="version">{{ appVersion }}</div>
       </div>
 
-      <div class="sidenav-account" (click)="$event.stopPropagation()">
+      <div
+        class="sidenav-account"
+        #account
+        (keydown.escape)="dismissAccount($event, accountTrigger)"
+        (focusout)="onAccountBlur($event, account)"
+        (click)="$event.stopPropagation()"
+      >
+        <button
+          type="button"
+          class="account-trigger"
+          [class.open]="adminMenuOpen()"
+          (click)="toggleAdminMenu()"
+          [attr.data-label]="userName()"
+          #accountTrigger
+          [attr.aria-controls]="adminMenuOpen() ? 'account-actions' : null"
+          [attr.aria-expanded]="adminMenuOpen()"
+        >
+          <span class="avatar" aria-hidden="true">{{ initials() }}</span>
+          <span class="account-name">{{ userName() }}</span>
+          <span aria-hidden="true" class="material-icons account-caret">expand_less</span>
+        </button>
         @if (adminMenuOpen()) {
-          <div class="account-menu app-menu-panel">
+          <div id="account-actions" class="account-menu app-menu-panel">
             @if (!isLoggedIn()) {
               <button type="button" class="account-item app-menu-item" (click)="login()">
-                <span class="material-icons">login</span>
+                <span class="material-icons" aria-hidden="true">login</span>
                 <span>Log in</span>
               </button>
             }
@@ -139,25 +162,12 @@
                 class="account-item app-menu-item app-menu-danger"
                 (click)="logout()"
               >
-                <span class="material-icons">logout</span>
+                <span class="material-icons" aria-hidden="true">logout</span>
                 <span>Log out</span>
               </button>
             }
           </div>
         }
-        <button
-          type="button"
-          class="account-trigger"
-          [class.open]="adminMenuOpen()"
-          (click)="toggleAdminMenu()"
-          [attr.data-label]="userName()"
-          aria-haspopup="menu"
-          [attr.aria-expanded]="adminMenuOpen()"
-        >
-          <span class="avatar">{{ initials() }}</span>
-          <span class="account-name">{{ userName() }}</span>
-          <span class="material-icons account-caret">expand_less</span>
-        </button>
       </div>
     </mat-sidenav>
   }
@@ -201,8 +211,8 @@
       </button>
     }
 
-    <div class="page">
+    <main class="page" id="main-content" #mainContent tabindex="-1">
       <router-outlet></router-outlet>
-    </div>
+    </main>
   </mat-sidenav-content>
 </mat-sidenav-container>

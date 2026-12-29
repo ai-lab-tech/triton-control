@@ -2,6 +2,14 @@ import { APP_ROUTES } from "./app.routes";
 import { adminGuard } from "./shared/auth/auth.guard";
 
 describe("APP_ROUTES", () => {
+  it("defers protected pages and gives each a browser title", () => {
+    const shell = APP_ROUTES.find((route) => route.path === "")!;
+    expect(shell.loadComponent).toBeDefined();
+    for (const route of shell.children!.filter((route) => !route.redirectTo)) {
+      expect(route.loadComponent).withContext(route.path!).toBeDefined();
+      expect(route.title).withContext(route.path!).toBeDefined();
+    }
+  });
   it("protects engineering team administration with the admin guard", () => {
     // Arrange
     const shell = APP_ROUTES.find((route) => route.path === "");

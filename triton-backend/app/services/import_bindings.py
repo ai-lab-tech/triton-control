@@ -82,7 +82,8 @@ def catalog(session: Session, claims: Claims) -> dict[str, Any]:
     names = repository.importer_names(session, {r.actor_id for r in releases}) if role == "admin" else {}
     entries = [{**r.snapshot, "imported_by_self": r.actor_id == uid, "imported_by": names.get(r.actor_id)}
                for r in releases]
-    return {"use_cases": cases, "role": role, "bindings": bindings if role != "viewer" else [], "entries": entries}
+    return {"use_cases": cases, "group_names": access_groups.group_names(session, cases),
+            "role": role, "bindings": bindings if role != "viewer" else [], "entries": entries}
 
 
 def save(session: Session, claims: Claims, data: ImportBinding) -> dict[str, int]:

@@ -22,11 +22,11 @@
 
 .deployment-progress-title {
   font-weight: 700;
-  color: #0f766e;
+  color: var(--action-link);
 }
 
 .deployment-progress-text {
-  color: #334155;
+  color: var(--ink-700);
   font-size: 0.9rem;
 }
 
@@ -65,7 +65,7 @@
 .field-label {
   font-size: 0.85rem;
   font-weight: 600;
-  color: #334155;
+  color: var(--ink-700);
 }
 
 .filters .mat-mdc-form-field {
@@ -91,13 +91,13 @@
 }
 
 .s3-disabled {
-  color: #94a3b8;
+  color: var(--ink-400);
   font-size: 0.85rem;
   font-weight: 500;
 }
 
 .delete-instance-btn {
-  color: #b91c1c !important;
+  color: var(--status-error) !important;
   border-color: rgba(185, 28, 28, 0.35) !important;
   display: inline-flex;
   align-items: center;
@@ -106,7 +106,7 @@
 }
 
 .delete-instance-btn .material-icons {
-  color: #b91c1c !important;
+  color: var(--status-error) !important;
   font-size: 1rem;
   line-height: 1;
 }

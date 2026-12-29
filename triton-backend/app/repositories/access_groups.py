@@ -19,6 +19,15 @@ def list_all(session: Session) -> Sequence[AccessGroupEntity]:
     return session.exec(select(AccessGroupEntity).order_by(AccessGroupEntity.name)).all()
 
 
+def group_names(session: Session, names: list[str]) -> dict[str, str]:
+    if not names:
+        return {}
+    rows = session.exec(select(UseCaseEntity.name, AccessGroupEntity.name)
+                        .join(AccessGroupEntity, col(UseCaseEntity.group_id) == col(AccessGroupEntity.id))
+                        .where(col(UseCaseEntity.name).in_(names)))
+    return {key: label for key, label in rows}
+
+
 def list_instance_options(session: Session) -> list[tuple[int, str]]:
     rows = session.exec(select(TritonInstanceEntity.id, TritonInstanceEntity.name)
                        .order_by(TritonInstanceEntity.name)).all()

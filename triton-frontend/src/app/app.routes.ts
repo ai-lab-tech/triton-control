@@ -1,122 +1,205 @@
 import { inject } from "@angular/core";
 import { InstallationService } from "./shared/installation/installation.service";
-import { EngineeringQueueComponent } from "./pages/preparation/engineering-queue.component";
-import { PreparationDetailComponent } from "./pages/preparation/preparation-detail.component";
 import { installationGuard } from "./shared/installation/installation.guard";
-import { InstallationRestrictedComponent } from "./shared/installation/installation-restricted.component";
-import { TaskBuildsPageComponent } from "./pages/builds/task-builds-page.component";
-import { HandoffPageComponent } from "./pages/handoffs/handoff-page.component";
 import { Routes } from "@angular/router";
 import { adminGuard, authGuard } from "./shared/auth/auth.guard";
-import { ShellComponent } from "./shell/shell.component";
-import { DashboardPageComponent } from "./pages/dashboard/dashboard-page.component";
-import { InstancesPageComponent } from "./pages/instances/instances-page.component";
-import { WorkspacesPageComponent } from "./pages/workspaces/workspaces-page.component";
-import { NewDeploymentPageComponent } from "./pages/deployments/new-deployment-page.component";
-import { InstanceDetailPageComponent } from "./pages/instances/detail/instance-detail-page.component";
-import { InstanceModelInferPageComponent } from "./pages/instances/infer/instance-model-infer-page.component";
-import { InstanceModelProfilePageComponent } from "./pages/instances/profile/instance-model-profile-page.component";
-import { InstanceS3BrowserPageComponent } from "./pages/instances/s3/instance-s3-browser-page.component";
-import { UsersPageComponent } from "./pages/users/users-page.component";
-import { SettingsPageComponent } from "./pages/settings/settings-page.component";
-import { ErrorLogsPageComponent } from "./pages/error-logs/error-logs-page.component";
+import type { UsersPageComponent } from "./pages/users/users-page.component";
 import { LoginPageComponent } from "./pages/login/login-page.component";
-import { GitProfilesPageComponent } from "./pages/git-profiles/git-profiles-page.component";
-import { S3ProfilesPageComponent } from "./pages/s3-profiles/s3-profiles-page.component";
-import { WorkflowsPageComponent } from "./pages/workflows/workflows-page.component";
-import { MlflowPageComponent } from "./pages/mlflow/mlflow-page.component";
-import { AccountLifecyclePageComponent } from "./pages/account-lifecycle/account-lifecycle-page.component";
+import type { S3ProfilesPageComponent } from "./pages/s3-profiles/s3-profiles-page.component";
 
 export const APP_ROUTES: Routes = [
-  { path: "signin", component: LoginPageComponent },
-  { path: "forgot-password", component: AccountLifecyclePageComponent, data: { mode: "forgot" } },
+  { path: "signin", title: "Sign in | Triton Control", component: LoginPageComponent },
+  {
+    path: "forgot-password",
+    title: "Forgot password | Triton Control",
+    loadComponent: () =>
+      import("./pages/account-lifecycle/account-lifecycle-page.component").then(
+        (m) => m.AccountLifecyclePageComponent,
+      ),
+    data: { mode: "forgot" },
+  },
   {
     path: "activate-account",
-    component: AccountLifecyclePageComponent,
+    title: "Activate account | Triton Control",
+    loadComponent: () =>
+      import("./pages/account-lifecycle/account-lifecycle-page.component").then(
+        (m) => m.AccountLifecyclePageComponent,
+      ),
     data: { mode: "activate" },
   },
   {
     path: "reset-password",
-    component: AccountLifecyclePageComponent,
+    title: "Reset password | Triton Control",
+    loadComponent: () =>
+      import("./pages/account-lifecycle/account-lifecycle-page.component").then(
+        (m) => m.AccountLifecyclePageComponent,
+      ),
     data: { mode: "reset" },
   },
   {
     path: "",
-    component: ShellComponent,
+    loadComponent: () => import("./shell/shell.component").then((m) => m.ShellComponent),
     canActivate: [authGuard],
     canActivateChild: [installationGuard],
     children: [
       {
         path: "preparation",
+        title: "Preparation | Triton Control",
         data: { capability: "development_jobs" },
-        component: EngineeringQueueComponent,
+        loadComponent: () =>
+          import("./pages/preparation/engineering-queue.component").then(
+            (m) => m.EngineeringQueueComponent,
+          ),
       },
       {
         path: "preparation/tasks/:taskId",
+        title: "Task details | Triton Control",
         data: { capability: "development_jobs" },
-        component: PreparationDetailComponent,
+        loadComponent: () =>
+          import("./pages/preparation/preparation-detail.component").then(
+            (m) => m.PreparationDetailComponent,
+          ),
       },
-      { path: "installation-restricted", component: InstallationRestrictedComponent },
+      {
+        path: "installation-restricted",
+        title: "Access restricted | Triton Control",
+        loadComponent: () =>
+          import("./shared/installation/installation-restricted.component").then(
+            (m) => m.InstallationRestrictedComponent,
+          ),
+      },
       {
         path: "preparation/tasks/:taskId/builds",
+        title: "Task builds | Triton Control",
         data: { capability: "development_jobs" },
-        component: TaskBuildsPageComponent,
+        loadComponent: () =>
+          import("./pages/builds/task-builds-page.component").then(
+            (m) => m.TaskBuildsPageComponent,
+          ),
       },
       { path: "", pathMatch: "full", redirectTo: "dashboard" },
-      { path: "dashboard", component: DashboardPageComponent },
+      {
+        path: "dashboard",
+        title: "Dashboard | Triton Control",
+        loadComponent: () =>
+          import("./pages/dashboard/dashboard-page.component").then(
+            (m) => m.DashboardPageComponent,
+          ),
+      },
       {
         path: "preparation/handoffs/new",
+        title: "New handoff | Triton Control",
         data: { capability: "development_jobs" },
-        component: HandoffPageComponent,
+        loadComponent: () =>
+          import("./pages/handoffs/handoff-page.component").then((m) => m.HandoffPageComponent),
       },
       {
         path: "preparation/handoffs/:handoffId",
+        title: "Handoff details | Triton Control",
         data: { capability: "development_jobs" },
-        component: HandoffPageComponent,
+        loadComponent: () =>
+          import("./pages/handoffs/handoff-page.component").then((m) => m.HandoffPageComponent),
       },
       {
         path: "models",
+        title: (route) =>
+          route.queryParamMap.get("import") === "true"
+            ? "Import model | Triton Control"
+            : "Models | Triton Control",
+        runGuardsAndResolvers: "paramsOrQueryParamsChange",
         data: { productionOnly: true },
         loadComponent: () =>
           import("./pages/models/models.component").then((m) => m.ModelsComponent),
       },
-      { path: "instances", component: InstancesPageComponent },
+      {
+        path: "instances",
+        title: "Instances | Triton Control",
+        loadComponent: () =>
+          import("./pages/instances/instances-page.component").then(
+            (m) => m.InstancesPageComponent,
+          ),
+      },
       {
         path: "workspaces",
+        title: "Workspaces | Triton Control",
         data: { capability: "development_tools" },
-        component: WorkspacesPageComponent,
+        loadComponent: () =>
+          import("./pages/workspaces/workspaces-page.component").then(
+            (m) => m.WorkspacesPageComponent,
+          ),
       },
       { path: "development", redirectTo: "workspaces", pathMatch: "full" },
       {
         path: "deployments/new",
+        title: "New deployment | Triton Control",
         data: { capability: "direct_deployment" },
-        component: NewDeploymentPageComponent,
+        loadComponent: () =>
+          import("./pages/deployments/new-deployment-page.component").then(
+            (m) => m.NewDeploymentPageComponent,
+          ),
       },
       {
         path: "workflows",
+        title: "Workflows | Triton Control",
         data: { capability: "development_tools" },
-        component: WorkflowsPageComponent,
+        loadComponent: () =>
+          import("./pages/workflows/workflows-page.component").then(
+            (m) => m.WorkflowsPageComponent,
+          ),
       },
-      { path: "mlflow", data: { capability: "development_tools" }, component: MlflowPageComponent },
+      {
+        path: "mlflow",
+        title: "MLflow | Triton Control",
+        data: { capability: "development_tools" },
+        loadComponent: () =>
+          import("./pages/mlflow/mlflow-page.component").then((m) => m.MlflowPageComponent),
+      },
       {
         path: "instances/serving/:name",
+        title: "Serving instance | Triton Control",
         data: { productionOnly: true, capability: "serving_read" },
-        component: InstanceDetailPageComponent,
+        loadComponent: () =>
+          import("./pages/instances/detail/instance-detail-page.component").then(
+            (m) => m.InstanceDetailPageComponent,
+          ),
       },
-      { path: "instances/:id", component: InstanceDetailPageComponent },
+      {
+        path: "instances/:id",
+        title: "Instance details | Triton Control",
+        loadComponent: () =>
+          import("./pages/instances/detail/instance-detail-page.component").then(
+            (m) => m.InstanceDetailPageComponent,
+          ),
+      },
       {
         path: "instances/:id/models/:modelName/versions/:version/infer",
+        title: "Model inference | Triton Control",
         data: { capability: "interactive_inference" },
-        component: InstanceModelInferPageComponent,
+        loadComponent: () =>
+          import("./pages/instances/infer/instance-model-infer-page.component").then(
+            (m) => m.InstanceModelInferPageComponent,
+          ),
       },
       {
         path: "instances/:id/models/:modelName/versions/:version/profile",
+        title: "Model profiling | Triton Control",
         data: { capability: "development_jobs" },
-        component: InstanceModelProfilePageComponent,
+        loadComponent: () =>
+          import("./pages/instances/profile/instance-model-profile-page.component").then(
+            (m) => m.InstanceModelProfilePageComponent,
+          ),
       },
-      { path: "instances/:id/s3", component: InstanceS3BrowserPageComponent },
+      {
+        path: "instances/:id/s3",
+        title: "Instance storage | Triton Control",
+        loadComponent: () =>
+          import("./pages/instances/s3/instance-s3-browser-page.component").then(
+            (m) => m.InstanceS3BrowserPageComponent,
+          ),
+      },
       {
         path: "git-profiles",
+        title: "Git Profiles | Triton Control",
         canMatch: [
           async () => {
             const installation = inject(InstallationService);
@@ -132,24 +215,48 @@ export const APP_ROUTES: Routes = [
       },
       {
         path: "git-profiles",
-        component: GitProfilesPageComponent,
+        title: "Git Profiles | Triton Control",
+        loadComponent: () =>
+          import("./pages/git-profiles/git-profiles-page.component").then(
+            (m) => m.GitProfilesPageComponent,
+          ),
         canActivate: [adminGuard],
         data: { capability: "development_jobs" },
       },
       {
         path: "s3-profiles",
-        component: S3ProfilesPageComponent,
+        title: "S3 Profiles | Triton Control",
+        loadComponent: () =>
+          import("./pages/s3-profiles/s3-profiles-page.component").then(
+            (m) => m.S3ProfilesPageComponent,
+          ),
         canDeactivate: [(page: S3ProfilesPageComponent) => page.canLeave()],
       },
       {
         path: "users",
-        component: UsersPageComponent,
+        title: "User Management | Triton Control",
+        loadComponent: () =>
+          import("./pages/users/users-page.component").then((m) => m.UsersPageComponent),
         canActivate: [adminGuard],
         canDeactivate: [(page: UsersPageComponent) => page.canLeave()],
       },
       { path: "teams", redirectTo: "users", pathMatch: "full" },
-      { path: "settings", component: SettingsPageComponent, canActivate: [adminGuard] },
-      { path: "error-logs", component: ErrorLogsPageComponent, canActivate: [adminGuard] },
+      {
+        path: "settings",
+        title: "Settings | Triton Control",
+        loadComponent: () =>
+          import("./pages/settings/settings-page.component").then((m) => m.SettingsPageComponent),
+        canActivate: [adminGuard],
+      },
+      {
+        path: "error-logs",
+        title: "Error Logs | Triton Control",
+        loadComponent: () =>
+          import("./pages/error-logs/error-logs-page.component").then(
+            (m) => m.ErrorLogsPageComponent,
+          ),
+        canActivate: [adminGuard],
+      },
     ],
   },
   { path: "**", redirectTo: "signin" },

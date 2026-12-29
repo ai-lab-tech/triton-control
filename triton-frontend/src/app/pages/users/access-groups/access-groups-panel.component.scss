@@ -23,7 +23,7 @@ h2 {
 p {
   margin: 0.25rem 0 0;
   font-size: 0.875rem;
-  color: #475569;
+  color: var(--ink-600);
 }
 .empty {
   margin-top: 1rem;
@@ -43,9 +43,9 @@ td {
   overflow-wrap: anywhere;
 }
 thead th {
-  color: #475569;
+  color: var(--ink-600);
   font-size: 0.8rem;
-  background: #f8fafc;
+  background: var(--mist-50);
 }
 tbody tr {
   border-top: 1px solid var(--mist-200);
@@ -55,9 +55,7 @@ td:last-child {
   text-align: right;
   width: 6.5rem;
 }
-td button {
-  height: 36px;
-}
+
 @container (max-width: 34rem) {
   .groups-heading button {
     width: 100%;
@@ -87,7 +85,7 @@ td button {
   }
   td[data-label]::before {
     content: attr(data-label) " · ";
-    color: #475569;
+    color: var(--ink-600);
   }
   td:last-child {
     grid-area: 1/2;
@@ -112,5 +110,5 @@ small {
   line-height: 1.4;
 }
 th small {
-  color: #475569;
+  color: var(--ink-600);
 }

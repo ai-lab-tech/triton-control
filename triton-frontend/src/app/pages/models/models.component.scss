@@ -13,26 +13,26 @@
 :host {
   @include mat.button-overrides(
     (
-      filled-container-color: #00695c,
+      filled-container-color: var(--action),
       filled-label-text-color: white,
       filled-label-text-weight: 600,
-      filled-disabled-container-color: #e2e8f0,
-      filled-disabled-label-text-color: #475569,
+      filled-disabled-container-color: var(--mist-200),
+      filled-disabled-label-text-color: var(--ink-600),
       filled-container-height: 44px,
       outlined-container-height: 44px,
       outlined-outline-color: #397c76,
-      outlined-label-text-color: #005e55,
+      outlined-label-text-color: var(--action-hover),
       outlined-label-text-weight: 600,
-      text-label-text-color: #00695c,
+      text-label-text-color: var(--action),
     )
   );
   @include mat.form-field-overrides(
     (
-      outlined-outline-color: #64748b,
-      outlined-label-text-color: #334155,
+      outlined-outline-color: var(--ink-500),
+      outlined-label-text-color: var(--ink-700),
       outlined-label-text-weight: 500,
-      outlined-hover-outline-color: #00695c,
-      outlined-focus-outline-color: #00695c,
+      outlined-hover-outline-color: var(--action),
+      outlined-focus-outline-color: var(--action),
     )
   );
 }
@@ -42,13 +42,13 @@
   align-items: center;
   gap: 0.75rem;
   flex-wrap: wrap;
-  color: #475569;
+  color: var(--ink-600);
   a {
     background: white;
   }
 }
 .model-page {
-  color: #0f766e;
+  color: var(--action-link);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -72,7 +72,7 @@ fieldset h2[tabindex] {
     outline: none;
   }
   &:focus-visible {
-    border-inline-start: 3px solid #00695c;
+    border-inline-start: 3px solid var(--action);
     padding-inline-start: 0.5rem;
   }
 }
@@ -95,7 +95,7 @@ section {
   min-width: 0;
 }
 section {
-  background: var(--mat-sys-surface-container-low, #f8fafc);
+  background: var(--mat-sys-surface-container-low, var(--mist-50));
 }
 .grid {
   display: grid;
@@ -148,7 +148,7 @@ dt {
   font-weight: 600;
 }
 .problem {
-  color: var(--mat-sys-error, #b42318);
+  color: var(--mat-sys-error, var(--status-error));
 }
 
 table {
@@ -175,7 +175,7 @@ th {
   display: block;
   padding: clamp(16px, 2vw, 26px);
   margin: 12px 0 22px;
-  border: 1px solid var(--mat-sys-outline-variant, #d9e3ed);
+  border: 1px solid var(--mat-sys-outline-variant, var(--border-default));
   border-radius: 16px;
   box-shadow: 0 4px 16px #132f4c09;
 }
@@ -193,7 +193,7 @@ summary {
 }
 .chip {
   display: inline-block;
-  background: #def6ec;
+  background: var(--success-surface);
   color: #115e47;
   padding: 4px 10px;
   border-radius: 20px;
@@ -217,7 +217,7 @@ summary {
 }
 .history {
   padding-left: 16px;
-  border-left: 2px solid var(--mat-sys-outline-variant, #d9e3ed);
+  border-left: 2px solid var(--mat-sys-outline-variant, var(--border-default));
 }
 .panel label {
   margin-bottom: 12px;
@@ -241,7 +241,7 @@ summary {
 }
 .panel .profile-actions button[color="warn"]:enabled {
   background: white;
-  color: #b42318;
+  color: var(--status-error);
   border-color: #c9837d;
   &:hover {
     background: #fff1f0;
@@ -265,7 +265,7 @@ summary {
   font-size: 13px;
 }
 .profile-item[aria-pressed="true"] {
-  background: var(--mat-sys-secondary-container, #def6ec);
+  background: var(--mat-sys-secondary-container, var(--success-surface));
   color: var(--mat-sys-on-secondary-container, #115e47);
   border-radius: 10px;
 }
@@ -297,12 +297,12 @@ mat-form-field {
 }
 .imported-by {
   margin: 0 0 1rem;
-  color: #475569;
+  color: var(--ink-600);
   font-size: 0.9rem;
 }
 .search-icon {
   padding-inline: 0.875rem 0.5rem;
-  color: #475569;
+  color: var(--ink-600);
   font-size: 21px;
 }
 .filters mat-form-field {
@@ -311,8 +311,8 @@ mat-form-field {
 }
 .panel [mat-stroked-button]:enabled,
 .panel a[mat-stroked-button] {
-  color: #005e55;
-  background: #f0fdfa;
+  color: var(--action-hover);
+  background: var(--action-subtle);
   max-width: 100%;
   min-height: var(--control-height);
   height: auto;
@@ -320,7 +320,7 @@ mat-form-field {
 }
 .panel [mat-stroked-button]:enabled:hover,
 .panel a[mat-stroked-button]:hover {
-  background: #ccfbf1;
+  background: var(--action-tint);
 }
 @media (max-width: 480px) {
   .profile-actions button,
@@ -343,7 +343,7 @@ mat-form-field {
     margin-top: 1.25rem;
   }
   p {
-    color: #475569;
+    color: var(--ink-600);
     line-height: 1.5;
   }
   details button {
@@ -352,7 +352,7 @@ mat-form-field {
   .import-actions {
     margin: 1.25rem 0 0;
     padding-top: 1rem;
-    border-top: 1px solid #d9e3ed;
+    border-top: 1px solid var(--border-default);
     justify-content: flex-end;
     button {
       min-width: 9rem;
@@ -369,16 +369,16 @@ mat-form-field {
 }
 .advanced,
 .import-panel fieldset > details {
-  border-block: 1px solid #d9e3ed;
+  border-block: 1px solid var(--border-default);
   summary {
     display: flex;
     align-items: center;
     gap: 0.75rem;
     padding: 0.85rem 0.25rem;
     list-style: none;
-    color: #00695c;
+    color: var(--action);
     &:hover {
-      background: #f0fdfa;
+      background: var(--action-subtle);
     }
     &::-webkit-details-marker {
       display: none;
@@ -403,15 +403,15 @@ mat-form-field {
   padding-bottom: 1rem;
   > div {
     min-width: 0;
-    background: #f8fafc;
-    border: 1px solid #d9e3ed;
+    background: var(--mist-50);
+    border: 1px solid var(--border-default);
     border-radius: 12px;
     padding: 1rem;
   }
   h4 {
     margin: 0 0 0.5rem;
     font-size: 1rem;
-    color: #1e293b;
+    color: var(--ink-800);
   }
   dl {
     grid-template-columns: 9rem minmax(0, 1fr);
@@ -426,10 +426,10 @@ mat-form-field {
     min-width: 0;
     min-height: 2.5rem;
     padding-block: 0.25rem;
-    border-top: 1px solid #e2e8f0;
+    border-top: 1px solid var(--mist-200);
   }
   dt {
-    color: #475569;
+    color: var(--ink-600);
   }
   app-copy-value {
     width: 100%;
@@ -455,6 +455,6 @@ mat-form-field {
 }
 
 .import-panel button.selected-source {
-  background: #ccfbf1;
-  border-color: #00796b;
+  background: var(--action-tint);
+  border-color: var(--action-border);
 }

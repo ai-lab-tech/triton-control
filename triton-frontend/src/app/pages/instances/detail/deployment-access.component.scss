@@ -1,7 +1,7 @@
 @use "setting-row";
 :host {
   display: block;
-  color: var(--ink-900, #0f172a);
+  color: var(--ink-900, var(--ink-900));
 }
 h2 {
   margin: 0;
@@ -23,27 +23,27 @@ h2 {
   min-width: 0;
 }
 .endpoint-url button {
-  color: #0f766e;
+  color: var(--action-link);
 }
 button.endpoint-primary {
-  background: #0f766e;
+  background: var(--action-link);
   color: #fff;
   box-shadow: 0 2px 4px #0f766e20;
 }
 button.endpoint-primary:hover:not(:disabled) {
-  background: #115e59;
+  background: var(--action-strong);
 }
 button[mat-stroked-button]:hover:not(:disabled) {
-  background: #f1f5f9;
-  border-color: #94a3b8;
+  background: var(--mist-100);
+  border-color: var(--ink-400);
 }
 button:focus-visible {
-  outline: 3px solid #0d9488;
+  outline: 3px solid var(--aqua-600);
   outline-offset: 3px;
 }
 button:disabled {
-  background: #e2e8f0;
-  color: #64748b;
+  background: var(--mist-200);
+  color: var(--ink-500);
   box-shadow: none;
   cursor: not-allowed;
 }
@@ -56,7 +56,7 @@ button:disabled {
   display: grid;
   gap: 16px;
   border: 0;
-  border-top: 1px solid #e2e8f0;
+  border-top: 1px solid var(--mist-200);
   margin: 24px 0 0;
   padding: 24px 0 0;
   min-width: 0;
@@ -67,12 +67,12 @@ button:disabled {
 }
 .fields p {
   margin: 0;
-  color: #475569;
+  color: var(--ink-600);
   font-size: 13px;
   line-height: 1.6;
 }
 .error {
-  color: #b91c1c;
+  color: var(--status-error);
 }
 code {
   overflow-wrap: anywhere;

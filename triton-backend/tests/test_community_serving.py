@@ -100,6 +100,17 @@ class CommunityTests(unittest.TestCase):
         response.raise_for_status()
         return response.json()
 
+    def test_model_list_uses_group_name_without_changing_release_identity(self):
+        request = {**self.monitoring_request(), "use_case": "production", "name": "prod1"}
+        self.api.post("/api/access-groups", json=request).raise_for_status()
+        self.case.uid = 4
+        models = self.api.get("/api/models").json()
+        self.assertEqual(models["group_names"], {"production": "prod1"})
+        self.assertEqual({e["target"] for e in models["entries"]}, {"production"})
+        self.assertTrue(models["targets"][0]["writable"])
+        self.case.uid = 2
+        self.assertEqual(self.api.get("/api/models").json()["group_names"], {})
+
     def test_group_assignment_allows_deploy_without_individual_grant(self):
         # Arrange
         self.assign_production()

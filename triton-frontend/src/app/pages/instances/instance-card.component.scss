@@ -7,8 +7,10 @@
   height: 0.9rem;
   border-radius: 999px;
   border: 2px solid rgba(20, 184, 166, 0.2);
-  border-top-color: #14b8a6;
-  animation: deployment-progress-spin 0.9s linear infinite;
+  border-top-color: var(--aqua-500);
+  @media (prefers-reduced-motion: no-preference) {
+    animation: deployment-progress-spin 0.9s linear infinite;
+  }
 }
 
 @keyframes deployment-progress-spin {
@@ -27,7 +29,9 @@
 }
 
 .instance-card:hover {
-  transform: translateY(-2px);
+  @media (prefers-reduced-motion: no-preference) {
+    transform: translateY(-2px);
+  }
   border-color: rgba(20, 184, 166, 0.25);
 }
 
@@ -53,7 +57,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 0.3rem;
-  color: #64748b;
+  color: var(--ink-500);
   font-size: 0.85rem;
   margin-top: 0.3rem;
 }
@@ -64,7 +68,7 @@
 }
 
 .instance-meta-separator {
-  color: #94a3b8;
+  color: var(--ink-400);
 }
 
 .instance-starting-message {
@@ -74,7 +78,7 @@
   margin-top: 0.85rem;
   padding: 0.62rem 0.72rem;
   border-radius: 10px;
-  background: #eff6ff;
+  background: var(--info-surface);
   color: #1e3a8a;
   font-size: 0.86rem;
   font-weight: 600;
@@ -104,14 +108,14 @@
   margin-top: 0.2rem;
   font-size: 0.75rem;
   line-height: 1.35;
-  color: #64748b;
+  color: var(--ink-500);
 }
 
 .metric-label {
   font-size: 0.75rem;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: #64748b;
+  color: var(--ink-500);
 }
 
 .card-actions {
@@ -124,11 +128,12 @@
 }
 
 .details-link {
+  min-height: var(--control-height);
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
   font-weight: 600;
-  color: var(--sky-500);
+  color: var(--action);
 }
 
 .details-link .material-icons {
@@ -141,7 +146,7 @@
   padding: 0.22rem 0.72rem;
   border-radius: 999px;
   background: #bfe8e6;
-  color: #0f766e;
+  color: var(--action-link);
   font-size: 0.78rem;
   font-weight: 700;
   line-height: 1.2;

@@ -18336,6 +18336,13 @@
       },
       "ModelCatalog": {
         "properties": {
+          "group_names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Group Names"
+          },
           "use_cases": {
             "items": {
               "type": "string"
