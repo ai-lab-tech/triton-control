@@ -30,48 +30,6 @@
   font-size: 0.9rem;
 }
 
-.header-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.65rem;
-}
-
-.header-row {
-  flex-wrap: wrap;
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.filters {
-  display: grid;
-  grid-template-columns: 1.4fr 0.6fr auto;
-  gap: 1rem;
-  padding: 1.2rem;
-  align-items: start;
-}
-
-.filter-row {
-  display: grid;
-  gap: 0.4rem;
-}
-
-.filter-actions {
-  display: flex;
-  align-items: flex-end;
-}
-
-.field-label {
-  font-size: 0.85rem;
-  font-weight: 600;
-  color: #334155;
-}
-
-.filters .mat-mdc-form-field {
-  width: 100%;
-}
-
 .list {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
@@ -91,28 +49,7 @@
 }
 
 .s3-disabled {
-  color: #94a3b8;
+  color: var(--ink-500);
   font-size: 0.85rem;
   font-weight: 500;
-}
-
-.delete-instance-btn {
-  color: #b91c1c !important;
-  border-color: rgba(185, 28, 28, 0.35) !important;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  font-weight: 600;
-}
-
-.delete-instance-btn .material-icons {
-  color: #b91c1c !important;
-  font-size: 1rem;
-  line-height: 1;
-}
-
-@media (max-width: 800px) {
-  .filters {
-    grid-template-columns: 1fr;
-  }
 }

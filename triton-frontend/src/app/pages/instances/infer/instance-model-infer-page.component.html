@@ -3,7 +3,7 @@
     @if (!target()) {
       <div class="infer-header">
         <nav class="page-breadcrumbs" aria-label="Breadcrumb">
-          <a routerLink="/instances">Triton Instances</a>
+          <a routerLink="/instances">Instances</a>
           <span class="breadcrumb-separator">/</span>
           <a [routerLink]="['/instances', instanceId()]">{{
             instanceName || "Instance #" + instanceId()
@@ -11,7 +11,7 @@
           <span class="breadcrumb-separator">/</span>
           <span aria-current="page">Infer {{ modelName() }}</span>
         </nav>
-        <h1 class="page-title">Model Inference</h1>
+        <h1 class="page-title">Model inference</h1>
         <p class="page-subtitle">{{ modelName() }} - Version {{ version() }}</p>
       </div>
     }
@@ -45,6 +45,26 @@
           <app-instance-model-monaco-editor
             [(value)]="editorContent"
           ></app-instance-model-monaco-editor>
+          @if (readinessIssue(); as issue) {
+            <p role="status">
+              {{ issue }}
+              @if (!resolvingInstance) {
+                <a mat-button [routerLink]="['/instances', instanceId()]">View instance</a>
+              }
+            </p>
+          }
+          <div class="actions form-actions">
+            <button
+              mat-flat-button
+              color="primary"
+              type="button"
+              (click)="sendInference()"
+              [disabled]="!!readinessIssue() || submitting() || processingResponse()"
+            >
+              <span class="material-icons">rocket_launch</span>
+              {{ sendLabel() }}
+            </button>
+          </div>
         </div>
         <app-instance-model-repository-config
           [instanceId]="instanceId()"
@@ -54,18 +74,12 @@
         ></app-instance-model-repository-config>
       </div>
 
-      <div class="actions form-actions">
-        <button
-          mat-flat-button
-          color="primary"
-          type="button"
-          (click)="sendInference()"
-          [disabled]="submitting() || processingResponse()"
-        >
-          <span class="material-icons">rocket_launch</span>
-          {{ sendLabel() }}
-        </button>
-      </div>
+      @if (restoredResult() && responseJson()) {
+        <p role="status">
+          Saved result for {{ modelName() }} v{{ version() }}. Send a request to update the response
+          and metrics.
+        </p>
+      }
       @if (requestLatencyMs() !== null) {
         <div class="panel-hint latency-hint">
           Request latency: {{ requestLatencyMs()!.toFixed(1) }} ms
@@ -129,7 +143,7 @@
       }
 
       @if (displayError()) {
-        <div class="response-panel error-panel">
+        <div role="alert" class="response-panel error-panel">
           <div class="section-title">Error</div>
           <pre class="response-block">{{ displayError() }}</pre>
         </div>
@@ -138,7 +152,9 @@
       @if (responseJson()) {
         <div class="response-panel">
           <div class="editor-head">
-            <div class="section-title">Response</div>
+            <div class="section-title">
+              {{ restoredResult() ? "Saved response" : "Last response" }}
+            </div>
             <button mat-stroked-button type="button" (click)="copyResponse()">
               {{ responseCopied ? "Copied" : "Copy Response" }}
             </button>

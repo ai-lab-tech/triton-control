@@ -461,8 +461,11 @@
             (click)="selectTarget('inference', model.name, model.version)"
             [disabled]="!canInferModel(model.state, model.version)"
           >
-            <mat-icon>rocket_launch</mat-icon>Infer
+            <mat-icon>rocket_launch</mat-icon>Test inference
           </button>
+        }
+        @if (installation.allows("interactive_inference") && !readyForRequests()) {
+          <small>Instance not ready</small>
         }
         @if (showPerf()) {
           <button
@@ -695,7 +698,13 @@
                 />
                 <app-instance-model-infer-page [target]="target" />
               } @else {
-                <div class="panel-hint">No model versions are ready for inference.</div>
+                <div class="panel-hint">
+                  {{
+                    readyForRequests()
+                      ? "No model versions are ready for inference."
+                      : "Instance not ready. Check health in Metrics."
+                  }}
+                </div>
               }
             </div>
           </ng-template>

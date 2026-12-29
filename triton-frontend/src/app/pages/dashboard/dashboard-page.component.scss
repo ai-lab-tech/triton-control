@@ -122,6 +122,43 @@
 
 @media (max-width: 1100px) {
   .grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.card,
+.side,
+.stats {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.run-link-btn {
+  align-self: flex-start;
+  margin-top: 1rem;
+}
+.fleet-table {
+  table-layout: fixed;
+}
+.fleet-table td {
+  padding-block: 0.8rem;
+  overflow-wrap: anywhere;
+}
+.fleet-table .mat-column-name {
+  width: 42%;
+}
+.card-header {
+  flex-wrap: wrap;
+}
+@media (max-width: 900px) {
+  .fleet-table .card-subtitle,
+  .fleet-table .mat-column-createdAt {
+    display: none;
+  }
+  .fleet-table .mat-column-name {
+    width: 55%;
+  }
+  .fleet-table td,
+  .fleet-table th {
+    padding-inline: 0.4rem;
   }
 }

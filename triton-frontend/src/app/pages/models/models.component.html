@@ -1,13 +1,25 @@
-<header class="models-header">
-  <h1 class="page-title">Models</h1>
+<header class="models-header page-heading">
+  <div>
+    <h1 class="page-title">Models</h1>
+    @if (!importing) {
+      <p class="page-subtitle">
+        Find a model version, review validation and see where it’s serving.
+      </p>
+    }
+  </div>
+  @if (!importing && (catalog.role === "admin" || catalog.role === "member")) {
+    <a mat-flat-button color="primary" routerLink="/models" [queryParams]="{ import: true }"
+      >Import model</a
+    >
+  }
 </header>
 @if (importing) {
   <mat-card class="panel"
     ><fieldset [disabled]="busy()">
       <h2 #importHeading tabindex="-1">Import model</h2>
       <p>
-        Paste a release link. We’ll check the metadata, model files and image using your saved
-        profiles.
+        Paste a release link to check access. Import adds it to the catalog. Serving starts
+        separately.
       </p>
       <mat-form-field appearance="outline">
         <mat-label>Import into use case</mat-label>
@@ -61,7 +73,22 @@
         <code>s3://bucket/prefix/release-iris.r-123.json</code>
       </details>
       @if (!sources.length && !editor && !check) {
-        <p>Save a Git or S3 metadata profile for this use case to browse releases.</p>
+        <p>
+          @if (catalog.role === "admin" || targets.length) {
+            To browse saved releases, add a Git or S3 metadata profile for this use case.
+            <a mat-button routerLink="/git-profiles" target="_blank" rel="noopener"
+              >Git profiles (new tab)</a
+            >
+            <a mat-button routerLink="/s3-profiles" target="_blank" rel="noopener"
+              >S3 profiles (new tab)</a
+            >
+            <button type="button" mat-button [disabled]="busy()" (click)="reloadCatalog()">
+              Refresh profiles
+            </button>
+          } @else {
+            Ask an administrator to grant access to a use case.
+          }
+        </p>
       }
       @if (sources.length && !editor && !check) {
         <details>
@@ -191,10 +218,15 @@
       }
     </details>
   }
-  <div class="filters">
+  <div class="filter-bar">
     <mat-form-field appearance="outline" subscriptSizing="dynamic"
       ><mat-label>Search releases</mat-label>
-      <input matInput type="search" placeholder="Model, use case or release" [(ngModel)]="query" />
+      <input
+        matInput
+        type="search"
+        placeholder="Model, version, use case or release"
+        [(ngModel)]="query"
+      />
     </mat-form-field>
     <mat-form-field appearance="outline" subscriptSizing="dynamic"
       ><mat-label>Use case</mat-label>
@@ -208,7 +240,8 @@
     <mat-form-field appearance="outline" subscriptSizing="dynamic"
       ><mat-label>Status</mat-label>
       <mat-select [(ngModel)]="filter"
-        ><mat-option value="all">All releases</mat-option><mat-option value="live">Live</mat-option>
+        ><mat-option value="all">All releases</mat-option
+        ><mat-option value="live">Live (ready)</mat-option>
         @if (hasGovernedTargets) {
           <mat-option value="approval">Needs approval</mat-option>
         }
@@ -224,7 +257,7 @@
     </h2>
     @if (catalog.role === "admin" && serving?.target !== group.name) {
       <button
-        mat-stroked-button
+        mat-button
         [disabled]="busy()"
         (click)="manageAccess(group.name)"
         [attr.aria-label]="'Manage access for ' + group.name"
@@ -250,14 +283,25 @@
       </details>
     }
   } @empty {
-    @if (!busy() && !error) {
-      <p>
-        {{
-          query || filter !== "all" || groupFilter
-            ? "No matching releases."
-            : "No imported releases are visible for your use cases."
-        }}
-      </p>
+    @if (!busy() && !error && !refreshError()) {
+      @if (query || filter !== "all" || groupFilter) {
+        <p role="status">No matching releases.</p>
+        <button mat-stroked-button type="button" (click)="clearFilters()">Clear filters</button>
+      } @else {
+        <mat-card class="panel"
+          ><article>
+            <h2>No releases visible</h2>
+            @if (catalog.role === "admin" || catalog.role === "member") {
+              <p>
+                Import a published release link to add models to the catalog. Serving starts
+                separately.
+              </p>
+            } @else {
+              <p>Ask your administrator for access to a catalog group with imported releases.</p>
+            }
+          </article></mat-card
+        >
+      }
     }
   }
 }
@@ -265,10 +309,11 @@
   <mat-card class="panel"
     ><article>
       <h3>{{ entry.release.metadata.name }}</h3>
-      @if (entry.validation === "not_tested") {
-        <span class="chip" data-state="review">Not tested</span>
-      } @else if (entry.validation === "passed" && entry.release.spec.models.length > 1) {
-        <span class="chip" data-state="Ready">Tested together</span>
+      @for (model of entry.release.spec.models; track model.name) {
+        <div class="version-line">
+          <strong>{{ model.name }}</strong> ·
+          {{ model.versions.length === 1 ? "version" : "versions" }} {{ model.versions.join(", ") }}
+        </div>
       }
       @if (pending) {
         <span class="chip" data-state="review">Needs peer approval</span>
@@ -281,21 +326,37 @@
           <div class="row">
             @for (t of instances; track t.name) {
               <a mat-stroked-button [routerLink]="['/instances/serving', t.name]"
-                >View details · {{ t.name }}</a
+                >View deployment · {{ t.name }} ·
+                {{ refreshError() ? "Status unavailable" : t.phase }}</a
               >
             }
           </div>
         }
       }
-      @if (isLive(entry) && !catalog.live[entry.target]) {
-        <span class="chip">Live</span>
-      }
-      @if (catalog.live[entry.target]; as live) {
-        @if (live.digest === entry.digest) {
-          <strong class="chip" [attr.data-state]="live.status" role="status">{{
-            live.status === "ready" ? "Live" : "Deployment · " + live.status
-          }}</strong>
+      @if (isActive(entry)) {
+        @if (refreshError()) {
+          <span class="chip" data-state="review">Status unavailable</span>
+        } @else if (isReady(entry)) {
+          <span class="chip" data-state="Ready">Live</span>
+        } @else {
+          <span
+            class="chip"
+            [attr.data-state]="deploymentStatus(entry) === 'failed' ? 'Failed' : 'review'"
+            >Deployment · {{ deploymentStatus(entry) }}</span
+          >
         }
+      }
+      @if (isActive(entry) && !instancesFor(entry).length && !isReady(entry)) {
+        <div class="recovery">
+          <strong>Deployment target unavailable</strong>
+          <span>Refresh the status or share the release ID with your administrator.</span>
+          <div class="row">
+            <button type="button" mat-stroked-button [disabled]="busy()" (click)="reloadCatalog()">
+              Refresh status
+            </button>
+            <app-copy-value [value]="entry.release.metadata.release" label="release ID" />
+          </div>
+        </div>
       }
       <ng-container [ngTemplateOutlet]="summary" [ngTemplateOutletContext]="{ $implicit: entry }" />
       @if (!requiresReview(entry) && (catalog.role === "member" || catalog.role === "admin")) {
@@ -323,7 +384,7 @@
       @if (pending && catalog.role !== "member") {
         <p>Waiting for another member of {{ entry.target }} to approve.</p>
       }
-      @if (requiresReview(entry) && catalog.role === "member" && !isLive(entry)) {
+      @if (requiresReview(entry) && catalog.role === "member" && !isActive(entry)) {
         @if (entry.imported_by_self) {
           <p>Ask another member of {{ entry.target }} to approve this release.</p>
         } @else {
@@ -425,8 +486,20 @@
 </ng-template>
 <ng-template #summary let-entry>
   <dl>
-    <dt>Use case</dt>
-    <dd>{{ entry.target }}</dd>
+    @if (!importing) {
+      <dt>Model tests</dt>
+      <dd>
+        {{
+          entry.validation === "passed"
+            ? entry.release.spec.models.length > 1
+              ? "Tested together"
+              : "Passed"
+            : entry.validation === "not_tested"
+              ? "Not tested"
+              : entry.validation
+        }}
+      </dd>
+    }
     @if (entry.lineage?.handoff; as h) {
       @if (h.source; as source) {
         @if (source.training; as training) {
@@ -477,25 +550,6 @@
         }
       </dd>
     }
-    <dt>Model tests</dt>
-    <dd>
-      {{
-        entry.validation === "passed"
-          ? "Passed"
-          : entry.validation === "not_tested"
-            ? "Not tested"
-            : entry.validation
-      }}
-    </dd>
-    <dt>Model</dt>
-    <dd>
-      @for (model of entry.release.spec.models; track model.name) {
-        <div>
-          {{ model.name }} · {{ model.versions.length === 1 ? "version" : "versions" }}
-          {{ model.versions.join(", ") }}
-        </div>
-      }
-    </dd>
     @if (entry.release.spec.resourcesPerReplica; as r) {
       <dt>Published per copy</dt>
       <dd>

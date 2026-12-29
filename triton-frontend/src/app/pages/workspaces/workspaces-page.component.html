@@ -7,16 +7,16 @@
   } @else if (showCreateForm()) {
     <!-- CREATE VIEW: only the create workspace form -->
     <div class="view-scroll create-view">
-      <div class="header-row">
+      <div class="page-heading">
         <div>
-          <h1 class="page-title">Create Workspace</h1>
-          @if (workspaces().length) {
-            <button mat-stroked-button type="button" (click)="creatingPersonal.set(false)">
-              Back to workspace
-            </button>
-          }
+          <h1 class="page-title">Create workspace</h1>
           <p class="page-subtitle">Develop and test Triton models in a persistent workspace.</p>
         </div>
+        @if (workspaces().length) {
+          <button mat-stroked-button type="button" (click)="creatingPersonal.set(false)">
+            Back to workspace
+          </button>
+        }
       </div>
 
       <mat-card class="card workspace-card create-card">
@@ -167,9 +167,15 @@
             </div>
 
             <div class="form-row">
-              <label class="field-label" for="code-server-theme">VS Code theme</label>
+              <label class="field-label" id="code-server-theme-label" for="code-server-theme"
+                >VS Code theme</label
+              >
               <mat-form-field appearance="outline">
-                <mat-select id="code-server-theme" [(ngModel)]="theme">
+                <mat-select
+                  aria-labelledby="code-server-theme-label"
+                  id="code-server-theme"
+                  [(ngModel)]="theme"
+                >
                   <mat-option value="Default Dark+">Default Dark+</mat-option>
                   <mat-option value="Default Light+">Default Light+</mat-option>
                   <mat-option value="Quiet Light">Quiet Light</mat-option>
@@ -246,7 +252,7 @@
             [disabled]="!canCreate()"
           >
             <span class="material-icons">terminal</span>
-            {{ saving() ? "Creating..." : "Create Workspace" }}
+            {{ saving() ? "Creating..." : "Create workspace" }}
           </button>
         </div>
 

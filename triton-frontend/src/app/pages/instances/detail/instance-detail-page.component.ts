@@ -1,3 +1,4 @@
+import { inferenceReady, instanceReady } from "../inference-readiness";
 import { DEVELOPMENT_MAX_COPIES, validCopies, copyProgress } from "../../../shared/capacity";
 import { ResourceSummaryComponent } from "../../../shared/resource-summary.component";
 import { MatMenuModule } from "@angular/material/menu";
@@ -1127,9 +1128,11 @@ export class InstanceDetailPageComponent implements OnInit {
     return value.charAt(0) + value.slice(1).toLowerCase();
   }
 
+  readonly readyForRequests = computed(() => instanceReady(this.instance()));
+
   canInferModel(state: string, version: string): boolean {
     if (!this.installation.allows("interactive_inference")) return false;
-    return !!version?.trim() && this.isReadyModel(state);
+    return inferenceReady(this.instance(), state, version);
   }
 
   private isReadyModel(state: string): boolean {

@@ -476,3 +476,14 @@ a.primary-action {
 .hero-meta {
   overflow-wrap: anywhere;
 }
+
+.task-blockers {
+  padding: 1rem;
+  border-inline-start: 4px solid #a16207;
+  background: #fffbeb;
+  color: #713f12;
+  overflow-wrap: anywhere;
+}
+.task-blockers p {
+  margin: 0.5rem 0 0;
+}

@@ -76,7 +76,7 @@ describe("InstancesPageComponent", () => {
     fixture.detectChanges();
     fixture.detectChanges();
     expect(card.textContent).not.toContain("12 mCPU");
-    expect(card.textContent).toContain("Unavailable");
+    expect(card.textContent.match(/Unavailable/g)?.length).toBe(1);
   });
 
   it("shows failed serving targets even without a registered instance", () => {
@@ -284,6 +284,23 @@ describe("InstancesPageComponent", () => {
     expect(filtered[0].id).toBe("1");
   });
 
+  it("finds repository versions and registered model names without knowing the instance", () => {
+    mockStore.overrideSelector(selectInstances, [
+      dtoToInstance({
+        id: "1",
+        name: "node",
+        model_names: ["encoder"],
+        repository_models: [{ name: "iris", version: "17" }],
+      } as any),
+    ]);
+    const page = TestBed.createComponent(InstancesPageComponent).componentInstance;
+    for (const term of ["IRIS v17", "encoder"]) {
+      page.query = term;
+      expect(page.filteredInstances().length).toBe(1);
+    }
+    page.query = "iris v9";
+    expect(page.filteredInstances()).toEqual([]);
+  });
   it("DtoToInstance_ReadyLiveButNotReadyHealth_MapsWarningAndMetadataVersion", () => {
     // Act
     const mapped = dtoToInstance({
@@ -367,6 +384,17 @@ describe("InstancesPageComponent", () => {
     );
   });
 
+  it("distinguishes removing a connection from deleting a deployment before confirmation", () => {
+    authState.setAuthenticatedUser({ name: "Admin", role: "admin", accessAllowed: true });
+    const page = TestBed.createComponent(InstancesPageComponent).componentInstance;
+    const prompt = spyOn(window, "confirm").and.returnValue(false);
+    const dispatch = spyOn(mockStore, "dispatch");
+    page.deleteInstance("1", "east", false);
+    expect(prompt.calls.mostRecent().args[0]).toContain('Disconnect instance "east"');
+    page.deleteInstance("2", "west", true);
+    expect(prompt.calls.mostRecent().args[0]).toContain('Delete deployment "west"');
+    expect(dispatch).not.toHaveBeenCalled();
+  });
   it("DeleteInstance_MemberRole_DoesNotDispatch", () => {
     // Arrange
     const fixture = TestBed.createComponent(InstancesPageComponent);

@@ -8,29 +8,6 @@
   gap: 0.4rem;
 }
 
-.page-breadcrumbs {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.45rem;
-  font-size: 0.9rem;
-  color: #64748b;
-}
-
-.page-breadcrumbs a {
-  color: #475569;
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.page-breadcrumbs a:hover {
-  color: #0f172a;
-}
-
-.breadcrumb-separator {
-  color: #94a3b8;
-}
-
 .infer-card {
   display: grid;
   gap: 1rem;
@@ -195,6 +172,36 @@
 
 @media (max-width: 980px) {
   .editor-section {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+:host {
+  display: block;
+  min-width: 0;
+}
+.infer-page,
+.infer-header,
+.infer-card,
+.endpoint-list,
+.endpoint-row,
+.editor-pane,
+.response-panel,
+.metrics-panel {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.editor-section > *,
+.editor-pane > * {
+  min-width: 0;
+  max-width: 100%;
+}
+@media (max-width: 600px) {
+  .endpoint-copy-row {
+    flex-direction: column;
+  }
+  .endpoint-url {
+    max-width: 100%;
+    box-sizing: border-box;
   }
 }

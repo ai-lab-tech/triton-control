@@ -86,6 +86,17 @@ describe("InstanceModelInferPageComponent", () => {
     mockStore?.resetSelectors();
   });
 
+  it("prevents a direct link from sending to a known unready instance", async () => {
+    instancesApiMock.getInstanceApiInstancesInstanceIdGet.and.returnValue(
+      of({ health_ready: false, health_live: true } as any),
+    );
+    const page = TestBed.createComponent(InstanceModelInferPageComponent).componentInstance;
+    await page.ngOnInit();
+    const dispatch = spyOn(mockStore, "dispatch");
+    await page.sendInference();
+    expect(page.readinessIssue()).toContain("Instance not ready");
+    expect(dispatch).not.toHaveBeenCalled();
+  });
   it("uses the database example without requiring an S3 request file", async () => {
     const payload = { inputs: [{ name: "x", datatype: "INT64", shape: [1], data: [42] }] };
     instancesApiMock.getInstanceApiInstancesInstanceIdGet.and.returnValue(
@@ -412,6 +423,10 @@ describe("InstanceModelInferPageComponent", () => {
     await component.ngOnInit();
 
     // Assert
+    expect(component.restoredResult()).toBeTrue();
+    component.editorContent = '{"inputs":[]}';
+    await component.sendInference();
+    expect(component.restoredResult()).toBeFalse();
     expect(mockStore.dispatch).toHaveBeenCalledWith(
       inferResultHydrated({
         responseJson: '{"outputs":[]}',

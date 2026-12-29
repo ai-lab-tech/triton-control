@@ -1,6 +1,6 @@
 import { Injectable, inject } from "@angular/core";
 import { of, forkJoin } from "rxjs";
-import { catchError, map, mergeMap, switchMap } from "rxjs/operators";
+import { catchError, map, mergeMap, switchMap, takeUntil } from "rxjs/operators";
 import { Actions, createEffect, ofType } from "@ngrx/effects";
 
 import {
@@ -117,10 +117,13 @@ export class InstancesS3Effects {
           .getInstanceS3ContentApiInstancesInstanceIdS3ContentGet(instanceId, filePath)
           .pipe(
             map((response) => {
-              const content = (response as S3FileContentResponse)?.content ?? "";
-              return s3EditorContentLoaded({ content });
+              const content = (response as S3FileContentResponse)?.content;
+              return typeof content === "string"
+                ? s3EditorContentLoaded({ content })
+                : s3EditorContentLoadFailed({ filePath });
             }),
             catchError(() => of(s3EditorContentLoadFailed({ filePath }))),
+            takeUntil(this.actions$.pipe(ofType(s3EditorClosed))),
           ),
       ),
     ),

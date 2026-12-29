@@ -264,6 +264,12 @@
         @if (!editingEvaluation) {
           <fieldset [disabled]="busy()" class="form-card">
             <legend>{{ servingInstance ? "Model selection" : "Model source" }}</legend>
+            @if (!instanceMode && !profiles().length && !error()) {
+              <p class="notice" role="status">
+                No source profiles available. Choose a Triton instance above or ask an administrator
+                to configure an S3 profile.
+              </p>
+            }
             <div class="fields" [class.served-fields]="!!servingInstance">
               @if (servingInstance) {
                 <section class="model-picker" aria-label="Model selection">
@@ -520,11 +526,6 @@
                 <summary>Model repository</summary>
                 <code>s3://{{ instance.s3.bucket }}/{{ instance.s3.prefix }}</code>
               </details>
-            }
-            @if (!profiles().length && !error()) {
-              <p class="notice">
-                No source profiles available. Ask an administrator to configure an S3 profile.
-              </p>
             }
             <dialog #picker aria-label="Browse S3" class="browser">
               <button type="button" mat-button (click)="picker.close()">Close</button>

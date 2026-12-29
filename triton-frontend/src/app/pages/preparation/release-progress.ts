@@ -78,7 +78,7 @@ export function releaseProgress(
       !item.actions.open_workspace &&
       item.task.blocked_reasons.some((reason) => reason.startsWith("missing_input:"))
     )
-      next = "Provide the missing inputs listed under Input readiness.";
+      next = "Provide the missing inputs listed under Needs attention.";
     else if (item.task.blocked_reasons.includes("no_eligible_engineers"))
       next = "An administrator must assign an engineer to the team.";
     else if (!assigned)

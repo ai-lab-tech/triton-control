@@ -141,7 +141,32 @@ export class ModelsComponent implements OnInit {
   groupFilter = this.route.snapshot.queryParamMap.get("target") ?? "";
   query = "";
   filter = "all";
-  isLive(e: Entry) {
+  clearFilters() {
+    this.query = "";
+    this.filter = "all";
+    this.groupFilter = "";
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { target: null },
+      queryParamsHandling: "merge",
+    });
+  }
+
+  // A deployment can still own the release during a failed or pending rollout.
+  deploymentStatus(e: Entry): string {
+    if (this.refreshError()) return "unavailable";
+    const current = this.catalog.live[e.target];
+    const targets = this.deployments().filter(
+      (t) => t.catalog === e.target && t.active === e.digest,
+    );
+    if (targets.some((t) => t.phase === "Ready")) return "ready";
+    if (targets.length) return targets.length === 1 ? targets[0].phase.toLowerCase() : "not ready";
+    return current?.digest === e.digest ? current.status : "not ready";
+  }
+  isReady(e: Entry) {
+    return this.deploymentStatus(e) === "ready";
+  }
+  isActive(e: Entry) {
     return (
       this.catalog.live[e.target]?.digest === e.digest ||
       this.deployments().some(
@@ -173,8 +198,8 @@ export class ModelsComponent implements OnInit {
       .map((name) => {
         const entries = this.catalog.entries.filter((e) => e.target === name);
         const governed = this.catalog.review_targets?.includes(name) || !!this.catalog.live[name];
-        const active = entries.filter((e) => this.isLive(e));
-        const firstLive = entries.findIndex((e) => this.isLive(e));
+        const active = entries.filter((e) => this.isActive(e));
+        const firstLive = entries.findIndex((e) => this.isActive(e));
         const candidates = entries.slice(0, firstLive < 0 ? 1 : firstLive);
         const matchesGroup = name.toLowerCase().includes(term);
         const matches = (e: Entry) =>
@@ -184,7 +209,11 @@ export class ModelsComponent implements OnInit {
             e.release.metadata.release,
             e.digest,
             ...this.instancesFor(e).map((t) => t.name),
-            ...e.release.spec.models.map((m: { name: string }) => m.name),
+            ...e.release.spec.models.flatMap((m: { name: string; versions: string[] }) => [
+              m.name,
+              ...m.versions.map((v) => m.name + " v" + v),
+              ...m.versions,
+            ]),
           ]
             .join(" ")
             .toLowerCase()
@@ -194,7 +223,7 @@ export class ModelsComponent implements OnInit {
           (e) =>
             matches(e) &&
             (this.filter === "all" ||
-              (this.filter === "live" ? active.includes(e) : pending.includes(e))),
+              (this.filter === "live" ? this.isReady(e) : pending.includes(e))),
         );
         const history =
           this.filter === "all"
@@ -295,6 +324,13 @@ export class ModelsComponent implements OnInit {
         ? items.map((t) => (t.name === target.name ? target : t))
         : [...items, target].sort((a, b) => a.name.localeCompare(b.name)),
     );
+  }
+  async reloadCatalog() {
+    await this.run(async () => {
+      await this.load();
+      this.refreshError.set("");
+      this.notice = "Catalog refreshed.";
+    });
   }
   async refreshServing() {
     if (this.polling || this.importing || !this.deployments().length) return;

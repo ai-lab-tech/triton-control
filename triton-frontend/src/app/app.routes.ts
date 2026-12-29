@@ -81,6 +81,12 @@ export const APP_ROUTES: Routes = [
         component: HandoffPageComponent,
       },
       {
+        path: "model-explorer",
+        data: { capability: "interactive_inference" },
+        loadComponent: () =>
+          import("./pages/models/model-explorer.component").then((m) => m.ModelExplorerComponent),
+      },
+      {
         path: "models",
         data: { productionOnly: true },
         loadComponent: () =>
@@ -119,8 +125,13 @@ export const APP_ROUTES: Routes = [
         path: "instances/:id/models/:modelName/versions/:version/profile",
         data: { capability: "development_jobs" },
         component: InstanceModelProfilePageComponent,
+        canDeactivate: [(page: InstanceModelProfilePageComponent) => page.canLeave()],
       },
-      { path: "instances/:id/s3", component: InstanceS3BrowserPageComponent },
+      {
+        path: "instances/:id/s3",
+        component: InstanceS3BrowserPageComponent,
+        canDeactivate: [(page: InstanceS3BrowserPageComponent) => page.canLeave()],
+      },
       {
         path: "git-profiles",
         canMatch: [productionProfiles],

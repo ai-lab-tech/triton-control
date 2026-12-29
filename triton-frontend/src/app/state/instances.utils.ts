@@ -126,6 +126,7 @@ export function dtoToInstance(dto: TritonInstanceDTO): Instance {
     version: resolveVersion(dto),
     region: "Unknown",
     models: (dto.model_names ?? []).length,
+    modelNames: dto.model_names ?? [],
     healthLive: !!dto.health_live,
     healthReady: !!dto.health_ready,
     healthLastCheckedAt: dto.health_last_checked_at ? String(dto.health_last_checked_at) : "",

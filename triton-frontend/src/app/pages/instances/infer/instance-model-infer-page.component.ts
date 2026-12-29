@@ -1,3 +1,5 @@
+import { versionReady } from "../inference-readiness";
+import { dtoToInstance } from "../../../state/instances.utils";
 import { Component, computed, effect, inject, input, OnInit, signal } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { firstValueFrom, of } from "rxjs";
@@ -93,9 +95,10 @@ export class InstanceModelInferPageComponent implements OnInit {
   });
   readonly inferenceMetricRows = computed(() => this.inferenceMetrics()?.models ?? []);
   readonly displayError = computed(() => this.resolveError() || this.inferError());
+  readonly restoredResult = signal(false);
   private readonly canPersistResult = signal(false);
   private readonly persistResult = effect(() => {
-    if (!this.canPersistResult()) {
+    if (!this.canPersistResult() || this.initializedRouteKey !== this.inferResultStorageKey()) {
       return;
     }
     const responseJson = this.responseJson();
@@ -104,12 +107,13 @@ export class InstanceModelInferPageComponent implements OnInit {
     }
     this.saveInferResult(responseJson, this.requestLatencyMs(), this.inferenceMetrics());
   });
+  readonly readinessIssue = signal("");
   readonly sendLabel = computed(() =>
     this.submitting()
       ? "Sending..."
       : this.processingResponse()
         ? "Processing response..."
-        : "Send / Infer",
+        : "Send request",
   );
   inferUrlCopied = false;
   responseCopied = false;
@@ -213,6 +217,7 @@ export class InstanceModelInferPageComponent implements OnInit {
     this.resolveError.set("");
     this.usesGenerateEndpoint.set(false);
     this.canPersistResult.set(false);
+    this.restoredResult.set(false);
     this.clearInferResult();
 
     try {
@@ -228,7 +233,12 @@ export class InstanceModelInferPageComponent implements OnInit {
   }
 
   async sendInference(): Promise<void> {
-    if (!this.hasValidRoute() || this.submitting() || this.processingResponse()) {
+    if (
+      !this.hasValidRoute() ||
+      this.readinessIssue() ||
+      this.submitting() ||
+      this.processingResponse()
+    ) {
       return;
     }
 
@@ -242,6 +252,7 @@ export class InstanceModelInferPageComponent implements OnInit {
 
     this.resolveError.set("");
 
+    this.restoredResult.set(false);
     this.store.dispatch(
       inferRequestStarted({
         payload,
@@ -343,6 +354,7 @@ export class InstanceModelInferPageComponent implements OnInit {
       return;
     }
 
+    this.restoredResult.set(true);
     this.store.dispatch(
       inferResultHydrated({
         responseJson: parsed.responseJson,
@@ -395,6 +407,7 @@ export class InstanceModelInferPageComponent implements OnInit {
     const instanceId = this.instanceId();
     const modelName = this.modelName();
     this.resolvingInstance = true;
+    this.readinessIssue.set("Checking instance readiness…");
     this.resolveError.set("");
     try {
       const instance = (await firstValueFrom(
@@ -403,6 +416,16 @@ export class InstanceModelInferPageComponent implements OnInit {
 
       if (routeKey !== this.inferBodyStorageKey()) return;
 
+      const current = dtoToInstance(instance).repositoryModels.find(
+        (row) => row.name === modelName && row.version === this.version(),
+      );
+      this.readinessIssue.set(
+        instance?.health_live === false || instance?.health_ready === false
+          ? "Instance not ready. Check health in Metrics."
+          : current && !versionReady(current.state, current.version)
+            ? "This model version is not ready."
+            : "",
+      );
       this.instanceName = instance?.name ?? this.instanceName;
       this.instanceUrl.set(instance?.url ?? this.instanceUrl());
       this.instanceS3.set((instance?.s3 ?? null) as InstanceS3ConfigDTO | null);
@@ -417,8 +440,10 @@ export class InstanceModelInferPageComponent implements OnInit {
           example ?? (usesGenerate ? this.generateBodyDefault : this.inferBodyDefault);
       }
     } catch {
-      if (routeKey === this.inferBodyStorageKey())
+      if (routeKey === this.inferBodyStorageKey()) {
+        this.readinessIssue.set("Could not check instance readiness.");
         this.resolveError.set("Failed to load instance details.");
+      }
     } finally {
       if (routeKey === this.inferBodyStorageKey()) this.resolvingInstance = false;
     }
