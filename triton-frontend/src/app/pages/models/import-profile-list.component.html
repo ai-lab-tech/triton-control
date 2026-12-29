@@ -11,8 +11,13 @@
           : "Read release metadata and model files from S3."
     }}
   </p>
-  @if (targets.length && !editor) {
-    <button mat-flat-button class="add-profile" [disabled]="busy()" (click)="add()">
+  @if ((admin || targets.length) && !editor) {
+    <button
+      mat-flat-button
+      class="add-profile"
+      [disabled]="busy() || !targets.length"
+      (click)="add()"
+    >
       <mat-icon fontIcon="add" />{{ registry ? "Add registry" : "Add " + label + " profile" }}
     </button>
   }
