@@ -135,3 +135,20 @@ def _delete_with_references(session: Session, user: UserEntity) -> None:
 
 def create(session: Session, **values: Any) -> UserEntity:
     return save(session, UserEntity(**values))
+
+
+def create_oidc_user(session: Session, user: UserEntity) -> UserEntity:
+    """Concurrent first-login requests may both observe a missing account."""
+    try:
+        return save(session, user)
+    except IntegrityError as exc:
+        session.rollback()
+        if getattr(exc.orig, "pgcode", None) != "23505" and getattr(
+            exc.orig, "sqlite_errorname", None
+        ) != "SQLITE_CONSTRAINT_UNIQUE":
+            raise
+        existing = find_by_email(session, user.email)
+        if not (existing and existing.auth_provider == "oidc" and user.oidc_subject
+                and existing.oidc_subject == user.oidc_subject):
+            raise
+        return existing
