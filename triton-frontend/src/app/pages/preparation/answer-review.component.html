@@ -1,0 +1,133 @@
+<section class="answer-review" aria-labelledby="answer-review-heading">
+  @let total = review().examples.length;
+  <header>
+    <h4 id="answer-review-heading">Review model answers</h4>
+    @if (review().canReview) {
+      <strong role="status">{{ reviewed() }} of {{ total }} reviewed</strong>
+    }
+  </header>
+  @if (review().canReview) {
+    <progress aria-label="Answers reviewed" [max]="total" [value]="reviewed()"></progress>
+  }
+  <p>Judge each answer by its meaning. Equivalent wording is acceptable.</p>
+  @if (expected(); as behavior) {
+    <p class="behavior"><strong>Expected behavior</strong> {{ behavior }}</p>
+  }
+  <div class="case-nav">
+    <select aria-label="Review case" (change)="index.set($any($event.target).selectedIndex)">
+      @for (item of drafts(); track $index) {
+        <option [selected]="index() === $index">
+          Case {{ $index + 1 }} of {{ total }}{{ review().canReview ? " · " + status(item) : "" }}
+        </option>
+      }
+    </select>
+    @if (total > 1) {
+      <div>
+        <button mat-button type="button" [disabled]="!index()" (click)="index.set(index() - 1)">
+          Previous
+        </button>
+        <button
+          mat-button
+          type="button"
+          [disabled]="index() === total - 1"
+          (click)="index.set(index() + 1)"
+        >
+          Next
+        </button>
+      </div>
+    }
+  </div>
+  <div aria-live="polite" aria-atomic="true">
+    <strong>Test input</strong>
+    <p class="response" translate="no">{{ current().input | reviewText }}</p>
+    <div class="answers">
+      <div>
+        <strong>Current answer</strong>
+        @if (previous()) {
+          <small>{{ review().createdAt | date: "short" }}</small>
+        }
+        <p class="response" translate="no">{{ current().answer | reviewText }}</p>
+      </div>
+      @if (previous(); as prior) {
+        <div>
+          <strong>Previous answer</strong>
+          <small>{{ review().previous?.created_at | date: "short" }}</small>
+          <p class="response" translate="no">{{ prior.answer | reviewText }}</p>
+        </div>
+      }
+    </div>
+  </div>
+  @if (review().canReview) {
+    @for (caseIndex of [index()]; track caseIndex) {
+      <fieldset [disabled]="saving()">
+        <legend>Does the current answer meet the requirements?</legend>
+        <div class="verdict">
+          <label
+            ><input
+              type="radio"
+              name="verdict"
+              [checked]="draft().passed === true"
+              (change)="update({ passed: true })"
+            />Accept</label
+          >
+          <label
+            ><input
+              type="radio"
+              name="verdict"
+              [checked]="draft().passed === false"
+              (change)="update({ passed: false })"
+            />Reject</label
+          >
+        </div>
+        @let rejectedCase = draft().passed === false;
+        <label class="comment">
+          {{ rejectedCase ? "Reason for rejection (required)" : "Comment (optional)" }}
+          <textarea
+            name="comment"
+            autocomplete="off"
+            rows="3"
+            maxlength="500"
+            [required]="rejectedCase"
+            [value]="draft().comment"
+            (input)="update({ comment: $any($event.target).value })"
+          ></textarea>
+        </label>
+        @if (rejectedCase && !draft().comment.trim()) {
+          <small>Explain what the answer missed or got wrong.</small>
+        }
+      </fieldset>
+    }
+    <footer>
+      <div>
+        <strong>{{ accepted() }} accepted · {{ rejected() }} rejected</strong>
+        @if (complete()) {
+          <p>
+            {{ rejected() ? "This run will fail validation." : "This run will pass validation." }}
+            Your decision is final.
+          </p>
+        } @else {
+          <p>Review every case before submitting. All answers must pass.</p>
+        }
+      </div>
+      <button
+        mat-flat-button
+        type="button"
+        [color]="rejected() ? 'warn' : 'primary'"
+        [disabled]="!complete() || disabled()"
+        (click)="submit()"
+      >
+        {{
+          saving()
+            ? "Saving…"
+            : !complete()
+              ? "Submit review"
+              : rejected()
+                ? "Reject run"
+                : "Accept run"
+        }}
+      </button>
+    </footer>
+  } @else {
+    <p>The assigned ML engineer can record a decision.</p>
+  }
+</section>

@@ -135,3 +135,13 @@ table small {
   background: var(--ink-900);
   color: var(--mist-100);
 }
+
+.feedback {
+  padding-inline-start: 1.5rem;
+  li + li {
+    margin-top: 0.75rem;
+  }
+  p {
+    white-space: pre-wrap;
+  }
+}

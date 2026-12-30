@@ -11507,6 +11507,26 @@
         ],
         "title": "AdmissionResult"
       },
+      "AnswerDecision": {
+        "properties": {
+          "passed": {
+            "type": "boolean",
+            "title": "Passed"
+          },
+          "comment": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Comment",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "passed"
+        ],
+        "title": "AnswerDecision"
+      },
       "ApprovalPolicy": {
         "properties": {
           "mode": {
@@ -21811,6 +21831,14 @@
             "type": "string",
             "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Response Digest"
+          },
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/AnswerDecision"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Answers"
           }
         },
         "additionalProperties": false,

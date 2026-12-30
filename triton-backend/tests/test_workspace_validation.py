@@ -94,7 +94,7 @@ class WorkspaceValidationTests(CandidateFixture, unittest.TestCase):
         self.assertEqual(result["attempts"], [*recent, older])
         self.assertEqual({choice["passingAttempt"] for choice in result["choices"]}, {"older", "0"})
 
-    def pending_review(self, passed=True):
+    def pending_review(self, passed=True, examples=None):
         manifest, inputs = bound_manifest()
         criterion = Criterion(
             metric="human-review", category="correctness", unit="decision", operator="eq", threshold="1"
@@ -109,7 +109,7 @@ class WorkspaceValidationTests(CandidateFixture, unittest.TestCase):
         option = workspace.Option("Review", "model", manifest, inputs)
         task = preparation.create_task(self.session, self.admin, TaskCreate(title="Review response"))
         task = preparation.claim(self.session, self.engineer, task.id, TaskRevision(expected_revision=1))
-        examples = [{"input": {"prompt": ["Hello"]}, "answer": {"text": "Hi"}}]
+        examples = examples or [{"input": {"prompt": ["Hello"]}, "answer": {"text": "Hi"}}]
         raw = fixture("report-passed")
         raw.update(
             manifestDigest=identity,
@@ -144,6 +144,59 @@ class WorkspaceValidationTests(CandidateFixture, unittest.TestCase):
         self.session.refresh(row)
         decision = workspace.ReviewDecision(identity=identity, response_digest=digest(examples), passed=passed)
         return task.id, row, option, decision
+
+    def multiple_answers(self):
+        return self.pending_review(examples=[
+            {"input": {"prompt": ["Capital of France?"]}, "answer": {"text": "Paris"}},
+            {"input": {"prompt": ["Name the French capital."]}, "answer": {"text": "It is Paris."}},
+            {"input": {"prompt": ["Capital of Italy?"]}, "answer": {"text": "Rome"}},
+        ])
+
+    def test_review_retains_reasons_and_blocks_publication_for_one_rejection(self):
+        # Arrange
+        task, row, option, decision = self.multiple_answers()
+        answers = [{"passed": True}, {"passed": False, "comment": "  Missing context  "}, {"passed": True}]
+        review = workspace.ReviewDecision(**{**decision.model_dump(), "passed": False, "answers": answers})
+        # Act
+        result = workspace.decide(self.session, self.engineer, task, row.id, review)
+        retry = workspace.decide(self.session, self.engineer, task, row.id, review)
+        # Assert
+        self.assertEqual(retry, result)
+        self.assertEqual(result.result["answerDecisions"][1], {"passed": False, "comment": "Missing context"})
+        self.assertNotIn("answerDecisions", result.result["report"])
+        self.assertFalse(workspace.passing_evidence(option, result))
+        review.answers[1].comment = "Changed"
+        with self.assertRaises(ConflictError):
+            workspace.decide(self.session, self.engineer, task, row.id, review)
+
+    def test_equivalent_answers_can_pass_after_individual_review(self):
+        # Arrange
+        task, row, option, decision = self.multiple_answers()
+        review = workspace.ReviewDecision(**{**decision.model_dump(), "answers": [{"passed": True}] * 3})
+        # Act
+        result = workspace.decide(self.session, self.engineer, task, row.id, review)
+        # Assert
+        self.assertEqual(len(result.result["answerDecisions"]), 3)
+        self.assertTrue(workspace.passing_evidence(option, result))
+
+    def test_incomplete_or_inconsistent_reviews_do_not_modify_the_run(self):
+        # Arrange
+        task, row, _, decision = self.multiple_answers()
+        yes = {"passed": True}
+        for passed, answers in [
+            (True, []), (True, [yes]), (True, [yes] * 4),
+            (True, [yes, yes, {"passed": False, "comment": "Incorrect"}]),
+            (False, [yes, yes, {"passed": False, "comment": "  "}]),
+            (False, [yes] * 3),
+        ]:
+            with self.subTest(passed=passed, answers=answers):
+                review = workspace.ReviewDecision(**{**decision.model_dump(), "passed": passed, "answers": answers})
+                # Act
+                with self.assertRaises(ConflictError):
+                    workspace.decide(self.session, self.engineer, task, row.id, review)
+                # Assert
+                self.assertEqual(row.result["report"]["status"], "awaiting_review")
+                self.assertNotIn("answerDecisions", row.result)
 
     def test_pending_review_is_not_passing_evidence(self):
         # Arrange

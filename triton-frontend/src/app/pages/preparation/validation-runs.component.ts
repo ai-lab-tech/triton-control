@@ -2,6 +2,7 @@ import { DatePipe, JsonPipe, TitleCasePipe } from "@angular/common";
 import { Component, computed, ElementRef, input, viewChildren } from "@angular/core";
 import { MatButtonModule } from "@angular/material/button";
 import type { ValidationAttempt } from "./preparation-api.service";
+import { ReviewTextPipe } from "./answer-review.component";
 import { ValidationMetricPipe } from "./validation-metric.pipe";
 
 const operators: Record<string, string> = { gte: "≥", lte: "≤", eq: "=" };
@@ -11,7 +12,14 @@ export function criterionOperator(operator: string): string {
 
 @Component({
   selector: "app-validation-runs",
-  imports: [DatePipe, JsonPipe, TitleCasePipe, MatButtonModule, ValidationMetricPipe],
+  imports: [
+    ReviewTextPipe,
+    DatePipe,
+    JsonPipe,
+    TitleCasePipe,
+    MatButtonModule,
+    ValidationMetricPipe,
+  ],
   templateUrl: "./validation-runs.component.html",
   styleUrl: "./validation-runs.component.scss",
 })

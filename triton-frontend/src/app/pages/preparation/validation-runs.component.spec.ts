@@ -36,6 +36,31 @@ describe("Validation run evidence", () => {
     return fixture;
   }
 
+  it("shows saved verdicts and reasons alongside their original answers", () => {
+    // Arrange
+    const run = attempt("review", "2026-01-03T10:00:00Z");
+    run.result.reviewExamples = [
+      { input: { prompt: ["Capital of France?"] }, answer: { text: "Paris" } },
+      { input: { prompt: ["Capital of Italy?"] }, answer: { text: "Madrid" } },
+    ];
+    run.result.answerDecisions = [
+      { passed: true, comment: "" },
+      { passed: false, comment: "Wrong city" },
+    ];
+    const fixture = setup([run]);
+    const host = fixture.nativeElement as HTMLElement;
+
+    // Act
+    host.querySelector<HTMLDetailsElement>(".attempt-disclosure")!.open = true;
+    const cases = host.querySelectorAll(".feedback li");
+
+    // Assert
+    expect(cases[0].textContent).toContain("Accepted");
+    expect(cases[1].textContent).toContain("Rejected");
+    expect(cases[1].textContent).toContain("Wrong city");
+    expect(cases[1].textContent).toContain("Madrid");
+  });
+
   it("shows the latest selected result and compares two metrics with the previous matching run", () => {
     // Arrange
     const newest = attempt("latest", "2026-01-03T10:00:00Z");

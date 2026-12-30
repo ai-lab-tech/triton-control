@@ -110,6 +110,26 @@
           <p>{{ text }}</p>
         }
         @if (run.result.report; as report) {
+          @if (run.result.answerDecisions; as answers) {
+            <h4>Engineer feedback</h4>
+            <ol class="feedback">
+              @for (answer of answers; track $index) {
+                <li>
+                  <strong>{{ answer.passed ? "Accepted" : "Rejected" }}</strong>
+                  @if (answer.comment) {
+                    <p>{{ answer.comment }}</p>
+                  }
+                  @if (run.result.reviewExamples?.[$index]; as example) {
+                    <details>
+                      <summary class="app-disclosure">View case {{ $index + 1 }}</summary>
+                      <p><strong>Test input</strong> {{ example.input | reviewText }}</p>
+                      <p><strong>Model answer</strong> {{ example.answer | reviewText }}</p>
+                    </details>
+                  }
+                </li>
+              }
+            </ol>
+          }
           @if (report.metrics?.length) {
             <dl class="validation-metrics" aria-label="Measured metrics">
               @for (metric of report.metrics; track metric.criterion.metric) {

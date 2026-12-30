@@ -6,6 +6,7 @@ import { of } from "rxjs";
 import { EngineeringQueueComponent } from "./engineering-queue.component";
 import { PreparationDetailComponent } from "./preparation-detail.component";
 import { ExperimentPreparationComponent } from "./experiment-preparation.component";
+import { Configuration } from "../../api/generated";
 import { Overview } from "./preparation-api.service";
 import { AuthStore } from "../../shared/auth/auth.store";
 import { InstallationService } from "../../shared/installation/installation.service";
@@ -80,6 +81,10 @@ describe("Engineering preparation workflow", () => {
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(),
+        {
+          provide: Configuration,
+          useValue: new Configuration({ basePath: window.location.origin }),
+        },
         provideHttpClientTesting(),
         provideRouter([]),
         {
@@ -1366,22 +1371,48 @@ describe("Engineering preparation workflow", () => {
     return fixture;
   }
 
+  function selectCase(host: HTMLElement, index: number) {
+    const select = host.querySelector<HTMLSelectElement>(".case-nav select")!;
+    select.selectedIndex = index;
+    select.dispatchEvent(new Event("change"));
+  }
+
+  function verdict(host: HTMLElement, passed: boolean, comment = "") {
+    host.querySelectorAll<HTMLInputElement>(".verdict input")[passed ? 0 : 1].click();
+    const note = host.querySelector<HTMLTextAreaElement>(".comment textarea")!;
+    note.value = comment;
+    note.dispatchEvent(new Event("input"));
+  }
+
   for (const [decision, passed] of [
-    ["Accept all answers", true],
-    ["Reject this run", false],
+    ["Accept run", true],
+    ["Reject run", false],
   ] as const) {
     it(`records “${decision}” for a run with varied LLM answers`, async () => {
       // Arrange
       const fixture = await loadReview(true);
       const host = fixture.nativeElement as HTMLElement;
-      const examples = host.querySelectorAll(".answer-examples li");
-      const button = Array.from(host.querySelectorAll("button")).find(
-        (candidate) => candidate.textContent?.trim() === decision,
-      )!;
+      const button = host.querySelector<HTMLButtonElement>(".answer-review footer button")!;
+      const comment = passed ? "Equivalent wording" : "Missing recovery step";
 
       // Act
+      verdict(host, true);
+      selectCase(host, 1);
+      fixture.detectChanges();
+      const second = host.querySelector(".answers")?.textContent;
+      verdict(host, passed, comment);
+      selectCase(host, 2);
+      fixture.detectChanges();
+      const third = host.querySelector(".answers")?.textContent;
+      verdict(host, true);
+      fixture.detectChanges();
+      expect(button.textContent?.trim()).toBe(decision);
       button.click();
-      const request = http.expectOne({ method: "POST", url: validationUrl + "/run/review" });
+      button.click();
+      const request = http.expectOne({
+        method: "POST",
+        url: window.location.origin + validationUrl + "/run/review",
+      });
       request.flush({});
       await Promise.resolve();
       await Promise.resolve();
@@ -1389,29 +1420,147 @@ describe("Engineering preparation workflow", () => {
       await fixture.whenStable();
 
       // Assert
-      expect(examples.length).toBe(3);
-      expect(examples[1].textContent).toContain("request a password reset email");
-      expect(examples[2].textContent).toContain("Contact your administrator");
+      expect(second).toContain("request a password reset email");
+      expect(third).toContain("Contact your administrator");
       expect(request.request.body).toEqual({
         identity: reviewChoice.identity,
         response_digest: "response",
         passed,
+        answers: [
+          { passed: true, comment: "" },
+          { passed, comment },
+          { passed: true, comment: "" },
+        ],
       });
     });
   }
+
+  it("blocks partial decisions and requires a reason for a rejected answer", async () => {
+    // Arrange
+    const fixture = await loadReview(true);
+    const host = fixture.nativeElement as HTMLElement;
+
+    // Act
+    verdict(host, false, "  ");
+    fixture.detectChanges();
+    await fixture.componentInstance.decideReview([{ passed: true, comment: "" }]);
+
+    // Assert
+    expect(host.querySelector(".answer-review footer button")?.hasAttribute("disabled")).toBeTrue();
+    expect(host.textContent).toContain("0 of 3 reviewed");
+    expect(host.textContent).toContain("Reason for rejection");
+    http.expectNone(window.location.origin + validationUrl + "/run/review");
+  });
+
+  it("preserves drafts after a failed save and clears them for new answers", async () => {
+    // Arrange
+    const fixture = await loadReview(true);
+    const host = fixture.nativeElement as HTMLElement;
+    for (const i of [0, 1, 2]) {
+      selectCase(host, i);
+      fixture.detectChanges();
+      verdict(host, true, "Reviewed " + i);
+    }
+    fixture.detectChanges();
+    const button = host.querySelector<HTMLButtonElement>(".answer-review footer button")!;
+
+    // Act
+    button.click();
+    http
+      .expectOne(window.location.origin + validationUrl + "/run/review")
+      .flush({}, { status: 503, statusText: "Unavailable" });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(button.disabled).toBeTrue();
+    const refresh = fixture.componentInstance.checkValidation();
+    http
+      .expectOne(validationUrl)
+      .flush({ choices: [reviewChoice], attempts: [reviewRun], missing: [] });
+    await refresh;
+    fixture.detectChanges();
+
+    // Assert
+    expect(button.disabled).toBeFalse();
+    expect(host.querySelector<HTMLTextAreaElement>(".comment textarea")?.value).toBe("Reviewed 2");
+    const updated = {
+      ...reviewRun,
+      result: { ...reviewRun.result, report: { engineerReview: { responseDigest: "updated" } } },
+    };
+    const reload = fixture.componentInstance.checkValidation();
+    http
+      .expectOne(validationUrl)
+      .flush({ choices: [reviewChoice], attempts: [updated], missing: [] });
+    await reload;
+    fixture.detectChanges();
+    expect(host.textContent).toContain("0 of 3 reviewed");
+    expect(host.querySelector<HTMLTextAreaElement>(".comment textarea")?.value).toBe("");
+  });
+
+  it("compares only earlier answers from the same manifest and input", async () => {
+    // Arrange
+    const fixture = await loadReview(true);
+    const prior = {
+      ...reviewRun,
+      id: "prior",
+      created_at: "2026-01-01",
+      result: {
+        ...reviewRun.result,
+        reviewExamples: [
+          {
+            input: reviewRun.result.reviewExamples[0].input,
+            answer: { text: "Previous response" },
+          },
+          { input: { prompt: ["Different question"] }, answer: { text: "Unrelated response" } },
+        ],
+      },
+    };
+    const other = {
+      ...prior,
+      id: "other",
+      created_at: "2026-01-02",
+      result: {
+        ...prior.result,
+        manifestDigest: "other",
+        reviewExamples: [
+          { input: reviewRun.result.reviewExamples[0].input, answer: { text: "Wrong model" } },
+        ],
+      },
+    };
+    const host = fixture.nativeElement as HTMLElement;
+
+    // Act
+    const refresh = fixture.componentInstance.checkValidation();
+    http.expectOne(validationUrl).flush({
+      choices: [reviewChoice],
+      attempts: [prior, other, { ...reviewRun, created_at: "2026-01-03" }],
+      missing: [],
+    });
+    await refresh;
+    fixture.detectChanges();
+
+    // Assert
+    expect(host.querySelector(".answers")?.textContent).toContain("Previous response");
+    selectCase(host, 1);
+    fixture.detectChanges();
+    expect(host.querySelector(".answers")?.textContent).not.toContain("Previous answer");
+  });
 
   it("lets a read-only reviewer inspect answers without recording a decision", async () => {
     // Arrange
     const fixture = await loadReview(false);
 
     // Act
-    await fixture.componentInstance.decideReview(true);
+    await fixture.componentInstance.decideReview(
+      reviewRun.result.reviewExamples.map(() => ({ passed: true, comment: "" })),
+    );
+    selectCase(fixture.nativeElement, 2);
+    fixture.detectChanges();
 
     // Assert
     const review = fixture.nativeElement.querySelector(".answer-review");
-    expect(review.querySelectorAll("li").length).toBe(3);
-    expect(review.querySelector("button")).toBeNull();
-    http.expectNone(validationUrl + "/run/review");
+    expect(review.textContent).toContain("Contact your administrator");
+    expect(review.querySelector("input,textarea,footer button")).toBeNull();
+    http.expectNone(window.location.origin + validationUrl + "/run/review");
   });
 
   it("blocks a decision when the captured examples are unavailable", async () => {
@@ -1419,12 +1568,12 @@ describe("Engineering preparation workflow", () => {
     const fixture = await loadReview(true, []);
 
     // Act
-    await fixture.componentInstance.decideReview(false);
+    await fixture.componentInstance.decideReview([]);
 
     // Assert
     expect(fixture.nativeElement.textContent).toContain("Review examples are unavailable");
-    expect(fixture.nativeElement.textContent).not.toContain("Reject this run");
-    http.expectNone(validationUrl + "/run/review");
+    expect(fixture.nativeElement.querySelector(".answer-review")).toBeNull();
+    http.expectNone(window.location.origin + validationUrl + "/run/review");
   });
 
   it("shows why an assigned handoff cannot open its workspace with outstanding task inputs", async () => {

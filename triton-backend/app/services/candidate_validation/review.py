@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlmodel import Session
 
 from app.core.canonical import digest
@@ -26,9 +26,28 @@ class Selection(BaseModel):
     identity: Digest
 
 
+class AnswerDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    passed: StrictBool
+    comment: str = Field(default="", max_length=500)
+
+
 class ReviewDecision(Selection):
     passed: StrictBool
     response_digest: Digest
+    answers: list[AnswerDecision] = Field(default_factory=list, max_length=100)
+
+    def checked_answers(self, count: int) -> list[dict[str, Any]]:
+        # Older clients submit a single verdict. It is unambiguous only for one answer.
+        if not self.answers and count == 1:
+            return [AnswerDecision(passed=self.passed).model_dump()]
+        if not count or len(self.answers) != count:
+            raise ConflictError("Review every answer before submitting.")
+        if any(not answer.passed and not answer.comment for answer in self.answers):
+            raise ConflictError("Explain each rejected answer before submitting.")
+        if self.passed != all(answer.passed for answer in self.answers):
+            raise ConflictError("The run can pass only when every answer is accepted.")
+        return [answer.model_dump() for answer in self.answers]
 
 
 def review_attestation(report: ValidationReport) -> dict[str, Any]:
@@ -37,7 +56,7 @@ def review_attestation(report: ValidationReport) -> dict[str, Any]:
     except (OSError, ValueError):
         evidence = {}
     if not evidence:
-        raise ConflictError("Ask an administrator to configure the validation signing key, then choose Passed again.")
+        raise ConflictError("Ask an administrator to configure the validation signing key, then resubmit the review.")
     return evidence
 
 
@@ -56,17 +75,22 @@ def record_review(session: Session, actor_id: int, assigned: PreparationTaskEnti
     if document_digest(report) != row.result.get("reportDigest"):
         raise ConflictError("This report changed. Refresh the task.")
     proof = report.engineer_review
+    examples = row.result.get("reviewExamples")
     if (
         not proof
         or proof.response_digest != decision.response_digest
-        or digest(row.result.get("reviewExamples")) != decision.response_digest
+        or not isinstance(examples, list)
+        or digest(examples) != decision.response_digest
     ):
         raise ConflictError("The answers changed. Refresh the task.")
+    answers = decision.checked_answers(len(examples))
     outcome = "passed" if decision.passed else "failed"
     if option.manifest.criteria != REVIEW_CRITERIA:
         raise ConflictError("Engineer review requires a single human-review criterion.")
     check_report(option.manifest, report)
     if report.status == outcome and proof.reviewer_id == actor_id:
+        if row.result.get("answerDecisions", answers) != answers:
+            raise ConflictError("This review was already submitted with different feedback.")
         if decision.passed and not (row.result.get("envelope") and row.result.get("signature")):
             row.result = {**row.result, **review_attestation(report)}
             session.add(row)
@@ -96,6 +120,7 @@ def record_review(session: Session, actor_id: int, assigned: PreparationTaskEnti
     row.message = "Model answer accepted" if decision.passed else "Model answer rejected"
     row.result = {
         **row.result,
+        "answerDecisions": answers,
         "finishedState": row.state,
         "outcome": outcome,
         "reportDigest": document_digest(final),

@@ -9,6 +9,7 @@ import { ClipboardModule } from "@angular/cdk/clipboard";
 import { PublishDestinationsComponent } from "../publication/publish-destinations.component";
 import {
   Component,
+  computed,
   DestroyRef,
   ElementRef,
   NgZone,
@@ -23,6 +24,7 @@ import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { MatButtonModule } from "@angular/material/button";
 import { firstValueFrom } from "rxjs";
 import {
+  AnswerDecision,
   PreparationApiService,
   missingTestInputs,
   Overview,
@@ -38,6 +40,7 @@ import {
 } from "../handoffs/handoffs-api.service";
 import { BuildsApiService, TaskBuild, buildLabel } from "../builds/builds-api.service";
 import { mapApiErrorMessage } from "../../shared/api-error-message";
+import { AnswerReviewComponent, reviewFor } from "./answer-review.component";
 import { ValidationMetricPipe } from "./validation-metric.pipe";
 import { ValidationRunsComponent, criterionOperator } from "./validation-runs.component";
 import { TaskWorkspaceOptionsComponent } from "../handoffs/task-workspace-options.component";
@@ -51,6 +54,7 @@ import { TaskWorkspaceOptionsComponent } from "../handoffs/task-workspace-option
     PublishDestinationsComponent,
     DatePipe,
     DecimalPipe,
+    AnswerReviewComponent,
     ValidationMetricPipe,
     ValidationRunsComponent,
     JsonPipe,
@@ -168,7 +172,10 @@ export class PreparationDetailComponent {
   readonly submittedRun = signal("");
   readonly publishError = signal("");
   optionalTests = false;
-  selectedValidation = "";
+  private readonly selection = signal("");
+  get selectedValidation() {
+    return this.selection();
+  }
   private submissionKey = "";
   private validationTimer?: ReturnType<typeof setTimeout>;
   private canReadValidation(item = this.entry()) {
@@ -295,58 +302,45 @@ export class PreparationDetailComponent {
       if (generation === this.generation) this.busy.set(false);
     }
   }
-  pendingReview() {
-    const state = this.validation();
-    const choice = state?.choices.find((c) => c.identity === this.selectedValidation);
-    const run = state?.attempts.find((r) => r.id === choice?.reviewAttempt);
-    if (!choice || !run) return null;
-    const examples = run.result["reviewExamples"] as {
-      input: Record<string, unknown>;
-      answer: Record<string, unknown>;
-    }[];
-    const digest = run.result.report?.engineerReview?.responseDigest;
-    if (!digest || !Array.isArray(examples) || !examples.length) return null;
-    return {
-      identity: choice.identity,
-      run: run.id,
-      digest,
-      examples,
-    };
-  }
-  reviewText(fields: Record<string, unknown>) {
-    const values = Object.values(fields);
-    if (values.length === 1 && typeof values[0] === "string") return values[0];
-    if (values.length === 1 && Array.isArray(values[0]) && values[0].length === 1)
-      return String(values[0][0]);
-    return JSON.stringify(fields, null, 2);
-  }
-  async decideReview(passed: boolean) {
+  readonly savingReview = signal(false);
+  readonly pendingReview = computed(() =>
+    reviewFor(this.selectedChoice, this.validation()?.attempts ?? []),
+  );
+
+  async decideReview(answers: AnswerDecision[]) {
     const review = this.pendingReview();
     if (
       !review ||
+      answers.length !== review.examples.length ||
+      answers.some((answer) => !answer.passed && !answer.comment.trim()) ||
+      this.busy() ||
       !this.canReadValidation() ||
       !this.selectedChoice?.canReview ||
       this.validating() ||
       this.validationStale()
     )
       return;
+    this.savingReview.set(true);
     this.validating.set(true);
     const generation = this.generation;
     try {
       await firstValueFrom(
-        this.api.review(this.id, review.run, review.identity, review.digest, passed),
+        this.api.review(this.id, review.run, review.identity, review.digest, answers),
       );
     } catch (error) {
       if (generation === this.generation)
         this.validationFailed(error, "Could not save your decision.");
       return;
     } finally {
-      if (generation === this.generation) this.validating.set(false);
+      if (generation === this.generation) {
+        this.savingReview.set(false);
+        this.validating.set(false);
+      }
     }
     if (generation === this.generation) await this.checkValidation();
   }
   selectValidation(value: string) {
-    this.selectedValidation = value;
+    this.selection.set(value);
     this.submissionKey = "";
   }
   releaseProgress(item: Overview) {
@@ -439,6 +433,7 @@ export class PreparationDetailComponent {
     const generation = ++this.generation;
     const id = this.id;
     this.validation.set(null);
+    this.savingReview.set(false);
     this.validating.set(false);
     this.validationError.set("");
     this.validationStale.set(false);

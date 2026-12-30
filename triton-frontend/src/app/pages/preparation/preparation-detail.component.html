@@ -399,59 +399,13 @@
                         }
                       </dl>
                       @if (pendingReview(); as review) {
-                        <div
-                          class="answer-review"
-                          role="group"
-                          aria-labelledby="answer-review-heading"
-                        >
-                          <h4 id="answer-review-heading">Review model answers</h4>
-                          <p>
-                            Check whether each answer meets the expected behavior. Equivalent
-                            wording is acceptable.
-                          </p>
-                          @if (snapshot()?.manifest?.request?.expected_behavior; as expected) {
-                            <p><strong>Expected behavior</strong> {{ expected }}</p>
-                          }
-                          <ol class="answer-examples">
-                            @for (example of review.examples; track $index) {
-                              <li>
-                                <dl>
-                                  <dt>Test input</dt>
-                                  <dd>
-                                    <pre>{{ reviewText(example.input) }}</pre>
-                                  </dd>
-                                  <dt>Model answer</dt>
-                                  <dd>
-                                    <pre>{{ reviewText(example.answer) }}</pre>
-                                  </dd>
-                                </dl>
-                              </li>
-                            }
-                          </ol>
-                          @if (choice.canReview) {
-                            <div class="section-actions">
-                              <button
-                                mat-flat-button
-                                color="primary"
-                                type="button"
-                                [disabled]="validating() || validationStale()"
-                                (click)="decideReview(true)"
-                              >
-                                Accept all answers
-                              </button>
-                              <button
-                                mat-stroked-button
-                                type="button"
-                                [disabled]="validating() || validationStale()"
-                                (click)="decideReview(false)"
-                              >
-                                Reject this run
-                              </button>
-                            </div>
-                          } @else {
-                            <p>The assigned ML engineer can record a decision.</p>
-                          }
-                        </div>
+                        <app-answer-review
+                          [review]="review"
+                          [expected]="snapshot()?.manifest?.request?.expected_behavior"
+                          [disabled]="busy() || validating() || validationStale()"
+                          [saving]="savingReview()"
+                          (submitReview)="decideReview($event)"
+                        />
                       } @else if (choice.reviewAttempt) {
                         <p role="status">
                           Review examples are unavailable. Refresh validation to try again.

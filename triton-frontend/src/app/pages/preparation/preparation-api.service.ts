@@ -1,7 +1,7 @@
 import { inject, Injectable } from "@angular/core";
 import { HttpClient } from "@angular/common/http";
 import { firstValueFrom } from "rxjs";
-import { BASE_PATH, TrainingSummary } from "../../api/generated";
+import { BASE_PATH, PreparationService, TrainingSummary } from "../../api/generated";
 
 export interface Task {
   id: string;
@@ -220,6 +220,16 @@ export interface WorkspaceValidation {
   attempts: ValidationAttempt[];
 }
 
+export interface AnswerDecision {
+  passed: boolean;
+  comment: string;
+}
+
+export interface ReviewExample {
+  input: Record<string, unknown>;
+  answer: Record<string, unknown>;
+}
+
 export interface ValidationAttempt extends Omit<CaptureOperation, "result"> {
   created_at?: string;
   result: {
@@ -232,11 +242,13 @@ export interface ValidationAttempt extends Omit<CaptureOperation, "result"> {
       metrics?: { criterion: ValidationCriterion; value: string; passed: boolean }[];
       errors?: { code: string; diagnostic?: { uri: string } | null }[];
     };
-    reviewExamples?: unknown;
+    reviewExamples?: ReviewExample[];
+    answerDecisions?: AnswerDecision[];
   };
 }
 @Injectable({ providedIn: "root" })
 export class PreparationApiService {
+  private readonly preparation = inject(PreparationService);
   private readonly http = inject(HttpClient);
   private readonly base = `${inject(BASE_PATH, { optional: true }) ?? ""}`.replace(/\/$/, "");
   queue(offset = 0, view = "all", search = "") {
@@ -259,10 +271,22 @@ export class PreparationApiService {
       { ...extra, expected_revision: task.revision },
     );
   }
-  review(id: string, run: string, identity: string, responseDigest: string, passed: boolean) {
-    return this.http.post<CaptureOperation>(
-      `${this.base}/api/preparation-tasks/${encodeURIComponent(id)}/workspace-validation/${encodeURIComponent(run)}/review`,
-      { identity, response_digest: responseDigest, passed },
+  review(
+    id: string,
+    run: string,
+    identity: string,
+    responseDigest: string,
+    answers: AnswerDecision[],
+  ) {
+    return this.preparation.reviewModelAnswerApiPreparationTasksTaskIdWorkspaceValidationRunIdReviewPost(
+      {
+        identity,
+        response_digest: responseDigest,
+        passed: answers.every((answer) => answer.passed),
+        answers,
+      },
+      id,
+      run,
     );
   }
   async publishGroup(id: string, destination: string, identity: string, attempt: string | null) {
