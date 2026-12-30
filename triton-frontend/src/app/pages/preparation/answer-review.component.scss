@@ -6,8 +6,6 @@
 }
 
 .answer-review {
-  padding-top: var(--page-gap);
-  border-top: 1px solid var(--mist-200);
   font-variant-numeric: tabular-nums;
 }
 
@@ -22,13 +20,8 @@ footer,
   gap: 0.5rem;
 }
 
-h4,
 p {
   margin: 0;
-}
-
-h4 {
-  font-size: 1.05rem;
 }
 
 p,
@@ -38,7 +31,8 @@ small {
 
 progress {
   display: block;
-  width: 100%;
+  flex: 1 1 6rem;
+  min-width: 0;
   height: 0.5rem;
   margin-block: 0.55rem;
   accent-color: var(--review-teal);

@@ -1,5 +1,5 @@
 import { DatePipe, JsonPipe, TitleCasePipe } from "@angular/common";
-import { Component, computed, ElementRef, input, viewChildren } from "@angular/core";
+import { Component, computed, ElementRef, input, viewChild, viewChildren } from "@angular/core";
 import { MatButtonModule } from "@angular/material/button";
 import type { ValidationAttempt } from "./preparation-api.service";
 import { ReviewTextPipe } from "./answer-review.component";
@@ -25,6 +25,8 @@ export function criterionOperator(operator: string): string {
 })
 export class ValidationRunsComponent {
   readonly attempts = input.required<ValidationAttempt[]>();
+  readonly reviewing = input(false);
+  private readonly history = viewChild.required<ElementRef<HTMLDetailsElement>>("history");
   readonly selectedIdentity = input("");
   readonly passingAttempt = input<string | null>(null);
   readonly criterionOperator = criterionOperator;
@@ -95,6 +97,7 @@ export class ValidationRunsComponent {
       (reference) => reference.nativeElement.dataset["runId"] === run.id,
     )?.nativeElement;
     if (!details) return;
+    this.history().nativeElement.open = true;
     details.open = true;
     details.querySelector("summary")?.focus();
   }

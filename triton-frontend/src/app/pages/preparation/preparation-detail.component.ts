@@ -119,28 +119,12 @@ export class PreparationDetailComponent {
     else keys.delete(key);
     this.missing = Array.from(keys).join(",");
   }
-  milestones(item: Overview) {
-    const progress = this.releaseProgress(item);
-    const status = (name: string) => progress.steps.find((s) => s.label === name)?.status;
-    const published = status("Publication") === "Complete";
-    return [
-      { name: "Submitted", state: "Complete" },
-      {
-        name: "Workspace & conversion",
-        state:
-          status("Prepared model") === "Complete"
-            ? "Complete"
-            : item.workspace_state === "created"
-              ? "In progress"
-              : "Pending",
-      },
-      {
-        name: "Validation",
-        state: progress.skipped ? (published ? "Skipped" : "Optional") : status("Validation"),
-      },
-      { name: "Published", state: status("Publication") },
-    ];
+  refreshTask() {
+    // The full reload tears down the review form and discards unsaved verdicts.
+    if (this.pendingReview()) void this.refreshProgress();
+    else void this.load();
   }
+
   publishOpen = false;
   @ViewChild(PublishDestinationsComponent) publishPicker?: PublishDestinationsComponent;
   @ViewChild("publishDialog") private publishDialog?: ElementRef<HTMLDialogElement>;
@@ -302,6 +286,25 @@ export class PreparationDetailComponent {
       if (generation === this.generation) this.busy.set(false);
     }
   }
+  readonly hasSelectedRun = computed(() => {
+    const identity = this.selectedValidation;
+    return (
+      !!identity &&
+      !!this.validation()?.attempts.some((run) => run.result.manifestDigest === identity)
+    );
+  });
+
+  readonly matchesTaskModel = computed(() => {
+    const source = this.entry()?.source;
+    const models = this.selectedChoice?.manifest.startup.models;
+    return (
+      source?.models.length === 1 &&
+      models?.length === 1 &&
+      models[0].name === source.models[0] &&
+      models[0].versions.length === 1 &&
+      models[0].versions[0] === source.model_version
+    );
+  });
   readonly savingReview = signal(false);
   readonly pendingReview = computed(() =>
     reviewFor(this.selectedChoice, this.validation()?.attempts ?? []),

@@ -1435,6 +1435,65 @@ describe("Engineering preparation workflow", () => {
     });
   }
 
+  it("keeps the active review visible and supporting records collapsed on open task", async () => {
+    // Arrange
+    const fixture = await loadReview(true);
+    const host = fixture.nativeElement as HTMLElement;
+
+    // Act
+    const title = host.querySelector(".release-heading h2");
+    const history = host.querySelector<HTMLDetailsElement>(".task-body > .history")!;
+    const source = host.querySelector<HTMLDetailsElement>(".model-source")!;
+
+    // Assert
+    expect(title?.textContent?.trim()).toBe("Review model answers");
+    expect(host.querySelector(".answer-review")?.closest("details")).toBeNull();
+    expect(host.querySelector(".latest-run")).toBeNull();
+    expect(host.querySelector(".milestones")).toBeNull();
+    expect(host.querySelector(".validation-inputs")?.closest("details")?.open).toBeFalse();
+    expect(source.open).toBeFalse();
+    expect(history.open).toBeFalse();
+    expect(history.textContent).toContain("Build history");
+    expect(history.textContent).toContain("Task history");
+  });
+
+  it("leads with a failed run and keeps the selected test configuration accessible", async () => {
+    // Arrange
+    const fixture = TestBed.createComponent(PreparationDetailComponent);
+    await finishDetailLoad({
+      ...entry,
+      actions: { ...entry.actions, read_validation: true, submit_validation: true },
+    });
+    const refresh = fixture.componentInstance.checkValidation();
+    http.expectOne(validationUrl).flush({
+      ...validationState,
+      attempts: [
+        {
+          id: "failed-run",
+          state: "failed",
+          message: "Unexpected answer",
+          result: { manifestDigest: validationChoice.identity },
+        },
+      ],
+    });
+    await refresh;
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const run = host.querySelector(".latest-run")!;
+    const setup = host.querySelector<HTMLDetailsElement>(".validation-summary details")!;
+
+    // Act
+    const collapsed = !setup.open;
+    setup.querySelector("summary")!.click();
+
+    // Assert
+    expect(run.textContent).toContain("Unexpected answer");
+    expect(run.compareDocumentPosition(setup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(collapsed).toBeTrue();
+    expect(setup.open).toBeTrue();
+    expect(setup.querySelector(".validation-inputs")?.textContent).toContain("Dataset");
+  });
+
   it("blocks partial decisions and requires a reason for a rejected answer", async () => {
     // Arrange
     const fixture = await loadReview(true);

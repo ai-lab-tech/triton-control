@@ -4,16 +4,22 @@
   overflow-wrap: anywhere;
 }
 
-h3 {
-  font-size: 1rem;
-  margin-block: var(--page-gap) 0.6rem;
+.latest-run,
+.history {
+  margin-top: var(--page-gap);
 }
 
+.history > summary {
+  font-weight: 600;
+}
+
+h3,
 h4,
 p {
   margin: 0;
 }
 
+h3,
 h4 {
   font: inherit;
   font-weight: 600;

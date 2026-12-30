@@ -18,6 +18,7 @@
     flex: none;
   }
   &[data-state="Check failed"],
+  &[data-state="Validation failed"],
   &[data-state="Needs reassignment"],
   &[data-state="No engineer available"] {
     background: #fee2e2;

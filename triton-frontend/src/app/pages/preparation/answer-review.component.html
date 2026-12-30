@@ -1,15 +1,12 @@
-<section class="answer-review" aria-labelledby="answer-review-heading">
+<section class="answer-review" aria-label="Answer assessment">
   @let total = review().examples.length;
-  <header>
-    <h4 id="answer-review-heading">Review model answers</h4>
-    @if (review().canReview) {
-      <strong role="status">{{ reviewed() }} of {{ total }} reviewed</strong>
-    }
-  </header>
   @if (review().canReview) {
-    <progress aria-label="Answers reviewed" [max]="total" [value]="reviewed()"></progress>
+    <header>
+      <strong role="status">{{ reviewed() }} of {{ total }} reviewed</strong>
+      <progress aria-label="Answers reviewed" [max]="total" [value]="reviewed()"></progress>
+    </header>
+    <p>Judge each answer by its meaning. Equivalent wording is acceptable.</p>
   }
-  <p>Judge each answer by its meaning. Equivalent wording is acceptable.</p>
   @if (expected(); as behavior) {
     <p class="behavior"><strong>Expected behavior</strong> {{ behavior }}</p>
   }

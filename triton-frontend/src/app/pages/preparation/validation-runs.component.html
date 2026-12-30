@@ -1,179 +1,182 @@
 @if (ordered().length) {
   <section class="validation-runs" aria-label="Validation runs">
-    <h3>Validation runs</h3>
-    @if (latest(); as run) {
-      @let result = status(run);
-      <div class="latest-run" [attr.data-result]="result">
-        <div role="status">
-          <h4>Latest run</h4>
-          <div class="result-line">
-            <ul aria-label="Measured metrics">
-              @for (metric of run.result.report?.metrics ?? []; track metric.criterion.metric) {
-                @if (metric.criterion.unit !== "decision") {
-                  <li>
-                    <strong>{{ metric.value | validationMetric: metric.criterion.unit }}</strong>
-                    {{ metric.criterion.metric.replaceAll("_", " ") }}
-                    <span class="threshold">
-                      {{ criterionOperator(metric.criterion.operator) }}
-                      {{ metric.criterion.threshold | validationMetric: metric.criterion.unit }}
-                      required
-                    </span>
-                  </li>
+    @if (!reviewing()) {
+      @if (latest(); as run) {
+        @let result = status(run);
+        <div class="latest-run" [attr.data-result]="result">
+          <div role="status">
+            <h3>Latest run</h3>
+            <div class="result-line">
+              <ul aria-label="Measured metrics">
+                @for (metric of run.result.report?.metrics ?? []; track metric.criterion.metric) {
+                  @if (metric.criterion.unit !== "decision") {
+                    <li>
+                      <strong>{{ metric.value | validationMetric: metric.criterion.unit }}</strong>
+                      {{ metric.criterion.metric.replaceAll("_", " ") }}
+                      <span class="threshold">
+                        {{ criterionOperator(metric.criterion.operator) }}
+                        {{ metric.criterion.threshold | validationMetric: metric.criterion.unit }}
+                        required
+                      </span>
+                    </li>
+                  }
                 }
-              }
-            </ul>
-            <strong class="outcome">{{ result }}</strong>
+              </ul>
+              <strong class="outcome">{{ result }}</strong>
+            </div>
+            @if (run.created_at) {
+              <small>{{ run.created_at | date: "medium" }}</small>
+            }
+            @if (message(run); as text) {
+              <p>{{ text }}</p>
+            }
           </div>
-          @if (run.created_at) {
-            <small>{{ run.created_at | date: "medium" }}</small>
-          }
+          <button mat-stroked-button type="button" (click)="openRun(run)">
+            {{
+              result === "Failed" || result === "Error" || result === "Unsupported"
+                ? "View diagnostics"
+                : "View run details"
+            }}
+          </button>
+        </div>
+      } @else {
+        <p class="history-note">No runs for the selected test. Earlier runs are listed below.</p>
+      }
+
+      @if (comparison(); as compare) {
+        <details class="run-comparison">
+          <summary class="app-disclosure">Compare with previous run</summary>
+          <p>These two runs used the same validation inputs.</p>
+          <table aria-label="Latest and previous validation results">
+            <thead>
+              <tr>
+                <th scope="col">Metric</th>
+                <th scope="col">
+                  Latest <small>{{ compare.latest.created_at | date: "short" }}</small>
+                </th>
+                <th scope="col">
+                  Previous <small>{{ compare.previous.created_at | date: "short" }}</small>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (row of compare.metrics; track row.latest.criterion.metric) {
+                @let criterion = row.latest.criterion;
+                <tr>
+                  <th scope="row">
+                    {{ criterion.metric.replaceAll("_", " ") | titlecase }}
+                    <small
+                      >{{ criterionOperator(criterion.operator) }}
+                      {{ criterion.threshold | validationMetric: criterion.unit }} required</small
+                    >
+                  </th>
+                  <td>
+                    {{ row.latest.value | validationMetric: criterion.unit }}
+                    <small>{{ row.latest.passed ? "Passed" : "Failed" }}</small>
+                  </td>
+                  <td>
+                    {{ row.previous.value | validationMetric: criterion.unit }}
+                    <small>{{ row.previous.passed ? "Passed" : "Failed" }}</small>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </details>
+      }
+    }
+    <details #history class="history">
+      <summary class="app-disclosure">Validation history ({{ ordered().length }})</summary>
+      @for (run of ordered(); track run.id) {
+        <details #attempt class="attempt-disclosure" [attr.data-run-id]="run.id">
+          <summary class="app-disclosure">
+            {{ status(run) }}
+            @if (run.created_at) {
+              · {{ run.created_at | date: "medium" }}
+            }
+            @if (
+              selectedIdentity() &&
+              run.result.manifestDigest &&
+              run.result.manifestDigest !== selectedIdentity()
+            ) {
+              · Different inputs
+            }
+            @if (run.id === passingAttempt()) {
+              · Passing report
+            }
+          </summary>
+          <p>
+            Test ID <code translate="no">{{ run.id }}</code>
+          </p>
           @if (message(run); as text) {
             <p>{{ text }}</p>
           }
-        </div>
-        <button mat-stroked-button type="button" (click)="openRun(run)">
-          {{
-            result === "Failed" || result === "Error" || result === "Unsupported"
-              ? "View diagnostics"
-              : "View run details"
-          }}
-        </button>
-      </div>
-    } @else {
-      <p class="history-note">No runs for the selected test. Earlier runs are listed below.</p>
-    }
-
-    @if (comparison(); as compare) {
-      <details class="run-comparison">
-        <summary class="app-disclosure">Compare with previous run</summary>
-        <p>These two runs used the same validation inputs.</p>
-        <table aria-label="Latest and previous validation results">
-          <thead>
-            <tr>
-              <th scope="col">Metric</th>
-              <th scope="col">
-                Latest <small>{{ compare.latest.created_at | date: "short" }}</small>
-              </th>
-              <th scope="col">
-                Previous <small>{{ compare.previous.created_at | date: "short" }}</small>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (row of compare.metrics; track row.latest.criterion.metric) {
-              @let criterion = row.latest.criterion;
-              <tr>
-                <th scope="row">
-                  {{ criterion.metric.replaceAll("_", " ") | titlecase }}
-                  <small
-                    >{{ criterionOperator(criterion.operator) }}
-                    {{ criterion.threshold | validationMetric: criterion.unit }} required</small
-                  >
-                </th>
-                <td>
-                  {{ row.latest.value | validationMetric: criterion.unit }}
-                  <small>{{ row.latest.passed ? "Passed" : "Failed" }}</small>
-                </td>
-                <td>
-                  {{ row.previous.value | validationMetric: criterion.unit }}
-                  <small>{{ row.previous.passed ? "Passed" : "Failed" }}</small>
-                </td>
-              </tr>
+          @if (run.result.report; as report) {
+            @if (run.result.answerDecisions; as answers) {
+              <h4>Engineer feedback</h4>
+              <ol class="feedback">
+                @for (answer of answers; track $index) {
+                  <li>
+                    <strong>{{ answer.passed ? "Accepted" : "Rejected" }}</strong>
+                    @if (answer.comment) {
+                      <p>{{ answer.comment }}</p>
+                    }
+                    @if (run.result.reviewExamples?.[$index]; as example) {
+                      <details>
+                        <summary class="app-disclosure">View case {{ $index + 1 }}</summary>
+                        <p><strong>Test input</strong> {{ example.input | reviewText }}</p>
+                        <p><strong>Model answer</strong> {{ example.answer | reviewText }}</p>
+                      </details>
+                    }
+                  </li>
+                }
+              </ol>
             }
-          </tbody>
-        </table>
-      </details>
-    }
-
-    @for (run of ordered(); track run.id) {
-      <details #attempt class="attempt-disclosure" [attr.data-run-id]="run.id">
-        <summary class="app-disclosure">
-          {{ status(run) }}
-          @if (run.created_at) {
-            · {{ run.created_at | date: "medium" }}
+            @if (report.metrics?.length) {
+              <dl class="validation-metrics" aria-label="Measured metrics">
+                @for (metric of report.metrics; track metric.criterion.metric) {
+                  <div>
+                    <dt>{{ metric.criterion.metric.replaceAll("_", " ") | titlecase }}</dt>
+                    <dd>
+                      <strong>{{ metric.value | validationMetric: metric.criterion.unit }}</strong>
+                      <span
+                        >Required {{ criterionOperator(metric.criterion.operator) }}
+                        {{
+                          metric.criterion.threshold | validationMetric: metric.criterion.unit
+                        }}</span
+                      >
+                      <span>{{ metric.passed ? "Passed" : "Failed" }}</span>
+                    </dd>
+                  </div>
+                }
+              </dl>
+            }
+            @if (report.errors?.length) {
+              <h4>Diagnostics</h4>
+              <ul class="diagnostics">
+                @for (error of report.errors; track $index) {
+                  <li>
+                    {{ error.code.replaceAll("-", " ") | titlecase }}
+                    @if (diagnosticLink(error.diagnostic?.uri); as href) {
+                      <a [href]="href" target="_blank" rel="noopener noreferrer"
+                        >Open diagnostic artifact (new tab)</a
+                      >
+                    }
+                  </li>
+                }
+              </ul>
+            }
+            <details>
+              <summary>
+                {{ run.id === passingAttempt() ? "Open passing report" : "Raw report" }}
+              </summary>
+              <pre class="code-panel">{{ report | json }}</pre>
+            </details>
+          } @else if (run.state === "failed") {
+            <p>No diagnostic report was retained for this run.</p>
           }
-          @if (
-            selectedIdentity() &&
-            run.result.manifestDigest &&
-            run.result.manifestDigest !== selectedIdentity()
-          ) {
-            · Different inputs
-          }
-          @if (run.id === passingAttempt()) {
-            · Passing report
-          }
-        </summary>
-        <p>
-          Test ID <code translate="no">{{ run.id }}</code>
-        </p>
-        @if (message(run); as text) {
-          <p>{{ text }}</p>
-        }
-        @if (run.result.report; as report) {
-          @if (run.result.answerDecisions; as answers) {
-            <h4>Engineer feedback</h4>
-            <ol class="feedback">
-              @for (answer of answers; track $index) {
-                <li>
-                  <strong>{{ answer.passed ? "Accepted" : "Rejected" }}</strong>
-                  @if (answer.comment) {
-                    <p>{{ answer.comment }}</p>
-                  }
-                  @if (run.result.reviewExamples?.[$index]; as example) {
-                    <details>
-                      <summary class="app-disclosure">View case {{ $index + 1 }}</summary>
-                      <p><strong>Test input</strong> {{ example.input | reviewText }}</p>
-                      <p><strong>Model answer</strong> {{ example.answer | reviewText }}</p>
-                    </details>
-                  }
-                </li>
-              }
-            </ol>
-          }
-          @if (report.metrics?.length) {
-            <dl class="validation-metrics" aria-label="Measured metrics">
-              @for (metric of report.metrics; track metric.criterion.metric) {
-                <div>
-                  <dt>{{ metric.criterion.metric.replaceAll("_", " ") | titlecase }}</dt>
-                  <dd>
-                    <strong>{{ metric.value | validationMetric: metric.criterion.unit }}</strong>
-                    <span
-                      >Required {{ criterionOperator(metric.criterion.operator) }}
-                      {{
-                        metric.criterion.threshold | validationMetric: metric.criterion.unit
-                      }}</span
-                    >
-                    <span>{{ metric.passed ? "Passed" : "Failed" }}</span>
-                  </dd>
-                </div>
-              }
-            </dl>
-          }
-          @if (report.errors?.length) {
-            <h4>Diagnostics</h4>
-            <ul class="diagnostics">
-              @for (error of report.errors; track $index) {
-                <li>
-                  {{ error.code.replaceAll("-", " ") | titlecase }}
-                  @if (diagnosticLink(error.diagnostic?.uri); as href) {
-                    <a [href]="href" target="_blank" rel="noopener noreferrer"
-                      >Open diagnostic artifact (new tab)</a
-                    >
-                  }
-                </li>
-              }
-            </ul>
-          }
-          <details>
-            <summary>
-              {{ run.id === passingAttempt() ? "Open passing report" : "Raw report" }}
-            </summary>
-            <pre class="code-panel">{{ report | json }}</pre>
-          </details>
-        } @else if (run.state === "failed") {
-          <p>No diagnostic report was retained for this run.</p>
-        }
-      </details>
-    }
+        </details>
+      }
+    </details>
   </section>
 }
