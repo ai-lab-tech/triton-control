@@ -536,12 +536,25 @@ a.primary-action {
 }
 
 .task-blockers {
-  padding: 1rem;
-  border-inline-start: 4px solid #a16207;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin: 0;
+  padding: 0.75rem var(--card-padding);
+  border: 1px solid #e8cf99;
   background: #fffbeb;
   color: #713f12;
   overflow-wrap: anywhere;
-}
-.task-blockers p {
-  margin: 0.5rem 0 0;
+
+  .blockers {
+    flex: 1 1 14rem;
+    padding: 0;
+    border: 0;
+    list-style: none;
+  }
+
+  p {
+    margin: 0;
+  }
 }
