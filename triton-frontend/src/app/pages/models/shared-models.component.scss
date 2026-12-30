@@ -1,19 +1,11 @@
-button[mat-flat-button]:enabled {
-  background: var(--mat-sys-primary);
-  color: var(--mat-sys-on-primary);
-}
-button[mat-stroked-button] {
-  color: var(--mat-sys-primary);
-  border: 1px solid var(--mat-sys-outline-variant);
-}
 section {
   overflow-wrap: anywhere;
-  background: var(--mat-sys-surface);
-  border: 1px solid var(--mat-sys-outline-variant);
+  background: var(--mat-sys-surface, #fff);
+  border: 1px solid var(--mat-sys-outline-variant, var(--border-strong));
   border-radius: 16px;
   margin: 0 0 24px;
   padding: 22px;
-  box-shadow: var(--mat-sys-level1);
+  box-shadow: var(--mat-sys-level1, 0 4px 16px #132f4c09);
 }
 fieldset {
   min-width: 0;
@@ -32,7 +24,24 @@ footer,
   flex-wrap: wrap;
 }
 header {
-  justify-content: space-between;
+  gap: 1rem 2rem;
+  align-items: center;
+}
+header p {
+  margin-bottom: 0;
+}
+header label {
+  margin: 0;
+  flex: 0 1 22rem;
+  min-width: 0;
+  font-size: 0.875rem;
+  color: var(--ink-700);
+}
+header select {
+  width: 100%;
+  font-size: 1rem;
+  font-weight: 500;
+  border-color: var(--action-border);
 }
 h2 {
   font-size: 20px;
@@ -40,7 +49,7 @@ h2 {
 }
 p {
   margin: 8px 0;
-  color: var(--mat-sys-on-surface-variant);
+  color: var(--mat-sys-on-surface-variant, var(--ink-600));
 }
 label {
   display: block;
@@ -51,20 +60,36 @@ label {
 select {
   display: block;
   max-width: 100%;
-  min-width: min(235px, 100%);
+  width: 100%;
+  min-height: var(--control-height);
+  cursor: pointer;
   margin-top: 5px;
-  border: 1px solid var(--mat-sys-outline);
-  border-radius: 8px;
-  padding: 10px;
+  border: 1px solid var(--mat-sys-outline, var(--ink-500));
+  border-radius: 10px;
+  padding: 10px 12px;
   font: inherit;
   font-weight: 400;
-  background: var(--mat-sys-surface);
-  color: var(--mat-sys-on-surface);
+  background: var(--mat-sys-surface, #fff);
+  color: var(--mat-sys-on-surface, var(--ink-900));
+}
+select:enabled:hover {
+  border-color: var(--action);
+  background: var(--action-subtle);
+}
+select:focus-visible {
+  outline: 3px solid #99e4da;
+  outline-offset: 2px;
+  border-color: var(--action);
+}
+select:disabled {
+  cursor: default;
+  background: var(--mist-100);
+  color: var(--ink-500);
 }
 .add-model {
   margin-top: 16px;
   padding: 16px;
-  border: 1px solid var(--mat-sys-outline-variant);
+  border: 1px solid var(--mat-sys-outline-variant, var(--border-strong));
   border-radius: 10px;
   h3 {
     margin: 0;
@@ -75,13 +100,13 @@ select {
   }
 }
 .status {
-  background: var(--mat-sys-surface-container-low);
+  background: var(--mat-sys-surface-container-low, var(--mist-100));
   padding: 12px 16px;
   border-radius: 9px;
   margin: 14px 0 0;
 }
 a {
-  color: var(--mat-sys-primary);
+  color: var(--mat-sys-primary, var(--action));
   font-weight: 600;
 }
 .model {
@@ -89,7 +114,7 @@ a {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr);
   align-items: center;
   gap: 12px;
-  border-bottom: 1px solid var(--mat-sys-outline-variant);
+  border-bottom: 1px solid var(--mat-sys-outline-variant, var(--border-strong));
   padding: 15px 8px;
 }
 .actions {
@@ -99,25 +124,25 @@ a {
   margin: 0;
 }
 .remove {
-  color: var(--mat-sys-error);
+  color: var(--mat-sys-error, var(--status-error));
 }
 .tag {
   display: inline-block;
   font-size: 13px;
   border-radius: 15px;
   padding: 3px 10px;
-  background: var(--mat-sys-primary-container);
-  color: var(--mat-sys-on-primary-container);
+  background: var(--mat-sys-primary-container, var(--action-tint));
+  color: var(--mat-sys-on-primary-container, var(--action-strong));
   margin-left: 6px;
 }
 .tag[data-action="Keep"] {
-  background: var(--mat-sys-secondary-container);
-  color: var(--mat-sys-on-secondary-container);
+  background: var(--mat-sys-secondary-container, var(--mist-200));
+  color: var(--mat-sys-on-secondary-container, var(--ink-700));
 }
 .warning,
 .tag[data-action="Remove"] {
-  color: var(--mat-sys-on-error-container);
-  background: var(--mat-sys-error-container);
+  color: var(--mat-sys-on-error-container, var(--error-strong));
+  background: var(--mat-sys-error-container, var(--error-tint));
 }
 .warning {
   padding: 12px;
@@ -125,7 +150,7 @@ a {
 }
 summary {
   cursor: pointer;
-  color: var(--mat-sys-primary);
+  color: var(--mat-sys-primary, var(--action));
 }
 .check {
   display: flex;
@@ -135,7 +160,7 @@ summary {
 input {
   width: 18px;
   height: 18px;
-  accent-color: var(--mat-sys-primary);
+  accent-color: var(--mat-sys-primary, var(--action));
 }
 footer {
   margin-top: 18px;

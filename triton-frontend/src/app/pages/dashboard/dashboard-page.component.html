@@ -71,61 +71,63 @@
           @if (!instances().length) {
             <p role="status">No instances are visible to your account.</p>
           } @else {
-            <table mat-table [dataSource]="instances()" class="fleet-table">
-              <ng-container matColumnDef="name">
-                <th mat-header-cell *matHeaderCellDef>Instance</th>
-                <td mat-cell *matCellDef="let row">
-                  <a
-                    class="instance-row-link"
-                    [routerLink]="
-                      row.serving ? ['/instances/serving', row.id] : ['/instances', row.id]
-                    "
-                    >{{ row.name }}</a
-                  >
-                  <div class="card-subtitle">{{ row.url }}</div>
-                  @if (row.phase) {
-                    <div>{{ row.phase }}</div>
-                  }
-                </td>
-              </ng-container>
-
-              <ng-container matColumnDef="models">
-                <th mat-header-cell *matHeaderCellDef>Models</th>
-                <td mat-cell *matCellDef="let row">
-                  @if (row.modelNames?.length) {
-                    {{ row.modelNames.slice(0, 2).join(", ") }}
-                    @if (row.models > 2) {
-                      <a
-                        class="instance-row-link"
-                        [routerLink]="
-                          row.serving ? ['/instances/serving', row.id] : ['/instances', row.id]
-                        "
-                        >View all {{ row.models }} models</a
-                      >
+            <div class="fleet-scroll" role="region" aria-label="Fleet instances" tabindex="0">
+              <table mat-table [dataSource]="instances()" class="fleet-table">
+                <ng-container matColumnDef="name">
+                  <th mat-header-cell *matHeaderCellDef>Instance</th>
+                  <td mat-cell *matCellDef="let row">
+                    <a
+                      class="instance-row-link"
+                      [routerLink]="
+                        row.serving ? ['/instances/serving', row.id] : ['/instances', row.id]
+                      "
+                      >{{ row.name }}</a
+                    >
+                    <div class="card-subtitle">{{ row.url }}</div>
+                    @if (row.phase) {
+                      <div>{{ row.phase }}</div>
                     }
-                  } @else {
-                    No models reported
-                  }
-                  @if (row.release) {
-                    <div>{{ row.release }}</div>
-                  }
-                </td>
-              </ng-container>
+                  </td>
+                </ng-container>
 
-              <ng-container matColumnDef="createdAt">
-                <th mat-header-cell *matHeaderCellDef>
-                  {{
-                    installation.snapshot()?.mode === "production"
-                      ? "First deployment / created"
-                      : "Created"
-                  }}
-                </th>
-                <td mat-cell *matCellDef="let row">{{ row.createdAt }}</td>
-              </ng-container>
+                <ng-container matColumnDef="models">
+                  <th mat-header-cell *matHeaderCellDef>Models</th>
+                  <td mat-cell *matCellDef="let row">
+                    @if (row.modelNames?.length) {
+                      {{ row.modelNames.slice(0, 2).join(", ") }}
+                      @if (row.models > 2) {
+                        <a
+                          class="instance-row-link"
+                          [routerLink]="
+                            row.serving ? ['/instances/serving', row.id] : ['/instances', row.id]
+                          "
+                          >View all {{ row.models }} models</a
+                        >
+                      }
+                    } @else {
+                      No models reported
+                    }
+                    @if (row.release) {
+                      <div>{{ row.release }}</div>
+                    }
+                  </td>
+                </ng-container>
 
-              <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
-              <tr mat-row *matRowDef="let row; columns: displayedColumns"></tr>
-            </table>
+                <ng-container matColumnDef="createdAt">
+                  <th mat-header-cell *matHeaderCellDef>
+                    {{
+                      installation.snapshot()?.mode === "production"
+                        ? "First deployment / created"
+                        : "Created"
+                    }}
+                  </th>
+                  <td mat-cell *matCellDef="let row">{{ row.createdAt }}</td>
+                </ng-container>
+
+                <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
+                <tr mat-row *matRowDef="let row; columns: displayedColumns"></tr>
+              </table>
+            </div>
           }
         </mat-card>
 

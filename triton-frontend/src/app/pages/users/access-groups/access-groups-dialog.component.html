@@ -1,95 +1,89 @@
 <h2 mat-dialog-title>
   {{
     data.useCase
-      ? data.catalog
-        ? "Use case access"
-        : data.groupId
-          ? "Edit use case"
-          : "Add use case"
-      : data.account
-        ? "Instance access for " + data.account.name
-        : data.groupId
-          ? "Edit group"
-          : "Add group"
+      ? data.groupId
+        ? "Edit use case group"
+        : "Add use case group"
+      : data.groupId
+        ? "Edit group"
+        : "Add group"
   }}
 </h2>
 <mat-dialog-content>
   @if (busy()) {
-    <p role="status">Working…</p>
+    <p role="status">
+      {{
+        !loaded()
+          ? "Loading group details…"
+          : confirmingDelete
+            ? "Deleting group…"
+            : "Saving group…"
+      }}
+    </p>
   }
   @if (error()) {
     <p role="alert">{{ error() }}</p>
-    <button mat-button type="button" (click)="reload()" [disabled]="busy()">
+    <button mat-stroked-button type="button" (click)="reload()" [disabled]="busy()">
       {{ hasEdits ? "Discard changes and reload" : "Reload" }}
     </button>
   }
-  @if (data.account; as account) {
-    <h3>Direct assignments</h3>
-    <p>{{ account.instances.join(", ") || "None" }}</p>
-    @if (loaded()) {
-      <h3>Group assignments</h3>
-      <ul>
-        @for (group of groups(); track group.id) {
-          @if (group.user_ids.includes(account.id)) {
-            @for (instance of instances(); track instance.id) {
-              @if (group.instance_ids.includes(instance.id)) {
-                <li>{{ instance.name }} via {{ group.name }}</li>
-              }
-            }
-          }
-        }
-      </ul>
-    }
-  } @else if (loaded()) {
+  @if (loaded()) {
     @if (data.useCase) {
-      <mat-form-field appearance="outline">
-        <mat-label>Use case</mat-label>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Group name</mat-label>
         <input
           matInput
-          list="existing-cases"
+          name="groupName"
+          autocomplete="off"
+          [matAutocomplete]="catalogs"
+          [matAutocompleteDisabled]="!!selected"
           [(ngModel)]="name"
-          (ngModelChange)="modes = {}"
-          [disabled]="busy() || !!selected || !!data.catalog"
-          maxlength="63"
+          [disabled]="busy()"
+          maxlength="64"
+          required
+          [errorStateMatcher]="nameErrors"
         />
-        <datalist id="existing-cases">
-          @for (key of existing; track key) {
-            <option [value]="key"></option>
+        <mat-autocomplete #catalogs="matAutocomplete">
+          @for (key of suggestions; track key) {
+            <mat-option [value]="key">{{ key }}</mat-option>
           }
-        </datalist>
-        @if (useCase && useCase !== name) {
-          <mat-hint>Use case ID · {{ useCase }}</mat-hint>
-        }
+        </mat-autocomplete>
+        <mat-error role="alert">
+          @if (conflictingGroup; as group) {
+            This name maps to “{{ group.name }}”. Edit that group or choose a different name.
+          } @else if (!name.trim()) {
+            Enter a group name.
+          } @else {
+            Use letters or digits and keep the group name under 64 characters.
+          }
+        </mat-error>
       </mat-form-field>
-      <mat-form-field appearance="outline">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>Members</mat-label>
-        <mat-select multiple [(ngModel)]="userIds" [disabled]="busy()">
+        <mat-select
+          multiple
+          [(ngModel)]="userIds"
+          [disabled]="busy() || (!hasMembers && !userIds.length)"
+        >
           @for (user of data.users; track user.id) {
-            @if (
-              (user.isActive && user.role.toLowerCase() === "member") || userIds.includes(user.id)
-            ) {
-              <mat-option [value]="user.id">{{ user.name }} · {{ user.email }}</mat-option>
+            @if (eligible(user, "member") || userIds.includes(user.id)) {
+              <mat-option [value]="user.id"
+                >{{ user.name }} · {{ user.email
+                }}{{ eligible(user, "member") ? "" : " · unavailable" }}</mat-option
+              >
             }
           }
         </mat-select>
+        @if (!hasMembers) {
+          <mat-hint>Create or activate a member account in User Management first.</mat-hint>
+        }
       </mat-form-field>
-      @if (useCase && !endpoints.length && !governed.includes(useCase)) {
+      @if (!selected && existing.includes(useCase)) {
         <p>
-          Create an endpoint in Models, then choose “Manage access” there to set who can deploy.
+          Members will gain access to the existing releases and shared profiles for
+          <strong>{{ useCase }}</strong
+          >.
         </p>
-      }
-      @for (endpoint of endpoints; track endpoint.name) {
-        <mat-form-field appearance="outline">
-          <mat-label>{{ endpoint.name }}</mat-label>
-          <mat-select
-            [ngModel]="modes[endpoint.name] || ''"
-            (ngModelChange)="setMode(endpoint.name, $event)"
-            [disabled]="busy()"
-          >
-            <mat-option value="">Individual access only</mat-option>
-            <mat-option value="team">Members can deploy directly</mat-option>
-          </mat-select>
-        </mat-form-field>
       }
       @if (governed.includes(useCase)) {
         <p>A second member must approve deployments.</p>
@@ -104,11 +98,21 @@
         </p>
       }
     } @else {
-      <mat-form-field>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>Group name</mat-label>
-        <input matInput [(ngModel)]="name" [disabled]="busy()" maxlength="64" />
+        <input
+          matInput
+          name="groupName"
+          autocomplete="off"
+          [(ngModel)]="name"
+          [disabled]="busy()"
+          maxlength="64"
+          required
+          [errorStateMatcher]="nameErrors"
+        />
+        <mat-error>Enter a group name.</mat-error>
       </mat-form-field>
-      <mat-form-field>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>Viewers</mat-label>
         <mat-select
           multiple
@@ -116,37 +120,72 @@
           [disabled]="busy() || (!hasViewers && !userIds.length)"
         >
           @for (user of data.users; track user.id) {
-            @if (user.role.trim().toLowerCase() === "viewer" || userIds.includes(user.id)) {
+            @if (eligible(user, "viewer") || userIds.includes(user.id)) {
               <mat-option [value]="user.id"
-                >{{ user.name }} ({{ user.email }} · {{ user.role }})</mat-option
+                >{{ user.name }} ({{ user.email }} · {{ user.role }}){{
+                  eligible(user, "viewer") ? "" : " · unavailable"
+                }}</mat-option
               >
             }
           }
         </mat-select>
         @if (!hasViewers) {
-          <mat-hint>Create a viewer account in User Management first.</mat-hint>
+          <mat-hint>Create or activate a viewer account in User Management first.</mat-hint>
         }
       </mat-form-field>
-      <mat-form-field>
-        <mat-label>Instances</mat-label>
-        <mat-select multiple [(ngModel)]="instanceIds" [disabled]="busy()">
-          @for (instance of instances(); track instance.id) {
-            <mat-option [value]="instance.id">{{ instance.name }}</mat-option>
-          }
-        </mat-select>
-      </mat-form-field>
     }
-    @if (!data.catalog && selected; as group) {
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <mat-label>Instances</mat-label>
+      <mat-select multiple [(ngModel)]="instanceIds" [disabled]="busy()">
+        <mat-select-trigger>{{ selectedInstances.length }} selected</mat-select-trigger>
+        @for (instance of instances(); track instance.id) {
+          <mat-option [value]="instance.id">{{ instanceLabel(instance) }}</mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
+    @if (selectedInstances.length) {
+      <ul class="selection" aria-label="Selected instances" aria-live="polite">
+        @for (instance of selectedInstances; track instance.id) {
+          <li>
+            <strong translate="no">{{ instance.name }}</strong>
+            @if (data.useCase) {
+              <small>{{ permission(instance) }}</small>
+            }
+          </li>
+        }
+      </ul>
+    }
+    @if (!instances().length) {
+      <p>No instances available.</p>
+    }
+    @if (selected; as group) {
       @if (confirmingDelete) {
         <p>Delete {{ group.name }} and remove access granted by this group?</p>
-        <button mat-button type="button" (click)="remove(group)" [disabled]="busy()">
+        <button
+          mat-flat-button
+          color="warn"
+          type="button"
+          (click)="remove(group)"
+          [disabled]="busy()"
+        >
           Confirm delete
         </button>
-        <button mat-button type="button" (click)="confirmingDelete = false" [disabled]="busy()">
+        <button
+          mat-stroked-button
+          type="button"
+          (click)="confirmingDelete = false"
+          [disabled]="busy()"
+        >
           Keep group
         </button>
       } @else {
-        <button mat-button type="button" (click)="confirmingDelete = true" [disabled]="busy()">
+        <button
+          mat-stroked-button
+          color="warn"
+          type="button"
+          (click)="confirmingDelete = true"
+          [disabled]="busy()"
+        >
           {{ data.useCase ? "Delete use case group" : "Delete group" }}
         </button>
       }
@@ -154,27 +193,12 @@
   }
 </mat-dialog-content>
 <mat-dialog-actions align="end">
-  @if (data.account) {
-    <button mat-button type="button" mat-dialog-close [disabled]="busy()">Done</button>
-  } @else {
-    <button mat-button type="button" [mat-dialog-close]="false" [disabled]="busy()">
-      {{ hasEdits ? "Discard changes" : "Cancel" }}
+  <button mat-stroked-button type="button" [mat-dialog-close]="false" [disabled]="busy()">
+    {{ hasEdits ? "Discard changes" : "Cancel" }}
+  </button>
+  @if (loaded() && !confirmingDelete) {
+    <button mat-flat-button color="primary" type="button" (click)="save()" [disabled]="!canSave">
+      {{ selected ? "Save changes" : "Create group" }}
     </button>
-    @if (loaded() && !confirmingDelete) {
-      <button
-        mat-flat-button
-        color="primary"
-        type="button"
-        (click)="save()"
-        [disabled]="
-          busy() ||
-          !name.trim() ||
-          !hasEdits ||
-          (data.useCase && (!useCase || (enablingReview && userIds.length < 2)))
-        "
-      >
-        {{ selected ? "Save changes" : data.useCase ? "Create use case" : "Create group" }}
-      </button>
-    }
   }
 </mat-dialog-actions>

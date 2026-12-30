@@ -10,6 +10,7 @@ from app.api.errors import translate_app_errors
 from app.core.security import get_claims
 from app.db.database import get_session
 from app.exceptions import ForbiddenError
+from app.schemas.access_groups import ProductionAccessSummary
 from app.schemas.community_serving import (
     ConfirmModels,
     CreateTarget,
@@ -36,7 +37,7 @@ from app.schemas.model_import import (
 )
 from app.schemas.pods import PodLogs, ServingPods
 from app.services import import_bindings, model_import, production_rollout
-from app.services.serving import admission, model_sets, monitor
+from app.services.serving import admission, instance_grants, model_sets, monitor
 
 router = APIRouter(prefix="/api/models", tags=["model-import"])
 Claims = Annotated[dict[str, Any], Depends(get_claims)]
@@ -48,9 +49,11 @@ Database = Annotated[Session, Depends(get_session)]
 def catalog(session: Database, claims: Claims) -> ModelCatalog:
     data = admission.serving_catalog(session, claims)
     enrolled = set(data["review_targets"])
-    live = production_rollout.live_releases(enrolled, capacity=True)
-    data["live"] = {name: {"digest": state["digest"], "status": state["status"]} for name, state in live.items()}
-    data["targets"] = with_governed(session, data["targets"], enrolled, live)
+    visible, accessible = governed_access(session, claims, admission.review_targets() or enrolled)
+    live = production_rollout.live_releases(visible, capacity=True)
+    data["live"] = {name: {"digest": state["digest"], "status": state["status"]} for name, state in live.items()
+                    if name in enrolled}
+    data["targets"] = with_governed(session, data["targets"], visible, live, accessible)
     return ModelCatalog.model_validate(data)
 
 
@@ -150,7 +153,7 @@ def serve_release(data: ServeRelease, session: Database, claims: Claims) -> Targ
 
 @router.get("/access", operation_id="productionAccess")
 @translate_app_errors
-def access_summary(session: Database, claims: Claims) -> dict[int, dict[str, list[str]]]:
+def access_summary(session: Database, claims: Claims) -> dict[int, ProductionAccessSummary]:
     return admission.access_summary(session, claims)
 
 
@@ -161,14 +164,27 @@ def list_targets(session: Database, claims: Claims) -> list[TargetStatus]:
     enrolled = admission.review_targets()
     if not enrolled:
         return targets
+    visible, accessible = governed_access(session, claims, enrolled)
+    live = production_rollout.live_releases(visible, capacity=True)
+    return with_governed(session, targets, visible, live, accessible)
+
+
+def governed_access(session: Session, claims: Claims, enrolled: set[str]) -> tuple[set[str], set[str]]:
+    if not enrolled:
+        return set(), set()
     uid, role = import_bindings.actor(session, claims)
-    if role != "admin":
-        enrolled &= import_bindings.granted_targets(session, uid)
-    return with_governed(session, targets, enrolled, production_rollout.live_releases(enrolled, capacity=True))
+    if role == "admin":
+        return enrolled, enrolled
+    accessible = enrolled & import_bindings.granted_targets(session, uid)
+    monitored = {name for name in enrolled - accessible if instance_grants.readable(
+        session, uid, role, name, instance_grants.governed_id(name)
+    )}
+    return accessible | monitored, accessible
 
 
 def with_governed(
     session: Session, targets: list[TargetStatus], enrolled: set[str], live: dict[str, dict[str, str]],
+    accessible: set[str],
 ) -> list[TargetStatus]:
     targets = list(targets)
     for name in sorted(enrolled):
@@ -181,7 +197,7 @@ def with_governed(
         targets = [target for target in targets if target.name != name]
         targets.append(TargetStatus(
             **admission.summary(session, name, digest),
-            name=name, namespace=config.namespace, catalog=name, governed=True,
+            name=name, namespace=config.namespace, catalog=name, governed=True, can_view_releases=name in accessible,
             created_at=datetime.fromisoformat(state["created_at"]) if state.get("created_at") else None,
             phase=state.get("status", "unknown").title(), detail=f"Governed deployment · {config.deployment}",
             replicas=int(state.get("replicas", 0)), ready=int(state.get("ready", 0)), revision=0, applied=0,

@@ -1,10 +1,10 @@
 import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatInputModule } from "@angular/material/input";
-import { Component, inject, input, output, signal } from "@angular/core";
+import { Component, ElementRef, inject, input, output, signal } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { MatButtonModule } from "@angular/material/button";
 import { firstValueFrom } from "rxjs";
-import { ModelImportService, UsersService, UserDTO } from "../../api/generated";
+import { ModelImportService } from "../../api/generated";
 import { mapApiErrorMessage } from "../../shared/api-error-message";
 import { Profile } from "./import-profiles";
 
@@ -17,62 +17,77 @@ import { Profile } from "./import-profiles";
 })
 export class ImportProfileEditorComponent {
   readonly profile = input.required<Profile>();
+  readonly groupName = input<string>();
   readonly admin = input(false);
   readonly retry = input(false);
   readonly testAfterSave = input(false);
+  readonly editName = input(false);
   readonly saved = output<Profile>();
   readonly cancelled = output<void>();
   private readonly api = inject(ModelImportService);
-  private readonly directory = inject(UsersService);
   readonly busy = signal(false);
-  readonly people = signal<{ id: number; name: string; email: string }[]>([]);
   readonly error = signal("");
   username = "";
   password = "";
-  async loadPeople() {
-    if (!this.admin() || this.people().length) return;
-    try {
-      const people: UserDTO[] = await firstValueFrom(this.directory.listUsersApiAuthUsersGet());
-      this.people.set(
-        people.filter((p) => p.is_active && ["member", "viewer"].includes(p.role.toLowerCase())),
-      );
-    } catch (e) {
-      this.error.set(mapApiErrorMessage(e, "Could not load people."));
-    }
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  attempted = false;
+  resetCredentials() {
+    this.username = this.password = "";
+    this.error.set("");
+    this.attempted = false;
   }
-  togglePerson(id: number) {
-    const profile = this.profile();
-    const users = profile.users ?? [];
-    profile.users = users.includes(id) ? users.filter((v) => v !== id) : [...users, id];
+  get needsCredentials() {
+    return !this.profile().revision || !!this.username.trim() || !!this.password;
   }
+  validName() {
+    return /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(this.profile().name ?? "");
+  }
+
   valid() {
+    return !!this.profile().target.trim() && !this.firstInvalidField();
+  }
+
+  private firstInvalidField() {
+    const draft = this.profile();
+    if (!this.validName()) return "profileName";
+    if (draft.provider === "s3" && !draft.bucket.trim()) return "bucket";
+    if (!this.validEndpoint()) return "endpoint";
+    if (draft.provider === "registry" && !draft.prefix?.trim()) return "prefix";
+    if (this.needsCredentials && !this.username.trim()) return "username";
+    if (this.needsCredentials && !this.password) return "password";
+    return undefined;
+  }
+
+  validEndpoint() {
     const d = this.profile();
-    if (
-      !/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(d.name) ||
-      !d.target.trim() ||
-      !d.endpoint.trim() ||
-      (!d.revision && !this.username.trim()) ||
-      Boolean(this.username.trim()) !== Boolean(this.password)
-    )
-      return false;
     try {
       const url = new URL(d.endpoint.trim());
       if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash)
         return false;
       if (d.provider === "git") return !!url.pathname.replace(/\//g, "");
-      return url.pathname === "/" && (d.provider === "s3" ? !!d.bucket.trim() : !!d.prefix?.trim());
+      return url.pathname === "/";
     } catch {
       return false;
     }
   }
   async save() {
-    if (this.busy() || !this.valid()) return;
+    if (this.busy()) return;
+    this.attempted = true;
     const draft = this.profile();
+    if (!this.valid()) {
+      const field = this.firstInvalidField();
+      if (field) {
+        this.host.nativeElement.querySelector<HTMLInputElement>('[name="' + field + '"]')?.focus();
+      }
+      return;
+    }
     this.busy.set(true);
     this.error.set("");
     try {
       const data = {
         ...draft,
+        users: [],
+        share_target: !draft.revision || !!draft.share_target,
         endpoint: draft.endpoint.trim().replace(/\/$/, ""),
         prefix: draft.prefix || null,
         username: this.username.trim() || null,

@@ -30,7 +30,7 @@
 }
 
 .user-email {
-  color: #64748b;
+  color: var(--ink-500);
   font-size: 0.875rem;
 }
 .reset-password-spinner {
@@ -48,11 +48,11 @@ table {
 th,
 td {
   padding: 0.75rem 0.5rem;
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid var(--mist-200);
 }
 th {
   font-size: 0.8rem;
-  color: #475569;
+  color: var(--ink-600);
 }
 .account-name {
   font-weight: 600;
@@ -66,19 +66,46 @@ th {
   margin-left: 0.5rem;
   padding: 0.1rem 0.5rem;
   background: #eef2f7;
-  color: #475569;
+  color: var(--ink-600);
 }
 .grants {
   max-width: 22rem;
   overflow-wrap: anywhere;
 }
 .grants summary {
+  box-sizing: border-box;
+  min-height: var(--control-height);
   cursor: pointer;
-  color: #00695c;
+  color: var(--action-hover);
+  font-weight: 600;
+  padding: 0.65rem 0.8rem;
+  background: var(--action-subtle);
+  border: 1px solid #639992;
+  border-radius: 0.6rem;
+  width: fit-content;
 }
-.grants strong {
-  display: block;
+.grant-list {
   margin-top: 0.5rem;
+  padding-inline: 0.75rem;
+  background: var(--mist-50);
+  border-radius: 0.6rem;
+  border: 1px solid var(--border-default);
+  > div {
+    display: grid;
+    gap: 0.25rem;
+    padding-block: 0.6rem;
+  }
+  > div + div {
+    border-top: 1px solid var(--border-default);
+  }
+  small {
+    display: block;
+    font-size: 0.8125rem;
+    color: var(--ink-600);
+  }
+  strong {
+    color: var(--ink-700);
+  }
 }
 .delete-error {
   display: flex;
@@ -88,7 +115,7 @@ th {
   padding: 0.7rem 1rem;
   border-radius: 0.5rem;
   color: #912018;
-  background: #fff2ef;
+  background: var(--error-surface);
   overflow-wrap: anywhere;
 }
 .user-email {
@@ -123,7 +150,7 @@ th {
   padding: 0.8rem 0;
 }
 .tools {
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid var(--mist-200);
   padding-top: 0;
 }
 .search,
@@ -135,13 +162,13 @@ th {
 .role-select,
 .locked {
   box-sizing: border-box;
-  border: 1px solid #94a3b8;
+  border: 1px solid var(--ink-400);
   background: white;
   color: #243148;
   font: inherit;
   border-radius: 10px;
   padding: 0 0.8rem;
-  min-height: 42px;
+  min-height: var(--control-height);
 }
 .tools select {
   cursor: pointer;
@@ -150,9 +177,10 @@ th {
 .search {
   width: min(24rem, 100%);
   gap: 0.45rem;
-  color: #64748b;
+  color: var(--ink-500);
 }
 .search input {
+  align-self: stretch;
   flex: 1;
   min-width: 0;
   background: transparent;
@@ -162,7 +190,7 @@ th {
 }
 .search:focus-within,
 .role-select:focus {
-  outline: 2px solid #00796b;
+  outline: 2px solid var(--action-border);
 }
 .role-select,
 .locked {
@@ -172,9 +200,9 @@ th {
 }
 .locked,
 select:disabled {
-  background: #f8fafc;
-  color: #64748b;
-  border-color: #dbe3eb;
+  background: var(--mist-50);
+  color: var(--ink-500);
+  border-color: var(--border-default);
 }
 .locked .material-icons {
   font-size: 1.1rem;
@@ -214,9 +242,9 @@ td:first-child:not([colspan]) {
   padding: 0.75rem 1rem;
   background: #e1f5f2;
   border-radius: 8px;
-  border-left: 4px solid #00897b;
+  border-left: 4px solid var(--action-border);
   overflow-wrap: anywhere;
-  color: #334155;
+  color: var(--ink-700);
   font-size: 0.93rem;
 }
 .review strong {
@@ -253,7 +281,7 @@ td:first-child:not([colspan]) {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    border-bottom: 1px solid #dbe3eb;
+    border-bottom: 1px solid var(--border-default);
     padding: 0.45rem 0;
   }
   td {

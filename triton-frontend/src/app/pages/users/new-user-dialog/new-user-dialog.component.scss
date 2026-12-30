@@ -1,6 +1,6 @@
 :host {
   display: block;
-  background: #ffffff !important;
+  background: var(--main-bg-color) !important;
 }
 
 .dialog-form {
@@ -16,12 +16,12 @@
 .field-label {
   font-size: 0.85rem;
   font-weight: 600;
-  color: #334155;
+  color: var(--ink-700);
 }
 
 .field-note {
   font-size: 0.82rem;
-  color: #64748b;
+  color: var(--ink-500);
 }
 
 .dialog-form .mat-mdc-form-field {
@@ -35,7 +35,7 @@
     .mdc-text-field--outlined,
     .mat-mdc-form-field-flex
   ) {
-  background: #ffffff !important;
+  background: var(--main-bg-color) !important;
 }
 
 .dialog-actions {
@@ -46,7 +46,7 @@
 }
 
 .dialog-error {
-  color: #b91c1c;
+  color: var(--status-error);
   font-size: 0.85rem;
   margin-right: auto;
 }

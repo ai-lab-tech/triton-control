@@ -1,5 +1,4 @@
 import { provideRouter } from "@angular/router";
-import { MatDialog, MatDialogRef } from "@angular/material/dialog";
 import { TestBed } from "@angular/core/testing";
 import { of } from "rxjs";
 import { ModelImportService, UsersService } from "../../api/generated";
@@ -105,6 +104,39 @@ describe("Community serving", () => {
     return { api, host, click, select, render, fixture };
   }
 
+  it("uses the instance from the Models link for both import and deployment", async () => {
+    // Arrange
+    const { fixture, host, render, click } = await setup(
+      [idle, { ...idle, name: "west" }],
+      "admin",
+    );
+    fixture.componentInstance.selectedInstance = "west";
+    await render();
+
+    // Act
+    await click("Start serving");
+
+    // Assert
+    expect(host.querySelector(".models-header a")?.getAttribute("href")).toContain("instance=west");
+    expect(host.querySelector("app-serving-panel h3")?.textContent).toContain("west");
+  });
+
+  it("explains read-only instances without offering deployment", async () => {
+    // Arrange
+    const { host } = await setup([
+      { ...idle, writable: false },
+      { ...idle, name: "west", writable: false },
+    ]);
+
+    // Act
+    const note = host.querySelector(".read-only");
+
+    // Assert
+    expect(note?.textContent).toContain("monitoring only");
+    expect(note?.querySelectorAll("a").length).toBe(2);
+    expect(host.textContent).not.toContain("Start serving");
+  });
+
   async function breakingSwitch(restore: boolean) {
     const state = await setup([
       {
@@ -209,6 +241,32 @@ describe("Community serving", () => {
     expect(page.groups.length).toBe(0);
   });
 
+  for (const role of ["member", "admin"]) {
+    it("links both assigned instances of the release for " + role, async () => {
+      // Arrange
+      const { host } = await setup(
+        [
+          { ...idle, name: "opt-125m-v1", requested: "v2", phase: "Failed" },
+          { ...idle, name: "opt-125m-v2", requested: "v2", phase: "Failed" },
+        ],
+        role,
+      );
+
+      // Act
+      const links = Array.from(host.querySelectorAll("article a"));
+
+      // Assert
+      expect(links.map((link) => link.textContent?.trim())).toEqual([
+        "View deployment · opt-125m-v1 · Failed",
+        "View deployment · opt-125m-v2 · Failed",
+      ]);
+      expect(links.map((link) => link.getAttribute("href"))).toEqual([
+        "/instances/serving/opt-125m-v1",
+        "/instances/serving/opt-125m-v2",
+      ]);
+    });
+  }
+
   it("links failed attempts only to the release requested for that catalog", async () => {
     const { host } = await setup(
       [
@@ -221,7 +279,7 @@ describe("Community serving", () => {
     const links = host.querySelectorAll('a[href^="/instances/serving/"]');
     expect(links.length).toBe(1);
     expect(links[0].getAttribute("href")).toBe("/instances/serving/failed");
-    expect(host.textContent).not.toContain("Manage endpoint");
+    expect(host.textContent).not.toContain("Manage instance");
   });
 
   it("suggests the short endpoint name from Dev when creating a new endpoint", async () => {
@@ -231,37 +289,26 @@ describe("Community serving", () => {
     };
     const { click, host } = await setup([], "admin", "passed", release);
     await click("Start serving");
-    await click("New endpoint");
+    await click("New instance");
     expect(host.querySelector<HTMLInputElement>("app-serving-panel input[required]")?.value).toBe(
       "iris-live",
     );
   });
 
-  it("opens access settings for a new endpoint and refreshes the policy before serving", async () => {
-    const { api, click, host, fixture } = await setup([], "admin");
+  it("keeps group administration out of the admin serving flow", async () => {
+    // Arrange
+    const { api, click, host } = await setup([], "admin");
+
+    // Act
     await click("Start serving");
-    await click("New endpoint");
-    await click("Create endpoint");
-    const open = spyOn(TestBed.inject(MatDialog), "open").and.returnValue({
-      afterClosed: () => of(true),
-    } as MatDialogRef<unknown>);
-    api.catalogApiModelsGet.and.returnValue(
-      of({
-        role: "admin",
-        entries: [entry],
-        bindings: [],
-        targets: [idle],
-        namespace: "serve",
-      }),
-    );
-    await click("Manage access");
-    expect(open.calls.mostRecent().args[1]?.data).toEqual(
-      jasmine.objectContaining({ catalog: "lab", useCase: true }),
-    );
+    await click("New instance");
+    expect(host.textContent).not.toContain("Grant access");
+    await click("Create instance");
+
+    // Assert
+    expect(host.textContent).not.toContain("Manage access");
     expect(api.serveRelease).not.toHaveBeenCalled();
-    expect(fixture.componentInstance.serving).toBeUndefined();
-    expect(host.textContent).not.toContain("Confirm start serving");
-    expect(host.textContent).toContain("Access saved");
+    expect(host.textContent).toContain("Confirm start serving");
   });
 
   it("keeps use case settings out of member deployment controls", async () => {
@@ -275,7 +322,7 @@ describe("Community serving", () => {
     // Arrange
     const { click, host, render } = await setup([], "admin");
     await click("Start serving");
-    await click("New endpoint");
+    await click("New instance");
     const input = host.querySelector<HTMLInputElement>('app-serving-panel input[type="number"]')!;
     // Act
     input.value = "50";
@@ -290,11 +337,10 @@ describe("Community serving", () => {
     // Arrange
     const { api, click, host } = await setup([], "admin");
     await click("Start serving");
-    await click("New endpoint");
-    (host.querySelector('app-serving-panel input[type="checkbox"]') as HTMLInputElement).click();
+    await click("New instance");
 
     // Act
-    await click("Create endpoint");
+    await click("Create instance");
 
     // Assert
     expect(api.createServingTarget).toHaveBeenCalledWith({
@@ -302,7 +348,7 @@ describe("Community serving", () => {
       namespace: "serve",
       catalog: "lab",
       digest: "v2",
-      users: [2],
+      users: [],
       replicas: 1,
     });
     expect(api.serveRelease).not.toHaveBeenCalled();
@@ -370,7 +416,7 @@ describe("Community serving", () => {
     await render();
 
     // Assert
-    expect(host.textContent).toContain("Endpoint changed");
+    expect(host.textContent).toContain("Instance changed");
     expect(host.textContent).not.toContain("Confirm start serving");
   });
 
@@ -399,7 +445,7 @@ describe("Community serving", () => {
     expect(link?.textContent).toContain("View deployment · blue");
     expect(text).not.toContain("replicas serving");
     expect(text).not.toContain("http://blue.serve.svc:8000");
-    expect(text).not.toContain("Manage endpoint");
+    expect(text).not.toContain("Manage instance");
     expect(text).not.toContain("Start serving");
   });
 });

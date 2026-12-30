@@ -7,6 +7,7 @@ export const {
   selectCurrentPath: selectS3CurrentPath,
   selectEntries: selectS3Entries,
   selectKnownFolderPaths: selectS3KnownFolderPaths,
+  selectPageError: selectS3PageError,
   selectPageLoading: selectS3PageLoading,
   selectEditorOpen: selectS3EditorOpen,
   selectEditorLoading: selectS3EditorLoading,

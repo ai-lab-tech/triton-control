@@ -12,6 +12,25 @@ import { APP_ROUTES } from "./app.routes";
 import { adminGuard } from "./shared/auth/auth.guard";
 
 describe("APP_ROUTES", () => {
+  it("defers protected pages and gives each a browser title", () => {
+    const shell = APP_ROUTES.find((route) => route.path === "")!;
+    expect(shell.loadComponent).toBeDefined();
+    for (const route of shell.children!.filter((route) => !route.redirectTo)) {
+      expect(route.loadComponent).withContext(route.path!).toBeDefined();
+      expect(route.title).withContext(route.path!).toBeDefined();
+    }
+  });
+  it("guards both profile URLs in production and development", () => {
+    // Arrange
+    const children = APP_ROUTES.find((route) => route.path === "")!.children!;
+    // Act
+    const profiles = children.filter(
+      (route) => route.path === "git-profiles" || route.path === "s3-profiles",
+    );
+    // Assert
+    expect(profiles.length).toBe(3);
+    for (const route of profiles) expect(route.canActivate).toContain(connectionGuard);
+  });
   for (const mode of ["production", "development"] as const) {
     for (const role of ["viewer", "member", "admin"]) {
       it(`guards direct connection URLs for ${role} in ${mode}`, () => {

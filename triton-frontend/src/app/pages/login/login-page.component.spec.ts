@@ -270,7 +270,22 @@ describe("LoginPageComponent", () => {
     store.dispatch(loginWithPasswordFailed({ message: "some error" }));
     store.dispatch(registerWithPasswordSucceeded());
     component.enableRegisterMode();
+    fixture.detectChanges();
+    expect(document.title).toContain("Create account");
+    const inputs = fixture.nativeElement.querySelectorAll(
+      'input[type="password"]',
+    ) as NodeListOf<HTMLInputElement>;
+    expect(Array.from(inputs, (input) => input.autocomplete)).toEqual([
+      "new-password",
+      "new-password",
+    ]);
     expect(component.registerMode()).toBeTrue();
+    component.password = "temporary";
+    component.backToSignIn();
+    fixture.detectChanges();
+    expect(component.password).toBe("");
+    expect(component.registerMode()).toBeFalse();
+    expect(document.title).toContain("Sign in");
     expect(component.error()).toBe("");
     expect(component.notice()).toBe("");
   });

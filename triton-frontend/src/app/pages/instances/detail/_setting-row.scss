@@ -8,7 +8,7 @@
   font-size: 14px;
   overflow-wrap: anywhere;
   > :first-child {
-    color: #52637a;
+    color: var(--text-secondary);
     font-weight: 500;
   }
   code {

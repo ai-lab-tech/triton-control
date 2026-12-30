@@ -1,3 +1,7 @@
+import { HttpClient } from "@angular/common/http";
+import { RouterTestingHarness } from "@angular/router/testing";
+import { APP_ROUTES } from "../app.routes";
+import { ModelImportService } from "../api/generated";
 import { InstallationService } from "../shared/installation/installation.service";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { BreakpointObserver } from "@angular/cdk/layout";
@@ -13,31 +17,44 @@ import { HandoffsApiService } from "../pages/handoffs/handoffs-api.service";
 import { selectDashboardFleetHealthPercentage } from "../state/dashboard/dashboard.selectors";
 
 describe("Account navigation", () => {
-  for (const role of ["admin", "viewer"]) {
-    it("uses links for account destinations and limits admin links for " + role, async () => {
-      await TestBed.configureTestingModule({
-        imports: [ShellComponent],
-        providers: [
-          provideRouter([]),
-          provideMockStore({
-            selectors: [{ selector: selectDashboardFleetHealthPercentage, value: null }],
-          }),
-          {
-            provide: AuthService,
-            useValue: { getAuthOptions: async () => ({ kubernetesEnabled: false }) },
-          },
-          { provide: DevelopmentService, useValue: {} },
-        ],
-      }).compileComponents();
-      TestBed.inject(AuthStore).setAuthenticatedUser({ name: "Alex", role });
-      const fixture = TestBed.createComponent(ShellComponent);
-      fixture.detectChanges();
-      fixture.nativeElement.querySelector(".user-chip").click();
-      fixture.detectChanges();
-      await Promise.resolve();
-      expect(!!document.querySelector('[role=menu] a[href="/settings"]')).toBe(role === "admin");
-      expect(document.querySelector("[role=menu] button.sign-out")).toBeTruthy();
-    });
+  for (const role of ["admin", "member", "viewer"]) {
+    it(
+      "keeps administration in the sidebar and logout in the account menu for " + role,
+      async () => {
+        // Arrange
+        await TestBed.configureTestingModule({
+          imports: [ShellComponent],
+          providers: [
+            provideRouter([]),
+            provideMockStore({
+              selectors: [{ selector: selectDashboardFleetHealthPercentage, value: null }],
+            }),
+            {
+              provide: AuthService,
+              useValue: { getAuthOptions: async () => ({ kubernetesEnabled: false }) },
+            },
+            { provide: DevelopmentService, useValue: {} },
+          ],
+        }).compileComponents();
+        TestBed.inject(AuthStore).setAuthenticatedUser({ name: "Alex", role });
+        const fixture = TestBed.createComponent(ShellComponent);
+        fixture.detectChanges();
+
+        // Act
+        fixture.nativeElement.querySelector(".user-chip").click();
+        fixture.detectChanges();
+        await Promise.resolve();
+
+        // Assert
+        for (const path of ["/users", "/settings", "/error-logs"]) {
+          expect(fixture.nativeElement.querySelectorAll(`nav a[href="${path}"]`).length)
+            .withContext(path)
+            .toBe(role === "admin" ? 1 : 0);
+        }
+        expect(document.querySelectorAll("[role=menu] a").length).toBe(0);
+        expect(document.querySelector("[role=menu] button.sign-out")).toBeTruthy();
+      },
+    );
   }
 });
 describe("Workspace navigation", () => {
@@ -92,6 +109,141 @@ describe("Workspace navigation", () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector(".workspace-nav-list")).toBeNull();
   });
+});
+
+describe("Production member navigation", () => {
+  it("keeps a single current link when navigating between instance details, Models and import", async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([{ path: "**", component: ShellComponent }]),
+        provideMockStore({
+          selectors: [{ selector: selectDashboardFleetHealthPercentage, value: null }],
+        }),
+        {
+          provide: AuthService,
+          useValue: { getAuthOptions: async () => ({ kubernetesEnabled: false }) },
+        },
+        { provide: DevelopmentService, useValue: {} },
+        { provide: HandoffsApiService, useValue: { notifications: () => of([]) } },
+      ],
+    });
+    TestBed.inject(InstallationService).snapshot.set({
+      mode: "production",
+      capabilities: { artifact_read: true },
+    } as any);
+    TestBed.inject(AuthStore).setAuthenticatedUser({
+      name: "Sam",
+      role: "member",
+      accessAllowed: true,
+    });
+    const harness = await RouterTestingHarness.create();
+    for (const [url, label] of [
+      ["/instances/serving/iris", "Instances"],
+      ["/models?target=lab&instance=iris", "Models"],
+      ["/models?import=true&target=lab&instance=iris", "Import model"],
+      ["/models?target=lab", "Models"],
+    ]) {
+      // Act
+      await harness.navigateByUrl(url, ShellComponent);
+      await harness.fixture.whenStable();
+      harness.detectChanges();
+      // Assert
+      const links = harness.routeNativeElement!.querySelectorAll("a.active");
+      expect(Array.from(links, (link) => link.getAttribute("aria-label")))
+        .withContext(url)
+        .toEqual([label]);
+      expect(links[0]?.getAttribute("aria-current")).toBe("page");
+    }
+  });
+
+  for (const provider of ["s3", "git"]) {
+    it("opens authorized " + provider + " profiles with no admin capabilities", async () => {
+      // Arrange
+      const policy = {
+        mode: "production",
+        explanation: "Production",
+        capabilities: { artifact_read: true },
+      };
+      const bindings = ["s3", "git"].map((provider) => ({
+        name: provider + "-shared",
+        provider,
+        target: "vision",
+        revision: 1,
+        editable: false,
+        endpoint: "https://" + provider + ".example.org",
+      }));
+      TestBed.configureTestingModule({
+        providers: [
+          provideRouter(APP_ROUTES),
+          { provide: BreakpointObserver, useValue: { observe: () => of({ matches: false }) } },
+          provideMockStore({
+            selectors: [{ selector: selectDashboardFleetHealthPercentage, value: null }],
+          }),
+          {
+            provide: AuthService,
+            useValue: { getAuthOptions: async () => ({ kubernetesEnabled: false }) },
+          },
+          {
+            provide: HttpClient,
+            useValue: { get: (url: string) => of(url.endsWith("/api/capabilities") ? policy : []) },
+          },
+          {
+            provide: ModelImportService,
+            useValue: { catalogApiModelsGet: () => of({ bindings, role: "member" }) },
+          },
+          { provide: DevelopmentService, useValue: {} },
+          { provide: HandoffsApiService, useValue: { notifications: () => of([]) } },
+        ],
+      });
+      TestBed.inject(AuthStore).setAuthenticatedUser({
+        name: "Sam",
+        role: "member",
+        accessAllowed: true,
+      });
+      const harness = await RouterTestingHarness.create();
+      // Act
+      await harness.navigateByUrl("/" + provider + "-profiles", ShellComponent);
+      const trigger =
+        harness.routeNativeElement!.querySelector<HTMLButtonElement>(".account-trigger")!;
+      trigger.focus();
+      trigger.click();
+      harness.detectChanges();
+      await harness.fixture.whenStable();
+      harness.detectChanges();
+      // Assert
+      const host = harness.routeNativeElement!;
+      expect(host.querySelector("h1")?.textContent).toContain(
+        provider === "s3" ? "S3 Profiles" : "Git Profiles",
+      );
+      expect(host.querySelector(".profile-list, .profile-layout")?.textContent).toContain(
+        provider + "-shared",
+      );
+      const menu = document.querySelector<HTMLElement>("[role=menu]")!;
+      for (const label of ["Git Profiles", "S3 Profiles"]) {
+        expect(host.querySelectorAll('a[data-label="' + label + '"]').length).toBe(1);
+        expect(menu.textContent).not.toContain(label);
+      }
+      expect(menu.textContent).toContain("Log out");
+      expect(menu.textContent).not.toContain("User Management");
+      expect(document.title).toBe(
+        (provider === "s3" ? "S3" : "Git") + " Profiles | Triton Control",
+      );
+      const logout = menu.querySelector<HTMLButtonElement>("button.sign-out")!;
+      expect(trigger.getAttribute("aria-expanded")).toBe("true");
+      logout.focus();
+      logout.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", keyCode: 27, bubbles: true }),
+      );
+      harness.detectChanges();
+      await harness.fixture.whenStable();
+      expect(document.activeElement).toBe(trigger);
+      expect(trigger.getAttribute("aria-expanded")).toBe("false");
+      host.querySelector<HTMLAnchorElement>(".skip")!.click();
+      expect(document.activeElement).toBe(host.querySelector("main"));
+      expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    });
+  }
 });
 
 describe("ShellComponent", () => {
@@ -224,6 +376,24 @@ describe("ShellComponent", () => {
     expect(component.fleetHealthPercentage()).toBe(50);
   });
 
+  it("places admin links in the development sidebar and respects profile capabilities", () => {
+    const installation = TestBed.inject(InstallationService);
+    const current = installation.snapshot()!;
+    installation.snapshot.set({
+      ...current,
+      mode: "development",
+      capabilities: { ...current.capabilities, credential_admin: true, development_jobs: false },
+    });
+    authState.setAuthenticatedUser({ name: "Admin", role: "admin", accessAllowed: true });
+    const paths = TestBed.createComponent(ShellComponent)
+      .componentInstance.navItems()
+      .map((item) => item.path);
+    expect(paths).toEqual(
+      jasmine.arrayContaining(["/users", "/settings", "/error-logs", "/s3-profiles"]),
+    );
+    expect(paths).not.toContain("/git-profiles");
+  });
+
   it("groups development connections for administrators only", () => {
     const shell = TestBed.createComponent(ShellComponent).componentInstance;
     const paths = () =>
@@ -265,6 +435,14 @@ describe("ShellComponent", () => {
         .map((item) => item.path),
     ).toEqual(["/s3-profiles", "/git-profiles", "/connections/registries"]);
     expect(shell.navItems().map((item) => item.path)).not.toContain("/deployments/new");
+    const adminPaths = () =>
+      shell
+        .navItems()
+        .filter((item) => item.section === "Administration")
+        .map((item) => item.path);
+    expect(adminPaths()).toEqual([]);
+    authState.setAuthenticatedUser({ name: "Admin", role: "admin", accessAllowed: true });
+    expect(adminPaths()).toEqual(["/users", "/settings", "/error-logs"]);
     authState.setAuthenticatedUser({ name: "Viewer", role: "viewer", accessAllowed: true });
     expect(shell.navItems().some((item) => item.section === "Connections")).toBeFalse();
     expect(shell.navItems().some((item) => item.label === "Import model")).toBeFalse();
@@ -304,13 +482,14 @@ describe("ShellComponent", () => {
     expect(perfAnalyzer).toBeUndefined();
   });
 
-  it("keeps development profile links out of the production account menu", () => {
+  it("keeps profiles separate from the production administration section", () => {
     authState.setAuthenticatedUser({ name: "Admin", role: "admin", accessAllowed: true });
     const page = TestBed.createComponent(ShellComponent).componentInstance;
     expect(page.navItems().map((i) => i.path)).toContain("/s3-profiles");
     const install = TestBed.inject(InstallationService);
     install.snapshot.set({ ...install.snapshot()!, mode: "production" });
-    expect(page.adminLinks().map((i) => i.path)).toEqual(["/settings", "/users", "/error-logs"]);
+    const administration = page.navItems().filter((item) => item.section === "Administration");
+    expect(administration.map((item) => item.path)).toEqual(["/users", "/settings", "/error-logs"]);
   });
 
   it("Logout_MethodInvoked_CallsAuthLogoutAndNavigatesToLogin", () => {

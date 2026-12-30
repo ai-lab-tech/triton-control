@@ -220,8 +220,44 @@ describe("Serving target details", () => {
     fixture.detectChanges();
     const settings = fixture.nativeElement.querySelector(".settings-stack");
     expect(settings.textContent).toContain("independent approval");
-    expect(settings.textContent).not.toMatch(/Manage endpoint|Edit endpoint|S3 connection/);
+    expect(settings.textContent).not.toMatch(/Manage instance|Edit endpoint|S3 connection/);
     http.verify();
+  });
+
+  it("lets a group member stop a failed instance without exposing admin actions", () => {
+    // Arrange
+    list.and.returnValue(
+      of([
+        {
+          ...governed,
+          governed: false,
+          writable: true,
+          can_stop: true,
+          phase: "Failed",
+          revision: 1,
+          applied: 0,
+          token: "observed",
+          catalog: "production",
+        },
+      ]),
+    );
+    TestBed.inject(AuthStore).setAuthenticatedUser({ name: "Member", role: "member" });
+    const directory = spyOn(TestBed.inject(UsersService), "listUsersApiAuthUsersGet");
+    const fixture = TestBed.createComponent(InstanceDetailPageComponent);
+    fixture.detectChanges();
+    const page: HTMLElement = fixture.nativeElement;
+
+    // Act
+    Array.from(page.querySelectorAll("button"))
+      .find((b) => b.textContent?.includes("Manage instance"))!
+      .click();
+    fixture.detectChanges();
+
+    // Assert
+    const panel = page.querySelector("app-target-admin")!;
+    expect(panel.textContent).toContain("Stop serving");
+    expect(panel.textContent).not.toMatch(/Access|Delete instance|individual grants|Apply changes/);
+    expect(directory).not.toHaveBeenCalled();
   });
 
   it("lets a granted member scale one to three without exposing endpoint settings", async () => {
@@ -278,7 +314,7 @@ describe("Serving target details", () => {
     // Assert
     expect(blocked.every(Boolean)).toBeTrue();
     expect(directory).not.toHaveBeenCalled();
-    expect(panel.textContent).not.toMatch(/Stop serving|Access|Delete endpoint/);
+    expect(panel.textContent).not.toMatch(/Stop serving|Access|Delete instance/);
     expect(manage).toHaveBeenCalledOnceWith({
       name: "iris",
       revision: 1,
@@ -348,7 +384,7 @@ describe("Serving target details", () => {
     fixture.detectChanges();
 
     // Assert
-    expect(fixture.nativeElement.textContent).not.toMatch(/Change copies|Manage endpoint/);
+    expect(fixture.nativeElement.textContent).not.toMatch(/Change copies|Manage instance/);
   });
 
   it("keeps endpoint controls admin-only and shows active inference URLs", async () => {
@@ -374,15 +410,17 @@ describe("Serving target details", () => {
     fixture.detectChanges();
     expect(page.querySelector(".endpoint-badge")?.textContent).toContain("Cluster only");
     expect(page.textContent).toContain("http://iris.svc:8000/v2/models/iris/versions/2/infer");
-    expect(page.textContent).not.toContain("Manage endpoint");
+    expect(page.textContent).not.toContain("Manage instance");
     TestBed.inject(AuthStore).setAuthenticatedUser({ name: "Admin", role: "admin" });
     fixture.detectChanges();
     Array.from(page.querySelectorAll("button"))
-      .find((b) => b.textContent?.includes("Manage endpoint"))!
+      .find((b) => b.textContent?.includes("Manage instance"))!
       .click();
     fixture.detectChanges();
     expect(page.querySelector("app-target-admin")?.textContent).toContain("Stop serving");
     expect(page.querySelector("app-target-admin")?.textContent).toContain("Apply changes");
+    expect(page.querySelector("app-target-admin")?.textContent).not.toContain("Save access");
+    expect(page.querySelector("app-target-admin input[type=checkbox]")).toBeNull();
   });
 
   it("isolates failed candidate logs from the active deployment and displays resource samples", async () => {
@@ -415,7 +453,8 @@ describe("Serving target details", () => {
     expect(fixture.nativeElement.textContent).toContain("triton repeatedly failed.");
     expect(fixture.nativeElement.textContent).not.toContain("Check its startup logs");
     expect(fixture.nativeElement.textContent).toContain("No startup diagnostic was saved");
-    expect(fixture.nativeElement.textContent).not.toContain("Manage release in Models");
+    expect(fixture.nativeElement.textContent).not.toContain("Manage models");
+    expect(fixture.nativeElement.textContent).not.toContain("View releases in Models");
     expect(fixture.nativeElement.querySelector(".detail-hero").textContent).toContain("Failed");
     expect(fixture.nativeElement.querySelector("tbody").textContent).toContain("v2");
     expect(fixture.nativeElement.textContent).not.toContain("S3 Connection");

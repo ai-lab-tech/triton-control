@@ -12,8 +12,10 @@
     </div>
     <div class="page-actions">
       <button mat-flat-button color="primary" (click)="openNewUserDialog()">
-        <span class="material-icons" aria-hidden="true">person_add</span>
-        Add user
+        <span class="material-icons" aria-hidden="true">{{
+          registrationOnly() ? "help_outline" : "person_add"
+        }}</span>
+        {{ registrationOnly() ? "How to add users" : "Add user" }}
       </button>
     </div>
   </div>
@@ -36,16 +38,23 @@
   @if (production()) {
     <app-access-groups-panel
       [users]="users()"
-      [usersLoading]="blocked()"
+      [usersLoading]="blocked() || loading() || !!error()"
       (changed)="loadGrants()"
     />
   }
   <mat-card class="card users-panel">
     @if (loading()) {
-      <p>Loading users...</p>
+      <p role="status">Loading users…</p>
     }
     @if (error()) {
-      <p>{{ error() }}</p>
+      <p role="alert">{{ error() }}</p>
+    }
+    @let access = accessState();
+    @if (production() && access?.status === "failed") {
+      <p role="alert">
+        Could not load production access.
+        <button mat-button type="button" (click)="loadGrants()">Retry access</button>
+      </p>
     }
     @if (engineeringError()) {
       <p role="alert">
@@ -63,18 +72,31 @@
           type="search"
           placeholder="Search users"
           aria-label="Search users"
-          [(ngModel)]="search"
+          [ngModel]="search()"
+          (ngModelChange)="search.set($event); saveFilters()"
       /></label>
-      <select aria-label="Filter by role" [(ngModel)]="roleFilter">
+      <select
+        aria-label="Filter by role"
+        [ngModel]="roleFilter()"
+        (ngModelChange)="roleFilter.set($event); saveFilters()"
+      >
         <option value="">All roles</option>
         @for (role of roles; track role) {
           <option [value]="role">{{ role | titlecase }}</option>
         }
       </select>
       @if (engineering()) {
-        <mat-checkbox [(ngModel)]="engineerOnly">ML engineer only</mat-checkbox>
+        <mat-checkbox
+          [ngModel]="engineerOnly()"
+          (ngModelChange)="engineerOnly.set($event); saveFilters()"
+          >ML engineer only</mat-checkbox
+        >
       }
-      <select aria-label="Filter by status" [(ngModel)]="statusFilter">
+      <select
+        aria-label="Filter by status"
+        [ngModel]="statusFilter()"
+        (ngModelChange)="statusFilter.set($event); saveFilters()"
+      >
         <option value="">All statuses</option>
         <option value="active">Active</option>
         <option value="invitation_pending">Invitation pending</option>
@@ -85,7 +107,11 @@
         <button
           mat-button
           (click)="
-            search.set(''); roleFilter.set(''); statusFilter.set(''); engineerOnly.set(false)
+            search.set('');
+            roleFilter.set('');
+            statusFilter.set('');
+            engineerOnly.set(false);
+            saveFilters()
           "
         >
           Clear filters
@@ -105,14 +131,15 @@
               <th>ML engineer</th>
             }
             <th>Status</th>
-            <th>{{ production() ? "Serving endpoints" : "Instances" }}</th>
+            <th>{{ production() ? "Production access" : "Instances" }}</th>
             <th aria-label="Actions"></th>
           </tr>
         </thead>
         <tbody>
-          @for (row of visible(); track row.id) {
+          @for (row of pageRows(); track row.id) {
             @let draft = drafts()[row.id];
-            @let role = draft?.role ?? row.role;
+            @let savedRole = row.role.trim().toLowerCase();
+            @let role = draft?.role ?? savedRole;
             @let assignments = draft?.instances ?? row.instances;
             <tr [class.edited]="draft">
               <td>
@@ -173,30 +200,62 @@
               </td>
               <td>
                 @if (production()) {
-                  @if (role === "admin") {
-                    All use cases and serving endpoints
-                  } @else if (grantsError()) {
-                    <span role="alert">Production access unavailable</span>
-                  } @else if (grants(); as access) {
-                    <details class="grants">
-                      <summary>
-                        @let cases = access[row.id]?.groups?.length ?? 0;
-                        @let endpoints = access[row.id]?.endpoints?.length ?? 0;
-                        {{ cases }} {{ cases === 1 ? "use case" : "use cases" }} · {{ endpoints }}
-                        {{ endpoints === 1 ? "endpoint" : "endpoints" }}
-                      </summary>
-                      <strong>Use cases</strong>
-                      <div>{{ access[row.id]?.groups?.join(", ") || "None granted" }}</div>
-                      <strong>Serving endpoints</strong>
-                      <div>{{ access[row.id]?.endpoints?.join(", ") || "None granted" }}</div>
-                    </details>
+                  @if (savedRole === "admin") {
+                    All groups, models and instances
+                  } @else if (access?.status === "failed") {
+                    <span>Production access unavailable</span>
+                  } @else if (access && access.status === "ready") {
+                    @let panel = accessPanel();
+                    @if (panel?.error()) {
+                      <span role="alert">Group information unavailable</span>
+                    } @else if (panel && !panel.loading()) {
+                      @let grantsForUser = panel.assignments(row, access.grants[row.id]);
+                      @let count = grantsForUser.count;
+                      @let groups = grantsForUser.rows.length;
+                      @if (count || groups) {
+                        <details class="grants">
+                          <summary>
+                            {{ groups }} {{ savedRole === "member" ? "use case" : "viewer" }}
+                            {{ groups === 1 ? "group" : "groups" }} · {{ count }}
+                            {{ count === 1 ? "instance" : "instances" }}
+                          </summary>
+                          <div class="grant-list">
+                            @for (group of grantsForUser.rows; track group.name) {
+                              <div>
+                                <strong>{{ group.name }}</strong>
+                                @for (name of group.instances; track name) {
+                                  <span
+                                    >{{ name }} · {{ group.modes.get(name) ?? "View only" }}
+                                    @if (group.sources.get(name); as source) {
+                                      <small>{{ source }}</small>
+                                    }
+                                  </span>
+                                } @empty {
+                                  <span>No instances</span>
+                                }
+                              </div>
+                            }
+                            @if (grantsForUser.direct.length) {
+                              <div>
+                                <strong>Direct assignments</strong>
+                                @for (name of grantsForUser.direct; track name) {
+                                  <span
+                                    >{{ name }} ·
+                                    {{ grantsForUser.directModes.get(name) ?? "View only" }}</span
+                                  >
+                                }
+                              </div>
+                            }
+                          </div>
+                        </details>
+                      } @else {
+                        No assignments
+                      }
+                    } @else {
+                      Loading access…
+                    }
                   } @else {
                     Loading access…
-                  }
-                  @if (row.role === "viewer") {
-                    <button mat-button type="button" (click)="showInstanceAccess(row)">
-                      Instance access
-                    </button>
                   }
                 } @else if (role === "admin") {
                   All instances
@@ -340,7 +399,7 @@
                         @if (draft.role === "admin") {
                           <div>Grants administrative access to all instances.</div>
                         }
-                        @if (row.role === "admin") {
+                        @if (savedRole === "admin") {
                           <div>Removes administrative access.</div>
                         }
                       }
@@ -383,8 +442,19 @@
           }
         </tbody>
       </table>
-    </div></mat-card
-  >
+    </div>
+    @if (visible().length > pageSize) {
+      <mat-paginator
+        aria-label="User list pages"
+        [length]="visible().length"
+        [pageIndex]="currentPage()"
+        [pageSize]="pageSize"
+        hidePageSize
+        showFirstLastButtons
+        (page)="saveFilters($event.pageIndex)"
+      />
+    }
+  </mat-card>
 </div>
 <ng-template #confirmation>
   <h2 mat-dialog-title>

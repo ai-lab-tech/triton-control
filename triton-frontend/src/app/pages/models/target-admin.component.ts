@@ -8,7 +8,7 @@ import { Component, inject, input, output, signal, OnInit } from "@angular/core"
 import { FormsModule } from "@angular/forms";
 import { MatButtonModule } from "@angular/material/button";
 import { firstValueFrom } from "rxjs";
-import { ModelImportService, UsersService, UserDTO, TargetStatus } from "../../api/generated";
+import { ModelImportService, TargetStatus } from "../../api/generated";
 import { mapApiErrorMessage } from "../../shared/api-error-message";
 
 @Component({
@@ -21,22 +21,27 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
     MatButtonModule,
   ],
   styleUrl: "./models.component.scss",
-  styles: [":host{padding:0} .replica-controls{align-items:center}"],
+  styles: [
+    ":host{padding:0} fieldset{background:white;border-color:#cbd5e1} legend{font-weight:600;padding-inline:0.5rem} .replica-controls{align-items:start;max-width:36rem} button{margin:0 0.5rem 0.5rem 0} button[color=warn]{color:#b42318;border-color:#c9837d}",
+  ],
   template: ` @let t = target();
     <fieldset [disabled]="busy()">
-      <legend>{{ scaleOnly() ? "Change copies" : "Manage endpoint" }} · {{ t.name }}</legend>
+      <legend>
+        {{ memberMode() ? (t.can_stop ? "Manage instance" : "Change copies") : "Manage instance" }}
+        · {{ t.name }}
+      </legend>
       @if (error()) {
         <p role="alert" class="problem">{{ error() }}</p>
       }
       @if (t.token !== token) {
         <p>Settings changed. Close and reopen to review the latest settings.</p>
-      } @else if (t.phase === "Recovering" && !scaleOnly()) {
+      } @else if (t.phase === "Recovering" && !memberMode()) {
         <p>Restarting the previous models.</p>
         <button mat-stroked-button color="warn" (click)="save('stop')">Stop serving</button>
       } @else if (!["Ready", "Stopped", "Idle", "Degraded", "Failed"].includes(t.phase)) {
         <p>Wait for the current operation to finish.</p>
       } @else {
-        @if (!scaleOnly() && t.rotations?.length) {
+        @if (!memberMode() && t.rotations?.length) {
           <h3>Changed read profiles</h3>
           @for (change of t.rotations; track change) {
             <p>{{ change }}</p>
@@ -47,7 +52,7 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
           </p>
           <button mat-stroked-button (click)="save('rebind')">Approve profile revisions</button>
         }
-        @if (t.phase !== "Failed" || t.applied) {
+        @if (t.applied || (!memberMode() && t.phase !== "Failed")) {
           @if (t.applied) {
             <p>
               {{ copyProgress(t.ready, t.replicas) }} · Revision {{ t.applied }} stays active.
@@ -99,88 +104,71 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
             />
           }
         }
-        @if (!scaleOnly()) {
-          <details>
-            <summary>Access</summary>
-            @for (person of people(); track person.id) {
-              <label
-                ><input
-                  type="checkbox"
-                  [checked]="users.includes(person.id)"
-                  (change)="toggle(person.id)"
-                />{{ person.name }} · {{ person.email }} · {{ person.role }}</label
-              >
-            }
-            <button mat-stroked-button [disabled]="!loaded()" (click)="save('access')">
-              Save access
-            </button>
-          </details>
-          @if (t.phase === "Stopped" || t.phase === "Idle") {
+        @if (!memberMode() && t.users?.length) {
+          <p>{{ t.users.length }} individual grants remain alongside group access.</p>
+          <button mat-stroked-button (click)="save('access')">Remove individual grants</button>
+        }
+        @if (!memberMode() || t.can_stop) {
+          @if (!memberMode() && (t.phase === "Stopped" || t.phase === "Idle")) {
             <button mat-stroked-button color="warn" (click)="save('delete')">
-              Delete endpoint
+              Delete instance
             </button>
           } @else {
             <button mat-stroked-button color="warn" (click)="save('stop')">Stop serving</button>
           }
         }
       }
-      <button mat-button (click)="cancelled.emit()">Close</button>
+      <button mat-stroked-button (click)="cancelled.emit()">Close</button>
     </fieldset>`,
 })
 export class TargetAdminComponent implements OnInit {
   readonly copyProgress = copyProgress;
-  readonly scaleOnly = input(false);
+  readonly memberMode = input(false);
   readonly target = input.required<TargetStatus>();
   readonly done = output<TargetStatus | null>();
   readonly cancelled = output<void>();
-  readonly people = signal<UserDTO[]>([]);
   readonly error = signal("");
   readonly busy = signal(false);
-  readonly loaded = signal(false);
   private readonly dialog = inject(MatDialog);
   private readonly api = inject(ModelImportService);
-  private readonly directory = inject(UsersService);
-  users: number[] = [];
   readonly maxCopies = COMMUNITY_MAX_COPIES;
   replicas = 1;
   token = "";
-  async ngOnInit() {
+  ngOnInit() {
     const t = this.target();
     this.token = t.token;
     this.replicas = t.replicas;
-    if (this.scaleOnly()) return;
-    this.users = [...t.users];
-    try {
-      const list: UserDTO[] = await firstValueFrom(this.directory.listUsersApiAuthUsersGet());
-      this.people.set(
-        list.filter((p) => p.is_active && ["member", "viewer"].includes(p.role.toLowerCase())),
-      );
-      this.users = this.users.filter((id) => this.people().some((p) => p.id === id));
-      this.loaded.set(true);
-    } catch {
-      this.error.set("Unable to load users. Access changes are disabled.");
-    }
-  }
-  toggle(id: number) {
-    this.users = this.users.includes(id) ? this.users.filter((i) => i !== id) : [...this.users, id];
   }
   async save(action: "scale" | "access" | "rebind" | "stop" | "delete") {
     const t = this.target();
-    if (this.busy() || t.token !== this.token || (this.scaleOnly() && action !== "scale")) return;
+    if (
+      this.busy() ||
+      t.token !== this.token ||
+      (this.memberMode() && action !== "scale" && !(action === "stop" && t.can_stop))
+    )
+      return;
     if (action === "scale" && !validCopies(this.replicas, this.maxCopies)) return;
     this.busy.set(true);
     try {
-      if (action === "stop" || action === "delete") {
+      if (action === "stop" || action === "delete" || action === "access") {
         const stop = action === "stop";
         const confirmed = await firstValueFrom(
           this.dialog
             .open(ProductionConfirmComponent, {
               data: {
-                action: stop ? "Stop serving" : "Delete endpoint",
+                action:
+                  action === "access"
+                    ? "Remove individual grants"
+                    : stop
+                      ? "Stop serving"
+                      : "Delete instance",
                 name: t.name,
-                message: stop
-                  ? "This removes the inference endpoint and stops its workloads."
-                  : "This deletes the serving history. Imported releases remain available.",
+                message:
+                  action === "access"
+                    ? "This revokes all individual grants on this instance. Group access stays unchanged."
+                    : stop
+                      ? "This stops all models on this instance and removes its pods. You can start it again from Models."
+                      : "This deletes the serving history. Imported releases remain available.",
               },
             })
             .afterClosed(),
@@ -194,12 +182,12 @@ export class TargetAdminComponent implements OnInit {
           token: this.token,
           action,
           ...(action === "scale" ? { replicas: this.replicas } : {}),
-          ...(action === "access" ? { users: this.users } : {}),
+          ...(action === "access" ? { users: [] } : {}),
         }),
       );
       this.done.emit(result);
     } catch (e) {
-      this.error.set(mapApiErrorMessage(e, "Could not update this endpoint."));
+      this.error.set(mapApiErrorMessage(e, "Could not update this instance."));
     } finally {
       this.busy.set(false);
     }

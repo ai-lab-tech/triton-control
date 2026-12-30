@@ -20,24 +20,25 @@
   flex-wrap: wrap;
   gap: 0.45rem;
   font-size: 0.9rem;
-  color: #64748b;
+  color: var(--ink-500);
 }
 
 .page-breadcrumbs a {
-  color: #475569;
+  color: var(--ink-600);
   font-weight: 600;
   text-decoration: none;
 }
 
 .page-breadcrumbs a:hover {
-  color: #0f172a;
+  color: var(--ink-900);
 }
 
 .breadcrumb-separator {
-  color: #94a3b8;
+  color: var(--ink-600);
 }
 
 .browser-card {
+  container-type: inline-size;
   padding: var(--card-padding);
 }
 
@@ -57,7 +58,7 @@
   font-size: 0.75rem;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: #64748b;
+  color: var(--ink-500);
   margin-bottom: 0.6rem;
 }
 
@@ -87,6 +88,17 @@
   min-width: 0;
 }
 
+.explorer-main,
+.explorer-tree,
+.path,
+.toolbar-actions,
+.s3-title,
+.browser-card {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
+}
 .explorer-main {
   display: flex;
   flex-direction: column;
@@ -94,6 +106,7 @@
 }
 
 .browser-toolbar {
+  flex-wrap: wrap;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -181,14 +194,13 @@
 }
 
 .browser-grid {
-  border: none;
-  border-radius: 0;
-  overflow: visible;
-  background: transparent;
-}
-
-.browser-grid {
-  display: block;
+  overflow-x: auto;
+  min-width: 0;
+  .browser-head,
+  .browser-row {
+    min-width: 40rem;
+    box-sizing: border-box;
+  }
 }
 
 .browser-head,
@@ -205,7 +217,7 @@
   font-size: 0.75rem;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: #64748b;
+  color: var(--ink-500);
   border-bottom: 1px solid rgba(148, 163, 184, 0.2);
 }
 
@@ -232,7 +244,7 @@
   background: rgba(15, 23, 42, 0.03);
 }
 
-.folder-link {
+.entry-link {
   border: 0;
   background: transparent;
   color: inherit;
@@ -242,10 +254,11 @@
   padding: 0;
   min-height: 44px;
 }
-.folder-link:hover {
+.entry-link:hover {
   text-decoration: underline;
 }
-.folder-link:focus-visible,
+.browser-grid:focus-visible,
+.entry-link:focus-visible,
 .tree-item:focus-visible,
 .breadcrumbs button:focus-visible,
 .row-action:focus-visible,
@@ -264,7 +277,7 @@
 .tree-item,
 .editor-title,
 .page-subtitle,
-.folder-link {
+.entry-link {
   overflow-wrap: anywhere;
   min-width: 0;
 }
@@ -284,7 +297,7 @@
 
 .cell:not(.name) {
   justify-content: flex-end;
-  color: #64748b;
+  color: var(--ink-500);
 }
 
 .cell.actions {
@@ -293,7 +306,7 @@
 }
 
 .cell.name .material-icons.folder {
-  color: #14b8a6;
+  color: var(--action-link);
 }
 
 .cell.actions {
@@ -306,12 +319,12 @@
   width: 44px;
   height: 44px;
   border-radius: 8px;
-  color: #475569;
+  color: var(--ink-600);
   background: rgba(100, 116, 139, 0.08);
 }
 
 .row-action:hover {
-  color: #0f172a;
+  color: var(--ink-900);
   background: rgba(100, 116, 139, 0.16);
 }
 
@@ -390,8 +403,9 @@
   font-weight: 600;
 }
 
-@media (max-width: 900px) {
+@container (max-width: 56rem) {
   .explorer {
+    min-height: 0;
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -423,6 +437,12 @@
   .cell.actions {
     gap: 0.5rem;
   }
+
+  .row-action {
+    width: var(--control-height);
+    height: var(--control-height);
+  }
+
   .browser-toolbar {
     flex-direction: column;
     align-items: flex-start;
@@ -437,7 +457,7 @@
   display: grid;
   place-items: center;
   gap: 0.6rem;
-  color: #64748b;
+  color: var(--ink-500);
 }
 
 @media (max-width: 900px) {
@@ -449,4 +469,41 @@
 .editor-footer {
   padding: 0.5rem 0.8rem;
   border-top: 1px solid var(--mist-200);
+}
+
+@container (max-width: 40rem) {
+  .browser-grid .browser-head {
+    display: none;
+  }
+  .browser-grid .browser-row {
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.3rem;
+    padding: 0.5rem 0;
+  }
+  .cell.name,
+  .cell.actions {
+    grid-column: 1/-1;
+  }
+  .cell.name {
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+  .cell:not(.name):nth-child(2) {
+    justify-content: start;
+  }
+  .cell.actions:empty {
+    display: none;
+  }
+  .tree-item {
+    min-height: var(--control-height);
+  }
+  .browser-toolbar {
+    gap: 0.4rem;
+    margin-bottom: 0;
+  }
+  .toolbar-actions,
+  .search {
+    width: 100%;
+  }
 }

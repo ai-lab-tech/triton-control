@@ -34,6 +34,7 @@ export class SharedModelsComponent {
   readonly enabledCatalogs = input<string[]>();
   readonly targets = input.required<TargetStatus[]>();
   readonly entries = input.required<CatalogEntry[]>();
+  readonly instanceChange = output<string>();
   readonly changed = output<TargetStatus>();
   readonly refresh = output<void>();
   private readonly api = inject(ModelImportService);
@@ -124,7 +125,7 @@ export class SharedModelsComponent {
       );
     if (this.additions().length) return "";
     if (untested.length && untested.length === entries.length) {
-      return "No models in this catalog have passed validation. Test each model in Development as part of one release, then import the link here.";
+      return "No models in this group have passed validation. Test each model in Development as part of one release, then import the link here.";
     }
     const names = new Set(this.active().map((m) => m.name));
     if (

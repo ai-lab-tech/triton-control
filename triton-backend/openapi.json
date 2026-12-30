@@ -1059,13 +1059,7 @@
               "application/json": {
                 "schema": {
                   "additionalProperties": {
-                    "additionalProperties": {
-                      "items": {
-                        "type": "string"
-                      },
-                      "type": "array"
-                    },
-                    "type": "object"
+                    "$ref": "#/components/schemas/ProductionAccessSummary"
                   },
                   "type": "object",
                   "title": "Response Productionaccess"
@@ -5216,27 +5210,49 @@
         ],
         "summary": "List Instance Options",
         "operationId": "list_instance_options_api_access_groups_instance_options_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "include_serving",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Serving"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/AccessGroupInstanceOption"
                   },
-                  "type": "array",
                   "title": "Response List Instance Options Api Access Groups Instance Options Get"
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       }
     },
     "/api/access-groups/{group_id}": {
@@ -11201,6 +11217,17 @@
             ],
             "title": "Use Case"
           },
+          "serving_ids": {
+            "items": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "title": "Serving Ids"
+          },
           "endpoints": {
             "patternProperties": {
               "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$": {
@@ -11263,12 +11290,30 @@
       "AccessGroupInstanceOption": {
         "properties": {
           "id": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
             "title": "Id"
           },
           "name": {
             "type": "string",
             "title": "Name"
+          },
+          "catalog": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catalog"
           }
         },
         "type": "object",
@@ -11293,6 +11338,17 @@
               }
             ],
             "title": "Use Case"
+          },
+          "serving_ids": {
+            "items": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "title": "Serving Ids"
           },
           "endpoints": {
             "patternProperties": {
@@ -11354,6 +11410,17 @@
               }
             ],
             "title": "Use Case"
+          },
+          "serving_ids": {
+            "items": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "title": "Serving Ids"
           },
           "endpoints": {
             "patternProperties": {
@@ -18579,6 +18646,13 @@
       },
       "ModelCatalog": {
         "properties": {
+          "group_names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Group Names"
+          },
           "use_cases": {
             "items": {
               "type": "string"
@@ -20440,6 +20514,50 @@
         "additionalProperties": false,
         "type": "object",
         "title": "ProbeResult"
+      },
+      "ProductionAccessSummary": {
+        "properties": {
+          "groups": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Groups"
+          },
+          "profile_catalogs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Profile Catalogs"
+          },
+          "endpoints": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Endpoints"
+          },
+          "direct_endpoints": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Direct Endpoints"
+          },
+          "group_endpoints": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Group Endpoints"
+          }
+        },
+        "type": "object",
+        "title": "ProductionAccessSummary"
       },
       "ProductionImage": {
         "properties": {
@@ -23726,6 +23844,11 @@
       },
       "TargetStatus": {
         "properties": {
+          "can_stop": {
+            "type": "boolean",
+            "title": "Can Stop",
+            "default": false
+          },
           "can_manage_access": {
             "type": "boolean",
             "title": "Can Manage Access",
@@ -23760,6 +23883,11 @@
           "governed": {
             "type": "boolean",
             "title": "Governed",
+            "default": false
+          },
+          "can_view_releases": {
+            "type": "boolean",
+            "title": "Can View Releases",
             "default": false
           },
           "created_at": {
@@ -23864,6 +23992,17 @@
           "catalog": {
             "type": "string",
             "title": "Catalog"
+          },
+          "group_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Name"
           },
           "replicas": {
             "type": "integer",

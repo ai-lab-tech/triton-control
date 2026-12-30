@@ -50,6 +50,7 @@ describe("instancesS3Reducer", () => {
       s3PageDataLoadFailed({ message: "error" }),
     );
     expect(state.pageLoading).toBeFalse();
+    expect(state.pageError).toBe("error");
   });
 
   it("S3NavigateTo_DefaultState_UpdatesCurrentPath", () => {

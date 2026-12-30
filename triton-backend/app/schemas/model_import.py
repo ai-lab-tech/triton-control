@@ -137,6 +137,7 @@ class DeploymentStatus(Strict):
 
 
 class ModelCatalog(Strict):
+    group_names: dict[str, str] = Field(default_factory=dict)
     use_cases: list[str] = Field(default_factory=list)
     namespace: str
     targets: list[TargetStatus]

@@ -128,7 +128,7 @@ user-submitted Workflow YAML are handled separately (see above).
 Members and administrators can open **Development → Argo Workflows → Configure S3 Secrets**, select
 an available **S3 profile**, and click **Link profile**. Manual credential
 requests are rejected. Administrators create or edit source profiles through
-the existing **S3 Profiles** account menu entry.
+the existing **S3 Profiles** sidebar entry.
 
 The source profile remains in the application database. Linking stores its profile
 ID and synchronization metadata, and creates two resources in the configured

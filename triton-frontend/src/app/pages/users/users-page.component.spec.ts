@@ -62,7 +62,15 @@ describe("UsersPageComponent", () => {
         {
           provide: ModelImportService,
           useValue: {
-            productionAccess: () => of({ 2: { groups: ["iris"], endpoints: ["blue"] } }),
+            productionAccess: () =>
+              of({
+                2: {
+                  groups: ["iris"],
+                  group_endpoints: { one: ["blue"] },
+                  profile_catalogs: ["production"],
+                  endpoints: ["blue"],
+                },
+              }),
           },
         },
         {
@@ -73,7 +81,14 @@ describe("UsersPageComponent", () => {
             setMember: () => of([]),
           },
         },
-        { provide: AccessGroupsApiService, useValue: { list: () => of([]) } },
+        {
+          provide: AccessGroupsApiService,
+          useValue: {
+            list: () =>
+              of([{ id: "one", name: "iris", use_case: "iris", user_ids: [2], instance_ids: [] }]),
+            instances: () => of([]),
+          },
+        },
         provideMockStore(),
         provideMockActions(() => actionsSubject),
         { provide: HttpClient, useValue: {} },
@@ -92,6 +107,53 @@ describe("UsersPageComponent", () => {
     mockStore.resetSelectors();
   });
 
+  it("replaces a pending access request after a role change", () => {
+    // Arrange
+    TestBed.inject(InstallationService).snapshot.set({
+      mode: "production",
+      capabilities: { identity_admin: true },
+      explanation: "Production",
+    });
+    const first = new Subject<any>();
+    const second = new Subject<any>();
+    spyOn(TestBed.inject(ModelImportService), "productionAccess").and.returnValues(first, second);
+    const page = TestBed.createComponent(UsersPageComponent).componentInstance;
+
+    // Act
+    actionsSubject.next(updateUserRoleSucceeded({ userId: 2, role: "viewer" }));
+    const refreshing = page.accessState();
+    second.next({});
+    first.next({ 2: { groups: ["old"] } });
+
+    // Assert
+    expect(refreshing?.status).toBe("loading");
+    expect(page.accessState()).toEqual({ status: "ready", grants: {} });
+  });
+
+  it("lets an administrator retry a failed access lookup without reloading accounts", () => {
+    // Arrange
+    TestBed.inject(InstallationService).snapshot.set({
+      mode: "production",
+      capabilities: { identity_admin: true },
+      explanation: "Production",
+    });
+    const lookup = spyOn(TestBed.inject(ModelImportService), "productionAccess").and.returnValues(
+      throwError(() => new Error("offline")),
+      of({} as any),
+    );
+    const fixture = TestBed.createComponent(UsersPageComponent);
+    fixture.detectChanges();
+
+    // Act
+    fixture.nativeElement.querySelector('[role="alert"] button').click();
+    fixture.detectChanges();
+
+    // Assert
+    expect(lookup).toHaveBeenCalledTimes(2);
+    expect(fixture.componentInstance.accessState()?.status).toBe("ready");
+    expect(fixture.nativeElement.textContent).not.toContain("Could not load production access");
+  });
+
   it("shows production endpoint grants without development assignments", async () => {
     TestBed.inject(InstallationService).snapshot.set({
       mode: "production",
@@ -103,7 +165,7 @@ describe("UsersPageComponent", () => {
         id: 2,
         name: "Sam",
         email: "sam@example.org",
-        role: "viewer",
+        role: "member",
         auth: "local",
         instances: [],
         isActive: true,
@@ -112,14 +174,52 @@ describe("UsersPageComponent", () => {
     const fixture = TestBed.createComponent(UsersPageComponent);
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain("Serving endpoints");
+    expect(fixture.nativeElement.textContent).toContain("1 use case group");
     expect(fixture.nativeElement.textContent).not.toContain("ML engineer");
     const grants = fixture.nativeElement.querySelector("details.grants");
-    expect(grants.querySelector("summary").textContent.trim()).toBe("1 use case · 1 endpoint");
+    expect(grants.querySelector("summary").textContent.trim()).toBe(
+      "1 use case group · 1 instance",
+    );
     expect(grants.textContent).toContain("iris");
+    expect(grants.textContent).not.toContain("Models shared through profiles");
+    expect(grants.textContent).not.toContain("production");
     expect(grants.textContent).toContain("blue");
     expect(fixture.nativeElement.textContent).not.toContain("View details");
     expect(fixture.nativeElement.querySelector(".auth-badge").textContent).toContain("Local");
+  });
+
+  it("expands instance access inline for a mixed-case production member", async () => {
+    // Arrange
+    TestBed.inject(InstallationService).snapshot.set({
+      mode: "production",
+      capabilities: { identity_admin: true },
+      explanation: "Production",
+    });
+    const account = {
+      id: 2,
+      name: "Sam",
+      email: "sam@example.org",
+      role: " Member ",
+      auth: "local" as const,
+      instances: [],
+      isActive: true,
+    };
+    mockStore.overrideSelector(selectUsers, [account]);
+    const fixture = TestBed.createComponent(UsersPageComponent);
+    (fixture.componentInstance as any).dialog = dialogMock;
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Act
+    const grants = fixture.nativeElement.querySelector("details.grants");
+    grants.querySelector("summary").click();
+
+    // Assert
+    expect(grants.open).toBeTrue();
+    expect(grants.textContent).toContain("iris");
+    expect(grants.textContent).toContain("blue");
+    expect(grants.textContent).not.toContain("Direct assignments");
+    expect(dialogMock.open).not.toHaveBeenCalled();
   });
 
   it("protects the sole active admin until a second admin becomes active", () => {
@@ -341,6 +441,76 @@ describe("UsersPageComponent", () => {
     instances: ["iris"],
     isActive: true,
   };
+  it("keeps the saved member grants visible during an admin promotion", async () => {
+    // Arrange
+    TestBed.inject(InstallationService).snapshot.set({
+      mode: "production",
+      capabilities: { identity_admin: true },
+      explanation: "Production",
+    });
+    const user = { ...alice, id: 2, role: " Member " };
+    mockStore.overrideSelector(selectUsers, [user]);
+    const fixture = TestBed.createComponent(UsersPageComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    // Act
+    fixture.componentInstance.stage(user, { role: "admin" });
+    fixture.detectChanges();
+
+    // Assert
+    expect(fixture.nativeElement.querySelector("details.grants").textContent).toContain("blue");
+    expect(fixture.nativeElement.textContent).not.toContain("All groups, models and instances");
+  });
+
+  it("matches normalized roles when filtering and discards unchanged roles", () => {
+    // Arrange
+    const user = { ...alice, role: " Member " };
+    mockStore.overrideSelector(selectUsers, [user]);
+    const page = TestBed.createComponent(UsersPageComponent).componentInstance;
+
+    // Act
+    page.roleFilter.set("member");
+    page.stage(user, { role: "member" });
+
+    // Assert
+    expect(page.visible()).toEqual([user]);
+    expect(page.drafts()[user.id]).toBeUndefined();
+  });
+
+  it("restores the engineer filter from history in development", () => {
+    // Arrange
+    TestBed.inject(InstallationService).snapshot.set({
+      mode: "development",
+      capabilities: { development_jobs: true },
+      explanation: "Development",
+    });
+    const page = TestBed.createComponent(UsersPageComponent).componentInstance;
+    page.engineerOnly.set(true);
+
+    // Act
+    page.saveFilters();
+    const restored = TestBed.createComponent(UsersPageComponent).componentInstance;
+
+    // Assert
+    expect(restored.engineerOnly()).toBeTrue();
+  });
+
+  it("limits the rendered accounts and clamps the page after filtering", () => {
+    mockStore.overrideSelector(
+      selectUsers,
+      Array.from({ length: 53 }, (_, id) => ({ ...alice, id, name: "Person " + id })),
+    );
+    const fixture = TestBed.createComponent(UsersPageComponent);
+    const page = fixture.componentInstance;
+    fixture.detectChanges();
+    expect(page.pageRows().length).toBe(50);
+    page.pageIndex.set(1);
+    expect(page.pageRows().length).toBe(3);
+    page.search.set("Person 52");
+    expect(page.currentPage()).toBe(0);
+    expect(page.pageRows()[0].name).toBe("Person 52");
+  });
   function editor() {
     mockStore.overrideSelector(selectUsers, [alice]);
     const fixture = TestBed.createComponent(UsersPageComponent);

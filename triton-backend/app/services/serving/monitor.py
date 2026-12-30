@@ -14,7 +14,7 @@ from app.services import import_bindings, production_rollout
 from app.services.deployment import kubernetes, pod_provider, pods
 from app.services.import_bindings import Claims, actor
 from app.services.kubernetes_client import api_client
-from app.services.serving import admission
+from app.services.serving import admission, instance_grants
 from app.services.serving.executor import OWNER, REVISION
 
 
@@ -31,6 +31,7 @@ def workload(db: Session, claims: Claims, name: str, revision: int) -> Workload:
     if revision == 0:
         if name not in (admission.review_targets() or set()) or (
             role != "admin" and name not in import_bindings.granted_targets(db, uid)
+            and not instance_grants.readable(db, uid, role, name, instance_grants.governed_id(name))
         ):
             raise NotFoundError("Governed deployment unavailable")
         config = production_rollout.endpoint(name)
@@ -49,7 +50,7 @@ def workload(db: Session, claims: Claims, name: str, revision: int) -> Workload:
                         bool((obj.get("status") or {}).get("readyReplicas")))
     target = db.get(ServingTargetEntity, name)
     if (
-        not target or not admission.owned(target) or not admission.permitted(db, target, uid, role)
+        not target or not admission.owned(target) or not admission.can_monitor(db, target, uid, role)
         or revision not in (target.applied, target.revision)
     ):
         raise NotFoundError("Serving revision unavailable")

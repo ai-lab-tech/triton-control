@@ -61,6 +61,10 @@
   gap: 0.8rem;
 }
 
+.fleet-scroll {
+  overflow-x: auto;
+  min-width: 0;
+}
 .fleet-table {
   width: 100%;
   background: transparent;

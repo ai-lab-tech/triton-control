@@ -51,7 +51,7 @@ class ImportTests(unittest.TestCase):
         self.api = TestClient(app)
         self.addCleanup(self.api.close)
         self.binding = dict(name="releases", provider="s3", endpoint="https://s3.example.org",
-                            target="production", bucket="release-bucket", users=[2, 3],
+                            target="production", bucket="release-bucket",
                             username="fixture", password="secret-token")
 
     def save(self, data):
@@ -59,16 +59,16 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertNotIn("secret-token", response.text)
 
-    def create_use_case(self):
+    def create_use_case(self, name="iris", members=(2, 4)):
         response = self.api.post("/api/access-groups", json={
-            "name": "Iris", "use_case": "iris", "user_ids": [2, 4],
+            "name": name.title(), "use_case": name, "user_ids": list(members),
         })
         self.assertEqual(response.status_code, 201, response.text)
         self.group = response.json()
 
     def arrange_rollout(self):
         self.create_use_case()
-        self.save({**self.binding, "target": "iris", "users": [2, 3, 4]})
+        self.save({**self.binding, "target": "iris"})
         self.uid = 4
         active, candidate = entry(2), entry(3)
         self.session.add_all([active, candidate, entry(5)])
@@ -202,12 +202,125 @@ class ImportTests(unittest.TestCase):
         self.assertIn(detail.split("Reference ")[1].rstrip("."), logs.output[0])
 
     def shared_files(self):
-        self.save({**self.binding, "users": [2, 4]})
+        self.create_use_case("production")
+        self.save(self.binding)
         files = {**self.binding, "name": "files", "bucket": "model-bucket", "storage_only": True, "users": []}
         self.uid = 2
         self.save(files)
         self.uid = 4
         return files
+
+    def _share_group_profiles(self):
+        self.create_use_case()
+        shared = {**self.binding, "target": "iris", "share_target": True, "users": []}
+        self.save(shared)
+        self.save({**shared, "name": "git", "provider": "git", "bucket": "",
+                   "endpoint": "https://git.example.org/team/models.git"})
+        self.save({**shared, "name": "private", "share_target": False})
+
+    def test_group_member_sees_shared_git_and_s3_profiles(self):
+        # Arrange
+        self._share_group_profiles()
+        self.uid = 2
+
+        # Act
+        catalog = self.api.get("/api/models")
+        self.assertEqual(catalog.status_code, 200, catalog.text)
+        # Assert
+        self.assertCountEqual([row["provider"] for row in catalog.json()["bindings"]], ["git", "s3"])
+        self.assertNotIn("secret-token", catalog.text)
+
+    def _profiles_with_legacy_user(self):
+        self.create_use_case("production")
+        self.save(self.binding)
+        self.uid = 2
+        self.save({**self.binding, "name": "git", "provider": "git", "bucket": "",
+                   "endpoint": "https://git.example.org/team/models.git"})
+        row = self.session.get(ImportBindingEntity, ("production", "releases"))
+        row.scope = {**row.scope, "users": [2]}
+        self.session.commit()
+
+    def test_new_git_and_s3_profiles_follow_membership_not_legacy_users(self):
+        # Arrange
+        self._profiles_with_legacy_user()
+        self.uid = 4
+
+        # Act
+        profiles = self.api.get("/api/models").json()["bindings"]
+
+        # Assert
+        self.assertCountEqual([p["provider"] for p in profiles], ["git", "s3"])
+        self.assertFalse(any(p["editable"] for p in profiles))
+
+    def test_legacy_user_cannot_browse_after_removal(self):
+        # Arrange
+        self._profiles_with_legacy_user()
+        self.uid = 1
+        self.api.put(f"/api/access-groups/{self.group['id']}", json={**self.group, "user_ids": [4]}).raise_for_status()
+        self.uid = 2
+
+        # Act
+        bindings = self.api.get("/api/models").json()["bindings"]
+        browse = self.api.post("/api/models/browse", json=SOURCE)
+
+        # Assert
+        self.assertEqual(bindings, [])
+        self.assertEqual(browse.status_code, 403)
+
+    def test_admin_cannot_share_profiles_with_individuals(self):
+        # Arrange
+        self.create_use_case("production")
+
+        # Act
+        response = self.api.put("/api/models/bindings", json={**self.binding, "users": [4]})
+
+        # Assert
+        self.assertEqual(response.status_code, 400)
+
+    def _restricted_profile(self):
+        self.create_use_case("production")
+        self.save({**self.binding, "share_target": False})
+        return {k: v for k, v in self.binding.items() if k not in {"username", "password"}}
+
+    def test_edit_preserves_restricted_credentials(self):
+        # Arrange
+        edit = self._restricted_profile()
+
+        # Act
+        self.save({**edit, "revision": 1})
+        self.uid = 2
+        profiles = self.api.get("/api/models").json()["bindings"]
+
+        # Assert
+        self.assertEqual(profiles, [])
+
+    def test_only_explicit_group_sharing_publishes_existing_restricted_credentials(self):
+        # Arrange
+        edit = self._restricted_profile()
+        self.save({**edit, "revision": 1})
+
+        # Act
+        self.save({**edit, "revision": 2, "share_target": True})
+        self.uid = 2
+        profiles = self.api.get("/api/models").json()["bindings"]
+        self.uid = 3
+        viewer_profiles = self.api.get("/api/models").json()["bindings"]
+
+        # Assert
+        self.assertEqual([p["name"] for p in profiles], ["releases"])
+        self.assertFalse(profiles[0]["editable"])
+        self.assertEqual(viewer_profiles, [])
+
+    def test_removed_group_member_loses_shared_profiles(self):
+        # Arrange
+        self._share_group_profiles()
+
+        # Act
+        update = self.api.put(f"/api/access-groups/{self.group['id']}", json={**self.group, "user_ids": [4]})
+        # Assert
+        self.assertEqual(update.status_code, 200, update.text)
+        self.uid = 2
+        self.assertEqual(self.api.get("/api/models").json()["bindings"], [])
 
     def test_member_profiles_follow_target_grants(self):
         # Arrange
@@ -246,7 +359,8 @@ class ImportTests(unittest.TestCase):
     def revoke_access(self):
         files = self.shared_files()
         self.uid = 1
-        self.save({**self.binding, "revision": 1, "users": []})
+        response = self.api.put(f"/api/access-groups/{self.group['id']}", json={**self.group, "user_ids": []})
+        response.raise_for_status()
         return files
 
     def test_revocation_hides_shared_profiles_even_from_creator(self):
@@ -280,9 +394,10 @@ class ImportTests(unittest.TestCase):
         for obj in client.list_objects_v2(Bucket=publication.destination, Prefix="metadata/")["Contents"]:
             client.copy_object(Bucket=publication.source, Key=obj["Key"],
                                CopySource={"Bucket": publication.destination, "Key": obj["Key"]})
-        profile = {**self.binding, "endpoint": ENDPOINT, "bucket": publication.source, "users": [2, 4],
+        profile = {**self.binding, "endpoint": ENDPOINT, "bucket": publication.source,
                    "ca": Path(os.environ["AWS_CA_BUNDLE"]).read_text() if os.getenv("AWS_CA_BUNDLE") else "",
                    "username": "candidate_test", "password": "candidate_test_password"}
+        self.create_use_case("production")
         self.save(profile)
         request = {**SOURCE, "link": LINK.replace("release-bucket", publication.source)}
         self.enterContext(patch("app.services.model_import.verify_image"))
@@ -357,8 +472,9 @@ class ImportTests(unittest.TestCase):
 
     def test_rotation_revokes_browse_access(self):
         # Arrange
+        self.create_use_case("production")
         self.save(self.binding)
-        self.save({**self.binding, "revision": 1, "password": "replacement", "users": []})
+        self.save({**self.binding, "revision": 1, "password": "replacement", "share_target": False})
         self.uid = 2
 
         # Act
@@ -488,6 +604,7 @@ class ImportTests(unittest.TestCase):
 
     def test_storage_only_grant_cannot_read_metadata(self):
         # Arrange
+        self.create_use_case("production")
         self.save({**self.binding, "storage_only": True})
         self.uid = 2
         for path, body in (("browse", SOURCE), ("test", {**SOURCE, "link": LINK})):
@@ -505,6 +622,7 @@ class ImportTests(unittest.TestCase):
         self.addCleanup(publication.doCleanups)
         publication.setUp()
         publication.run_publish()
+        self.create_use_case("production")
         self.save({**self.binding, "endpoint": ENDPOINT, "bucket": publication.destination,
                    "ca": Path(os.environ["AWS_CA_BUNDLE"]).read_text() if os.getenv("AWS_CA_BUNDLE") else "",
                    "username": "candidate_test", "password": "candidate_test_password"})
@@ -530,6 +648,7 @@ class ImportTests(unittest.TestCase):
         publication.point_target()
         publish(publication.root, publication.store, publication.client, publication.destination, "published",
                 test_publication.LIMITS, None, allow_untested=True)
+        self.create_use_case("production")
         self.save({**self.binding, "endpoint": ENDPOINT, "bucket": publication.destination,
                    "ca": Path(os.environ["AWS_CA_BUNDLE"]).read_text() if os.getenv("AWS_CA_BUNDLE") else "",
                    "username": "candidate_test", "password": "candidate_test_password"})
@@ -594,14 +713,15 @@ class ImportTests(unittest.TestCase):
             (root / Path(obj["Key"]).name).write_bytes(publication.get(obj["Key"]))
         git.git("add", ".")
         git.git("commit", "-m", "Published version")
+        self.create_use_case("production")
         self.save({**self.binding, "endpoint": ENDPOINT, "bucket": publication.destination,
                    "ca": Path(os.environ["AWS_CA_BUNDLE"]).read_text() if os.getenv("AWS_CA_BUNDLE") else "",
                    "username": "candidate_test", "password": "candidate_test_password"})
         self.save(dict(name="git", target="production", provider="git", endpoint=git.binding.scope["repository"] + "/",
-                       username="fixture", password="reader-token", users=[2]))
+                       username="fixture", password="reader-token"))
         self.save(dict(name="pull", target="production", provider="registry",
                        endpoint="https://registry.example.invalid", prefix="synthetic", username="reader",
-                       password="pull-token", users=[2]))
+                       password="pull-token"))
         self.uid = 2
         return self.enterContext(patch("app.services.model_import.verify_image"))
 

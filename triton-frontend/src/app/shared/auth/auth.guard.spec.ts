@@ -1,8 +1,10 @@
+import { connectionGuard } from "../../pages/connections/connections";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { TestBed } from "@angular/core/testing";
 import { Router } from "@angular/router";
 import { AuthStore } from "./auth.store";
 import { AuthService } from "./auth.service";
+import { InstallationService } from "../installation/installation.service";
 import { adminGuard, authGuard } from "./auth.guard";
 
 describe("authGuard", () => {
@@ -26,6 +28,30 @@ describe("authGuard", () => {
 
     authState = TestBed.inject(AuthStore);
   });
+
+  for (const mode of ["development", "production"] as const) {
+    for (const role of ["viewer", "member", "admin"]) {
+      it(`checks direct profile navigation for ${role} in ${mode}`, () => {
+        // Arrange
+        TestBed.inject(InstallationService).snapshot.set({
+          mode,
+          explanation: mode,
+          capabilities: { artifact_read: true, credential_admin: true },
+        });
+        authState.setAuthenticatedUser({ name: "Sam", role, accessAllowed: true });
+
+        // Act
+        const result = TestBed.runInInjectionContext(() =>
+          connectionGuard({ routeConfig: { path: "s3-profiles" }, data: {} } as any, {} as any),
+        );
+
+        // Assert
+        if (role === "admin" || (mode === "production" && role === "member"))
+          expect(result).toBeTrue();
+        else expect(routerMock.createUrlTree).toHaveBeenCalledWith(["/dashboard"]);
+      });
+    }
+  }
 
   it("AuthGuard_UserAlreadyLoggedInAndAllowed_ReturnsTrue", async () => {
     // Arrange

@@ -86,6 +86,66 @@ class AccessGroupsTest(unittest.IsolatedAsyncioTestCase):
         self.mode.return_value = "development"
         self.assertEqual(await assignees("inherited"), [])
 
+    async def test_viewer_group_rejects_serving_instances(self):
+        # Arrange
+        data = {"name": "Readers", "user_ids": [self.user_id], "serving_ids": ["instance:" + "a" * 32]}
+
+        # Act
+        result = await self.client.post("/api/access-groups", json=data)
+
+        # Assert
+        self.assertEqual(result.status_code, 422)
+        self.assertEqual((await self.client.get("/api/access-groups")).json(), [])
+
+    async def test_invalid_serving_id_sizes_are_rejected_at_request_validation(self):
+        # Arrange
+        for ids in ([""], ["x" * 256], [str(i) for i in range(1001)]):
+            with self.subTest(count=len(ids)):
+                # Act
+                result = await self.client.post("/api/access-groups", json={"name": "Ops", "serving_ids": ids})
+
+                # Assert
+                self.assertEqual(result.status_code, 422)
+                self.assertIn("serving_ids", result.json()["detail"][0]["loc"])
+
+    async def test_use_case_grants_multiple_instances_and_revokes_one(self):
+        # Arrange
+        with Session(self.engine) as session:
+            member = session.get(UserEntity, self.user_id)
+            member.role = "member"
+            member.assigned_instances = []
+            session.get(UserEntity, self.local_id).role = "admin"
+            session.commit()
+        admin = {"role": "admin", "email": "local@example.invalid"}
+        self.claims = admin
+
+        # Act: grant both instances
+        response = await self.client.post("/api/access-groups", json={
+            "name": "Vision", "use_case": "vision", "user_ids": [self.user_id],
+            "instance_ids": [self.direct_id, self.inherited_id],
+        })
+        self.assertEqual(response.status_code, 201, response.text)
+        # Assert: both grants are effective
+        group = (await self.client.get("/api/access-groups")).json()[0]
+        self.assertCountEqual(group["instance_ids"], [self.direct_id, self.inherited_id])
+        users = await self.client.get("/api/auth/users", params={"instance_name": "inherited"})
+        self.assertEqual([row["id"] for row in users.json()], [self.user_id])
+        member_claims = {"role": "member", "email": self.email, "sub": self.email}
+        self.claims = member_claims
+        for instance_id in group["instance_ids"]:
+            self.assertEqual((await self.client.get(f"/api/instances/{instance_id}")).status_code, 200)
+
+        # Act: revoke one instance
+        self.claims = admin
+        update = await self.client.put(f"/api/access-groups/{group['id']}", json={
+            **group, "instance_ids": [self.direct_id],
+        })
+        # Assert: the other grant remains effective
+        self.assertEqual(update.status_code, 200, update.text)
+        self.claims = member_claims
+        self.assertEqual((await self.client.get(f"/api/instances/{self.inherited_id}")).status_code, 403)
+        self.assertEqual((await self.client.get(f"/api/instances/{self.direct_id}")).status_code, 200)
+
     async def test_overlapping_grants_and_final_revocation(self):
         # Arrange
         first, second = await self._create("First"), await self._create("Second")
