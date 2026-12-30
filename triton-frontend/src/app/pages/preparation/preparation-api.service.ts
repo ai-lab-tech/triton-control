@@ -190,6 +190,13 @@ export interface SnapshotRequest {
   expected_behavior: string | null;
   acceptance_criteria: string | null;
 }
+interface ValidationCriterion {
+  metric: string;
+  operator: string;
+  threshold: string;
+  unit: string;
+}
+
 export interface ValidationChoice {
   identity: string;
   label: string;
@@ -202,7 +209,7 @@ export interface ValidationChoice {
     startup: { models: { name: string; versions: string[] }[] };
     dataset: { uri: string };
     expectedOutputs: { uri: string };
-    criteria: { metric: string; operator: string; threshold: string; unit: string }[];
+    criteria: ValidationCriterion[];
   };
 }
 export interface WorkspaceValidation {
@@ -210,7 +217,22 @@ export interface WorkspaceValidation {
   untestedChoices?: { identity: string; models?: { name: string; versions: string[] }[] }[];
   choices: ValidationChoice[];
   missing: string[];
-  attempts: CaptureOperation[];
+  attempts: ValidationAttempt[];
+}
+
+interface ValidationAttempt extends Omit<CaptureOperation, "result"> {
+  created_at?: string;
+  result: {
+    outcome?: string;
+    manifestDigest?: string;
+    envelope?: unknown;
+    report?: {
+      status?: string;
+      engineerReview?: { responseDigest?: string };
+      metrics?: { criterion: ValidationCriterion; value: string; passed: boolean }[];
+    };
+    reviewExamples?: unknown;
+  };
 }
 @Injectable({ providedIn: "root" })
 export class PreparationApiService {

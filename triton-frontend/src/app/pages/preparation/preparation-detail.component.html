@@ -238,10 +238,42 @@
               <p role="status">Loading release status…</p>
             }
           }
+          @if (publishError()) {
+            <p class="task-alert" role="alert">{{ publishError() }}</p>
+          }
+          @if (submittedRun()) {
+            <p role="status">Validation submitted. Waiting for the run to appear.</p>
+          }
+          @if (
+            item.actions.read_validation &&
+            (!item.published_release || item.release_current === false)
+          ) {
+            <div class="validation-heading">
+              <h3>Model validation</h3>
+              <button
+                mat-stroked-button
+                type="button"
+                [attr.aria-disabled]="validating()"
+                (click)="checkValidation()"
+              >
+                Refresh validation
+              </button>
+            </div>
+          }
           @if (validationError()) {
             <p class="task-alert" role="alert">{{ validationError() }}</p>
           }
           @if (validation(); as state) {
+            @if (validationStale()) {
+              <p>Showing the last loaded results. Refresh to continue.</p>
+            }
+            @if (!state.choices.length && !state.untestedChoices?.length && state.missing.length) {
+              <ul class="validation-blockers" aria-label="Validation prerequisites">
+                @for (message of state.missing; track $index) {
+                  <li>{{ message }}</li>
+                }
+              </ul>
+            }
             @if (untestedGroup; as group) {
               @if (
                 (!item.published_release || item.release_current === false) &&
@@ -259,7 +291,7 @@
                 <button
                   mat-flat-button
                   type="button"
-                  [disabled]="busy() || validating()"
+                  [disabled]="busy() || validating() || validationStale() || !!submittedRun()"
                   (click)="publishGroup(item)"
                 >
                   Publish without testing
@@ -275,8 +307,8 @@
               <button
                 mat-stroked-button
                 type="button"
-                [disabled]="busy()"
-                (click)="optionalTests = true; checkValidation()"
+                [disabled]="busy() || validating() || validationStale()"
+                (click)="openOptionalTests()"
               >
                 Open optional tests
               </button>
@@ -287,7 +319,7 @@
             ) {
               @if (state.choices.length) {
                 @if (state.choices.length > 1) {
-                  <label>
+                  <label class="validation-picker">
                     Choose a model and test
                     <select
                       [ngModel]="selectedValidation"
@@ -300,7 +332,10 @@
                             {{ model.name }}{{ $last ? "" : " + " }}
                           }
                           · {{ choice.label }} ·
-                          {{ $index + 1 }}
+                          @for (model of choice.manifest.startup.models; track model.name) {
+                            v{{ model.versions.join(", v") }}{{ $last ? "" : " + " }}
+                          }
+                          · Option {{ $index + 1 }}
                         </option>
                       }
                     </select>
@@ -336,7 +371,7 @@
                           <button
                             mat-flat-button
                             type="button"
-                            [disabled]="validating()"
+                            [disabled]="validating() || validationStale()"
                             (click)="decideReview(true)"
                           >
                             Passed
@@ -344,12 +379,17 @@
                           <button
                             mat-stroked-button
                             type="button"
-                            [disabled]="validating()"
+                            [disabled]="validating() || validationStale()"
                             (click)="decideReview(false)"
                           >
                             Failed
                           </button>
                         }
+                      }
+                      @if (choice.reviewAttempt && !pendingReview()) {
+                        <p role="status">
+                          Review examples are unavailable. Refresh validation to try again.
+                        </p>
                       }
                       @if (choice.manifest.expectedOutputs.uri !== "builtin/engineer-review") {
                         @if (choice.manifest.startup.models.length === 1) {
@@ -371,13 +411,7 @@
                               }
                             } @else {
                               {{ criterion.metric }}
-                              {{
-                                criterion.operator === "gte"
-                                  ? "≥"
-                                  : criterion.operator === "lte"
-                                    ? "≤"
-                                    : "="
-                              }}
+                              {{ criterionOperator(criterion.operator) }}
                               {{ criterion.threshold }} {{ criterion.unit }}
                             }
                           </p>
@@ -415,7 +449,7 @@
                     </div>
                   }
                 }
-                @if (item.actions.submit_validation && !pendingReview()) {
+                @if (item.actions.submit_validation && !selectedChoice?.reviewAttempt) {
                   <div class="section-actions">
                     @let together = (selectedChoice?.manifest?.startup?.models?.length ?? 0) > 1;
                     @if (
@@ -428,7 +462,13 @@
                         mat-flat-button
                         color="primary"
                         type="button"
-                        [disabled]="busy() || validating() || progress.running"
+                        [disabled]="
+                          busy() ||
+                          validating() ||
+                          progress.running ||
+                          validationStale() ||
+                          !!submittedRun()
+                        "
                         (click)="publishGroup(item)"
                       >
                         Publish to {{ item.publish_destination }}
@@ -438,7 +478,7 @@
                         mat-flat-button
                         color="primary"
                         type="button"
-                        [disabled]="busy() || validating() || progress.running"
+                        [disabled]="!canRunValidation"
                         (click)="checkValidation(true)"
                       >
                         {{
@@ -453,19 +493,26 @@
                   </div>
                 }
               }
+            }
+            @if (state.attempts.length) {
+              <h3 class="validation-heading">Validation runs</h3>
               @for (run of state.attempts; track run.id) {
                 <details class="attempt-disclosure">
                   <summary class="app-disclosure">
                     {{
                       run.result["outcome"] === "awaiting_review"
                         ? "Awaiting review"
-                        : run.result["outcome"] || run.state
+                        : label(run.result["outcome"] || run.state)
                     }}
-                    @if (run.message) {
+                    @if (run.created_at) {
+                      · {{ run.created_at | date: "medium" }}
+                    }
+                    @if (run.message && run.message !== run.result["outcome"]) {
                       · {{ run.message }}
                     }
                     @if (
                       run.result["manifestDigest"] &&
+                      selectedValidation &&
                       run.result["manifestDigest"] !== selectedValidation
                     ) {
                       · Different inputs
@@ -474,8 +521,28 @@
                   <p>
                     Test ID <code>{{ run.id }}</code>
                   </p>
-                  @if (run.result["report"]; as report) {
-                    <pre class="code-panel">{{ report | json }}</pre>
+                  @if (run.result.report; as report) {
+                    @if (report.metrics?.length) {
+                      <dl class="validation-metrics" aria-label="Measured metrics">
+                        @for (metric of report.metrics; track metric.criterion.metric) {
+                          <div>
+                            <dt>{{ label(metric.criterion.metric) }}</dt>
+                            <dd>
+                              <strong>{{ metric.value }} {{ metric.criterion.unit }}</strong>
+                              <span
+                                >Required {{ criterionOperator(metric.criterion.operator) }}
+                                {{ metric.criterion.threshold }} {{ metric.criterion.unit }}</span
+                              >
+                              <span>{{ metric.passed ? "Passed" : "Failed" }}</span>
+                            </dd>
+                          </div>
+                        }
+                      </dl>
+                    }
+                    <details>
+                      <summary>Raw report</summary>
+                      <pre class="code-panel">{{ report | json }}</pre>
+                    </details>
                   }
                 </details>
               }

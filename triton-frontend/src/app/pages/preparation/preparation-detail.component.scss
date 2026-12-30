@@ -3,7 +3,8 @@
 .preparation-detail-page {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: var(--page-gap);
+  container-type: inline-size;
 }
 
 .header-actions {
@@ -138,6 +139,64 @@ section > h2 {
 
 .section-actions {
   margin-top: 0.85rem;
+}
+
+.release-status {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.validation-picker {
+  display: grid;
+  gap: 0.35rem;
+
+  select {
+    min-width: 0;
+    width: 100%;
+    min-height: var(--control-height);
+  }
+}
+
+.validation-heading {
+  margin-block: var(--page-gap) 0.5rem;
+  font-size: 1rem;
+}
+
+.validation-heading:has(button) {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+
+  h3 {
+    margin: 0;
+    font-size: inherit;
+  }
+}
+
+.validation-blockers {
+  margin-block: 0.5rem;
+  padding-inline-start: 1.25rem;
+  color: var(--ink-700);
+}
+
+.validation-metrics {
+  margin-block: 0.75rem;
+  font-variant-numeric: tabular-nums;
+
+  > div {
+    padding-block: 0.5rem;
+    border-block-start: 1px solid var(--mist-200);
+    overflow-wrap: anywhere;
+  }
+
+  dd {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    margin: 0;
+    color: var(--ink-700);
+  }
 }
 
 .validation-summary,
@@ -374,9 +433,9 @@ summary {
   margin-bottom: 1rem;
 }
 
-@media (max-width: 820px) {
+@container (max-width: 49rem) {
   .task-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .assignment {

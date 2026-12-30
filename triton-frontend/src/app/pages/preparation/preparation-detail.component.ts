@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from "@angular/common/http";
 import { trainingMetricLabel } from "../../shared/training-metric";
 import { HandoffPageComponent } from "../handoffs/handoff-page.component";
 import { verifiedInputs, hasUnversionedInputs } from "../handoffs/handoff-view";
@@ -160,37 +161,85 @@ export class PreparationDetailComponent {
   readonly validation = signal<WorkspaceValidation | null>(null);
   readonly validating = signal(false);
   readonly validationError = signal("");
+  readonly validationStale = signal(false);
+  readonly submittedRun = signal("");
+  readonly publishError = signal("");
   optionalTests = false;
   selectedValidation = "";
   private submissionKey = "";
   private validationTimer?: ReturnType<typeof setTimeout>;
+  private canReadValidation(item = this.entry()) {
+    return (
+      !!item?.actions.read_validation && (!item.published_release || item.release_current === false)
+    );
+  }
+  get canRunValidation() {
+    const item = this.entry();
+    return (
+      !!item?.actions.submit_validation &&
+      this.canReadValidation(item) &&
+      !!this.selectedChoice &&
+      !this.busy() &&
+      !this.validating() &&
+      !this.validationStale() &&
+      !this.submittedRun() &&
+      !this.selectedChoice.reviewAttempt &&
+      !this.releaseProgress(item).running
+    );
+  }
+
+  openOptionalTests() {
+    if (!this.entry()?.actions.submit_validation || this.busy() || this.validating()) return;
+    this.optionalTests = true;
+    void this.checkValidation();
+  }
+
   async checkValidation(start = false) {
-    if (this.validating()) return;
+    if (!this.canReadValidation() || this.validating() || (start && !this.canRunValidation)) return;
     clearTimeout(this.validationTimer);
     const generation = this.generation;
     const id = this.id;
+    const isCurrent = () => generation === this.generation && this.canReadValidation();
     this.validating.set(true);
     this.validationError.set("");
     try {
       if (start) {
         this.submissionKey ||= crypto.randomUUID();
-        await firstValueFrom(this.api.validate(id, this.selectedValidation, this.submissionKey));
-        if (generation !== this.generation) return;
+        const run = await firstValueFrom(
+          this.api.validate(id, this.selectedValidation, this.submissionKey),
+        );
+        if (!isCurrent()) return;
+        this.submittedRun.set(run.id);
         this.submissionKey = "";
       }
       const result = await firstValueFrom(this.api.validation(id, this.optionalTests));
-      if (generation !== this.generation) return;
+      if (!isCurrent()) return;
+      this.validationStale.set(false);
       this.validation.set(this.optionalTests ? { ...result, validationRequired: false } : result);
       if (!result.choices.some((choice) => choice.identity === this.selectedValidation))
         this.selectValidation(result.choices[0]?.identity ?? "");
-      if (result.attempts.some((run) => !["succeeded", "failed", "cancelled"].includes(run.state)))
+      if (result.attempts.some((run) => run.id === this.submittedRun())) this.submittedRun.set("");
+      if (
+        this.submittedRun() ||
+        result.attempts.some((run) => ["pending", "running"].includes(run.state))
+      )
         this.validationTimer = setTimeout(() => void this.checkValidation(), 5000);
     } catch (error) {
-      if (generation === this.generation)
-        this.validationError.set(mapApiErrorMessage(error, "Could not check model validation."));
+      if (isCurrent()) this.validationFailed(error, "Could not check model validation.");
     } finally {
       if (generation === this.generation) this.validating.set(false);
     }
+  }
+  private validationFailed(error: unknown, fallback: string) {
+    this.validationStale.set(true);
+    if (error instanceof HttpErrorResponse && [403, 404].includes(error.status)) {
+      this.validation.set(null);
+      this.submittedRun.set("");
+    }
+    this.validationError.set(mapApiErrorMessage(error, fallback));
+  }
+  criterionOperator(value: string) {
+    return value === "gte" ? "≥" : value === "lte" ? "≤" : "=";
   }
   get selectedChoice() {
     return this.validation()?.choices.find((c) => c.identity === this.selectedValidation);
@@ -212,6 +261,8 @@ export class PreparationDetailComponent {
     if (
       this.busy() ||
       this.validating() ||
+      this.validationStale() ||
+      !!this.submittedRun() ||
       progress.running ||
       !identity ||
       !item.actions.select_destination ||
@@ -221,7 +272,7 @@ export class PreparationDetailComponent {
     )
       return;
     this.busy.set(true);
-    this.validationError.set("");
+    this.publishError.set("");
     try {
       const receipt = await this.api.publishGroup(
         this.id,
@@ -233,7 +284,7 @@ export class PreparationDetailComponent {
         this.entry.set({ ...item, published_release: receipt, release_current: true });
     } catch (error) {
       if (generation === this.generation)
-        this.validationError.set(
+        this.publishError.set(
           mapApiErrorMessage(
             error,
             "Could not publish both models. Check the destination and try again.",
@@ -248,15 +299,16 @@ export class PreparationDetailComponent {
     const choice = state?.choices.find((c) => c.identity === this.selectedValidation);
     const run = state?.attempts.find((r) => r.id === choice?.reviewAttempt);
     if (!choice || !run) return null;
-    const report = run.result["report"] as { engineerReview: { responseDigest: string } };
     const examples = run.result["reviewExamples"] as {
       input: Record<string, unknown>;
       answer: Record<string, unknown>;
     }[];
+    const digest = run.result.report?.engineerReview?.responseDigest;
+    if (!digest || !Array.isArray(examples)) return null;
     return {
       identity: choice.identity,
       run: run.id,
-      digest: report.engineerReview.responseDigest,
+      digest,
       examples,
     };
   }
@@ -269,7 +321,14 @@ export class PreparationDetailComponent {
   }
   async decideReview(passed: boolean) {
     const review = this.pendingReview();
-    if (!review || this.validating()) return;
+    if (
+      !review ||
+      !this.canReadValidation() ||
+      !this.selectedChoice?.canReview ||
+      this.validating() ||
+      this.validationStale()
+    )
+      return;
     this.validating.set(true);
     const generation = this.generation;
     try {
@@ -278,7 +337,7 @@ export class PreparationDetailComponent {
       );
     } catch (error) {
       if (generation === this.generation)
-        this.validationError.set(mapApiErrorMessage(error, "Could not save your decision."));
+        this.validationFailed(error, "Could not save your decision.");
       return;
     } finally {
       if (generation === this.generation) this.validating.set(false);
@@ -310,12 +369,15 @@ export class PreparationDetailComponent {
       const updated = await firstValueFrom(this.api.overview(current.task.id));
       if (this.generation !== generation || this.entry() !== current) return;
       this.entry.set(updated);
-      if (
-        updated.actions.read_validation &&
-        (!updated.published_release || updated.release_current === false)
-      )
+      if (this.canReadValidation(updated)) {
         await this.checkValidation();
-      else this.validation.set(null);
+      } else {
+        clearTimeout(this.validationTimer);
+        this.validation.set(null);
+        this.validationError.set("");
+        this.validationStale.set(false);
+        this.submittedRun.set("");
+      }
     } catch (error) {
       if (this.generation === generation && this.entry() === current)
         this.error.set(mapApiErrorMessage(error, "Could not refresh task progress."));
@@ -378,6 +440,9 @@ export class PreparationDetailComponent {
     this.validation.set(null);
     this.validating.set(false);
     this.validationError.set("");
+    this.validationStale.set(false);
+    this.submittedRun.set("");
+    this.publishError.set("");
     this.optionalTests = false;
     this.selectValidation("");
     this.audit.set(null);
@@ -405,11 +470,7 @@ export class PreparationDetailComponent {
         (entry.can_edit_tests || entry.actions.add_test_data)
       )
         this.testsOpen.set(true);
-      if (
-        entry.actions.read_validation &&
-        (!entry.published_release || entry.release_current === false)
-      )
-        void this.checkValidation();
+      if (this.canReadValidation(entry)) void this.checkValidation();
       const [attempts, events] = await Promise.all([
         firstValueFrom(this.api.attempts(id)),
         firstValueFrom(this.api.events(id)),

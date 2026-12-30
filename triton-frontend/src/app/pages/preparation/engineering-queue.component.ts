@@ -132,6 +132,18 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
           <p class="alert-banner" role="alert">{{ error() }}</p>
         }
 
+        @if (loadError()) {
+          <div class="status-banner">
+            <p role="alert">{{ loadError() }}</p>
+            @if (entries().length) {
+              <p>Showing previously loaded tasks.</p>
+            }
+            <button mat-stroked-button type="button" (click)="load(true)" [disabled]="busy()">
+              Reload queue
+            </button>
+          </div>
+        }
+
         @if (visible().length) {
           <div class="table-scroll" role="region" aria-label="Preparation tasks" tabindex="0">
             <table>
@@ -295,7 +307,7 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
               </tbody>
             </table>
           </div>
-        } @else if (!busy() && !error()) {
+        } @else if (!busy() && !error() && !loadError()) {
           <div class="empty">
             <span class="material-icons empty-icon" aria-hidden="true">assignment_turned_in</span>
             <p>
@@ -359,6 +371,7 @@ export class EngineeringQueueComponent {
   readonly entries = signal<QueueEntry[]>([]);
   readonly busy = signal(false);
   readonly error = signal("");
+  readonly loadError = signal("");
   readonly copied = signal("");
   readonly hasMore = signal(false);
   private offset = 0;
@@ -491,6 +504,7 @@ export class EngineeringQueueComponent {
     if (this.busy()) return;
     this.busy.set(true);
     this.error.set("");
+    this.loadError.set("");
     try {
       const offset = reset ? 0 : this.offset;
       const rows = await firstValueFrom(this.api.queue(offset));
@@ -514,7 +528,7 @@ export class EngineeringQueueComponent {
       this.entries.set(Array.from(new Map(entries.map((e) => [e.task.id, e])).values()));
       this.syncSource();
     } catch (error) {
-      this.error.set(mapApiErrorMessage(error, "Could not load engineering tasks."));
+      this.loadError.set(mapApiErrorMessage(error, "Could not load engineering tasks."));
     } finally {
       this.busy.set(false);
     }

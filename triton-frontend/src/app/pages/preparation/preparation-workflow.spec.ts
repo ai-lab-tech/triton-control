@@ -104,6 +104,32 @@ describe("Engineering preparation workflow", () => {
     });
   });
   afterEach(() => http.verify());
+  it("offers a retry when the queue fails without calling it empty", async () => {
+    // Arrange
+    const fixture = TestBed.createComponent(EngineeringQueueComponent);
+    const queueRequest = (req: { params: { get(key: string): string | null } }) =>
+      req.params.get("view") === "all";
+    http.expectOne(queueRequest).flush(null, { status: 503, statusText: "Unavailable" });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const before = host.textContent;
+    const reload = Array.from(host.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Reload queue",
+    )!;
+
+    // Act
+    reload.click();
+    http.expectOne(queueRequest).flush([entry]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(before).not.toContain("No active preparation tasks");
+    expect(host.querySelector("[role=alert]")).toBeNull();
+    expect(host.querySelector(".task-title-link")?.textContent).toContain("iris");
+  });
+
   it("only lets admins delete from the queue after confirming the named task", async () => {
     const fixture = TestBed.createComponent(EngineeringQueueComponent);
     http.expectOne((req) => req.params.get("view") === "all").flush([entry]);
@@ -1103,6 +1129,126 @@ describe("Engineering preparation workflow", () => {
       fixture.destroy();
     });
   }
+
+  const validationUrl = "/api/preparation-tasks/task-1/workspace-validation";
+  const validationChoice = {
+    identity: "test-selection",
+    label: "CPU correctness",
+    candidateDigest: "sha256:candidate",
+    passingAttempt: null,
+    manifest: {
+      image: "runtime@digest",
+      dataset: { uri: "inputs" },
+      expectedOutputs: { uri: "expected" },
+      criteria: [{ metric: "accuracy", unit: "ratio", operator: "gte", threshold: "0.95" }],
+      startup: { models: [{ name: "iris", versions: ["7"] }] },
+    },
+  };
+  const validationState = { choices: [validationChoice], attempts: [], missing: [] };
+
+  it("recovers a submitted run after the follow-up validation request fails", async () => {
+    // Arrange
+    const fixture = TestBed.createComponent(PreparationDetailComponent);
+    await finishDetailLoad({
+      ...entry,
+      actions: { ...entry.actions, read_validation: true, submit_validation: true },
+    });
+    const page = fixture.componentInstance;
+    const load = page.checkValidation();
+    http.expectOne(validationUrl).flush(validationState);
+    await load;
+    const submit = page.checkValidation(true);
+    http.expectOne({ method: "POST", url: validationUrl }).flush({ id: "run-7", state: "pending" });
+    await Promise.resolve();
+    http.expectOne({ method: "GET", url: validationUrl }).flush(null, {
+      status: 503,
+      statusText: "Unavailable",
+    });
+    await submit;
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const notice = host.textContent;
+    const runButton = Array.from(host.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Validate model",
+    );
+    const blocked = runButton?.disabled;
+    const refresh = Array.from(host.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Refresh validation",
+    )!;
+
+    // Act
+    await page.checkValidation(true);
+    refresh.click();
+    http.expectOne({ method: "GET", url: validationUrl }).flush({
+      ...validationState,
+      attempts: [
+        {
+          id: "run-7",
+          state: "failed",
+          result: {
+            manifestDigest: validationChoice.identity,
+            report: {
+              metrics: [
+                { criterion: validationChoice.manifest.criteria[0], value: "0.91", passed: false },
+              ],
+            },
+          },
+        },
+      ],
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    http.expectNone({ method: "POST", url: validationUrl });
+    expect(notice).toContain("Validation submitted");
+    expect(blocked).toBeTrue();
+    expect(page.submittedRun()).toBe("");
+    expect(page.validationStale()).toBeFalse();
+    expect(host.querySelector(".attempt-disclosure summary")?.textContent).toContain("Failed");
+    const metrics = host.querySelector(".validation-metrics")?.textContent;
+    expect(metrics).toContain("0.91 ratio");
+    expect(metrics).toContain("Required ≥ 0.95 ratio");
+    expect(runButton?.disabled).toBeFalse();
+  });
+
+  it("does not submit validation when the server only grants read access", async () => {
+    // Arrange
+    const fixture = TestBed.createComponent(PreparationDetailComponent);
+    await finishDetailLoad({ ...entry, actions: { ...entry.actions, read_validation: true } });
+    const page = fixture.componentInstance;
+    const load = page.checkValidation();
+    http.expectOne(validationUrl).flush(validationState);
+    await load;
+
+    // Act
+    await page.checkValidation(true);
+    fixture.detectChanges();
+
+    // Assert
+    http.expectNone(validationUrl);
+    expect(page.selectedChoice?.identity).toBe(validationChoice.identity);
+    expect(fixture.nativeElement.textContent).not.toContain("Validate model");
+  });
+
+  it("clears retained validation evidence if the server withdraws read access", async () => {
+    // Arrange
+    const fixture = TestBed.createComponent(PreparationDetailComponent);
+    await finishDetailLoad({ ...entry, actions: { ...entry.actions, read_validation: true } });
+    const page = fixture.componentInstance;
+    page.validation.set(validationState);
+
+    // Act
+    const refresh = page.checkValidation();
+    http.expectOne(validationUrl).flush(null, { status: 403, statusText: "Forbidden" });
+    await refresh;
+    fixture.detectChanges();
+
+    // Assert
+    expect(page.validation()).toBeNull();
+    expect(page.canRunValidation).toBeFalse();
+    expect(fixture.nativeElement.querySelector(".validation-summary")).toBeNull();
+  });
 
   it("starts validation from the task and displays the retained attempt", async () => {
     const fixture = TestBed.createComponent(PreparationDetailComponent);
