@@ -16,7 +16,7 @@ import {
   inject,
   signal,
 } from "@angular/core";
-import { DatePipe, DecimalPipe, PercentPipe, JsonPipe, NgTemplateOutlet } from "@angular/common";
+import { DatePipe, DecimalPipe, JsonPipe, NgTemplateOutlet } from "@angular/common";
 import { FormsModule } from "@angular/forms";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
@@ -38,6 +38,8 @@ import {
 } from "../handoffs/handoffs-api.service";
 import { BuildsApiService, TaskBuild, buildLabel } from "../builds/builds-api.service";
 import { mapApiErrorMessage } from "../../shared/api-error-message";
+import { ValidationMetricPipe } from "./validation-metric.pipe";
+import { ValidationRunsComponent, criterionOperator } from "./validation-runs.component";
 import { TaskWorkspaceOptionsComponent } from "../handoffs/task-workspace-options.component";
 
 @Component({
@@ -49,7 +51,8 @@ import { TaskWorkspaceOptionsComponent } from "../handoffs/task-workspace-option
     PublishDestinationsComponent,
     DatePipe,
     DecimalPipe,
-    PercentPipe,
+    ValidationMetricPipe,
+    ValidationRunsComponent,
     JsonPipe,
     NgTemplateOutlet,
     FormsModule,
@@ -238,9 +241,7 @@ export class PreparationDetailComponent {
     }
     this.validationError.set(mapApiErrorMessage(error, fallback));
   }
-  criterionOperator(value: string) {
-    return value === "gte" ? "≥" : value === "lte" ? "≤" : "=";
-  }
+  readonly criterionOperator = criterionOperator;
   get selectedChoice() {
     return this.validation()?.choices.find((c) => c.identity === this.selectedValidation);
   }
@@ -304,7 +305,7 @@ export class PreparationDetailComponent {
       answer: Record<string, unknown>;
     }[];
     const digest = run.result.report?.engineerReview?.responseDigest;
-    if (!digest || !Array.isArray(examples)) return null;
+    if (!digest || !Array.isArray(examples) || !examples.length) return null;
     return {
       identity: choice.identity,
       run: run.id,

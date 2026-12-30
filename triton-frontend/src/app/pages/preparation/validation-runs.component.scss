@@ -1,0 +1,137 @@
+:host {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+h3 {
+  font-size: 1rem;
+  margin-block: var(--page-gap) 0.6rem;
+}
+
+h4,
+p {
+  margin: 0;
+}
+
+h4 {
+  font: inherit;
+  font-weight: 600;
+}
+
+.latest-run {
+  border: 1px solid var(--mist-200);
+  border-radius: var(--radius-md);
+  padding: clamp(0.75rem, 2vw, 1rem);
+  background: var(--mist-100);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+}
+
+.result-line,
+.result-line li,
+.validation-metrics dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.65rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.result-line {
+  margin-block: 0.35rem;
+}
+
+.result-line ul,
+.diagnostics {
+  margin: 0;
+  padding-inline-start: 0;
+  list-style: none;
+}
+
+.result-line ul:empty {
+  display: none;
+}
+
+.outcome {
+  color: var(--ink-700);
+}
+
+.latest-run[data-result="Failed"] .outcome,
+.latest-run[data-result="Error"] .outcome {
+  color: #b42318;
+}
+
+.latest-run[data-result="Passed"] .outcome {
+  color: #00695c;
+}
+
+small,
+.threshold,
+.history-note {
+  color: var(--ink-700);
+}
+
+.run-comparison,
+.attempt-disclosure {
+  padding-top: 0.65rem;
+  margin-top: 0.65rem;
+  border-top: 1px solid var(--mist-200);
+
+  p {
+    margin-block: 0.4rem;
+  }
+}
+
+table {
+  border-collapse: collapse;
+  table-layout: fixed;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+th,
+td {
+  border-bottom: 1px solid var(--mist-200);
+  text-align: start;
+  vertical-align: top;
+  padding: 0.5rem 0.25rem;
+}
+
+table small {
+  display: block;
+  font-weight: 400;
+  font-size: 0.75rem;
+}
+
+.validation-metrics {
+  margin-block: 0.75rem;
+
+  > div {
+    padding-block: 0.5rem;
+    border-block-start: 1px solid var(--mist-200);
+  }
+
+  dd {
+    margin: 0;
+    color: var(--ink-700);
+  }
+}
+
+.diagnostics a {
+  margin-inline-start: 0.5rem;
+  text-decoration: underline;
+}
+
+.code-panel {
+  margin-block: 0.5rem;
+  padding: 0.75rem;
+  max-height: 20rem;
+  overflow: auto;
+  border-radius: var(--radius-md);
+  background: var(--ink-900);
+  color: var(--mist-100);
+}

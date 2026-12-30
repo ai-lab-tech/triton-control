@@ -354,98 +354,118 @@
                           }
                         </p>
                       }
-                      @if (
-                        state.choices.length === 1 && choice.manifest.startup.models.length === 1
-                      ) {
-                        <strong>{{ choice.label }}</strong>
-                      }
+                      <strong>{{ choice.label }}</strong>
+                      @let dataset = choice.manifest.dataset.uri;
+                      @let expectedOutputs = choice.manifest.expectedOutputs.uri;
+                      <dl class="validation-inputs">
+                        <dt>Dataset</dt>
+                        <dd translate="no">
+                          {{
+                            (dataset === "handoffs/" + item.task.id + "/dataset"
+                              ? item.handoff_inputs?.dataset?.path
+                              : dataset) ||
+                              dataset ||
+                              "Unavailable"
+                          }}
+                        </dd>
+                        <dt>Expected results</dt>
+                        <dd>
+                          @if (expectedOutputs === "builtin/engineer-review") {
+                            Assigned engineer reviews the model’s answers
+                          } @else {
+                            <span translate="no">{{
+                              (expectedOutputs === "handoffs/" + item.task.id + "/expected"
+                                ? item.handoff_inputs?.baseline?.path
+                                : expectedOutputs) ||
+                                expectedOutputs ||
+                                "Unavailable"
+                            }}</span>
+                          }
+                        </dd>
+                        @if (
+                          expectedOutputs !== "builtin/engineer-review" &&
+                          choice.manifest.criteria.length
+                        ) {
+                          <dt>Pass criteria</dt>
+                          <dd>
+                            @for (criterion of choice.manifest.criteria; track criterion.metric) {
+                              <div>
+                                {{ label(criterion.metric) }}
+                                {{ criterionOperator(criterion.operator) }}
+                                {{ criterion.threshold | validationMetric: criterion.unit }}
+                              </div>
+                            }
+                          </dd>
+                        }
+                      </dl>
                       @if (pendingReview(); as review) {
-                        <h3>Review model answers</h3>
-                        @for (example of review.examples; track $index) {
-                          <strong>Test input</strong>
-                          <pre>{{ reviewText(example.input) }}</pre>
-                          <strong>Model answer</strong>
-                          <pre>{{ reviewText(example.answer) }}</pre>
-                        }
-                        @if (choice.canReview) {
-                          <button
-                            mat-flat-button
-                            type="button"
-                            [disabled]="validating() || validationStale()"
-                            (click)="decideReview(true)"
-                          >
-                            Passed
-                          </button>
-                          <button
-                            mat-stroked-button
-                            type="button"
-                            [disabled]="validating() || validationStale()"
-                            (click)="decideReview(false)"
-                          >
-                            Failed
-                          </button>
-                        }
-                      }
-                      @if (choice.reviewAttempt && !pendingReview()) {
+                        <div
+                          class="answer-review"
+                          role="group"
+                          aria-labelledby="answer-review-heading"
+                        >
+                          <h4 id="answer-review-heading">Review model answers</h4>
+                          <p>
+                            Check whether each answer meets the expected behavior. Equivalent
+                            wording is acceptable.
+                          </p>
+                          @if (snapshot()?.manifest?.request?.expected_behavior; as expected) {
+                            <p><strong>Expected behavior</strong> {{ expected }}</p>
+                          }
+                          <ol class="answer-examples">
+                            @for (example of review.examples; track $index) {
+                              <li>
+                                <dl>
+                                  <dt>Test input</dt>
+                                  <dd>
+                                    <pre>{{ reviewText(example.input) }}</pre>
+                                  </dd>
+                                  <dt>Model answer</dt>
+                                  <dd>
+                                    <pre>{{ reviewText(example.answer) }}</pre>
+                                  </dd>
+                                </dl>
+                              </li>
+                            }
+                          </ol>
+                          @if (choice.canReview) {
+                            <div class="section-actions">
+                              <button
+                                mat-flat-button
+                                color="primary"
+                                type="button"
+                                [disabled]="validating() || validationStale()"
+                                (click)="decideReview(true)"
+                              >
+                                Accept all answers
+                              </button>
+                              <button
+                                mat-stroked-button
+                                type="button"
+                                [disabled]="validating() || validationStale()"
+                                (click)="decideReview(false)"
+                              >
+                                Reject this run
+                              </button>
+                            </div>
+                          } @else {
+                            <p>The assigned ML engineer can record a decision.</p>
+                          }
+                        </div>
+                      } @else if (choice.reviewAttempt) {
                         <p role="status">
                           Review examples are unavailable. Refresh validation to try again.
                         </p>
                       }
-                      @if (choice.manifest.expectedOutputs.uri !== "builtin/engineer-review") {
-                        @if (choice.manifest.startup.models.length === 1) {
-                          <p>Compare the model’s answers with the expected results.</p>
-                        }
-                        @for (criterion of choice.manifest.criteria; track criterion.metric) {
-                          <p class="criterion-line">
-                            @if (
-                              criterion.metric === "accuracy" &&
-                              criterion.unit === "ratio" &&
-                              criterion.operator === "gte"
-                            ) {
-                              @if (choice.manifest.startup.models.length > 1) {
-                                Each model must get at least
-                                {{ criterion.threshold | percent: "1.0-10" }} of its answers right.
-                              } @else {
-                                At least {{ criterion.threshold | percent: "1.0-10" }} of answers
-                                must match.
-                              }
-                            } @else {
-                              {{ criterion.metric }}
-                              {{ criterionOperator(criterion.operator) }}
-                              {{ criterion.threshold }} {{ criterion.unit }}
-                            }
-                          </p>
-                        }
-                      } @else if (!pendingReview()) {
-                        <p>Run the test, then review the model’s answers here.</p>
-                      }
                       <details>
                         <summary class="app-disclosure">Test details</summary>
                         <p>
-                          Runtime image <code>{{ choice.manifest.image }}</code>
+                          Runtime image <code translate="no">{{ choice.manifest.image }}</code>
                         </p>
                         <p>
-                          Dataset <code>{{ choice.manifest.dataset.uri }}</code>
-                        </p>
-                        @if (choice.manifest.expectedOutputs.uri !== "builtin/engineer-review") {
-                          <p>
-                            Expected results <code>{{ choice.manifest.expectedOutputs.uri }}</code>
-                          </p>
-                        }
-                        <p>
-                          Model ID <code>{{ choice.candidateDigest }}</code>
+                          Model ID <code translate="no">{{ choice.candidateDigest }}</code>
                         </p>
                       </details>
-                      @if (choice.passingAttempt) {
-                        <details>
-                          <summary class="app-disclosure">Open passing report</summary>
-                          @for (run of state.attempts; track run.id) {
-                            @if (run.id === choice.passingAttempt) {
-                              <pre class="code-panel">{{ run.result["report"] | json }}</pre>
-                            }
-                          }
-                        </details>
-                      }
                     </div>
                   }
                 }
@@ -494,59 +514,11 @@
                 }
               }
             }
-            @if (state.attempts.length) {
-              <h3 class="validation-heading">Validation runs</h3>
-              @for (run of state.attempts; track run.id) {
-                <details class="attempt-disclosure">
-                  <summary class="app-disclosure">
-                    {{
-                      run.result["outcome"] === "awaiting_review"
-                        ? "Awaiting review"
-                        : label(run.result["outcome"] || run.state)
-                    }}
-                    @if (run.created_at) {
-                      · {{ run.created_at | date: "medium" }}
-                    }
-                    @if (run.message && run.message !== run.result["outcome"]) {
-                      · {{ run.message }}
-                    }
-                    @if (
-                      run.result["manifestDigest"] &&
-                      selectedValidation &&
-                      run.result["manifestDigest"] !== selectedValidation
-                    ) {
-                      · Different inputs
-                    }
-                  </summary>
-                  <p>
-                    Test ID <code>{{ run.id }}</code>
-                  </p>
-                  @if (run.result.report; as report) {
-                    @if (report.metrics?.length) {
-                      <dl class="validation-metrics" aria-label="Measured metrics">
-                        @for (metric of report.metrics; track metric.criterion.metric) {
-                          <div>
-                            <dt>{{ label(metric.criterion.metric) }}</dt>
-                            <dd>
-                              <strong>{{ metric.value }} {{ metric.criterion.unit }}</strong>
-                              <span
-                                >Required {{ criterionOperator(metric.criterion.operator) }}
-                                {{ metric.criterion.threshold }} {{ metric.criterion.unit }}</span
-                              >
-                              <span>{{ metric.passed ? "Passed" : "Failed" }}</span>
-                            </dd>
-                          </div>
-                        }
-                      </dl>
-                    }
-                    <details>
-                      <summary>Raw report</summary>
-                      <pre class="code-panel">{{ report | json }}</pre>
-                    </details>
-                  }
-                </details>
-              }
-            }
+            <app-validation-runs
+              [attempts]="state.attempts"
+              [selectedIdentity]="selectedValidation"
+              [passingAttempt]="selectedChoice?.passingAttempt ?? null"
+            />
           }
         </section>
 

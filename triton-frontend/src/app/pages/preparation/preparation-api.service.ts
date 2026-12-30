@@ -220,7 +220,7 @@ export interface WorkspaceValidation {
   attempts: ValidationAttempt[];
 }
 
-interface ValidationAttempt extends Omit<CaptureOperation, "result"> {
+export interface ValidationAttempt extends Omit<CaptureOperation, "result"> {
   created_at?: string;
   result: {
     outcome?: string;
@@ -230,6 +230,7 @@ interface ValidationAttempt extends Omit<CaptureOperation, "result"> {
       status?: string;
       engineerReview?: { responseDigest?: string };
       metrics?: { criterion: ValidationCriterion; value: string; passed: boolean }[];
+      errors?: { code: string; diagnostic?: { uri: string } | null }[];
     };
     reviewExamples?: unknown;
   };

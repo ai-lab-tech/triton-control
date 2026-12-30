@@ -1207,8 +1207,8 @@ describe("Engineering preparation workflow", () => {
     expect(page.validationStale()).toBeFalse();
     expect(host.querySelector(".attempt-disclosure summary")?.textContent).toContain("Failed");
     const metrics = host.querySelector(".validation-metrics")?.textContent;
-    expect(metrics).toContain("0.91 ratio");
-    expect(metrics).toContain("Required ≥ 0.95 ratio");
+    expect(metrics).toContain("91%");
+    expect(metrics).toMatch(/Required ≥\s+95%/);
     expect(runButton?.disabled).toBeFalse();
   });
 
@@ -1276,7 +1276,12 @@ describe("Engineering preparation workflow", () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain("Triton versions 7");
     expect(fixture.nativeElement.textContent).not.toContain("Choose a model and test");
-    expect(fixture.nativeElement.textContent).toContain("At least 95% of answers must match.");
+    const setup = fixture.nativeElement.querySelector(".validation-inputs");
+    expect(setup.textContent).toContain("Dataset");
+    expect(setup.textContent).toContain("inputs");
+    expect(setup.textContent).toContain("Expected results");
+    expect(setup.textContent).toContain("expected");
+    expect(setup.textContent).toContain("Accuracy ≥ 95%");
     expect(fixture.nativeElement.querySelector(".validation-summary details").open).toBeFalse();
     const buttons: HTMLButtonElement[] = Array.from(
       fixture.nativeElement.querySelectorAll("button"),
@@ -1307,59 +1312,121 @@ describe("Engineering preparation workflow", () => {
     );
     fixture.destroy();
   });
-  it("shows the captured answer and submits the engineer's decision", async () => {
+  const reviewChoice = {
+    ...validationChoice,
+    label: "Engineer review",
+    reviewAttempt: "run",
+    canReview: true,
+    manifest: {
+      ...validationChoice.manifest,
+      expectedOutputs: { uri: "builtin/engineer-review" },
+      startup: { models: [{ name: "qwen2.5-instruct", versions: ["1"] }] },
+    },
+  };
+  const reviewRun = {
+    id: "run",
+    state: "succeeded",
+    result: {
+      outcome: "awaiting_review",
+      manifestDigest: reviewChoice.identity,
+      reviewExamples: [
+        {
+          input: { prompt: ["How do I reset my password?"] },
+          answer: { text: "Select Forgot password and follow the reset link." },
+        },
+        {
+          input: { prompt: ["I’m locked out. Can I recover my account?"] },
+          answer: { text: "Open the sign-in page and request a password reset email." },
+        },
+        {
+          input: { prompt: ["What if I no longer have access to my email?"] },
+          answer: {
+            text: "Contact your administrator to verify your identity and restore access.",
+          },
+        },
+      ],
+      report: { engineerReview: { responseDigest: "response" } },
+    },
+  };
+
+  async function loadReview(canReview: boolean, examples = reviewRun.result.reviewExamples) {
     const fixture = TestBed.createComponent(PreparationDetailComponent);
     await finishDetailLoad({
       ...entry,
-      actions: { ...entry.actions, read_validation: true, submit_validation: true },
+      actions: { ...entry.actions, read_validation: true, submit_validation: canReview },
     });
-    const url = "/api/preparation-tasks/task-1/workspace-validation";
-    const choice = {
-      identity: "selection",
-      candidateDigest: "sha256:model",
-      label: "Engineer review",
-      reviewAttempt: "run",
-      canReview: true,
-      manifest: {
-        image: "image",
-        dataset: { uri: "inputs" },
-        expectedOutputs: { uri: "builtin/engineer-review" },
-        startup: { models: [] },
-      },
-    };
-    const run = {
-      id: "run",
-      state: "succeeded",
-      result: {
-        outcome: "awaiting_review",
-        manifestDigest: "selection",
-        reviewExamples: [{ input: { prompt: ["Say hello"] }, answer: { text: "Hello!" } }],
-        report: { engineerReview: { responseDigest: "response" } },
-      },
-    };
     const refresh = fixture.componentInstance.checkValidation();
-    http.expectOne(url).flush({ choices: [choice], attempts: [run], missing: [] });
+    http.expectOne(validationUrl).flush({
+      choices: [{ ...reviewChoice, canReview }],
+      attempts: [{ ...reviewRun, result: { ...reviewRun.result, reviewExamples: examples } }],
+      missing: [],
+    });
     await refresh;
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain("Say hello");
-    expect(fixture.nativeElement.textContent).toContain("Hello!");
-    const buttons: HTMLButtonElement[] = Array.from(
-      fixture.nativeElement.querySelectorAll("button"),
-    );
-    buttons.find((button) => button.textContent?.trim() === "Passed")!.click();
-    const post = http.expectOne(url + "/run/review");
-    expect(post.request.body).toEqual({
-      identity: "selection",
-      response_digest: "response",
-      passed: true,
+    return fixture;
+  }
+
+  for (const [decision, passed] of [
+    ["Accept all answers", true],
+    ["Reject this run", false],
+  ] as const) {
+    it(`records “${decision}” for a run with varied LLM answers`, async () => {
+      // Arrange
+      const fixture = await loadReview(true);
+      const host = fixture.nativeElement as HTMLElement;
+      const examples = host.querySelectorAll(".answer-examples li");
+      const button = Array.from(host.querySelectorAll("button")).find(
+        (candidate) => candidate.textContent?.trim() === decision,
+      )!;
+
+      // Act
+      button.click();
+      const request = http.expectOne({ method: "POST", url: validationUrl + "/run/review" });
+      request.flush({});
+      await Promise.resolve();
+      await Promise.resolve();
+      http.expectOne(validationUrl).flush({ choices: [], attempts: [], missing: [] });
+      await fixture.whenStable();
+
+      // Assert
+      expect(examples.length).toBe(3);
+      expect(examples[1].textContent).toContain("request a password reset email");
+      expect(examples[2].textContent).toContain("Contact your administrator");
+      expect(request.request.body).toEqual({
+        identity: reviewChoice.identity,
+        response_digest: "response",
+        passed,
+      });
     });
-    post.flush({});
-    await Promise.resolve();
-    await Promise.resolve();
-    http.expectOne(url).flush({ choices: [], attempts: [], missing: [] });
-    await fixture.whenStable();
-    fixture.destroy();
+  }
+
+  it("lets a read-only reviewer inspect answers without recording a decision", async () => {
+    // Arrange
+    const fixture = await loadReview(false);
+
+    // Act
+    await fixture.componentInstance.decideReview(true);
+
+    // Assert
+    const review = fixture.nativeElement.querySelector(".answer-review");
+    expect(review.querySelectorAll("li").length).toBe(3);
+    expect(review.querySelector("button")).toBeNull();
+    http.expectNone(validationUrl + "/run/review");
   });
+
+  it("blocks a decision when the captured examples are unavailable", async () => {
+    // Arrange
+    const fixture = await loadReview(true, []);
+
+    // Act
+    await fixture.componentInstance.decideReview(false);
+
+    // Assert
+    expect(fixture.nativeElement.textContent).toContain("Review examples are unavailable");
+    expect(fixture.nativeElement.textContent).not.toContain("Reject this run");
+    http.expectNone(validationUrl + "/run/review");
+  });
+
   it("shows why an assigned handoff cannot open its workspace with outstanding task inputs", async () => {
     // Arrange
     const fixture = TestBed.createComponent(PreparationDetailComponent);
