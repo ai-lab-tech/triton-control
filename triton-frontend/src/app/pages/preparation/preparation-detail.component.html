@@ -971,15 +971,15 @@
           <dd>{{ item.assignee_name || "Not assigned" }}</dd>
           <dt>Team</dt>
           <dd>{{ item.team_name }}</dd>
-          @if (item.actions.select_destination || item.publish_destination) {
-            <dt>Publish destination</dt>
-            <dd>
-              <span [class.destination-pill]="!!item.publish_destination">{{
-                item.publish_destination || "None selected"
-              }}</span>
-            </dd>
-          }
         </dl>
+        @if (item.actions.select_destination || item.publish_destination) {
+          <p class="assignment-destination">
+            Publish destination:
+            <span [class.destination-pill]="!!item.publish_destination">{{
+              item.publish_destination || "None selected"
+            }}</span>
+          </p>
+        }
         <div class="task-actions">
           @if (
             (item.can_edit_tests || item.actions.add_test_data) &&

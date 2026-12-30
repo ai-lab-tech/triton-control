@@ -329,15 +329,33 @@ section > h2 {
 
 .assignment-meta {
   grid-template-columns: auto minmax(0, 1fr);
-  margin-block: 0.85rem 1.15rem;
+  margin-block: 0.85rem 0.5rem;
 
   dd {
     font-weight: 600;
   }
 }
 
-dt {
-  color: var(--ink-500);
+.assignment-destination {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  align-items: baseline;
+  margin: 0;
+  overflow-wrap: anywhere;
+
+  span {
+    max-width: 100%;
+  }
+}
+
+.assignment > .task-actions:not(:empty) {
+  margin-top: 1rem;
+}
+
+dt,
+.assignment-destination {
+  color: var(--ink-700);
 }
 
 .task-actions {
