@@ -81,20 +81,21 @@ export class AccessGroupsDialogComponent {
   existing: string[] = [];
   governed: string[] = [];
   get useCase() {
-    return (
-      this.selected?.use_case ||
-      this.name
-        .trim()
-        .toLowerCase()
-        .replaceAll("ä", "ae")
-        .replaceAll("ö", "oe")
-        .replaceAll("ü", "ue")
-        .replaceAll("ß", "ss")
-        .normalize("NFKD")
-        .replace(/\p{M}/gu, "")
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "")
-    );
+    if (this.selected?.use_case) return this.selected.use_case;
+
+    const name = this.name.trim().toLowerCase();
+    // Consecutive hyphens are significant in catalog IDs (for example qa--existing).
+    if (/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(name)) return name;
+
+    return name
+      .replaceAll("ä", "ae")
+      .replaceAll("ö", "oe")
+      .replaceAll("ü", "ue")
+      .replaceAll("ß", "ss")
+      .normalize("NFKD")
+      .replace(/\p{M}/gu, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
   }
   readonly nameErrors: ErrorStateMatcher = {
     isErrorState: (control) =>

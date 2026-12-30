@@ -1,6 +1,8 @@
+import { TestbedHarnessEnvironment } from "@angular/cdk/testing/testbed";
 import { HttpErrorResponse } from "@angular/common/http";
 import { TestBed } from "@angular/core/testing";
 import { By } from "@angular/platform-browser";
+import { MatAutocompleteHarness } from "@angular/material/autocomplete/testing";
 import { MAT_DIALOG_DATA, MatDialogRef } from "@angular/material/dialog";
 import { of, throwError } from "rxjs";
 import { ModelImportService } from "../../../api/generated";
@@ -269,10 +271,36 @@ describe("AccessGroupsDialogComponent", () => {
     );
   });
 
+  it("keeps distinct catalog keys when selecting an existing use case", async () => {
+    const { component, fixture } = await useCase();
+    component.existing = ["qa-existing", "qa--existing"];
+    const input =
+      await TestbedHarnessEnvironment.loader(fixture).getHarness(MatAutocompleteHarness);
+    await input.enterText("qa--e");
+    await input.selectOption({ text: "qa--existing" });
+
+    expect(fixture.nativeElement.querySelector("p strong").textContent).toBe("qa--existing");
+    const legacy = { id: "instance:legacy", name: "legacy", catalog: "qa--existing" };
+    component.instanceIds = [legacy.id];
+    expect(component.permission(legacy)).toBe("Deploy, scale & stop");
+    expect(component.permission({ ...legacy, catalog: "qa-existing" })).toBe(
+      "View only unless models are shared",
+    );
+    await component.save();
+
+    expect(api.save).toHaveBeenCalledOnceWith(
+      jasmine.objectContaining({ use_case: "qa--existing", serving_ids: [legacy.id] }),
+      undefined,
+    );
+  });
+
   it("derives the use case key from the display name", async () => {
     // Arrange
-    const { component } = await useCase();
+    const { component, fixture } = await useCase();
+    component.existing = ["vision-quality"];
     component.name = "  Vision & Quality!! ";
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector("p strong").textContent).toBe("vision-quality");
 
     // Act
     await component.save();
