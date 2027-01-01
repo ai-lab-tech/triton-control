@@ -406,6 +406,23 @@ class ImportTests(unittest.TestCase):
                          "bucket": publication.destination}
 
     @unittest.skipUnless(ENDPOINT.startswith("https://"), "requires disposable private TLS S3")
+    def test_browse_and_preview_s3_metadata_without_git(self):
+        # Arrange
+        request, _ = self.separate_storage()
+
+        # Act
+        listing = self.api.post("/api/models/browse", json=SOURCE)
+        link, = listing.json()
+        preview = self.api.post("/api/models/test?auto_profiles=true", json={**SOURCE, "link": link})
+
+        # Assert
+        self.assertEqual(listing.status_code, 200, listing.text)
+        self.assertEqual(link, request["link"])
+        self.assertEqual(preview.status_code, 200, preview.text)
+        self.assertTrue(preview.json()["entry"]["object"]["version_id"])
+        self.assertEqual(preview.json()["needs"], ["storage"])
+
+    @unittest.skipUnless(ENDPOINT.startswith("https://"), "requires disposable private TLS S3")
     def test_auto_profiles_require_access_to_the_storage_bucket(self):
         # Arrange
         request, _ = self.separate_storage()
@@ -797,13 +814,23 @@ class ImportTests(unittest.TestCase):
         self.assertTrue(response.json()["reused"])
 
     @unittest.skipUnless(ENDPOINT.startswith("https://"), "requires disposable private TLS S3")
-    def test_imported_release_visibility_follows_grants(self):
+    def test_imported_release_visibility_follows_use_case_membership(self):
         # Arrange
         self.imported_git()
-        for self.uid, count in ((3, 1), (4, 0)):
-            with self.subTest(user=self.uid):
-                # Act
-                response = self.api.get("/api/models")
 
-                # Assert
-                self.assertEqual(len(response.json()["entries"]), count)
+        # Act
+        self.uid = 3
+        viewer = self.api.get("/api/models")
+        self.uid = 4
+        member = self.api.get("/api/models")
+        self.uid = 1
+        update = self.api.put(f"/api/access-groups/{self.group['id']}", json={**self.group, "user_ids": [2]})
+        self.uid = 4
+        removed = self.api.get("/api/models")
+
+        # Assert
+        for response in (viewer, member, update, removed):
+            self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(viewer.json()["entries"], [])
+        self.assertEqual([row["target"] for row in member.json()["entries"]], ["production"])
+        self.assertEqual(removed.json()["entries"], [])

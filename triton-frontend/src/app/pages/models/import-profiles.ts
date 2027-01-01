@@ -30,13 +30,20 @@ export function normalizeLink(raw: string) {
     .replace(/(?:\?plain=1)?#L\d+(?:-L?\d+)?$|\?plain=1$/, "")
     .replace(/\/blob\/([a-f0-9]{40}|[a-f0-9]{64})\//i, (part) => part.toLowerCase());
 }
-export function releaseLocation(link: string): Location | undefined {
-  link = normalizeLink(link);
+export function gitReleaseLink(link: string) {
   const match =
-    /^(https:\/\/[\w.:-]+\/[\w./-]+?)\/(?:-\/)?blob\/(?:[a-f0-9]{40}|[a-f0-9]{64})\/[\w./-]+\.json$/.exec(
-      link,
+    /^(https:\/\/[\w.:-]+\/[\w./-]+?)\/(?:-\/)?blob\/(?:[a-f0-9]{40}|[a-f0-9]{64})\/([\w./-]+\.json)$/.exec(
+      normalizeLink(link),
     );
-  if (match) return { provider: "git", endpoint: match[1], bucket: "", prefix: "" };
+  return match ? { endpoint: match[1], path: match[2] } : undefined;
+}
+export function gitRepository(endpoint: string) {
+  return endpoint.replace(/\/+$/, "").replace(/\.git$/, "");
+}
+export function releaseLocation(link: string): Location | undefined {
+  link = link.trim();
+  const git = gitReleaseLink(link);
+  if (git) return { provider: "git", endpoint: git.endpoint, bucket: "", prefix: "" };
   const s3 = /^s3:\/\/([a-z0-9.-]+)\/([\w./-]+\.json)(?:\?versionId=[^\s&#]+)?$/.exec(link);
   if (!s3) return undefined;
   return {
@@ -60,8 +67,7 @@ export function matchingMetadata(profiles: Profile[], location: Location) {
   return profiles
     .filter((p) => {
       if (p.storage_only || p.provider !== location.provider) return false;
-      if (p.provider === "git")
-        return p.endpoint.replace(/\/$/, "").replace(/\.git$/, "") === location.endpoint;
+      if (p.provider === "git") return gitRepository(p.endpoint) === location.endpoint;
       return (
         p.bucket === location.bucket &&
         (!p.prefix || p.prefix === location.prefix || location.prefix.startsWith(p.prefix + "/"))

@@ -591,9 +591,46 @@ mat-form-field {
   }
 }
 
-.import-panel button.selected-source {
-  background: var(--action-tint);
-  border-color: var(--action-border);
+.import-method {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-block: 1.25rem 1rem;
+  border-bottom: 1px solid var(--border-default);
+  button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    min-height: var(--control-height);
+    padding-inline: clamp(0.35rem, 1.5vw, 1rem);
+    background: transparent;
+    color: var(--ink-600);
+    border: 0;
+    border-bottom: 3px solid transparent;
+    cursor: pointer;
+    font: inherit;
+    font-weight: 600;
+    &:hover {
+      background: var(--action-subtle);
+    }
+    &[aria-pressed="true"] {
+      border-color: var(--action);
+      color: var(--action);
+    }
+  }
+  .material-icons {
+    font-size: 1.2rem;
+  }
+  @media (max-width: 430px) {
+    button {
+      flex: 1 1 auto;
+      font-size: 0.9rem;
+    }
+    .material-icons {
+      display: none;
+    }
+  }
 }
 .version-line {
   overflow-wrap: anywhere;

@@ -36,6 +36,8 @@ import {
 import { mapApiErrorMessage } from "../../shared/api-error-message";
 
 import { ImportProfileEditorComponent } from "./import-profile-editor.component";
+import { ReleaseBrowserComponent, type ReleaseSelection } from "./release-browser.component";
+import { ReleaseProfilesPipe } from "./release-profiles.pipe";
 import {
   Profile,
   Purpose,
@@ -96,6 +98,8 @@ import { SharedModelsComponent } from "./shared-models.component";
     FormsModule,
     MatButtonModule,
     ImportProfileEditorComponent,
+    ReleaseBrowserComponent,
+    ReleaseProfilesPipe,
   ],
   templateUrl: "./models.component.html",
   styleUrl: "./models.component.scss",
@@ -117,7 +121,7 @@ export class ModelsComponent implements OnInit {
   target = "";
   metadata = "";
   link = "";
-  links: string[] = [];
+  browseMode = false;
   check?: Check;
   editor?: Profile;
   purpose: Purpose = "metadata";
@@ -226,12 +230,6 @@ export class ModelsComponent implements OnInit {
         };
       })
       .filter((g) => g.primary.length || g.history.length);
-  }
-  linkLabel(url: string) {
-    return (url.split("?")[0].split("/").pop() || url)
-      .replace(/^release-/, "")
-      .replace(/\.json$/, "")
-      .replace(/\.(r-?[^.]+)$/, " · $1");
   }
   requiresReview(entry: Entry) {
     return (
@@ -475,14 +473,13 @@ export class ModelsComponent implements OnInit {
     this.imageDraft = undefined;
     return this.run(() => this.load());
   }
-  get sources() {
-    return this.catalog.bindings.filter(
-      (p) => p.target === this.target && !p.storage_only && p.provider !== "registry",
-    );
+  browseAgain() {
+    this.changeLink(this.link);
+    this.browseMode = true;
   }
   switchTarget() {
     this.metadata = "";
-    this.links = [];
+    this.browseMode = false;
     this.changeLink(this.link);
   }
   changeLink(value: string) {
@@ -517,7 +514,8 @@ export class ModelsComponent implements OnInit {
   }
   private resetImport() {
     this.importing = false;
-    this.links = [];
+    this.browseMode = false;
+    this.metadata = "";
     this.changeLink("");
   }
   async run(action: () => Promise<void>) {
@@ -531,20 +529,6 @@ export class ModelsComponent implements OnInit {
     } finally {
       this.busy.set(false);
     }
-  }
-  readonly browsing = signal("");
-  browse(name: string) {
-    if (this.busy()) return;
-    this.browsing.set(name);
-    this.metadata = name;
-    this.links = [];
-    this.changeLink("");
-    return this.run(async () => {
-      this.links = await firstValueFrom(
-        this.api.browseApiModelsBrowsePost({ metadata: name, target: this.target }),
-      );
-      if (!this.links.length) this.notice = "No published versions found.";
-    }).finally(() => this.browsing.set(""));
   }
   addProfile(purpose: Purpose) {
     const spec = this.check?.entry.release.spec;
@@ -565,13 +549,13 @@ export class ModelsComponent implements OnInit {
       await this.preview(profile);
     });
   }
-  test() {
-    return this.run(() => this.preview());
+  test(selection?: ReleaseSelection) {
+    return this.run(() => this.preview(undefined, selection));
   }
-  private async preview(saved?: Profile) {
+  private async preview(saved?: Profile, selection?: ReleaseSelection) {
     this.check = undefined;
     this.editor = undefined;
-    const link = normalizeLink(this.link);
+    const link = normalizeLink(selection?.link ?? this.link);
     this.target = this.target.trim();
     const location = releaseLocation(link);
     if (!location) {
@@ -590,7 +574,10 @@ export class ModelsComponent implements OnInit {
         return;
       }
     }
-    const sources = matches.filter((p) => p.target === this.target);
+    // A browsed release belongs to the selected profile. Only pasted links use discovery.
+    const sources = matches.filter(
+      (p) => p.target === this.target && (!selection || p.name === selection.profile),
+    );
     const preferred = sources.find((p) => p.name === this.metadata);
     if (preferred) sources.unshift(...sources.splice(sources.indexOf(preferred), 1));
     for (const source of sources) {
@@ -608,6 +595,7 @@ export class ModelsComponent implements OnInit {
           ),
         );
         this.metadata = source.name;
+        this.browseMode = false;
         this.link = result.entry.link;
         this.check = result;
         if (result.needs?.length) this.addProfile(result.needs[0]);
@@ -616,6 +604,13 @@ export class ModelsComponent implements OnInit {
         if (!(error instanceof HttpErrorResponse) || ![403, 502].includes(error.status))
           throw error;
       }
+    }
+    if (selection) {
+      this.error =
+        "Couldn’t read this release with " +
+        selection.profile +
+        ". Check the profile’s access or choose another profile.";
+      return;
     }
     this.notice = sources.length
       ? "The saved profiles could not read this release. Check the endpoint and credentials."

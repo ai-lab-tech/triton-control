@@ -1,0 +1,91 @@
+:host {
+  display: block;
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+.source-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  align-items: center;
+  gap: var(--page-gap);
+}
+.source {
+  display: grid;
+  gap: 0.25rem;
+}
+.source span,
+small,
+p {
+  color: var(--ink-600);
+}
+.source span,
+small {
+  display: block;
+  font-size: 0.875rem;
+}
+small,
+.endpoint {
+  margin-top: 0.25rem;
+}
+p {
+  margin-block: 1rem 0.5rem;
+}
+p[role="alert"] {
+  color: var(--status-error);
+}
+h3 {
+  margin: 1.5rem 0 0.5rem;
+  font-size: 1.1rem;
+}
+ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-block: 0.875rem;
+  border-top: 1px solid var(--border-default);
+  > div {
+    min-width: 0;
+  }
+  button {
+    flex-shrink: 0;
+    min-height: var(--control-height);
+  }
+}
+mat-select-trigger,
+.option {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+summary {
+  cursor: pointer;
+  width: fit-content;
+  max-width: 100%;
+  padding-block: 0.25rem;
+  color: var(--action);
+  font-size: 0.875rem;
+  font-weight: 600;
+  span {
+    color: var(--ink-600);
+    font-weight: 400;
+  }
+}
+details[open] app-copy-value {
+  margin-top: 0.625rem;
+  padding: 0.75rem;
+  background: var(--mist-100);
+  border-radius: var(--radius-md);
+  box-sizing: border-box;
+}
+@container (max-width: 32rem) {
+  li {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
