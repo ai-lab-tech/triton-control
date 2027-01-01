@@ -157,9 +157,14 @@ class TritonControlActionsProvider {
         "tritonControl.buildHuggingFaceRepository",
         new vscode.ThemeIcon("package"),
       ),
-      ...(this.taskWorkspace ? [new TritonControlActionItem(
-        "Publish model", "tritonControl.publishModel", new vscode.ThemeIcon("cloud-upload"),
-      )] : []),
+      ...(this.taskWorkspace ? [
+        new TritonControlActionItem(
+          "Validate model", "tritonControl.validateModel", new vscode.ThemeIcon("beaker"),
+        ),
+        new TritonControlActionItem(
+          "Publish model", "tritonControl.publishModel", new vscode.ThemeIcon("cloud-upload"),
+        ),
+      ] : []),
       ...repositories,
     ];
   }

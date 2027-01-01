@@ -494,6 +494,7 @@ code {
   border: none;
   border-radius: 1rem;
   overflow-wrap: anywhere;
+  overscroll-behavior: contain;
 }
 .browser::backdrop {
   background: #15253866;

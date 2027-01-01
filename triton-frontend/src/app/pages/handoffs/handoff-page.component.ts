@@ -80,6 +80,17 @@ export class HandoffPageComponent {
       (!this.engineerReview && (!this.baselinePath.trim() || !this.criteria.trim()))
     );
   }
+  get missingTestsHint() {
+    if (!this.includeTestData) return "";
+    if (!this.datasetPath.trim()) return "Enter or browse for test inputs to save.";
+    if (!this.engineerReview && !this.baselinePath.trim())
+      return "Enter or browse for expected answers to save.";
+    if (!this.engineerReview && !this.criteria.trim())
+      return this.customRule
+        ? "Enter a custom pass rule to save."
+        : "Enter a minimum percentage of correct answers to save.";
+    return "";
+  }
   private readonly verification = inject(HandoffSourceCheck);
   readonly checkState = this.verification.checkState;
   readonly checkError = this.verification.checkError;
@@ -315,6 +326,21 @@ export class HandoffPageComponent {
     return this.prefix.split("/").slice(0, -1).join("/");
   }
   prefix = "";
+  browseTarget: "source" | "dataset" | "baseline" = "source";
+  get browseProfileId(): number | null {
+    if (this.browseTarget === "dataset") return this.datasetProfileId ?? this.profileId;
+    if (this.browseTarget === "baseline") return this.baselineProfileId ?? this.profileId;
+    return this.profileId;
+  }
+  get browseProfile() {
+    const id = this.browseProfileId;
+    return this.profiles().find((profile) => profile.id === id) ?? this.selectedProfile;
+  }
+  openBrowser(target: "source" | "dataset" | "baseline", dialog: HTMLDialogElement) {
+    this.browseTarget = target;
+    dialog.showModal();
+    void this.browse();
+  }
   manualHistory = false;
   newModel = false;
   chooseSource(kind: "instance" | "s3" | "s3_repository") {
@@ -360,11 +386,11 @@ export class HandoffPageComponent {
     void this.router.navigate(["/preparation/handoffs/new"], { queryParams: { instance } });
   }
   async browse(prefix = "") {
-    const profileId = this.profileId;
+    const profileId = this.browseProfileId;
     if (!profileId) return;
     const generation = ++this.browseGeneration;
     const current = () =>
-      !this.destroyed && generation === this.browseGeneration && profileId === this.profileId;
+      !this.destroyed && generation === this.browseGeneration && profileId === this.browseProfileId;
     this.pickerError.set("");
     this.loading.set(true);
     this.listing.set([]);
@@ -382,8 +408,14 @@ export class HandoffPageComponent {
     }
   }
   pickPath(path: string, dialog: HTMLDialogElement) {
-    this.sourcePath = path;
-    this.checkSource(0);
+    if (this.browseTarget === "dataset") {
+      this.datasetPath = path;
+    } else if (this.browseTarget === "baseline") {
+      this.baselinePath = path;
+    } else {
+      this.sourcePath = path;
+      this.checkSource(0);
+    }
     dialog.close();
   }
   overrideHistory(id = "", title = "") {

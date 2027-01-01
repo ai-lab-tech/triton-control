@@ -424,7 +424,7 @@
                     matSuffix
                     mat-button
                     [disabled]="!profileId"
-                    (click)="picker.showModal(); browse()"
+                    (click)="openBrowser('source', picker)"
                   >
                     Browse S3
                   </button>
@@ -527,57 +527,6 @@
                 <code>s3://{{ instance.s3.bucket }}/{{ instance.s3.prefix }}</code>
               </details>
             }
-            <dialog #picker aria-label="Browse S3" class="browser">
-              <button type="button" mat-button (click)="picker.close()">Close</button>
-              <h3>
-                {{ selectedProfile?.bucket }}/{{ selectedProfile?.prefix
-                }}{{ prefix && selectedProfile?.prefix ? "/" : "" }}{{ prefix }}
-              </h3>
-              @let modelFolder = sourceKind === "s3_repository" && insideModel;
-              @if (prefix && !modelFolder) {
-                <button mat-button type="button" (click)="browse(parentPrefix)">
-                  ↑ Parent folder
-                </button>
-              }
-              @if (loading()) {
-                <p>Loading…</p>
-              } @else if (pickerError()) {
-                <p role="alert">{{ pickerError() }}</p>
-              } @else if (modelFolder) {
-                @if (prefix) {
-                  <p>This folder contains config.pbtxt. Select the parent repository.</p>
-                  <button type="button" mat-flat-button (click)="browse(parentPrefix)">
-                    Show parent repository
-                  </button>
-                } @else {
-                  <p>
-                    This profile points to a model folder. Choose a profile that includes its parent
-                    repository.
-                  </p>
-                }
-              } @else {
-                @for (item of listing(); track item.type + item.name) {
-                  @let path = (prefix ? prefix + "/" : "") + item.name;
-                  @if (item.type === "folder") {
-                    <button type="button" (click)="browse(path)">
-                      <span aria-hidden="true" class="material-icons">folder</span>
-                      {{ item.name }} /
-                    </button>
-                  } @else if (sourceKind === "s3") {
-                    <button type="button" (click)="pickPath(path, picker)">{{ item.name }}</button>
-                  } @else {
-                    <small>{{ item.name }}</small>
-                  }
-                } @empty {
-                  <p>Empty folder</p>
-                }
-                @if (sourceKind === "s3_repository" && hasSubfolders) {
-                  <button type="button" mat-flat-button (click)="pickPath(prefix || '.', picker)">
-                    Use this folder
-                  </button>
-                }
-              }
-            </dialog>
             @if (detectedModel() && previousHandoffId) {
               <p class="folder-previous" role="status">
                 <a
@@ -853,11 +802,23 @@
                     <input
                       matInput
                       name="dataset"
+                      autocomplete="off"
+                      spellcheck="false"
                       aria-describedby="evaluation-help-dataset"
                       [(ngModel)]="datasetPath"
                       maxlength="1024"
                       placeholder="datasets/test-inputs.json"
                     />
+                    <button
+                      type="button"
+                      matSuffix
+                      mat-button
+                      aria-label="Browse S3 for test inputs"
+                      [disabled]="!(datasetProfileId ?? profileId)"
+                      (click)="openBrowser('dataset', picker)"
+                    >
+                      Browse S3
+                    </button>
                   </mat-form-field>
                   <ng-container
                     *ngTemplateOutlet="
@@ -892,11 +853,23 @@
                       <input
                         matInput
                         name="baseline"
+                        autocomplete="off"
+                        spellcheck="false"
                         aria-describedby="evaluation-help-baseline"
                         [(ngModel)]="baselinePath"
                         maxlength="1024"
                         placeholder="baselines/results.json"
                       />
+                      <button
+                        type="button"
+                        matSuffix
+                        mat-button
+                        aria-label="Browse S3 for expected answers"
+                        [disabled]="!(baselineProfileId ?? profileId)"
+                        (click)="openBrowser('baseline', picker)"
+                      >
+                        Browse S3
+                      </button>
                     </mat-form-field>
                     <ng-container
                       *ngTemplateOutlet="
@@ -1002,6 +975,59 @@
             }
           </div>
         </fieldset>
+        <dialog #picker aria-label="Browse S3" class="browser">
+          <button type="button" mat-button (click)="picker.close()">Close</button>
+          <h3>
+            {{ browseProfile?.bucket }}/{{ browseProfile?.prefix
+            }}{{ prefix && browseProfile?.prefix ? "/" : "" }}{{ prefix }}
+          </h3>
+          @let pickingFile = browseTarget !== "source" || sourceKind === "s3";
+          @let modelFolder = !pickingFile && sourceKind === "s3_repository" && insideModel;
+          @if (prefix && !modelFolder) {
+            <button mat-button type="button" (click)="browse(parentPrefix)">↑ Parent folder</button>
+          }
+          @if (loading()) {
+            <p role="status">Loading…</p>
+          } @else if (pickerError()) {
+            <p role="alert">{{ pickerError() }}</p>
+          } @else if (modelFolder) {
+            @if (prefix) {
+              <p>This folder contains config.pbtxt. Select the parent repository.</p>
+              <button type="button" mat-flat-button (click)="browse(parentPrefix)">
+                Show parent repository
+              </button>
+            } @else {
+              <p>
+                This profile points to a model folder. Choose a profile that includes its parent
+                repository.
+              </p>
+            }
+          } @else {
+            @for (item of listing(); track item.type + item.name) {
+              @let path = (prefix ? prefix + "/" : "") + item.name;
+              @if (item.type === "folder") {
+                <button type="button" (click)="browse(path)">
+                  <span aria-hidden="true" class="material-icons">folder</span>
+                  {{ item.name }} /
+                </button>
+              } @else if (pickingFile) {
+                <button type="button" (click)="pickPath(path, picker)">{{ item.name }}</button>
+              } @else {
+                <small>{{ item.name }}</small>
+              }
+            } @empty {
+              <p>Empty folder</p>
+            }
+            @if (!pickingFile && sourceKind === "s3_repository" && hasSubfolders) {
+              <button type="button" mat-flat-button (click)="pickPath(prefix || '.', picker)">
+                Use this folder
+              </button>
+            }
+          }
+        </dialog>
+        @if (editingEvaluation && !invalidPercent && missingTestsHint) {
+          <p class="evaluation-file-note" role="status">{{ missingTestsHint }}</p>
+        }
         <footer class="submission-footer">
           @if (!embedded) {
             <a mat-button routerLink="/preparation">Cancel</a>

@@ -1630,4 +1630,58 @@ describe("HandoffPageComponent", () => {
     );
     fixture.destroy();
   });
+
+  it("browses S3 for test inputs and expected answers and explains missing test data in the evaluation drawer", async () => {
+    // Arrange
+    const fixture = await setup(null, "member", true, receipt.id, "", true);
+    http
+      .expectOne("/api/s3-profiles")
+      .flush([{ id: 1, name: "Lab", bucket: "models", prefix: "eval" }]);
+    http.expectOne("/api/preparation/handoffs/" + receipt.id).flush({
+      ...receipt,
+      request: {
+        ...receipt.request,
+        source: { kind: "s3", profile_id: 1, path: "iris.onnx" },
+      },
+      requirements: { require_s3_versioning: true, require_model_validation: true },
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const dialog = host.querySelector<HTMLDialogElement>("dialog.browser")!;
+    spyOn(dialog, "showModal").and.callFake(() => dialog.setAttribute("open", ""));
+    spyOn(dialog, "close").and.callFake(() => dialog.removeAttribute("open"));
+    const initialHint = host.textContent;
+
+    // Act
+    host.querySelector<HTMLButtonElement>('[aria-label="Browse S3 for test inputs"]')!.click();
+    http
+      .expectOne("/api/preparation/handoff-files?profile_id=1&prefix=")
+      .flush({ entries: [{ type: "file", name: "inputs.json" }] });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    Array.from(dialog.querySelectorAll<HTMLButtonElement>("button"))
+      .find((button) => button.textContent?.trim() === "inputs.json")!
+      .click();
+    fixture.detectChanges();
+    const afterDatasetHint = host.textContent;
+    host.querySelector<HTMLButtonElement>('[aria-label="Browse S3 for expected answers"]')!.click();
+    http
+      .expectOne("/api/preparation/handoff-files?profile_id=1&prefix=")
+      .flush({ entries: [{ type: "file", name: "expected.json" }] });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    Array.from(dialog.querySelectorAll<HTMLButtonElement>("button"))
+      .find((button) => button.textContent?.trim() === "expected.json")!
+      .click();
+    fixture.detectChanges();
+
+    // Assert
+    expect(initialHint).toContain("Enter or browse for test inputs to save.");
+    expect(afterDatasetHint).toContain("Enter or browse for expected answers to save.");
+    expect(fixture.componentInstance.datasetPath).toBe("inputs.json");
+    expect(fixture.componentInstance.baselinePath).toBe("expected.json");
+    expect(host.textContent).toContain("Enter a minimum percentage of correct answers to save.");
+    fixture.destroy();
+  });
 });

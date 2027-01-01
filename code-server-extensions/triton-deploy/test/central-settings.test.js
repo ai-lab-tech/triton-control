@@ -13,7 +13,27 @@ function load(profiles = [], env = {}, requestJson = async () => profiles, uploa
     module: { exports: {} },
     process: { env: { TRITON_CONTROL_PROFILE_URL: "https://control/profiles", TRITON_CONTROL_PROFILE_TOKEN: "token", ...env } },
     require(name) {
-      if (name === "vscode") return { TreeItem: class {}, workspace: { isTrusted: true } };
+      if (name === "vscode")
+        return {
+          EventEmitter: class {
+            constructor() {
+              this.event = () => {};
+            }
+            fire() {}
+          },
+          ThemeIcon: class {
+            constructor(id) {
+              this.id = id;
+            }
+          },
+          TreeItemCollapsibleState: { None: 0 },
+          TreeItem: class {
+            constructor(label) {
+              this.label = label;
+            }
+          },
+          workspace: { isTrusted: true, workspaceFolders: [] },
+        };
       if (name === "./s3-client" && upload) return { upload };
       if (name === "./profile-api") return { requestJson };
       if (name === "./hf-builder") return {};
@@ -21,7 +41,7 @@ function load(profiles = [], env = {}, requestJson = async () => profiles, uploa
     },
   };
   vm.runInNewContext(fs.readFileSync(filename, "utf8") +
-    "\nmodule.exports = { deploymentPayload, resolveDeploymentProfile, submitWorkspaceDeployment, normalizeForm, uploadRepository };", sandbox);
+    "\nmodule.exports = { deploymentPayload, resolveDeploymentProfile, submitWorkspaceDeployment, normalizeForm, uploadRepository, TritonControlActionsProvider };", sandbox);
   return sandbox.module.exports;
 }
 
@@ -99,4 +119,28 @@ test("simple upload keeps a scoped profile root in object keys and deployment pa
   // Assert
   assert.deepEqual(keys, ["team/models/serving/iris/config.pbtxt"]);
   assert.equal(payload.repository_prefix, "team/models/serving");
+});
+
+test("task workspace sidebar exposes Validate model directly above Publish model", () => {
+  // Arrange
+  const { TritonControlActionsProvider } = load();
+  const personalProvider = new TritonControlActionsProvider();
+  const taskProvider = new TritonControlActionsProvider();
+  taskProvider.taskWorkspace = true;
+
+  // Act
+  const personalActions = Array.from(personalProvider.getChildren(), (item) => item.command.command);
+  const taskActions = Array.from(taskProvider.getChildren(), (item) => item.command.command);
+
+  // Assert
+  assert.deepEqual(personalActions, [
+    "tritonControl.newModelRepository",
+    "tritonControl.buildHuggingFaceRepository",
+  ]);
+  assert.deepEqual(taskActions, [
+    "tritonControl.newModelRepository",
+    "tritonControl.buildHuggingFaceRepository",
+    "tritonControl.validateModel",
+    "tritonControl.publishModel",
+  ]);
 });

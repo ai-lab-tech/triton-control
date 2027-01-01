@@ -53,6 +53,7 @@
   font: inherit;
   font-size: 0.875rem;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
   transition:
     background 140ms ease,
@@ -140,8 +141,8 @@
 .alert-banner {
   margin: 0.85rem 1.25rem;
   padding: 0.8rem 1rem;
-  border-inline-start: 4px solid #b42318;
-  border-radius: 0.4rem;
+  border: 1px solid #f5c2bc;
+  border-radius: 0.5rem;
   background: #fff1ef;
   color: #78251e;
 }
@@ -427,6 +428,7 @@ a.task-link {
   border-radius: 1rem;
   color: inherit;
   overflow-wrap: anywhere;
+  overscroll-behavior: contain;
   h2 {
     margin: 0;
     font-size: 1.25rem;
