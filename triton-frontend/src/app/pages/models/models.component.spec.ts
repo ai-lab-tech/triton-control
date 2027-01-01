@@ -1,5 +1,7 @@
 import { Router, provideRouter } from "@angular/router";
-import { TestBed } from "@angular/core/testing";
+import { ComponentFixture, TestBed } from "@angular/core/testing";
+import { TestbedHarnessEnvironment } from "@angular/cdk/testing/testbed";
+import { MatSelectHarness } from "@angular/material/select/testing";
 import { By } from "@angular/platform-browser";
 import { of, Subject, throwError } from "rxjs";
 import { HttpErrorResponse } from "@angular/common/http";
@@ -8,6 +10,7 @@ import { ImportProfileEditorComponent } from "./import-profile-editor.component"
 import { TargetAdminComponent } from "./target-admin.component";
 import { ModelsComponent } from "./models.component";
 import { ReleaseBrowserComponent } from "./release-browser.component";
+import { gitReleaseLink } from "./import-profiles";
 
 describe("Production model imports", () => {
   const binding = {
@@ -36,7 +39,7 @@ describe("Production model imports", () => {
     link: "s3://model-bucket/release-iris.r1.json?versionId=v1",
     object: { content_hash: "hash" },
   };
-  async function setup(role: string) {
+  async function setup(role: string, bindings = [binding]) {
     const service = jasmine.createSpyObj("ModelImportService", [
       "catalogApiModelsGet",
       "browseApiModelsBrowsePost",
@@ -47,7 +50,7 @@ describe("Production model imports", () => {
       "saveBindingApiModelsBindingsPut",
     ]);
     service.catalogApiModelsGet.and.returnValue(
-      of({ role, entries: [structuredClone(entry)], bindings: [binding] }),
+      of({ role, entries: [structuredClone(entry)], bindings }),
     );
     const directory = jasmine.createSpyObj("UsersService", ["listUsersApiAuthUsersGet"]);
     TestBed.configureTestingModule({
@@ -86,6 +89,16 @@ describe("Production model imports", () => {
     expect(host.textContent).not.toContain("Start serving");
   });
 
+  function releaseBrowser(fixture: ComponentFixture<ModelsComponent>): ReleaseBrowserComponent {
+    return fixture.debugElement.query(By.directive(ReleaseBrowserComponent)).componentInstance;
+  }
+
+  function accessProfile(fixture: ComponentFixture<ModelsComponent>) {
+    return TestbedHarnessEnvironment.loader(fixture).getHarness(
+      MatSelectHarness.with({ selector: '[name="accessProfile"]' }),
+    );
+  }
+
   it("names saved profiles and marks a pending browse request", async () => {
     // Arrange
     const { fixture, page, service } = await setup("member");
@@ -96,15 +109,16 @@ describe("Production model imports", () => {
     // Act
     page.browseMode = true;
     fixture.detectChanges();
-    const selected = fixture.nativeElement.querySelector("app-release-browser");
-
-    // Assert
-    expect(selected.textContent).toContain("saved");
-    expect(selected.textContent).toContain("Loading");
+    const loading = fixture.nativeElement.querySelector("app-release-browser").textContent;
     pending.next([entry.link]);
     pending.complete();
     await fixture.whenStable();
     fixture.detectChanges();
+    const selected = fixture.nativeElement.querySelector("app-release-browser");
+
+    // Assert
+    expect(loading).toContain("saved");
+    expect(loading).toContain("Loading");
     expect(selected.textContent).not.toContain("Loading");
     expect(selected.querySelector("li strong").textContent).toBe("iris");
     expect(selected.querySelector("details code").textContent).toBe(entry.link);
@@ -135,30 +149,30 @@ describe("Production model imports", () => {
     // Act
     host.querySelector<HTMLButtonElement>(".import-method button:last-child")!.click();
     fixture.detectChanges();
-    const browser: ReleaseBrowserComponent = fixture.debugElement.query(
-      By.directive(ReleaseBrowserComponent),
-    ).componentInstance;
-    expect(browser.sources().length).toBe(1);
-    expect(browser.source()?.profiles.length).toBe(6);
-    expect(service.browseApiModelsBrowsePost).not.toHaveBeenCalled();
-    browser.profileName.set("profile-4");
-    fixture.detectChanges();
-    await fixture.whenStable();
-    fixture.detectChanges();
+    const browser = releaseBrowser(fixture);
+    const sources = browser.sources();
+    const beforeSelection = service.browseApiModelsBrowsePost.calls.count();
+    const select = await accessProfile(fixture);
+    await select.clickOptions({ text: "profile-3" });
+    const sameSources = sources === browser.sources();
     const items = host.querySelectorAll("app-release-browser li");
     const heading = host.querySelector("app-release-browser h3")?.textContent;
     items[1].querySelector<HTMLButtonElement>(":scope > button")!.click();
     await fixture.whenStable();
 
     // Assert
+    expect(sources.length).toBe(1);
+    expect(sources[0].profiles.length).toBe(6);
+    expect(sameSources).toBeTrue();
+    expect(beforeSelection).toBe(0);
     expect(heading).toContain("Release links (2)");
     expect(items.length).toBe(2);
     expect(service.browseApiModelsBrowsePost).toHaveBeenCalledOnceWith({
       target: "prod",
-      metadata: "profile-4",
+      metadata: "profile-3",
     });
     expect(service.testImportApiModelsTestPost).toHaveBeenCalledOnceWith(
-      jasmine.objectContaining({ target: "prod", metadata: "profile-4", link: links[1] }),
+      jasmine.objectContaining({ target: "prod", metadata: "profile-3", link: links[1] }),
       true,
     );
     expect(service.importReleaseApiModelsImportPost).not.toHaveBeenCalled();
@@ -179,16 +193,19 @@ describe("Production model imports", () => {
     service.browseApiModelsBrowsePost.and.returnValues(pending, of([]));
     page.importing = page.browseMode = true;
     fixture.detectChanges();
-    const browser: ReleaseBrowserComponent = fixture.debugElement.query(
-      By.directive(ReleaseBrowserComponent),
-    ).componentInstance;
+    const browser = releaseBrowser(fixture);
+    const trigger = fixture.nativeElement.querySelector('mat-select[name="releaseSource"]');
+    function chooseSource(index: number) {
+      trigger.click();
+      fixture.detectChanges();
+      document.querySelectorAll<HTMLElement>("mat-option")[index].click();
+      fixture.detectChanges();
+    }
 
     // Act
     const sources = browser.sources();
-    browser.selectSource(sources[0].key);
-    fixture.detectChanges();
-    browser.selectSource(sources[1].key);
-    fixture.detectChanges();
+    chooseSource(0);
+    chooseSource(1);
     pending.next([entry.link]);
     pending.complete();
     await fixture.whenStable();
@@ -204,13 +221,40 @@ describe("Production model imports", () => {
     expect(fixture.nativeElement.querySelector("app-release-browser li")).toBeNull();
   });
 
-  it("retries a failed listing and preserves a pasted link when switching methods", async () => {
+  for (const [provider, detail] of [
+    ["s3", "Cannot list published releases. Check metadata read and list permissions."],
+    ["git", "Could not read the configured Git source"],
+  ] as const) {
+    it(`shows the ${provider} profile error on 502 and safely returns empty rows`, async () => {
+      // Arrange
+      const { fixture, page, service } = await setup("member");
+      page.catalog.bindings = [
+        { ...page.catalog.bindings[0], provider, endpoint: "https://example.test/team/models" },
+      ];
+      service.browseApiModelsBrowsePost.and.returnValue(
+        throwError(() => new HttpErrorResponse({ status: 502, error: { detail } })),
+      );
+
+      // Act
+      page.importing = page.browseMode = true;
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      // Assert
+      expect(
+        fixture.nativeElement.querySelector("app-release-browser [role=alert]").textContent.trim(),
+      ).toBe(detail);
+      expect(releaseBrowser(fixture).rows()).toEqual([]);
+    });
+  }
+
+  it("keeps the gateway fallback without a provider message and retries the listing", async () => {
     // Arrange
     const { fixture, page, service } = await setup("member");
     page.importing = true;
-    page.changeLink(entry.link);
     service.browseApiModelsBrowsePost.and.returnValues(
-      throwError(() => new HttpErrorResponse({ status: 403 })),
+      throwError(() => new HttpErrorResponse({ status: 502, error: { detail: " " } })),
       of([entry.link]),
     );
     page.browseMode = true;
@@ -225,16 +269,163 @@ describe("Production model imports", () => {
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
-    const result = host.querySelector("app-release-browser li strong")?.textContent;
+    // Assert
+    expect(alert?.textContent).toContain("Connection to the backend is unavailable");
+    expect(host.querySelector("app-release-browser [role=alert]")).toBeNull();
+    expect(host.querySelector("app-release-browser li strong")?.textContent).toBe("iris");
+    expect(service.browseApiModelsBrowsePost).toHaveBeenCalledTimes(2);
+  });
+
+  it("preserves a pasted link when switching methods", async () => {
+    // Arrange
+    const { fixture, page, service } = await setup("member");
+    const host = fixture.nativeElement as HTMLElement;
+    page.importing = true;
+    page.changeLink(entry.link);
+    service.browseApiModelsBrowsePost.and.returnValue(of([entry.link]));
+    fixture.detectChanges();
+
+    // Act
+    host.querySelector<HTMLButtonElement>(".import-method button:last-child")!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
     host.querySelector<HTMLButtonElement>(".import-method button")!.click();
     fixture.detectChanges();
     await fixture.whenStable();
 
     // Assert
-    expect(alert).not.toBeNull();
-    expect(result).toBe("iris");
     expect(host.querySelector<HTMLInputElement>("input[name=releaseLink]")?.value).toBe(entry.link);
     expect(service.testImportApiModelsTestPost).not.toHaveBeenCalled();
+  });
+
+  it("asks for the group before suggesting a new profile", async () => {
+    // Arrange
+    const { fixture, service } = await setup("member", [
+      binding,
+      { ...binding, target: "other", name: "other" },
+    ]);
+
+    // Act
+    await TestBed.inject(Router).navigateByUrl("/?import=true");
+    fixture.detectChanges();
+
+    // Assert
+    const text = fixture.nativeElement.textContent;
+    expect(text).toContain("Choose a use case group to browse its releases.");
+    expect(text).not.toContain("add a Git or S3 metadata profile");
+    expect(service.browseApiModelsBrowsePost).not.toHaveBeenCalled();
+  });
+
+  it("offers a metadata profile for a selected group with only model storage", async () => {
+    // Arrange
+    const { fixture, page } = await setup("member");
+    page.catalog.bindings = [{ ...page.catalog.bindings[0], storage_only: true }];
+
+    // Act
+    await TestBed.inject(Router).navigateByUrl("/?import=true");
+    fixture.detectChanges();
+
+    // Assert
+    expect(fixture.nativeElement.textContent).toContain("add a Git or S3 metadata profile");
+    expect(fixture.nativeElement.querySelector(".import-method")).toBeNull();
+  });
+
+  it("preselects the instance bucket and access profile and lets the user change it", async () => {
+    // Arrange
+    const { fixture, page, service } = await setup("member");
+    const profile = page.catalog.bindings[0];
+    page.catalog.bindings = [
+      profile,
+      { ...profile, name: "instance-access" },
+      { ...profile, name: "other", bucket: "elsewhere" },
+    ];
+    page.deployments.set([
+      { name: "blue", catalog: "prod", source: "instance-access" } as TargetStatus,
+    ]);
+    service.browseApiModelsBrowsePost.and.returnValue(of([entry.link]));
+    await TestBed.inject(Router).navigateByUrl("/?import=true&target=prod&instance=blue");
+    fixture.detectChanges();
+
+    // Act
+    fixture.nativeElement.querySelector(".import-method button:last-child").click();
+    fixture.detectChanges();
+    const select = await accessProfile(fixture);
+    const initial = await select.getValueText();
+    page.error = "Previous profile failed";
+    await select.clickOptions({ text: "saved" });
+
+    // Assert
+    expect(initial).toBe("instance-access");
+    expect(releaseBrowser(fixture).source()?.location).toBe("s3://model-bucket");
+    expect(service.browseApiModelsBrowsePost.calls.allArgs()).toEqual([
+      [{ target: "prod", metadata: "instance-access" }],
+      [{ target: "prod", metadata: "saved" }],
+    ]);
+    expect(page.error).toBe("");
+  });
+
+  for (const [outcome, errors] of [
+    ["success", {}],
+    ["storage failure", { storage: "Access denied" }],
+    ["registry failure", { registry: "Pull denied" }],
+  ] as const) {
+    it(`returns to the selected S3 prefix after preview with ${outcome}`, async () => {
+      // Arrange
+      const { fixture, page, service } = await setup("member");
+      const profile = { ...page.catalog.bindings[0], prefix: "metadata" };
+      page.catalog.bindings = [{ ...profile, name: "alternative" }, profile];
+      const link = "s3://model-bucket/metadata/team/release-iris.r1.json";
+      service.browseApiModelsBrowsePost.and.returnValue(of([link]));
+      service.testImportApiModelsTestPost.and.returnValue(
+        of({ entry: { ...entry, link }, errors, needs: [] }),
+      );
+      page.importing = page.browseMode = true;
+      fixture.detectChanges();
+      const select = await accessProfile(fixture);
+      await select.clickOptions({ text: "saved" });
+      const host = fixture.nativeElement as HTMLElement;
+
+      // Act
+      host.querySelector<HTMLButtonElement>("app-release-browser li > button")!.click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const preview = page.check;
+      Array.from(host.querySelectorAll("button"))
+        .find((b) => b.textContent?.trim() === "Browse other releases")!
+        .click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      // Assert
+      expect(service.testImportApiModelsTestPost).toHaveBeenCalledOnceWith(
+        jasmine.objectContaining({ target: "prod", metadata: "saved", link }),
+        true,
+      );
+      expect(preview?.errors).toEqual(errors);
+      expect(page.check).toBeUndefined();
+      expect(releaseBrowser(fixture).profile()?.name).toBe("saved");
+      expect(host.querySelector("app-release-browser li small")?.textContent).toBe(
+        "metadata/team/",
+      );
+      expect(service.importReleaseApiModelsImportPost).not.toHaveBeenCalled();
+    });
+  }
+
+  it("extracts the release path only from commit-pinned GitHub and GitLab links", () => {
+    // Arrange
+    const repo = "https://git.example.org/team/project";
+    const path = "dir/release-iris.r1.json";
+
+    // Act
+    const github = gitReleaseLink(repo + "/blob/" + "A".repeat(40) + "/" + path);
+    const gitlab = gitReleaseLink(repo + "/-/blob/" + "b".repeat(64) + "/" + path);
+    const short = gitReleaseLink(repo + "/blob/abc/" + path);
+
+    // Assert
+    expect(github).toEqual({ endpoint: repo, path });
+    expect(gitlab).toEqual({ endpoint: repo, path });
+    expect(short).toBeUndefined();
   });
 
   it("allows stopping during recovery without showing other settings", async () => {

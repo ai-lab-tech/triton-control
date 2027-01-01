@@ -4,6 +4,7 @@
     <mat-form-field appearance="outline" subscriptSizing="dynamic">
       <mat-label>Repository or S3 bucket</mat-label>
       <mat-select
+        name="releaseSource"
         [value]="current?.key"
         [disabled]="busy()"
         (selectionChange)="selectSource($event.value)"
@@ -34,6 +35,7 @@
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>Access profile</mat-label>
         <mat-select
+          name="accessProfile"
           [value]="profile()?.name"
           [disabled]="busy()"
           (selectionChange)="profileName.set($event.value); sourceChanged.emit()"
@@ -89,7 +91,9 @@
               type="button"
               mat-stroked-button
               [disabled]="busy()"
-              [attr.aria-label]="'Check access for ' + row.folder + row.name + ' ' + (row.id || '')"
+              [attr.aria-label]="
+                'Check access for ' + row.folder + row.name + (row.id ? ' ' + row.id : '')
+              "
               (click)="checkRelease.emit({ profile: selected.name, link: row.link })"
             >
               Check access

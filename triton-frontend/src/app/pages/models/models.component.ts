@@ -37,6 +37,7 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
 
 import { ImportProfileEditorComponent } from "./import-profile-editor.component";
 import { ReleaseBrowserComponent, type ReleaseSelection } from "./release-browser.component";
+import { ReleaseProfilesPipe } from "./release-profiles.pipe";
 import {
   Profile,
   Purpose,
@@ -98,6 +99,7 @@ import { SharedModelsComponent } from "./shared-models.component";
     MatButtonModule,
     ImportProfileEditorComponent,
     ReleaseBrowserComponent,
+    ReleaseProfilesPipe,
   ],
   templateUrl: "./models.component.html",
   styleUrl: "./models.component.scss",
@@ -471,10 +473,9 @@ export class ModelsComponent implements OnInit {
     this.imageDraft = undefined;
     return this.run(() => this.load());
   }
-  get sources() {
-    return this.catalog.bindings.filter(
-      (p) => p.target === this.target && !p.storage_only && p.provider !== "registry",
-    );
+  browseAgain() {
+    this.changeLink(this.link);
+    this.browseMode = true;
   }
   switchTarget() {
     this.metadata = "";

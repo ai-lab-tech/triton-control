@@ -33,7 +33,7 @@
           }
         </mat-select>
       </mat-form-field>
-      @let available = sources;
+      @let available = catalog.bindings | releaseProfiles: target;
       @let canBrowse = available.length > 0 && !editor && !check;
       @let browsing = canBrowse && browseMode;
       @if (canBrowse) {
@@ -57,6 +57,7 @@
       @if (browsing) {
         <app-release-browser
           [profiles]="available"
+          [preferredProfile]="metadata"
           [busy]="busy()"
           (sourceChanged)="error = ''"
           (checkRelease)="test($event)"
@@ -86,22 +87,23 @@
           </details>
         }
       }
-      @if (!available.length && !editor && !check) {
+      @if (check && !editor && available.length) {
+        <button type="button" mat-button (click)="browseAgain()">Browse other releases</button>
+      }
+      @if (!target && targets.length > 1) {
+        <p role="status">Choose a use case group to browse its releases.</p>
+      } @else if (target && !available.length && !editor && !check) {
         <p>
-          @if (catalog.role === "admin" || targets.length) {
-            To browse saved releases, add a Git or S3 metadata profile for this use case group.
-            <a mat-button routerLink="/git-profiles" target="_blank" rel="noopener"
-              >Git profiles (new tab)</a
-            >
-            <a mat-button routerLink="/s3-profiles" target="_blank" rel="noopener"
-              >S3 profiles (new tab)</a
-            >
-            <button type="button" mat-button [disabled]="busy()" (click)="reloadCatalog()">
-              Refresh profiles
-            </button>
-          } @else {
-            Ask an administrator to grant access to a use case group.
-          }
+          To browse saved releases, add a Git or S3 metadata profile for this use case group.
+          <a mat-button routerLink="/git-profiles" target="_blank" rel="noopener"
+            >Git profiles (new tab)</a
+          >
+          <a mat-button routerLink="/s3-profiles" target="_blank" rel="noopener"
+            >S3 profiles (new tab)</a
+          >
+          <button type="button" mat-button [disabled]="busy()" (click)="reloadCatalog()">
+            Refresh profiles
+          </button>
         </p>
       }
       @if (link && !browsing) {
@@ -169,11 +171,16 @@
         />
       }
       <div class="row import-actions">
-        <button mat-stroked-button (click)="cancelImport()">Cancel import</button>
+        <button type="button" mat-stroked-button (click)="cancelImport()">Cancel import</button>
         @if (check && !check.errors.storage && !check.errors.registry && !editor) {
-          <button mat-flat-button (click)="submit()">Import release</button>
+          <button type="button" mat-flat-button (click)="submit()">Import release</button>
         } @else if (!editor && !browsing) {
-          <button mat-flat-button [disabled]="!target.trim() || !link.trim()" (click)="test()">
+          <button
+            type="button"
+            mat-flat-button
+            [disabled]="!target.trim() || !link.trim()"
+            (click)="test()"
+          >
             Check access
           </button>
         }
@@ -218,7 +225,7 @@
         />
       } @else {
         @for (p of imageCredentials; track p.target + ":" + p.name) {
-          <button mat-stroked-button (click)="editImageAccess(p)">
+          <button type="button" mat-stroked-button (click)="editImageAccess(p)">
             Edit {{ p.endpoint }}/{{ p.prefix }} · {{ groupName(p.target) }}
           </button>
         }
@@ -398,7 +405,7 @@
             (closed)="serving = undefined"
           />
         } @else {
-          <button mat-flat-button color="primary" (click)="serving = entry">
+          <button type="button" mat-flat-button color="primary" (click)="serving = entry">
             {{ servingLabel(entry) }}
           </button>
         }
@@ -411,6 +418,7 @@
           <p>Ask another member of {{ groupName(entry.target) }} to approve this release.</p>
         } @else {
           <button
+            type="button"
             mat-flat-button
             color="primary"
             [disabled]="busy()"
@@ -496,13 +504,16 @@
                   >
                 }
                 <button
+                  type="button"
                   mat-flat-button
                   [disabled]="busy() || (change.breaking && !acknowledge)"
                   (click)="approve(change)"
                 >
                   {{ change.action === "rollback" ? "Approve rollback" : "Approve update" }}
                 </button>
-                <button mat-stroked-button (click)="review = undefined">Cancel</button>
+                <button type="button" mat-stroked-button (click)="review = undefined">
+                  Cancel
+                </button>
               </section>
             }
           }

@@ -1,4 +1,5 @@
-import { Component, computed, inject, input, output, signal } from "@angular/core";
+import { HttpErrorResponse } from "@angular/common/http";
+import { Component, computed, inject, input, linkedSignal, output } from "@angular/core";
 import { rxResource } from "@angular/core/rxjs-interop";
 import { MatButtonModule } from "@angular/material/button";
 import { MatFormFieldModule } from "@angular/material/form-field";
@@ -6,7 +7,7 @@ import { MatSelectModule } from "@angular/material/select";
 import { ModelImportService } from "../../api/generated";
 import { mapApiErrorMessage } from "../../shared/api-error-message";
 import { CopyValueComponent } from "../../shared/copy-value.component";
-import type { Profile } from "./import-profiles";
+import { gitReleaseLink, gitRepository, type Profile } from "./import-profiles";
 
 interface ReleaseSource {
   key: string;
@@ -26,7 +27,7 @@ function sourceFor(profile: Profile): ReleaseSource {
   const s3 = profile.provider === "s3";
   const location = s3
     ? "s3://" + profile.bucket + (profile.prefix ? "/" + profile.prefix : "")
-    : endpoint.replace(/\.git$/, "");
+    : gitRepository(endpoint);
   const type = s3
     ? "S3 bucket"
     : location.startsWith("https://github.com/")
@@ -41,10 +42,7 @@ function sourceFor(profile: Profile): ReleaseSource {
 }
 
 function releaseInfo(link: string) {
-  const path = link
-    .split("?")[0]
-    .replace(/^https:\/\/.+?\/blob\/[a-f0-9]+\//i, "")
-    .replace(/^s3:\/\/[^/]+\//, "");
+  const path = gitReleaseLink(link)?.path ?? link.split("?")[0].replace(/^s3:\/\/[^/]+\//, "");
   const file = path.slice(path.lastIndexOf("/") + 1);
   const parts = /^release-(.+)\.([^.]+)\.json$/.exec(file);
   const id = parts?.[2];
@@ -61,6 +59,7 @@ function releaseInfo(link: string) {
 export class ReleaseBrowserComponent {
   private readonly api = inject(ModelImportService);
   readonly profiles = input.required<Profile[]>();
+  readonly preferredProfile = input("");
   readonly busy = input(false);
   readonly checkRelease = output<ReleaseSelection>();
   readonly sourceChanged = output<void>();
@@ -74,8 +73,11 @@ export class ReleaseBrowserComponent {
     }
     return [...groups.values()];
   });
-  private readonly sourceKey = signal("");
-  readonly profileName = signal("");
+  private readonly sourceKey = linkedSignal(() => {
+    const preferred = this.preferredProfile();
+    return this.sources().find((s) => s.profiles.some((p) => p.name === preferred))?.key ?? "";
+  });
+  protected readonly profileName = linkedSignal(() => this.preferredProfile());
   readonly source = computed(() => {
     const sources = this.sources();
     return sources.length === 1 ? sources[0] : sources.find((s) => s.key === this.sourceKey());
@@ -94,15 +96,19 @@ export class ReleaseBrowserComponent {
         metadata: params.name,
       }),
   });
-  readonly error = computed(() =>
-    this.releases.error()
-      ? mapApiErrorMessage(
-          this.releases.error(),
-          "Couldn’t load release links. Check the selected profile.",
-        )
-      : "",
+  readonly error = computed(() => {
+    const error = this.releases.error();
+    if (!error) return "";
+    // The browse API uses 502 for provider failures as well as gateway failures.
+    if (error instanceof HttpErrorResponse && error.status === 502) {
+      const detail = error.error?.detail;
+      if (typeof detail === "string" && detail.trim()) return detail.trim();
+    }
+    return mapApiErrorMessage(error, "Couldn’t load release links. Check the selected profile.");
+  });
+  readonly rows = computed(() =>
+    this.releases.hasValue() ? this.releases.value().map(releaseInfo) : [],
   );
-  readonly rows = computed(() => (this.releases.value() ?? []).map(releaseInfo));
 
   selectSource(key: string) {
     this.sourceChanged.emit();
