@@ -1,6 +1,6 @@
 # User Management
 
-User management is available only to administrators. Open the account menu at the bottom of the sidebar and select **User Management** to create accounts, approve pending users, assign Triton instances, and
+User management is available only to administrators. Select **Administration → User Management** in the sidebar to create accounts, approve pending users, assign Triton instances, and
 change roles.
 
 ## Roles
@@ -186,19 +186,15 @@ responsibility. Changes are idempotent and retained in the audit history.
 
 ## Production use cases
 
-1. As admin, open **User Management → Add use case**. Enter the use case name, select active members and choose **Create use case**.
-2. Share the release profile with the same use case. Create the endpoint in **Models**.
-3. In **Models**, choose **Manage access** for the use case. Check its members, choose how they can deploy to each endpoint and save. You can also edit the same settings in **User Management**.
+1. In **User Management → Use case groups**, choose **Add use case group** or **Edit**. Use the group name shown in Models and Profiles.
+2. Select **Members** to allow imports using their own or shared Git and S3 profiles.
+3. Select one or more **Instances** and save. Members can import models, reuse shared profiles and deploy, scale or stop their group’s models on assigned Community instances. Other assignments allow monitoring unless the member also has model access. Registered servers stay read-only. [Governed deployments](production-import.md#update-an-existing-endpoint) still require independent approval.
 
-For Community endpoints, choose **Individual access only** to keep individual grants or **Members can deploy directly** to grant access to the team. Viewers remain read-only. Independent approval still applies to enrolled targets in the [separate rollout workflow](production-import.md#update-an-existing-endpoint).
-
-If you tested an earlier preview, previous review-only assignments do not grant direct team access. Select **Members can deploy directly** to grant that access explicitly. Existing individual grants remain in effect.
-
-Members manage [external access and passwords](production-import.md#model-access) separately.
+**Production access** counts use case groups and instances. Git and S3 profiles follow use case group membership. Expand the count to see instances by group and any direct grants. Removing an assignment leaves other grants intact.
 
 ### Viewer access
 
-In **User Management → Viewer access groups**, edit a group to change its viewers or assigned instances, or delete it to revoke all grants from that group. Choose **Instance access** on a viewer’s row to see direct and group assignments. Removing one assignment leaves any other grants in place.
+In **User Management → Viewer access groups**, edit a group to change its viewers or assigned instances, or delete it to revoke all grants from that group.
 
 ### Team API
 

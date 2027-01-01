@@ -12,6 +12,7 @@ from app.repositories import access_groups, community_serving
 from app.repositories.release_sources import lock_registry
 from app.schemas.access_groups import AccessGroupDTO, AccessGroupInstanceOption, AccessGroupRequest, AccessGroupUpdate
 from app.services.import_bindings import actor, policy_for
+from app.services.serving import admission, instance_grants
 
 
 def _require_admin(claims: dict[str, Any]) -> None:
@@ -25,26 +26,38 @@ def list_groups(session: Session, claims: dict[str, Any]) -> list[AccessGroupDTO
     _require_admin(claims)
     cases = {item.group_id: item for item in access_groups.use_cases(session)}
     endpoints = community_serving.targets(session)
+    available = admission.serving_options(endpoints).keys()
     result = []
     for group in access_groups.list_all(session):
         case = cases.get(group.id)
         modes = {t.name: case.endpoints[t.identity.hex] for t in endpoints
                  if case and t.catalog == case.name and case.endpoints.get(t.identity.hex) == "team"}
+        # Existing team grants are editable through the same instance picker.
+        selected = instance_grants.assigned(case) if case else set()
+        selected.update(instance_grants.community_id(t) for t in endpoints if t.name in modes)
         result.append(AccessGroupDTO.model_validate(dict(
             id=group.id, name=group.name, revision=group.revision,
             user_ids=access_groups.member_ids(session, group.id),
             instance_ids=access_groups.instance_ids(session, group.id),
+            serving_ids=selected & available,
             use_case=case.name if case else None, endpoints=modes,
         )))
     return result
 
 
-def list_instance_options(session: Session, claims: dict[str, Any]) -> list[AccessGroupInstanceOption]:
+def list_instance_options(
+    session: Session, claims: dict[str, Any], include_serving: bool = False,
+) -> list[AccessGroupInstanceOption]:
     _require_admin(claims)
-    return [
+    options = [
         AccessGroupInstanceOption(id=instance_id, name=name)
         for instance_id, name in access_groups.list_instance_options(session)
     ]
+    if include_serving:
+        serving = admission.serving_options(community_serving.targets(session))
+        options.extend(AccessGroupInstanceOption(id=key, name=name, catalog=catalog)
+                       for key, (name, catalog) in serving.items())
+    return options
 
 
 def _current_group(session: Session, group_id: UUID, revision: int) -> AccessGroupEntity:
@@ -67,7 +80,7 @@ def _save(session: Session, group: AccessGroupEntity, request: AccessGroupReques
     result = AccessGroupDTO(
         id=group.id, name=group.name, revision=group.revision,
         user_ids=request.user_ids, instance_ids=request.instance_ids,
-        use_case=request.use_case, endpoints=request.endpoints,
+        use_case=request.use_case, endpoints=request.endpoints, serving_ids=request.serving_ids,
     )
     try:
         session.flush()
@@ -85,17 +98,33 @@ def _configure(session: Session, claims: dict[str, Any], group: AccessGroupEntit
     if not creating and (case.name if case else None) != request.use_case:
         raise ConflictError("A group cannot be moved to another use case.")
     if not request.use_case:
-        if request.endpoints:
+        if request.endpoints or request.serving_ids:
             raise UnprocessableEntityError("Choose a use case for these endpoints.")
         return
     if actor(session, claims)[1] != "admin":
         raise ForbiddenError("Only an administrator can manage use cases.")
-    if request.instance_ids or access_groups.active_members(session, request.user_ids) != request.user_ids:
+    if access_groups.active_members(session, request.user_ids) != request.user_ids:
         raise UnprocessableEntityError("Select active members for this use case.")
-    grant = policy_for(session).targets.get(request.use_case)
+    rules = policy_for(session).targets
+    grant = rules.get(request.use_case)
     if grant and not request.user_ids.issubset(grant.user_ids):
         raise ForbiddenError("A selected member is outside this use case’s access policy.")
     modes: dict[str, str] = {}
+    if request.serving_ids or (case and "serving_ids" not in request.model_fields_set):
+        options = admission.serving_options(community_serving.targets(session))
+        if case and "serving_ids" not in request.model_fields_set:
+            request.serving_ids = instance_grants.assigned(case) & options.keys()
+        for key in request.serving_ids:
+            if key not in options:
+                raise ConflictError("An instance changed. Reload this use case.")
+            rule = rules.get(options[key][1])
+            if rule and not request.user_ids.issubset(rule.user_ids):
+                raise ForbiddenError("A selected member is outside this instance’s access policy.")
+            modes[key] = "read"
+            # Retain legacy model-access rights only while the same identity remains assigned.
+            identity = key.removeprefix("instance:")
+            if case and key.startswith("instance:") and case.endpoints.get(identity) == "team":
+                modes[identity] = "team"
     for name, mode in sorted(request.endpoints.items()):
         endpoint = community_serving.lock(session, name)
         if not endpoint or endpoint.catalog != request.use_case or endpoint.writer != "community":

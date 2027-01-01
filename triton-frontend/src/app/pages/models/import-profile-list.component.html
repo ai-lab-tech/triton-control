@@ -12,7 +12,12 @@
     }}
   </p>
   @if ((admin || targets.length) && !editor) {
-    <button mat-flat-button [disabled]="busy()" (click)="add()">
+    <button
+      mat-flat-button
+      class="add-profile"
+      [disabled]="busy() || !targets.length"
+      (click)="add()"
+    >
       <mat-icon fontIcon="add" />{{ registry ? "Add registry" : "Add " + label + " profile" }}
     </button>
   }
@@ -20,15 +25,37 @@
 @if (error()) {
   <p role="alert" class="message error">{{ error() }}</p>
 }
+@if (savedName(); as name) {
+  <p role="status" class="message">Saved {{ name }}.</p>
+}
 @if (loading()) {
   <p role="status">Loading profiles…</p>
+} @else if (loadError()) {
+  <div class="profile-recovery">
+    <p role="alert">{{ loadError() }}</p>
+    <button mat-stroked-button type="button" class="retry-profiles" (click)="retryLoad()">
+      Reload profiles
+    </button>
+  </div>
 } @else {
+  @if (!targets.length && !profiles().length) {
+    <div class="profile-recovery">
+      @if (admin) {
+        <p>Create a use case group in User Management to add profiles.</p>
+        <a mat-stroked-button routerLink="/users">Open user management</a>
+      } @else {
+        <p>No group profiles are available to your account.</p>
+      }
+    </div>
+  }
   @let active = current;
   <div class="profile-layout" [class.editing]="!!editor" [class.empty]="!active && !editor">
     @if (!editor) {
       <aside class="card profile-list" aria-label="Saved profiles">
         <div class="pane-heading">
-          <h2>{{ registry ? "Registries" : "Profiles" }} ({{ profiles().length }})</h2>
+          <h2 tabindex="-1">
+            {{ registry ? "Registries" : "Profiles" }} ({{ profiles().length }})
+          </h2>
         </div>
         @if (profiles().length > 1 || query) {
           <input
@@ -51,7 +78,7 @@
               (click)="select(p)"
             >
               <strong class="profile-name">{{ p.name }}</strong>
-              <small>{{ p.target }}</small>
+              <small>{{ groupName(p.target) }}</small>
               <small>{{ p.bucket ? "s3://" + p.bucket : p.endpoint }}</small>
             </button>
           } @empty {
@@ -72,83 +99,76 @@
       </aside>
     }
     @if (editor; as draft) {
-      <article class="card editor">
+      <article class="card editor profile-form">
         <div class="pane-heading">
-          <h2>
+          <h2 tabindex="-1">
             {{ draft.revision ? "Edit" : "New" }} {{ registry ? "registry" : label + " profile" }}
           </h2>
         </div>
-        @if (!draft.revision) {
-          <mat-form-field appearance="outline">
-            <mat-label>Profile name</mat-label>
-            <input
-              matInput
-              [disabled]="!!form()?.busy()"
-              [(ngModel)]="draft.name"
-              maxlength="63"
-              required
-            />
-            <mat-hint>Lowercase letters, numbers and hyphens</mat-hint>
-          </mat-form-field>
-        }
-        @if (!draft.revision && admin) {
-          <mat-form-field appearance="outline"
-            ><mat-label>Use case</mat-label>
-            <input
-              matInput
-              [disabled]="!!form()?.busy()"
-              #targetInput
-              [ngModel]="draft.target"
-              (ngModelChange)="changeTarget($event, targetInput)"
-              [matAutocomplete]="groups"
-            />
-            <mat-autocomplete #groups="matAutocomplete">
-              @for (t of targets; track t) {
-                <mat-option [value]="t">{{ t }}</mat-option>
-              }
-            </mat-autocomplete>
-          </mat-form-field>
-        } @else if (!draft.revision && targets.length > 1) {
-          <mat-form-field appearance="outline"
-            ><mat-label>Use case</mat-label
+        @if (draft.revision) {
+          <p>
+            <strong>{{ draft.name }}</strong> · {{ groupName(draft.target) }}
+          </p>
+        } @else if (targets.length > 1) {
+          <mat-form-field appearance="outline" subscriptSizing="dynamic"
+            ><mat-label>Use case group</mat-label
             ><mat-select
               #picker
-              [disabled]="!!form()?.busy()"
               [ngModel]="draft.target"
-              (ngModelChange)="changeTarget($event, picker)"
+              [disabled]="!!form()?.busy()"
+              (selectionChange)="changeGroup($event.value, picker)"
             >
               @for (t of targets; track t) {
-                <mat-option [value]="t">{{ t }}</mat-option>
+                <mat-option [value]="t">{{ groupName(t) }}</mat-option>
               }
             </mat-select></mat-form-field
           >
-        }
-        @if (draft.target && (draft.revision || (!admin && targets.length === 1))) {
+        } @else {
           <p>
-            Use case <strong>{{ draft.target }}</strong>
+            Group · <strong>{{ groupName(draft.target) }}</strong> · Shared with group members
           </p>
         }
-        <app-import-profile-editor
-          [profile]="draft"
-          [testAfterSave]="!registry"
-          [admin]="admin"
-          (saved)="saved($event)"
-          (cancelled)="cancel()"
-        />
+        @if (!draft.revision && targets.length > 1) {
+          <p>
+            {{
+              draft.target
+                ? "Members of the selected group can use this profile."
+                : "Choose the group that will use this profile."
+            }}
+          </p>
+        }
+        @if (draft.target) {
+          <app-import-profile-editor
+            [profile]="draft"
+            [editName]="true"
+            [groupName]="groupName(draft.target)"
+            [testAfterSave]="!registry"
+            [admin]="admin"
+            (saved)="saved($event)"
+            (cancelled)="cancel()"
+          />
+        } @else {
+          <button mat-stroked-button (click)="cancel()">Cancel</button>
+        }
       </article>
     } @else if (active; as profile) {
-      <article class="card editor">
+      <article class="card editor profile-detail">
         <div class="pane-heading">
-          <h2>{{ profile.name }}</h2>
+          <h2 tabindex="-1">{{ profile.name }}</h2>
           @if (profile.editable) {
             <div class="controls">
-              <button mat-stroked-button [disabled]="busy()" (click)="edit(profile)">
+              <button
+                class="edit-profile"
+                mat-stroked-button
+                [disabled]="busy()"
+                (click)="edit(profile)"
+              >
                 {{ registry ? "Edit credentials" : "Edit profile" }}
               </button>
               @if (!profile.in_use) {
                 <button
                   mat-icon-button
-                  aria-label="Profile actions"
+                  [attr.aria-label]="'Actions for ' + profile.name"
                   [disabled]="busy()"
                   [matMenuTriggerFor]="actions"
                 >
@@ -164,8 +184,8 @@
           }
         </div>
         <dl class="profile-usage">
-          <dt>Use case</dt>
-          <dd>{{ profile.target }}</dd>
+          <dt>Use case group</dt>
+          <dd>{{ groupName(profile.target) }}</dd>
         </dl>
         @if (!registry) {
           @let result = observations().get(key(profile));
@@ -176,7 +196,7 @@
               [class.passed]="result?.ok"
               [class.failed]="result?.ok === false"
               >{{
-                busy()
+                testing()
                   ? "Checking…"
                   : result
                     ? (result.ok ? "Test passed" : "Test failed") + " · " + result.time
@@ -226,7 +246,7 @@
           </div>
           <div>
             <dt>Access</dt>
-            <dd>{{ profile.share_target ? "Shared with use case" : "Restricted" }}</dd>
+            <dd>{{ profile.share_target ? "Group members" : "Restricted" }}</dd>
           </div>
           <div>
             <dt>Usage</dt>

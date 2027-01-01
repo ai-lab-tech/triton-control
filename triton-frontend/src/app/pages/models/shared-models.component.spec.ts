@@ -137,15 +137,14 @@ describe("Managing models on an instance", () => {
     expect(ui.allowed).toBeFalse();
   });
 
-  it("explains how to enable sharing and where releases come from", () => {
+  it("shows the selected instance without a second import flow when sharing is off", () => {
     const { fixture } = setup();
     fixture.componentRef.setInput("enabledCatalogs", []);
     fixture.detectChanges();
     const root: HTMLElement = fixture.nativeElement;
-    expect(root.textContent).toContain("enable shared models");
-    expect(root.querySelector('a[href*="import=true"]')?.getAttribute("href")).toContain(
-      "instance=primary",
-    );
+    expect(root.textContent).toContain("Select a release below");
+    expect(root.textContent).not.toContain("Ask your administrator");
+    expect(root.querySelector('a[href*="import=true"]')).toBeNull();
   });
 
   it("explains missing validation for a stopped instance", () => {

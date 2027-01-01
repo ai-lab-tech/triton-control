@@ -1,14 +1,14 @@
-<div class="login-wrap">
+<main class="login-wrap">
   <mat-card class="login-card">
     <mat-card-header>
-      <mat-card-title>Triton Control</mat-card-title>
+      <h1 mat-card-title>Triton Control</h1>
       <mat-card-subtitle>
         @if (needsBootstrap()) {
           Create the first admin user
         } @else if (oidcEnabled()) {
           Sign in with your identity provider
         } @else {
-          Sign in with email and password
+          {{ registerMode() ? "Create an account" : "Sign in with email and password" }}
         }
       </mat-card-subtitle>
     </mat-card-header>
@@ -17,7 +17,7 @@
       @if (isPendingApproval()) {
         <div class="pending-banner" role="alert" aria-live="polite">
           <div class="pending-title-row">
-            <span class="material-icons">warning</span>
+            <span class="material-icons" aria-hidden="true">warning</span>
             <span class="pending-title">Access Pending Admin Approval</span>
           </div>
           <p class="pending-text">
@@ -30,14 +30,14 @@
       @if (isLoggedIn()) {
         @if (accessAllowed()) {
           <div class="status ok">
-            <span class="material-icons">check_circle</span>
+            <span class="material-icons" aria-hidden="true">check_circle</span>
             <span
               >Signed in as <b>{{ userName() }}</b></span
             >
           </div>
         } @else {
           <div class="status warn">
-            <span class="material-icons">hourglass_top</span>
+            <span class="material-icons" aria-hidden="true">hourglass_top</span>
             <span
               >Signed in as <b>{{ userName() }}</b
               >. Waiting for admin role assignment.</span
@@ -45,19 +45,20 @@
           </div>
         }
       } @else {
-        <div class="status warn" [attr.role]="localAdminSetupRequired() ? 'alert' : null">
-          <span class="material-icons">lock</span>
-          <span>
-            @if (needsBootstrap()) {
-              No users found. Register the first admin account.
-            } @else if (localAdminSetupRequired()) {
-              A cluster operator must set up the first local admin.
-            } @else {
-              You are not signed in.
-            }
-          </span>
-        </div>
-
+        @if (!registerMode()) {
+          <div class="status warn" [attr.role]="localAdminSetupRequired() ? 'alert' : null">
+            <span class="material-icons" aria-hidden="true">lock</span>
+            <span>
+              @if (needsBootstrap()) {
+                No users found. Register the first admin account.
+              } @else if (localAdminSetupRequired()) {
+                A cluster operator must set up the first local admin.
+              } @else {
+                You are not signed in.
+              }
+            </span>
+          </div>
+        }
         @if (!oidcEnabled()) {
           <form
             class="form"
@@ -69,6 +70,7 @@
                 matInput
                 [(ngModel)]="email"
                 name="email"
+                spellcheck="false"
                 type="email"
                 autocomplete="username"
                 pattern="^[^\s@]+@[^\s@]+\.[^\s@]+$"
@@ -82,7 +84,9 @@
                 [(ngModel)]="password"
                 name="password"
                 type="password"
-                autocomplete="current-password"
+                [attr.autocomplete]="
+                  needsBootstrap() || registerMode() ? 'new-password' : 'current-password'
+                "
                 minlength="12"
                 maxlength="128"
               />
@@ -112,7 +116,7 @@
             }
 
             @if (error()) {
-              <div class="error" role="alert" [class.pending-error]="isPendingApprovalError()">
+              <div role="alert" class="error" [class.pending-error]="isPendingApprovalError()">
                 {{ error() }}
               </div>
             }
@@ -129,11 +133,11 @@
           </form>
         } @else {
           <div class="status ok oidc-only">
-            <span class="material-icons">shield</span>
+            <span class="material-icons" aria-hidden="true">shield</span>
             <span>Password login is disabled. Use OIDC to sign in.</span>
           </div>
           @if (error()) {
-            <div class="error" role="alert" [class.pending-error]="isPendingApprovalError()">
+            <div role="alert" class="error" [class.pending-error]="isPendingApprovalError()">
               {{ error() }}
             </div>
           }
@@ -151,7 +155,7 @@
             (click)="loginWithOidc()"
             [disabled]="loading()"
           >
-            <span class="material-icons">shield</span>
+            <span class="material-icons" aria-hidden="true">shield</span>
             Log in with OIDC
           </button>
         } @else if (!needsBootstrap() && !registerMode()) {
@@ -162,13 +166,13 @@
               (click)="enableRegisterMode()"
               [disabled]="loading()"
             >
-              <span class="material-icons">person_add</span>
+              <span class="material-icons" aria-hidden="true">person_add</span>
               Register with password
             </button>
           }
           @if (forgotPasswordAvailable()) {
             <a mat-stroked-button class="action-btn action-btn-secondary" href="/forgot-password">
-              <span class="material-icons">key</span>
+              <span class="material-icons" aria-hidden="true">key</span>
               Forgot password
             </a>
           }
@@ -179,10 +183,19 @@
             (click)="loginWithPassword()"
             [disabled]="loading()"
           >
-            <span class="material-icons">login</span>
+            <span class="material-icons" aria-hidden="true">login</span>
             Log in with password
           </button>
         } @else if (!needsBootstrap() && registerMode()) {
+          <button
+            type="button"
+            mat-stroked-button
+            class="action-btn action-btn-secondary"
+            [disabled]="loading()"
+            (click)="backToSignIn()"
+          >
+            Back to sign in
+          </button>
           <button
             mat-flat-button
             color="primary"
@@ -190,7 +203,7 @@
             (click)="registerWithPassword()"
             [disabled]="loading()"
           >
-            <span class="material-icons">check</span>
+            <span class="material-icons" aria-hidden="true">check</span>
             Create account
           </button>
         } @else {
@@ -201,7 +214,7 @@
             (click)="loginWithPassword()"
             [disabled]="loading()"
           >
-            <span class="material-icons">login</span>
+            <span class="material-icons" aria-hidden="true">login</span>
             Register user
           </button>
         }
@@ -213,10 +226,10 @@
           (click)="continue()"
           [disabled]="!accessAllowed()"
         >
-          <span class="material-icons">arrow_forward</span>
+          <span class="material-icons" aria-hidden="true">arrow_forward</span>
           Continue
         </button>
       }
     </mat-card-actions>
   </mat-card>
-</div>
+</main>

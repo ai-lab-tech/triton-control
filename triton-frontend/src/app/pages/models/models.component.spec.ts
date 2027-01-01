@@ -1,6 +1,6 @@
 import { Router, provideRouter } from "@angular/router";
 import { TestBed } from "@angular/core/testing";
-import { of, throwError } from "rxjs";
+import { of, Subject, throwError } from "rxjs";
 import { HttpErrorResponse } from "@angular/common/http";
 import { UsersService, ModelImportService, TargetStatus } from "../../api/generated";
 import { ImportProfileEditorComponent } from "./import-profile-editor.component";
@@ -37,6 +37,7 @@ describe("Production model imports", () => {
   async function setup(role: string) {
     const service = jasmine.createSpyObj("ModelImportService", [
       "catalogApiModelsGet",
+      "browseApiModelsBrowsePost",
       "reviewRollout",
       "approveRollout",
       "testImportApiModelsTestPost",
@@ -61,6 +62,45 @@ describe("Production model imports", () => {
     fixture.detectChanges();
     return { fixture, service, directory, page: fixture.componentInstance };
   }
+  it("uses the display name for filtering and keeps the release key for imports", async () => {
+    const { fixture, page } = await setup("member");
+    page.catalog.group_names = { prod: "Vision Team" };
+    page.query = "vision team";
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector("h2.group").textContent.trim()).toBe("Vision Team");
+    expect(page.target).toBe("prod");
+    expect(page.groups[0].name).toBe("prod");
+  });
+
+  it("shows assigned monitoring instances even without a visible release", async () => {
+    const { fixture, page } = await setup("member");
+    page.catalog.entries = [];
+    page.deployments.set([{ name: "west", catalog: "private", writable: false } as TargetStatus]);
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelector(".read-only a")?.getAttribute("href")).toBe(
+      "/instances/serving/west",
+    );
+    expect(host.textContent).not.toContain("Start serving");
+  });
+
+  it("names saved profiles and marks a pending browse request", async () => {
+    const { fixture, page, service } = await setup("member");
+    page.importing = true;
+    const pending = new Subject<string[]>();
+    service.browseApiModelsBrowsePost.and.returnValue(pending);
+    const done = page.browse("saved");
+    fixture.detectChanges();
+    const selected = fixture.nativeElement.querySelector(".selected-source");
+    expect(selected.textContent).toContain("saved");
+    expect(selected.textContent).toContain("Loading");
+    pending.next([entry.link]);
+    await done;
+    fixture.detectChanges();
+    expect(selected.textContent).not.toContain("Loading");
+    expect(page.links).toEqual([entry.link]);
+  });
+
   it("allows stopping during recovery without showing other settings", async () => {
     const { directory } = await setup("admin");
     directory.listUsersApiAuthUsersGet.and.returnValue(of([]));
@@ -110,7 +150,7 @@ describe("Production model imports", () => {
       "text/plain",
       " " + prefix + "A".repeat(40) + "/release-iris.json?plain=1#L1 ",
     );
-    page.paste(new ClipboardEvent("paste", { clipboardData }));
+    page.changeLink(clipboardData.getData("text/plain"));
     expect(page.link).toBe(prefix + "a".repeat(40) + "/release-iris.json");
     expect(page.error).toBe("");
     expect(page.editor).toBeUndefined();
@@ -389,6 +429,23 @@ describe("Production model imports", () => {
     expect(page.deploymentStatus(current)).toBe("unavailable");
     expect(page.isReady(current)).toBeFalse();
   });
+  it("counts a ready shared model as live and excludes a requested-only release", async () => {
+    const { page } = await arrangeReview();
+    page.catalog.live = {};
+    page.deployments.set([
+      {
+        catalog: "prod",
+        phase: "Ready",
+        active_models: [{ digest: "r2" }],
+        requested_models: [{ digest: "r3" }],
+      } as ReturnType<typeof page.deployments>[number],
+    ]);
+
+    page.filter = "live";
+
+    expect(page.groups[0].primary.map((entry) => entry.digest)).toEqual(["r2"]);
+  });
+
   it("filters approval candidates separately from the active release", async () => {
     const { page } = await arrangeReview();
     page.filter = "approval";
@@ -440,6 +497,7 @@ describe("Production model imports", () => {
 
     // Assert
     expect(content).toContain("Not tested");
+    expect(content).not.toContain("not_tested");
     expect(content).not.toContain("Import model");
   });
   it("keeps the release ID under advanced details", async () => {
@@ -454,6 +512,9 @@ describe("Production model imports", () => {
     expect(article.querySelector("h3").textContent.trim()).toBe("iris-v1");
     expect(details.open).toBeFalse();
     expect(details.textContent).toContain("r-abcdef");
+    expect(details.textContent).toContain("Runtime and storage");
+    expect(details.querySelector('[aria-label="Copy source link"]')).toBeTruthy();
+    expect(details.querySelector('[aria-label="Copy model files path"]')).toBeTruthy();
   });
 
   it("keeps copyable release identifiers inside the import preview details", async () => {
@@ -546,7 +607,7 @@ describe("Production model imports", () => {
         link: entry.link,
       }),
     );
-    expect(page.notice).toContain("Already");
+    expect(page.notice).toContain("already been imported");
   });
 
   it("requires a fresh preview after cancelling an import", async () => {
@@ -642,9 +703,14 @@ describe("Production model imports", () => {
     clipboardData.setData("text/plain", "s3://other/releases/release-iris.r1.json?versionId=v1");
 
     // Act
-    fixture.nativeElement
-      .querySelector("input")
-      .dispatchEvent(new ClipboardEvent("paste", { clipboardData }));
+    const input = fixture.nativeElement.querySelector("input");
+    const paste = new ClipboardEvent("paste", { clipboardData, cancelable: true });
+    input.dispatchEvent(paste);
+    expect(paste.defaultPrevented).toBeFalse();
+    input.value = clipboardData.getData("text/plain");
+    input.dispatchEvent(new Event("input"));
+    expect(page.editor).toBeUndefined();
+    await page.test();
     await fixture.whenStable();
 
     // Assert
@@ -677,6 +743,7 @@ describe("Production model imports", () => {
     const editor = TestBed.createComponent(ImportProfileEditorComponent);
     const draft = {
       provider: "s3",
+      name: "iris-storage",
       bucket: "",
       target: "",
       endpoint: "https://storage.example.org",
@@ -702,37 +769,58 @@ describe("Production model imports", () => {
     expect(form.valid()).toBeTrue();
   });
 
-  it("lets administrators grant access by name without typing identifiers", async () => {
+  it("lets an admin share a restricted Git profile only with its group", async () => {
+    const { service, directory } = await setup("admin");
+    const editor = TestBed.createComponent(ImportProfileEditorComponent);
+    editor.componentRef.setInput("profile", {
+      ...binding,
+      provider: "git",
+      endpoint: "https://git.example.org/team/models",
+      bucket: "",
+      share_target: false,
+      users: [7],
+    });
+    editor.componentRef.setInput("admin", true);
+    editor.componentRef.setInput("groupName", "Vision");
+    service.saveBindingApiModelsBindingsPut.and.returnValue(of({ revision: 2 }));
+    editor.detectChanges();
+    await editor.whenStable();
+    const checkbox = editor.nativeElement.querySelector(".group-sharing input");
+    expect(checkbox.checked).toBeFalse();
+    expect(editor.nativeElement.textContent).toContain("Share with members of Vision");
+    checkbox.click();
+    await editor.componentInstance.save();
+    expect(service.saveBindingApiModelsBindingsPut).toHaveBeenCalledWith(
+      jasmine.objectContaining({ users: [], share_target: true, target: "prod" }),
+    );
+    expect(directory.listUsersApiAuthUsersGet).not.toHaveBeenCalled();
+  });
+
+  it("shares new profiles with the selected group without loading the user directory", async () => {
     // Arrange
     const { service, directory, page } = await setup("admin");
     page.link = "s3://new-bucket/releases/release-iris.r1.json";
     await page.test();
     const editor = TestBed.createComponent(ImportProfileEditorComponent);
     editor.componentRef.setInput("profile", page.editor);
+    editor.componentRef.setInput("groupName", "Prod team");
     editor.componentRef.setInput("admin", true);
-    directory.listUsersApiAuthUsersGet.and.returnValue(
-      of([{ id: 7, name: "Alex", email: "alex@example.org", is_active: true, role: "Member" }]),
-    );
     service.saveBindingApiModelsBindingsPut.and.returnValue(of({ revision: 1 }));
     const form = editor.componentInstance;
-    await form.loadPeople();
     editor.detectChanges();
     form.profile().endpoint = "https://storage.example.org";
     form.username = "reader";
     form.password = "secret";
 
     // Act
-    const labels: HTMLLabelElement[] = Array.from(editor.nativeElement.querySelectorAll("label"));
-    labels
-      .find((l) => l.textContent?.includes("Alex"))!
-      .querySelector("input")!
-      .click();
     await form.save();
 
     // Assert
     expect(service.saveBindingApiModelsBindingsPut).toHaveBeenCalledWith(
-      jasmine.objectContaining({ users: [7] }),
+      jasmine.objectContaining({ users: [], share_target: true, target: form.profile().target }),
     );
+    expect(directory.listUsersApiAuthUsersGet).not.toHaveBeenCalled();
+    expect(editor.nativeElement.textContent).toContain("Members of Prod team");
     expect(form.password).toBe("");
     expect(form.username).toBe("");
   });

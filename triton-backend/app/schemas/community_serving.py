@@ -89,12 +89,14 @@ class ConfirmModels(Strict):
 
 
 class TargetStatus(Strict):
+    can_stop: bool = False
     can_manage_access: bool = False
     active_models: list[ModelPin] = Field(default_factory=list)
     requested_models: list[ModelPin] = Field(default_factory=list)
     retained: list[RevisionModels] = Field(default_factory=list)
     shared: bool = False
     governed: bool = False
+    can_view_releases: bool = False
     created_at: datetime | None = None
     token: str | None = None
     users: list[int] | None = None
@@ -106,6 +108,7 @@ class TargetStatus(Strict):
     name: str
     namespace: str
     catalog: str
+    group_name: str | None = None
     replicas: int
     cpu_request: str | None = None
     memory_request: str | None = None

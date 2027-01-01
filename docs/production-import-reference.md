@@ -29,7 +29,7 @@ under `advanced.lineage.handoff`.
 
 ## Enroll the existing Deployment once
 
-The use case in the UI is the catalog target. Grant at least two active members
+The UI shows the group name. Deployment annotations use its stable target key, even after a rename. Grant at least two active members
 access to its profiles. One imports the release and a different member approves.
 Check access to the metadata, model storage and any registry profiles for both.
 

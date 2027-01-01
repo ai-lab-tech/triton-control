@@ -1,9 +1,14 @@
+:host {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 40rem), 1fr));
+  gap: var(--page-gap);
+  min-width: 0;
+}
 .groups-card {
-  overflow-x: auto;
+  container-type: inline-size;
   min-width: 0;
   padding: var(--card-padding);
 }
-
 .groups-heading {
   display: flex;
   justify-content: space-between;
@@ -11,29 +16,100 @@
   flex-wrap: wrap;
   gap: 1rem;
 }
-
 h2 {
   margin: 0;
+  font-size: 1.15rem;
 }
-
+p {
+  margin: 0.25rem 0 0;
+  font-size: 0.875rem;
+  color: var(--ink-600);
+}
+.empty {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--mist-200);
+}
 table {
   width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
   margin-top: 1rem;
 }
-
 th,
 td {
-  padding: 0.65rem 0.5rem;
+  padding: 0.75rem 0.5rem;
   text-align: left;
-  border-bottom: 1px solid var(--mat-sys-outline-variant, #e2e8f0);
-}
-
-th[scope="row"] {
-  width: 28%;
   overflow-wrap: anywhere;
 }
-
+thead th {
+  color: var(--ink-600);
+  font-size: 0.8rem;
+  background: var(--mist-50);
+}
+tbody tr {
+  border-top: 1px solid var(--mist-200);
+}
+thead th:last-child,
 td:last-child {
   text-align: right;
+  width: 6.5rem;
+}
+
+@container (max-width: 34rem) {
+  .groups-heading button {
+    width: 100%;
+  }
+  table,
+  tbody {
+    display: block;
+  }
+  thead {
+    position: absolute;
+    clip-path: inset(50%);
+    height: 1px;
+    overflow: hidden;
+  }
+  tbody tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    padding: 0.5rem 0;
+  }
+  th,
+  td {
+    padding: 0.25rem 0;
+  }
+  td[data-label] {
+    grid-column: 1/-1;
+  }
+  td[data-label]::before {
+    content: attr(data-label) " · ";
+    color: var(--ink-600);
+  }
+  td:last-child {
+    grid-area: 1/2;
+  }
+}
+
+.instance {
+  display: inline-block;
+  box-sizing: border-box;
+  max-width: 100%;
+  margin: 0.125rem 0.25rem 0.125rem 0;
+  padding: 0.15rem 0.45rem;
+  color: var(--action-strong);
+  background: var(--action-subtle);
+  border-radius: 0.4rem;
+  font-size: 0.875rem;
+}
+
+small {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 400;
+  line-height: 1.4;
+}
+th small {
+  color: var(--ink-600);
 }

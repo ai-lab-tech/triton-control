@@ -103,7 +103,7 @@ export const loginReducer = createReducer(
 
   on(registerModeEnabled, (state) => ({ ...state, registerMode: true, error: "", notice: "" })),
 
-  on(registerModeDisabled, (state) => ({ ...state, registerMode: false })),
+  on(registerModeDisabled, (state) => ({ ...state, registerMode: false, error: "", notice: "" })),
 );
 
 export const loginFeature = createFeature({

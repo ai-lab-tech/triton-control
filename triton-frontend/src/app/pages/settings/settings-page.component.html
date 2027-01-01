@@ -16,6 +16,8 @@
     [mat-stretch-tabs]="false"
     animationDuration="200ms"
     [selectedIndex]="initialTabIndex()"
+    [preserveContent]="true"
+    (selectedIndexChange)="selectTab($event)"
   >
     <mat-tab label="OIDC">
       <div class="tab-content">
@@ -52,6 +54,10 @@
               <mat-form-field appearance="outline">
                 <input
                   id="oidc-issuer"
+                  type="url"
+                  name="issuer"
+                  autocomplete="off"
+                  spellcheck="false"
                   matInput
                   [(ngModel)]="settings.issuer"
                   placeholder="Issuer URL"
@@ -76,6 +82,8 @@
               <mat-form-field appearance="outline">
                 <input
                   id="oidc-client-secret"
+                  name="oidcClientSecret"
+                  autocomplete="new-password"
                   matInput
                   [(ngModel)]="settings.clientSecret"
                   type="password"
@@ -92,6 +100,10 @@
               <mat-form-field appearance="outline">
                 <input
                   id="oidc-redirect"
+                  type="url"
+                  name="redirectUri"
+                  autocomplete="off"
+                  spellcheck="false"
                   matInput
                   [(ngModel)]="settings.redirectUri"
                   placeholder="Redirect URI"
@@ -192,7 +204,7 @@
               (click)="saveSettings()"
               [disabled]="!canSaveSettings()"
             >
-              <span class="material-icons">save</span>
+              <span aria-hidden="true" class="material-icons">save</span>
               Save changes
             </button>
           </div>
@@ -200,6 +212,7 @@
           @if (message()) {
             <div
               class="settings-message"
+              role="status"
               [class.success]="messageTone() === 'success'"
               [class.error]="messageTone() === 'error'"
             >

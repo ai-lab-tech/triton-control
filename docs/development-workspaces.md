@@ -275,7 +275,7 @@ in the link above, then reopen the terminal after the workspace restarts.
 
 The bundled **Triton Control Deploy** extension displays saved S3 profiles as
 folders beside `/workspace` in the native **Explorer**. Administrators create
-profiles through the existing **S3 Profiles** account menu entry.
+profiles through the existing **S3 Profiles** sidebar entry.
 Each profile stores its endpoint, bucket, optional prefix, region, access key,
 stored secret key, addressing mode, and optional public CA certificate.
 Every active member/admin workspace can use all global S3 profiles, regardless

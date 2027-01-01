@@ -26,10 +26,9 @@ loads. The readiness check runs with Python 3 inside the serving image.
 
 ## Scale a Community production endpoint
 
-Open **Serving → Instances** and select an active Community endpoint. Members
-with a grant for this endpoint choose **Scale replicas**. Administrators choose
-**Manage endpoint**. Change **Desired replicas** from **1** to **3**, then choose
-**Apply replicas**. Each new pod uses the active release's startup models,
+Open **Serving → Instances** and select an active Community instance. Choose
+**Manage instance** (**Change copies** for individual grants). Change **Number of copies**
+from **1** to **3**, then choose **Apply changes**. Each new pod uses the active release's startup models,
 resource limits and credentials. Check **Serving replicas** for **3 / 3**.
 If only some pods become ready, check pod events and available CPU, RAM and
 GPU capacity. You can lower the count while the endpoint is degraded.

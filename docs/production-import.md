@@ -1,13 +1,18 @@
 # Import a published model
 
 1. In Dev, choose **Copy release link**.
-2. In production, choose **+ Import model** in the left sidebar. Select a use case and paste the Git or S3 link.
+2. In production, choose **+ Import model** in the left sidebar. Select a use case group and paste the Git or S3 link.
 3. If prompted, check the repository or bucket, enter read-only credentials and choose **Save and check access**.
 4. Review the release and choose **Import release**. Serving starts separately.
 
 Under **Connections**, open **Git Profiles**, **S3 Profiles** or **Container Registries**.
 Use **Import Profiles** for releases. **Global Profiles** appears only when global S3 profiles exist.
 Production verifies registry access during model import.
+
+New Git and S3 profiles are shared with the selected use case group. Members can reuse them without seeing secrets. Only the owner or an admin can edit them. For an existing restricted profile, an admin can select **Edit profile → Share with members**. Individual profile grants no longer apply.
+
+**Revision 1** is the first saved version. Each save increments the revision.
+
 **Test connection** checks profile access. Import also verifies the release files and image.
 
 Production reads the source summary from the release itself. New workspace
@@ -21,19 +26,17 @@ worker before importing releases with the new summary.
 ## Serve a model in Community
 
 1. On a Direct S3 release, choose **Start serving**.
-2. Select an endpoint. For the first deployment, an admin chooses **New endpoint**, checks the name from Dev and chooses **Create endpoint**. Before serving, choose **Manage access** to configure [use case members and endpoint permissions](user-management.md#production-use-cases).
+2. Select an instance. An admin can choose **New instance → Create instance** and assign it to a [use case group](user-management.md#production-use-cases).
 3. Check the version and test results. Choose **Confirm start serving**. An authorized member or admin can start, update or restore a Community release directly, including one they imported.
 4. Open **Instances → View details** for health, resources, logs and inference URLs.
 
 To switch versions, choose **Update** or **Restore** on the desired release.
 When the release history crosses a declared breaking change, review the warning
 and confirm that existing clients can handle the change. This also applies when
-restoring an earlier version. Keep intermediate releases in the catalog so the
+restoring an earlier version. Keep intermediate releases in the group so the
 history can be followed. Allow capacity for both versions until the new one is ready.
 
-Admins can open **Instances → View details → Manage endpoint** to scale, change access,
-approve profile revisions or stop serving. Deleting a stopped endpoint removes its
-serving history. Imported releases remain available.
+Under **Instances → Manage instance**, group members can scale or **Stop serving**. Stopping removes the pods for all models on that instance. Only admins can delete the instance and its history or remove legacy individual grants.
 
 ## Model access
 

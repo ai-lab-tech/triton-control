@@ -27,7 +27,8 @@ from app.repositories import access_groups, instances
 
 def effective_instance_names(session: Session, user: UserEntity) -> list[str]:
     direct = [name for name in (user.assigned_instances or []) if name]
-    if installation_policy.mode() != "production" or user.role.strip().lower() != "viewer" or user.id is None:
+    role = user.role.strip().lower()
+    if installation_policy.mode() != "production" or role not in {"viewer", "member"} or user.id is None:
         return direct
     inherited = access_groups.granted_instance_names(session, user.id)
     return list(dict.fromkeys([*direct, *inherited]))

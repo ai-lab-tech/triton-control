@@ -2,15 +2,6 @@
   >Skip to content</a
 >
 <mat-menu #accountMenu="matMenu" xPosition="before">
-  @if (isAdmin()) {
-    @for (item of adminLinks(); track item.path) {
-      <a mat-menu-item [routerLink]="item.path" (click)="closeNavOnMobile()"
-        ><mat-icon aria-hidden="true">{{ item.icon }}</mat-icon
-        >{{ item.label }}</a
-      >
-    }
-    <mat-divider />
-  }
   <button mat-menu-item type="button" class="sign-out" (click)="logout()">
     <mat-icon aria-hidden="true">logout</mat-icon>Log out
   </button>
@@ -74,19 +65,18 @@
               <span class="material-icons nav-label info" aria-hidden="true">info_outline</span>
             </button>
           } @else {
+            @let currentMode =
+              item.path !== "/models" || !!item.queryParams?.import === importing();
             <a
               class="nav-link"
               [matTooltip]="navCollapsed() && !isHandset() ? item.label : ''"
               matTooltipPosition="after"
               [routerLink]="item.path"
               [queryParams]="item.queryParams"
-              [routerLinkActiveOptions]="
-                item.path === '/models' && !item.queryParams && importing()
-                  ? { exact: true }
-                  : { exact: false }
-              "
-              routerLinkActive="active"
-              ariaCurrentWhenActive="page"
+              routerLinkActive
+              #link="routerLinkActive"
+              [class.active]="link.isActive && currentMode"
+              [attr.aria-current]="link.isActive && currentMode ? 'page' : null"
               (click)="closeNavOnMobile()"
               [attr.data-label]="item.label"
               [attr.aria-label]="item.label"

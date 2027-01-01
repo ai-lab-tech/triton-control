@@ -34,7 +34,7 @@ def get_user_or_404(session: Session, user_id: int) -> Any:
 
 def list_users(session: Session, claims: dict[str, Any], instance_name: str | None = None) -> list[UserDTO]:
     require_admin(claims)
-    inherited = (access_groups.granted_viewer_ids(session, instance_name)
+    inherited = (access_groups.granted_user_ids(session, instance_name)
                  if instance_name is not None and installation_policy.mode() == "production" else set())
     pending_invitation_user_ids = account_lifecycle.list_user_ids_with_pending_invitations(session)
     return [
@@ -44,7 +44,7 @@ def list_users(session: Session, claims: dict[str, Any], instance_name: str | No
         )
         for row in users.list_all(session)
         if instance_name is None or instance_name in (row.assigned_instances or [])
-        or (row.role.strip().lower() == "viewer" and row.id in inherited)
+        or row.id in inherited
     ]
 
 

@@ -2,10 +2,10 @@ import { InstallationService } from "../shared/installation/installation.service
 import { HandoffNotificationsComponent } from "../pages/handoffs/handoff-notifications.component";
 import { Component, computed, effect, inject, signal } from "@angular/core";
 
-import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from "@angular/router";
+import { Router, RouterLink, RouterLinkActive, RouterOutlet } from "@angular/router";
 import { BreakpointObserver, Breakpoints } from "@angular/cdk/layout";
 import { takeUntilDestroyed, toSignal } from "@angular/core/rxjs-interop";
-import { filter, map } from "rxjs/operators";
+import { map } from "rxjs/operators";
 import { interval } from "rxjs";
 
 import { MatSidenavModule } from "@angular/material/sidenav";
@@ -14,7 +14,6 @@ import { MatIconModule } from "@angular/material/icon";
 import { MatButtonModule } from "@angular/material/button";
 import { MatToolbarModule } from "@angular/material/toolbar";
 import { MatMenuModule } from "@angular/material/menu";
-import { MatDividerModule } from "@angular/material/divider";
 
 import { AuthStore } from "../shared/auth/auth.store";
 import { AuthService } from "../shared/auth/auth.service";
@@ -35,7 +34,7 @@ type NavItem = {
   path: string;
   queryParams?: { import: boolean };
   disabledReason?: string;
-  section?: "Serving" | "Development" | "Connections";
+  section?: "Serving" | "Development" | "Connections" | "Administration";
 };
 
 @Component({
@@ -53,7 +52,6 @@ type NavItem = {
     MatButtonModule,
     MatToolbarModule,
     MatMenuModule,
-    MatDividerModule,
   ],
   styleUrl: "./shell.component.scss",
   templateUrl: "./shell.component.html",
@@ -135,10 +133,16 @@ export class ShellComponent {
         path: "/mlflow",
         disabledReason: kubernetesActionDisabledReason,
       },
+      ...connectionLinks(this.installation, this.auth).map((link) => ({
+        ...link,
+        section: "Connections" as const,
+      })),
+      { path: "/users", label: "User Management", icon: "group", section: "Administration" },
+      { path: "/settings", label: "Settings", icon: "tune", section: "Administration" },
+      { path: "/error-logs", label: "Error Logs", icon: "bug_report", section: "Administration" },
     ];
-    for (const link of connectionLinks(this.installation, this.auth))
-      items.push({ ...link, section: "Connections" });
     return items.filter((item) => {
+      if (item.section === "Administration") return this.isAdmin();
       if (item.path === "/model-explorer")
         return (
           this.installation.snapshot()?.mode === "development" &&
@@ -170,6 +174,11 @@ export class ShellComponent {
   });
 
   private readonly router = inject(Router);
+  readonly importing = computed(
+    () =>
+      this.auth.canWriteInstances() &&
+      this.router.lastSuccessfulNavigation()?.finalUrl?.queryParamMap.get("import") === "true",
+  );
   private readonly breakpointObserver = inject(BreakpointObserver);
   private readonly fleetHealthPollingIntervalMs = environment.instancePollingIntervalMs ?? 10000;
   readonly appVersion = environment.appVersion;
@@ -189,21 +198,6 @@ export class ShellComponent {
         ? "Expand navigation"
         : "Collapse navigation",
   );
-  readonly importing = toSignal(
-    this.router.events.pipe(
-      filter((e) => e instanceof NavigationEnd),
-      map((e) => this.router.parseUrl(e.urlAfterRedirects).queryParams["import"] === "true"),
-    ),
-    { initialValue: false },
-  );
-  readonly adminLinks = computed(() => {
-    const links = [
-      { path: "/settings", label: "Settings", icon: "tune" },
-      { path: "/users", label: "User management", icon: "group" },
-    ];
-    links.push({ path: "/error-logs", label: "Error logs", icon: "bug_report" });
-    return links;
-  });
   readonly fleetHealthPercentage = toSignal(
     this.store.select(selectDashboardFleetHealthPercentage),
     { initialValue: null as number | null },

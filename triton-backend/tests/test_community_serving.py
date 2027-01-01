@@ -11,11 +11,11 @@ from uuid import uuid4
 from sqlalchemy import text
 from sqlmodel import Session, create_engine
 
-from app.db.entities import CatalogReleaseEntity, ServingTargetEntity, UseCaseEntity
+from app.db.entities import CatalogReleaseEntity, LocalBindingPolicyEntity, ServingTargetEntity, UseCaseEntity
 from app.db.schema import create_tables
 from app.exceptions import ConflictError
 from app.repositories import community_serving as store
-from app.schemas.community_serving import ServeRelease
+from app.schemas.community_serving import ServeRelease, TargetStatus
 from app.services.import_bindings import resolve
 from app.services.serving import admission, executor, render, worker
 from tests import test_model_import
@@ -82,6 +82,384 @@ class CommunityTests(unittest.TestCase):
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()
 
+    def monitoring_request(self):
+        options = self.api.get("/api/access-groups/instance-options?include_serving=true").json()
+        return {"name": "Support", "use_case": "support", "user_ids": [4],
+                "serving_ids": [option["id"] for option in options]}
+
+    def assign_monitors(self):
+        self.api.post("/api/models/targets", json={**CREATE, "name": "west", "users": []}).raise_for_status()
+        self.submit().raise_for_status()
+        response = self.api.post("/api/access-groups", json=self.monitoring_request())
+        response.raise_for_status()
+        return response.json()
+
+    def assign_production(self):
+        request = {**self.monitoring_request(), "use_case": "production", "name": "Production"}
+        response = self.api.post("/api/access-groups", json=request)
+        response.raise_for_status()
+        return response.json()
+
+    def test_model_list_uses_group_name_without_changing_release_identity(self):
+        # Arrange
+        request = {**self.monitoring_request(), "use_case": "production", "name": "prod1"}
+        self.api.post("/api/access-groups", json=request).raise_for_status()
+        self.case.uid = 4
+        # Act
+        models = self.api.get("/api/models").json()
+        targets = self.api.get("/api/models/targets").json()
+
+        # Assert
+        self.assertEqual(models["group_names"], {"production": "prod1"})
+        self.assertEqual({e["target"] for e in models["entries"]}, {"production"})
+        self.assertTrue(models["targets"][0]["writable"])
+        self.assertEqual(targets[0]["group_name"], "prod1")
+    def test_direct_grant_shows_group_label_without_granting_membership(self):
+        # Arrange
+        self.assign_production()
+        for uid in (2, 3):
+            with self.subTest(uid=uid):
+                self.case.uid = uid
+
+                # Act
+                models = self.api.get("/api/models").json()
+
+                # Assert
+                self.assertEqual(models["group_names"], {"production": "Production"})
+                self.assertEqual(models["targets"][0]["group_name"], "Production")
+                self.assertEqual(models["use_cases"], [])
+                self.assertEqual(models["bindings"], [])
+
+    def test_review_group_without_assignments_has_no_instances(self):
+        # Arrange
+        self.api.post("/api/access-groups", json={
+            "name": "External", "use_case": "external", "user_ids": [4],
+        }).raise_for_status()
+        self.enterContext(patch.object(admission, "review_targets", return_value={"external"}))
+
+        # Act
+        summary = self.api.get("/api/models/access").json()["4"]
+
+        # Assert
+        self.assertEqual(summary["groups"], ["external"])
+        self.assertEqual(summary["endpoints"], [])
+        self.assertEqual(summary["group_endpoints"], {})
+
+    def test_group_assignment_allows_deploy_without_individual_grant(self):
+        # Arrange
+        self.assign_production()
+        self.case.uid = 4
+
+        # Act
+        result = self.submit()
+
+        # Assert
+        self.assertEqual(result.status_code, 202, result.text)
+
+    def test_group_member_can_stop_but_cannot_manage_grants_or_delete_history(self):
+        # Arrange
+        self.active_target()
+        self.assign_production()
+        self.case.uid = 4
+
+        # Act
+        target, = self.api.get("/api/models/targets").json()
+        access = self.manage("access", users=[4])
+        delete = self.manage("delete")
+        stop = self.manage("stop")
+
+        # Assert
+        self.assertTrue(target["can_stop"])
+        self.assertEqual((access.status_code, delete.status_code), (403, 403))
+        self.assertEqual(stop.json()["phase"], "Stopping")
+        self.assertFalse(stop.json()["can_stop"])
+
+    def test_unassigning_instance_revokes_stop_even_with_previous_token(self):
+        # Arrange
+        self.active_target()
+        group = self.assign_production()
+        self.case.uid = 4
+        target, = self.api.get("/api/models/targets").json()
+
+        # Act
+        self.case.uid = 1
+        self.api.put("/api/access-groups/" + group["id"], json={**group, "serving_ids": []}).raise_for_status()
+        self.case.uid = 4
+        stop = self.api.post("/api/models/targets/manage", json={
+            "name": "iris", "revision": 1, "token": target["token"], "action": "stop",
+        })
+
+        # Assert
+        self.assertEqual(stop.status_code, 403)
+        self.assertEqual(self.api.get("/api/models/targets").json(), [])
+
+    def test_removing_legacy_team_assignment_preserves_individual_grants(self):
+        # Arrange
+        self.assign_case()
+        group, = self.api.get("/api/access-groups").json()
+        self.assertEqual(len(group["serving_ids"]), 1)
+        group.pop("endpoints")
+
+        # Act
+        self.api.put("/api/access-groups/" + group["id"], json={**group, "serving_ids": []}).raise_for_status()
+        self.case.uid = 4
+        team = self.submit()
+        self.case.uid = 2
+        individual = self.submit()
+
+        # Assert
+        self.assertEqual(team.status_code, 403)
+        self.assertEqual(individual.status_code, 202)
+
+    def test_serving_options_match_production_instances(self):
+        # Arrange
+        self.assign_monitors()
+
+        # Act
+        options = self.api.get("/api/access-groups/instance-options?include_serving=true").json()
+        targets = self.api.get("/api/models/targets").json()
+        group, = self.api.get("/api/access-groups").json()
+
+        # Assert
+        self.assertEqual(self.api.get("/api/access-groups/instance-options").json(), [])
+        self.assertCountEqual([row["name"] for row in options], [t["name"] for t in targets])
+        self.assertCountEqual(group["serving_ids"], [row["id"] for row in options])
+
+    def test_assigned_instances_allow_monitoring_only(self):
+        # Arrange
+        self.assign_monitors()
+        self.case.uid = 4
+
+        # Act
+        targets = self.api.get("/api/models/targets").json()
+        pods = self.api.get("/api/models/targets/iris/1/pods")
+        submit = self.submit()
+        catalog = self.api.get("/api/models").json()
+
+        # Assert
+        self.assertCountEqual([row["name"] for row in targets], ["iris", "west"])
+        self.assertTrue(all(not row["writable"] and not row["token"] for row in targets))
+        self.assertFalse(any(row["can_view_releases"] for row in targets))
+        self.assertEqual(pods.status_code, 200)
+        self.assertEqual(submit.status_code, 403)
+        self.assertEqual(catalog["bindings"], [])
+        self.assertEqual(catalog["entries"], [])
+        self.assertEqual([TargetStatus.model_validate(t) for t in catalog["targets"]],
+                         [TargetStatus.model_validate(t) for t in targets])
+
+    def test_assigned_member_with_matching_group_membership_can_deploy(self):
+        # Arrange
+        self.assign_monitors()
+        self.case.create_use_case("production", (4,))
+        self.case.uid = 4
+
+        # Act
+        targets = self.api.get("/api/models").json()["targets"]
+        result = self.submit(name="west")
+
+        # Assert
+        self.assertCountEqual([row["name"] for row in targets if row["writable"]], ["west", "iris"])
+        self.assertEqual(result.status_code, 202, result.text)
+
+    def test_revoked_group_leaves_assigned_instances_read_only(self):
+        # Arrange
+        self.assign_monitors()
+        self.case.create_use_case("production", (4,))
+
+        # Act
+        group = self.case.group
+        self.api.put(f"/api/access-groups/{group['id']}", json={**group, "user_ids": [2]}).raise_for_status()
+        self.case.uid = 4
+        targets = self.api.get("/api/models/targets").json()
+
+        # Assert
+        self.assertCountEqual([row["name"] for row in targets], ["west", "iris"])
+        self.assertFalse(any(row["writable"] for row in targets))
+        self.assertEqual(self.submit(name="west").status_code, 403)
+
+    def test_catalog_grant_alone_does_not_allow_serving(self):
+        # Arrange
+        self.case.create_use_case("production", (4,))
+        self.case.uid = 4
+
+        # Act
+        result = self.submit()
+
+        # Assert
+        self.assertEqual(result.status_code, 403)
+
+    def test_profile_catalog_is_not_a_second_group(self):
+        # Arrange
+        self.assign_monitors()
+        self.case.save({**self.case.binding, "name": "other"})
+        self.case.save({**self.case.binding, "name": "another"})
+
+        # Act
+        summary = self.api.get("/api/models/access").json()["4"]
+
+        # Assert
+        self.assertEqual(summary["groups"], ["support"])
+        self.assertEqual(summary["profile_catalogs"], [])
+        self.assertCountEqual(summary["endpoints"], ["iris", "west"])
+
+    def test_access_summary_reports_read_only_group_instances(self):
+        # Arrange
+        group = self.assign_monitors()
+
+        # Act
+        access = self.api.get("/api/models/access").json()["4"]
+
+        # Assert
+        self.assertCountEqual(access["endpoints"], ["iris", "west"])
+        self.assertCountEqual(access["group_endpoints"][group["id"]], ["iris", "west"])
+        self.assertEqual(access["direct_endpoints"], [])
+
+    def test_access_summary_keeps_overlapping_sources_without_double_counting(self):
+        # Arrange
+        group = self.assign_case()
+
+        # Act
+        access = self.api.get("/api/models/access").json()["2"]
+
+        # Assert
+        self.assertEqual(access["endpoints"], ["iris"])
+        self.assertEqual(access["direct_endpoints"], ["iris"])
+        self.assertEqual(access["group_endpoints"][group["id"]], ["iris"])
+
+    def test_revoking_one_instance_preserves_the_other(self):
+        # Arrange
+        group = self.assign_monitors()
+        west = store.get(self.db, "west")
+
+        # Act
+        self.api.put("/api/access-groups/" + group["id"], json={
+            **group, "serving_ids": ["instance:" + west.identity.hex],
+        }).raise_for_status()
+        summary = self.api.get("/api/models/access").json()["4"]
+        self.case.uid = 4
+        targets = self.api.get("/api/models/targets").json()
+        pods = self.api.get("/api/models/targets/iris/1/pods")
+
+        # Assert
+        self.assertEqual(summary["endpoints"], ["west"])
+        self.assertEqual([row["name"] for row in targets], ["west"])
+        self.assertEqual(pods.status_code, 404)
+
+    def restrict_catalog(self, name):
+        binding = {"provider": "s3", "profile_id": 1, "endpoint": "https://s3.example.org", "bucket": "metadata"}
+        capacity = {"cpu": "1", "memory": "1Gi", "gpu": 0}
+        self.db.merge(LocalBindingPolicyEntity(payload={
+            "source_read": {"reader": binding}, "model_storage": {"files": binding},
+            "sources": {"release": {"location": {"type": "s3", "bucket": "metadata", "key": "release.json"},
+                                    "read_binding": "reader"}},
+            "registry_pull": {"pull": {"provider": "registry", "credential": "registry"}},
+            "hardware": {"cpu": {"architecture": "amd64"}},
+            "targets": {name: {"source_ids": ["release"], "user_ids": [2], "model_storage": ["files"],
+                               "registry_pull": ["pull"], "hardware": ["cpu"], "per_replica": capacity,
+                               "total": capacity, "max_replicas": 1}},
+        }))
+        self.db.commit()
+
+    def test_policy_blocks_monitor_assignment_on_either_catalog(self):
+        for name in ("support", "production"):
+            with self.subTest(catalog=name):
+                # Arrange
+                self.restrict_catalog(name)
+
+                # Act
+                response = self.api.post("/api/access-groups", json=self.monitoring_request())
+
+                # Assert
+                self.assertEqual(response.status_code, 403, response.text)
+
+    def test_policy_change_hides_monitored_instances_on_either_catalog(self):
+        # Arrange
+        self.assign_monitors()
+        for name in ("support", "production"):
+            with self.subTest(catalog=name):
+                # Act
+                self.restrict_catalog(name)
+                self.case.uid = 1
+                summary = self.api.get("/api/models/access").json()
+                self.case.uid = 4
+                targets = self.api.get("/api/models/targets").json()
+                pods = self.api.get("/api/models/targets/iris/1/pods")
+
+                # Assert
+                self.assertEqual(summary.get("4", {}).get("endpoints", []), [])
+                self.assertEqual(targets, [])
+                self.assertEqual(pods.status_code, 404)
+
+    def test_replaced_instance_does_not_inherit_grants(self):
+        # Arrange
+        url = "/api/access-groups"
+        option, = self.api.get(url + "/instance-options?include_serving=true").json()
+        data = {"name": "Ops", "use_case": "ops", "user_ids": [4], "serving_ids": [option["id"]]}
+        group = self.api.post(url, json=data).json()
+        target = store.get(self.db, "iris")
+        # Act
+        target.identity = uuid4()
+        self.db.commit()
+        update = self.api.put(url + "/" + group["id"], json=group)
+
+        # Assert
+        self.assertEqual(update.status_code, 409)
+        self.case.uid = 4
+        self.assertEqual(self.api.get("/api/models/targets").json(), [])
+
+    def _assign_governed_instance(self):
+        self.enterContext(patch.object(admission, "review_targets", return_value={"external"}))
+        endpoint = self.enterContext(patch("app.services.production_rollout.endpoint"))
+        self.enterContext(patch("app.services.production_rollout.live_releases", return_value={}))
+        endpoint.return_value.namespace = "serve"
+        endpoint.return_value.deployment = "blue"
+        options = self.api.get("/api/access-groups/instance-options?include_serving=true").json()
+        key = next(row["id"] for row in options if row["name"] == "external")
+        self.api.post("/api/access-groups", json={
+            "name": "Ops", "use_case": "ops", "user_ids": [4], "serving_ids": [key],
+        }).raise_for_status()
+        return endpoint.return_value
+
+    def test_governed_instance_assignment_grants_monitoring_without_catalog_access(self):
+        # Arrange
+        self._assign_governed_instance()
+        self.case.uid = 4
+
+        # Act
+        target, = self.api.get("/api/models/targets").json()
+        initial = self.api.get("/api/models").json()
+
+        # Assert
+        self.assertEqual([TargetStatus.model_validate(t) for t in initial["targets"]],
+                         [TargetStatus.model_validate(target)])
+        self.assertFalse(target["can_view_releases"])
+        self.assertNotIn("external", initial["review_targets"])
+        self.assertEqual(target["name"], "external")
+        self.assertFalse(target["writable"])
+        self.assertNotIn("external", initial["use_cases"])
+
+    def test_explicit_governed_assignment_counts_once(self):
+        # Arrange
+        self._assign_governed_instance()
+
+        # Act
+        summary = self.api.get("/api/models/access").json()["4"]
+
+        # Assert
+        self.assertEqual(summary["endpoints"], ["external"])
+
+    def test_replacement_governed_instance_does_not_inherit_grants(self):
+        # Arrange
+        endpoint = self._assign_governed_instance()
+        self.case.uid = 4
+
+        # Act
+        endpoint.deployment = "green"
+        targets = self.api.get("/api/models/targets").json()
+
+        # Assert
+        self.assertEqual(targets, [])
+
     def test_single_team_member_can_deploy_own_import(self):
         self.assign_case(users=(4,))
         row = store.release(self.db, "production", FIRST)
@@ -124,14 +502,49 @@ class CommunityTests(unittest.TestCase):
     internal = {"access_mode": "internal"}
     access_result = {**internal, "url": "http://iris", "internal_url": "http://iris"}
 
-    def arrange_access(self, *, retiring=0):
+    def arrange_access(self, *, retiring=0, serving_ids=False):
         target, _ = self.active_target()
         target.service_uid = "service-id"
         target.retiring = retiring
         store.save(self.db, target)
-        group = self.assign_case()
+        group = self.assign_production() if serving_ids else self.assign_case()
         self.case.uid = 4
         return group
+
+    def test_serving_id_assignment_enables_network_controls(self):
+        # Arrange
+        self.arrange_access(serving_ids=True)
+
+        # Act
+        target, = self.api.get("/api/models/targets").json()
+
+        # Assert
+        self.assertTrue(target["can_manage_access"])
+
+    def test_serving_id_assignment_allows_access_update(self):
+        # Arrange
+        self.arrange_access(serving_ids=True)
+        apply = self.enterContext(patch.object(admission.access, "apply_access", return_value=self.access_result))
+
+        # Act
+        result = self.api.put(self.access_path, json=self.internal)
+
+        # Assert
+        self.assertEqual(result.status_code, 200, result.text)
+        apply.assert_called_once()
+
+    def test_direct_grant_viewer_and_admin_cannot_manage_group_network(self):
+        # Arrange
+        self.arrange_access(serving_ids=True)
+        for uid in (1, 2, 3):
+            with self.subTest(uid=uid):
+                self.case.uid = uid
+
+                # Act
+                result = self.api.put(self.access_path, json=self.internal)
+
+                # Assert
+                self.assertEqual(result.status_code, 403)
 
     def test_access_requires_an_assigned_member(self):
         # Arrange
@@ -763,6 +1176,7 @@ class CommunityTests(unittest.TestCase):
         # Assert
         self.assertEqual(len(response["entries"]), 2)
         self.assertFalse(response["targets"][0]["writable"])
+        self.assertTrue(response["targets"][0]["can_view_releases"])
         self.assertEqual(response["bindings"], [])
 
     def test_viewer_cannot_start(self):

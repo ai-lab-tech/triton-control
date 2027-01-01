@@ -1,51 +1,30 @@
-import { HttpClient } from "@angular/common/http";
 import { inject, Injectable } from "@angular/core";
-import { BASE_PATH } from "../../../api/generated";
-
-export interface GroupAssignment {
-  name: string;
-  use_case?: string | null;
-  endpoints?: Record<string, "team">;
-  user_ids: number[];
-  instance_ids: number[];
-}
-
-export interface AccessGroup extends GroupAssignment {
-  id: string;
-  revision: number;
-}
-
-export interface InstanceOption {
-  id: number;
-  name: string;
-}
+import { Observable } from "rxjs";
+import { AccessGroupsService } from "../../../api/generated";
+import type { AccessGroup, GroupAssignment, InstanceOption } from "./access-groups";
 
 @Injectable({ providedIn: "root" })
 export class AccessGroupsApiService {
-  private readonly http = inject(HttpClient);
-  private readonly base = String(inject(BASE_PATH, { optional: true }) ?? "").replace(/\/$/, "");
-  private readonly url = this.base + "/api/access-groups";
+  private readonly client = inject(AccessGroupsService);
 
-  list() {
-    return this.http.get<AccessGroup[]>(this.url);
+  list(): Observable<AccessGroup[]> {
+    return this.client.listGroupsApiAccessGroupsGet();
   }
 
-  instances() {
-    return this.http.get<InstanceOption[]>(this.url + "/instance-options");
+  instances(includeServing = false): Observable<InstanceOption[]> {
+    return this.client.listInstanceOptionsApiAccessGroupsInstanceOptionsGet(includeServing);
   }
 
-  save(assignment: GroupAssignment, existing?: AccessGroup) {
+  save(assignment: GroupAssignment, existing?: AccessGroup): Observable<AccessGroup> {
     return existing
-      ? this.http.put<AccessGroup>(this.url + "/" + existing.id, {
-          ...assignment,
-          revision: existing.revision,
-        })
-      : this.http.post<AccessGroup>(this.url, assignment);
+      ? this.client.updateGroupApiAccessGroupsGroupIdPut(
+          { ...assignment, revision: existing.revision },
+          existing.id,
+        )
+      : this.client.createGroupApiAccessGroupsPost(assignment);
   }
 
-  delete(group: AccessGroup) {
-    return this.http.delete<void>(this.url + "/" + group.id, {
-      params: { revision: group.revision },
-    });
+  delete(group: AccessGroup): Observable<void> {
+    return this.client.deleteGroupApiAccessGroupsGroupIdDelete(group.id, group.revision);
   }
 }

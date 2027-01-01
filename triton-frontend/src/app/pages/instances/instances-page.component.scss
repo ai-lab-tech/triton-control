@@ -22,11 +22,11 @@
 
 .deployment-progress-title {
   font-weight: 700;
-  color: #0f766e;
+  color: var(--action-link);
 }
 
 .deployment-progress-text {
-  color: #334155;
+  color: var(--ink-700);
   font-size: 0.9rem;
 }
 

@@ -11,7 +11,7 @@ A preparation task records the model you are working on and who is responsible
 for it. Claiming the task assigns it to you. Image builds must run from that
 assigned task's workspace, not a personal workspace.
 
-1. **Enable engineering access.** Ask an administrator to open **User Management** from the account menu,
+1. **Enable engineering access.** Ask an administrator to open **User Management** under **Administration**,
    select your name, and check **ML engineer**. Your account must also have member or
    administrator access.
 2. Open **Development → Engineering queue → Submit model**.

@@ -1,4 +1,4 @@
-"""Target-scoped production credentials and explicit grants for catalog access."""
+"""Use case group access to production credentials and releases."""
 
 import json
 from typing import Any
@@ -40,17 +40,16 @@ def policy_for(session: Session) -> BindingPolicy:
 
 
 def granted_targets(session: Session, uid: int, target: str | None = None) -> set[str]:
-    """Only an administrator's shared grant can establish access to a target."""
+    """Profile ownership and legacy user lists never establish group membership."""
     policy = policy_for(session)
-    names = {row.target for row in repository.bindings(session, target) if uid in row.scope["users"]}
-    names.update(case.name for case in access_groups.use_cases(session, uid) if target is None or case.name == target)
+    names = {case.name for case in access_groups.use_cases(session, uid) if target is None or case.name == target}
     return {name for name in names if name not in policy.targets or uid in policy.targets[name].user_ids}
 
 
-def _permitted(row: ImportBindingEntity, uid: int, role: str, targets: set[str]) -> bool:
+def _permitted(row: ImportBindingEntity, role: str, targets: set[str]) -> bool:
     return role == "admin" or (
         role == "member" and row.target in targets
-        and (row.scope.get("share_target") is True or uid in row.scope["users"])
+        and row.scope.get("share_target") is True
     )
 
 
@@ -59,7 +58,7 @@ def profiles(session: Session, claims: Claims, target: str | None = None) -> lis
     if role == "viewer":
         return []
     targets = granted_targets(session, uid, target) if role != "admin" else set()
-    return [row for row in repository.bindings(session, target) if _permitted(row, uid, role, targets)]
+    return [row for row in repository.bindings(session, target) if _permitted(row, role, targets)]
 
 
 def catalog(session: Session, claims: Claims) -> dict[str, Any]:
@@ -69,10 +68,9 @@ def catalog(session: Session, claims: Claims) -> dict[str, Any]:
     for row in profiles(session, claims):
         scope = dict(row.scope)
         editable = scope.pop("owner", None) == uid or role == "admin"
-        if role != "admin":
-            scope.pop("users")
-            if not editable:
-                scope.pop("ca")
+        scope.pop("users", None)
+        if not editable:
+            scope.pop("ca", None)
         bindings.append({**scope, "revision": row.revision, "editable": editable,
                          "in_use": (row.target, row.name) in used})
     targets = None if role == "admin" else granted_targets(session, uid)
@@ -82,14 +80,17 @@ def catalog(session: Session, claims: Claims) -> dict[str, Any]:
     names = repository.importer_names(session, {r.actor_id for r in releases}) if role == "admin" else {}
     entries = [{**r.snapshot, "imported_by_self": r.actor_id == uid, "imported_by": names.get(r.actor_id)}
                for r in releases]
-    return {"use_cases": cases, "role": role, "bindings": bindings if role != "viewer" else [], "entries": entries}
+    return {"use_cases": cases, "group_names": access_groups.group_names(session, cases),
+            "role": role, "bindings": bindings if role != "viewer" else [], "entries": entries}
 
 
 def save(session: Session, claims: Claims, data: ImportBinding) -> dict[str, int]:
     lock_registry(session)
     uid, role = actor(session, claims)
+    if data.users:
+        raise BadRequestError("Share profiles with a use case group in place of individual users.")
     if role != "admin" and (
-        role != "member" or data.users or data.target not in granted_targets(session, uid, data.target)
+        role != "member" or data.target not in granted_targets(session, uid, data.target)
     ):
         raise ForbiddenError("Only administrators can grant access or create a new target")
     row = repository.binding(session, data.target, data.name)
@@ -105,6 +106,10 @@ def save(session: Session, claims: Claims, data: ImportBinding) -> dict[str, int
     if (row.revision if row else 0) != data.revision:
         raise ConflictError("Connection changed. Reload before editing.")
     scope = data.model_dump(exclude={"username", "password", "revision"})
+    # Default new connections to group sharing. Never publish an existing restricted
+    # credential implicitly when an older client omits the sharing flag.
+    if "share_target" not in data.model_fields_set:
+        scope["share_target"] = row is None or row.scope.get("share_target") is True
     if role == "member":
         scope.update(owner=uid, share_target=True)
     # An administrator taking over a member profile also takes over its grants.
@@ -131,7 +136,7 @@ def authorize(session: Session, claims: Claims, target: str, name: str) -> Impor
     uid, role = actor(session, claims)
     row = repository.binding(session, target, name)
     targets = granted_targets(session, uid, target) if role == "member" else set()
-    if role == "viewer" or not row or not _permitted(row, uid, role, targets):
+    if role == "viewer" or not row or not _permitted(row, role, targets):
         raise ForbiddenError("No import grant for this target and connection")
     return row
 

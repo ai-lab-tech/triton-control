@@ -2,7 +2,6 @@ import { trainingMetricLabel } from "../../shared/training-metric";
 import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatInputModule } from "@angular/material/input";
 import { MatSelectModule } from "@angular/material/select";
-import { MatAutocompleteModule } from "@angular/material/autocomplete";
 import { CopyValueComponent } from "../../shared/copy-value.component";
 import { MatCardModule } from "@angular/material/card";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
@@ -20,16 +19,12 @@ import {
   ElementRef,
 } from "@angular/core";
 import { FormsModule } from "@angular/forms";
-import { MatDialog } from "@angular/material/dialog";
-import { openAccessGroupsDialog } from "../users/access-groups/access-groups-dialog.component";
-import { toUserRow } from "../../state/users/user-row";
 import { MatButtonModule } from "@angular/material/button";
 import { firstValueFrom } from "rxjs";
 import { ServingPanelComponent, accepts, actionFor, changeNotes } from "./serving-panel.component";
 export type { CatalogEntry as Entry } from "../../api/generated";
 import {
   ModelImportService,
-  UsersService,
   TargetStatus,
   CatalogEntry as Entry,
   ImportCheck as Check,
@@ -93,7 +88,6 @@ import { SharedModelsComponent } from "./shared-models.component";
     MatFormFieldModule,
     MatInputModule,
     MatSelectModule,
-    MatAutocompleteModule,
     RouterLink,
     ServingPanelComponent,
     SharedModelsComponent,
@@ -109,8 +103,6 @@ import { SharedModelsComponent } from "./shared-models.component";
 export class ModelsComponent implements OnInit {
   readonly trainingMetricLabel = trainingMetricLabel;
   private api = inject(ModelImportService);
-  private readonly dialog = inject(MatDialog);
-  private readonly directory = inject(UsersService);
   catalog: Catalog = { role: "", bindings: [], entries: [], live: {} };
   busy = signal(false);
   error = "";
@@ -145,20 +137,24 @@ export class ModelsComponent implements OnInit {
     this.query = "";
     this.filter = "all";
     this.groupFilter = "";
-    void this.router.navigate([], {
-      relativeTo: this.route,
-      queryParams: { target: null },
-      queryParamsHandling: "merge",
-    });
+    this.selectedInstance = "";
+    this.serving = undefined;
+    this.syncFilters();
   }
 
+  private activeTargets(entry: Entry) {
+    return this.deployments().filter(
+      (target) =>
+        target.catalog === entry.target &&
+        (target.active === entry.digest ||
+          target.active_models?.some((model: { digest: string }) => model.digest === entry.digest)),
+    );
+  }
   // A deployment can still own the release during a failed or pending rollout.
   deploymentStatus(e: Entry): string {
     if (this.refreshError()) return "unavailable";
     const current = this.catalog.live[e.target];
-    const targets = this.deployments().filter(
-      (t) => t.catalog === e.target && t.active === e.digest,
-    );
+    const targets = this.activeTargets(e);
     if (targets.some((t) => t.phase === "Ready")) return "ready";
     if (targets.length) return targets.length === 1 ? targets[0].phase.toLowerCase() : "not ready";
     return current?.digest === e.digest ? current.status : "not ready";
@@ -167,15 +163,7 @@ export class ModelsComponent implements OnInit {
     return this.deploymentStatus(e) === "ready";
   }
   isActive(e: Entry) {
-    return (
-      this.catalog.live[e.target]?.digest === e.digest ||
-      this.deployments().some(
-        (t) =>
-          t.catalog === e.target &&
-          (t.active === e.digest ||
-            t.active_models?.some((m: { digest: string }) => m.digest === e.digest)),
-      )
-    );
+    return this.catalog.live[e.target]?.digest === e.digest || this.activeTargets(e).length > 0;
   }
   get groupNames() {
     return [...new Set<string>(this.catalog.entries.map((e) => e.target))].sort();
@@ -201,7 +189,7 @@ export class ModelsComponent implements OnInit {
         const active = entries.filter((e) => this.isActive(e));
         const firstLive = entries.findIndex((e) => this.isActive(e));
         const candidates = entries.slice(0, firstLive < 0 ? 1 : firstLive);
-        const matchesGroup = name.toLowerCase().includes(term);
+        const matchesGroup = this.groupName(name).toLowerCase().includes(term);
         const matches = (e: Entry) =>
           matchesGroup ||
           [
@@ -274,6 +262,16 @@ export class ModelsComponent implements OnInit {
     return !!this.catalog.review_targets?.length || Object.keys(this.catalog.live).length > 0;
   }
 
+  get importParams() {
+    const instance = this.editableInstances.find(
+      (t) => t.writable && t.name === this.selectedInstance,
+    );
+    return {
+      import: true,
+      target: instance?.catalog || this.groupFilter || null,
+      instance: instance?.name,
+    };
+  }
   get editableInstances() {
     return this.deployments().filter(
       (t) =>
@@ -294,31 +292,29 @@ export class ModelsComponent implements OnInit {
         t.repository === entry.release.spec.image.split("@")[0],
     );
   }
+  canServe(entry: Entry) {
+    return (
+      this.catalog.role === "admin" ||
+      this.deployments().some((t) => t.writable && accepts(t, entry))
+    );
+  }
+  get monitoringCatalogs() {
+    return [...new Set(this.readOnlyInstances().map((t) => t.catalog))];
+  }
+  readOnlyInstances(catalog = this.groupFilter) {
+    return this.deployments().filter(
+      (t) => !t.writable && !t.can_view_releases && (!catalog || t.catalog === catalog),
+    );
+  }
   servingLabel(entry: Entry) {
     const options = this.deployments().filter((t) => t.writable && accepts(t, entry));
+    const selected = options.find((t) => t.name === this.selectedInstance);
+    if (selected) return actionFor(selected, entry.digest);
     return options.length === 1 ? actionFor(options[0], entry.digest) : "Start serving";
-  }
-  async manageAccess(catalog: string) {
-    if (this.catalog.role !== "admin") return;
-    await this.run(async () => {
-      const users = await firstValueFrom(this.directory.listUsersApiAuthUsersGet());
-      if (this.destroy.destroyed) return;
-      const saved = await firstValueFrom(
-        openAccessGroupsDialog(this.dialog, {
-          users: users.map(toUserRow),
-          useCase: true,
-          catalog,
-        }),
-      );
-      if (!saved || this.destroy.destroyed) return;
-      this.serving = undefined;
-      await this.load();
-      this.notice = "Access saved for " + catalog + ".";
-    });
   }
   updateTarget(target: TargetStatus) {
     this.notice =
-      (target.phase === "Idle" ? "Endpoint created · " : "Deployment requested for ") + target.name;
+      (target.phase === "Idle" ? "Instance created · " : "Deployment requested for ") + target.name;
     this.deployments.update((items) =>
       items.some((t) => t.name === target.name)
         ? items.map((t) => (t.name === target.name ? target : t))
@@ -388,7 +384,7 @@ export class ModelsComponent implements OnInit {
       } else {
         if (!this.currentRelease(result)) {
           await this.load();
-          this.notice = "The running release changed. Review the refreshed catalog.";
+          this.notice = "The running release changed. Review the updated releases.";
           return;
         }
         this.review = result;
@@ -420,13 +416,19 @@ export class ModelsComponent implements OnInit {
     void this.run(async () => {
       await this.load();
       this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroy)).subscribe((params) => {
-        this.groupFilter = params.get("target") ?? "";
+        this.query = params.get("q") ?? "";
+        const status = params.get("status");
+        this.filter =
+          status === "live" || (status === "approval" && this.hasGovernedTargets) ? status : "all";
+        const requested = params.get("target") ?? "";
+        this.groupFilter = this.groupNames.includes(requested) ? requested : "";
         this.selectedInstance = params.get("instance") ?? "";
+        this.serving = undefined;
         if (params.get("import") === "true" && ["admin", "member"].includes(this.catalog.role)) {
           this.notice = "";
           this.imageDraft = undefined;
-          if (this.groupFilter && this.targets.includes(this.groupFilter)) {
-            this.target = this.groupFilter;
+          if (requested && this.targets.includes(requested)) {
+            this.target = requested;
             this.switchTarget();
             this.metadata =
               this.deployments().find(
@@ -446,6 +448,9 @@ export class ModelsComponent implements OnInit {
     this.deployments.set(this.catalog.targets ?? []);
     if (!this.target) this.target = this.targets.length === 1 ? this.targets[0] : "";
   }
+  groupName(key: string): string {
+    return this.catalog.group_names?.[key] ?? key;
+  }
   get targets() {
     const existing = [
       ...this.catalog.bindings.map((b) => b.target),
@@ -464,7 +469,7 @@ export class ModelsComponent implements OnInit {
     return this.catalog.bindings.filter((p) => p.provider === "registry" && p.editable);
   }
   editImageAccess(profile: Profile) {
-    this.imageDraft = { ...profile, users: [...(profile.users ?? [])] };
+    this.imageDraft = { ...profile };
   }
   imageAccessSaved() {
     this.imageDraft = undefined;
@@ -486,12 +491,18 @@ export class ModelsComponent implements OnInit {
     this.check = undefined;
     this.error = this.notice = "";
   }
-  paste(event: ClipboardEvent) {
-    const link = event.clipboardData?.getData("text/plain").trim();
-    if (!link || !releaseLocation(link)) return;
-    event.preventDefault();
-    this.changeLink(link);
-    if (this.target.trim()) void this.test();
+  syncFilters() {
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: {
+        q: this.query || null,
+        target: this.groupFilter || null,
+        status: this.filter === "all" ? null : this.filter,
+        instance: this.selectedInstance || null,
+      },
+      queryParamsHandling: "merge",
+      replaceUrl: true,
+    });
   }
   cancelImport() {
     this.resetImport();
@@ -521,7 +532,10 @@ export class ModelsComponent implements OnInit {
       this.busy.set(false);
     }
   }
+  readonly browsing = signal("");
   browse(name: string) {
+    if (this.busy()) return;
+    this.browsing.set(name);
     this.metadata = name;
     this.links = [];
     this.changeLink("");
@@ -530,7 +544,7 @@ export class ModelsComponent implements OnInit {
         this.api.browseApiModelsBrowsePost({ metadata: name, target: this.target }),
       );
       if (!this.links.length) this.notice = "No published versions found.";
-    });
+    }).finally(() => this.browsing.set(""));
   }
   addProfile(purpose: Purpose) {
     const spec = this.check?.entry.release.spec;
@@ -571,8 +585,8 @@ export class ModelsComponent implements OnInit {
       if (targets.length === 1) this.target = targets[0];
       else {
         this.error = this.targets.length
-          ? "Choose a use case."
-          : "Ask an administrator for access to a use case.";
+          ? "Choose a use case group."
+          : "No use case group is available for import.";
         return;
       }
     }
@@ -626,8 +640,8 @@ export class ModelsComponent implements OnInit {
       await this.load();
       this.cancelImport();
       this.notice = result.reused
-        ? "Already in the catalog."
-        : "Imported into the catalog. Running workloads are unchanged.";
+        ? "This release has already been imported."
+        : "Release imported. Running workloads are unchanged.";
     });
   }
 }

@@ -1,11 +1,19 @@
-import { HostListener } from "@angular/core";
-import { TitleCasePipe } from "@angular/common";
+import { MatPaginatorModule } from "@angular/material/paginator";
+import { Location, TitleCasePipe } from "@angular/common";
 import { MatSlideToggleModule } from "@angular/material/slide-toggle";
 import { MatSnackBar } from "@angular/material/snack-bar";
-import { AccessGroupsDialogComponent } from "./access-groups/access-groups-dialog.component";
+import { ProductionAccess } from "./access-groups/access-groups";
 import { AccessGroupsPanelComponent } from "./access-groups/access-groups-panel.component";
 import { InstancePickerComponent } from "./instance-picker.component";
-import { Injector, Component, computed, inject, signal, TemplateRef } from "@angular/core";
+import {
+  HostListener,
+  viewChild,
+  Component,
+  computed,
+  inject,
+  signal,
+  TemplateRef,
+} from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 
 import { MatCheckboxModule } from "@angular/material/checkbox";
@@ -26,7 +34,7 @@ import { MatProgressSpinnerModule } from "@angular/material/progress-spinner";
 import { Store } from "@ngrx/store";
 import { Actions, ofType } from "@ngrx/effects";
 import { toSignal } from "@angular/core/rxjs-interop";
-import { firstValueFrom } from "rxjs";
+import { catchError, firstValueFrom, map, of, startWith, Subject, switchMap } from "rxjs";
 import { ModelImportService, UsersService } from "../../api/generated";
 
 import { NewUserDialogComponent } from "./new-user-dialog/new-user-dialog.component";
@@ -47,6 +55,7 @@ import {
   selectUsers,
   selectUsersError,
   selectUsersInstances,
+  selectUsersOidcEnabled,
   selectUsersLoading,
 } from "../../state/users/users.selectors";
 
@@ -61,6 +70,7 @@ interface AccessDraft {
   standalone: true,
   imports: [
     TitleCasePipe,
+    MatPaginatorModule,
     InstancePickerComponent,
     AccessGroupsPanelComponent,
     MatSlideToggleModule,
@@ -85,18 +95,22 @@ export class UsersPageComponent {
   private readonly installation = inject(InstallationService);
   readonly production = computed(() => this.installation.snapshot()?.mode === "production");
   readonly engineering = computed(() => this.installation.allows("development_jobs"));
-  private readonly injector = inject(Injector);
-  readonly grants = signal<Record<number, { groups: string[]; endpoints: string[] }> | null>(null);
-  readonly grantsError = signal(false);
-  async loadGrants() {
-    this.grantsError.set(false);
-    try {
-      this.grants.set(
-        await firstValueFrom(this.injector.get(ModelImportService).productionAccess()),
-      );
-    } catch {
-      this.grantsError.set(true);
-    }
+  private readonly modelsApi = inject(ModelImportService);
+  private readonly refreshGrants = new Subject<void>();
+  readonly accessState = toSignal(
+    this.refreshGrants.pipe(
+      switchMap(() =>
+        this.modelsApi.productionAccess().pipe(
+          map((grants: Record<number, ProductionAccess>) => ({ status: "ready" as const, grants })),
+          startWith({ status: "loading" as const }),
+          catchError(() => of({ status: "failed" as const })),
+        ),
+      ),
+    ),
+  );
+
+  loadGrants(): void {
+    if (this.production()) this.refreshGrants.next();
   }
 
   readonly users = toSignal(this.store.select(selectUsers), { initialValue: [] as UserRow[] });
@@ -167,13 +181,7 @@ export class UsersPageComponent {
     }
   }
 
-  showInstanceAccess(account: UserRow) {
-    this.dialog.open(AccessGroupsDialogComponent, {
-      data: { users: this.users(), account },
-      width: "36rem",
-    });
-  }
-
+  readonly accessPanel = viewChild(AccessGroupsPanelComponent);
   readonly roles = ["viewer", "member", "admin"];
   readonly descriptions: Record<string, string> = {
     viewer: "Read-only access to assigned instances",
@@ -192,12 +200,39 @@ export class UsersPageComponent {
       const term = this.search().trim().toLowerCase();
       return (
         (!term || [u.name, u.email].some((s) => s.toLowerCase().includes(term))) &&
-        (!this.roleFilter() || u.role === this.roleFilter()) &&
+        (!this.roleFilter() || u.role.trim().toLowerCase() === this.roleFilter()) &&
         (!this.engineerOnly() || this.isEngineer(u.id)) &&
         (!this.statusFilter() || this.statusFilter() === this.status(u))
       );
     }),
   );
+  private readonly location = inject(Location);
+  readonly pageSize = 50;
+  readonly pageIndex = signal(0);
+  readonly currentPage = computed(() =>
+    Math.min(this.pageIndex(), Math.max(0, Math.ceil(this.visible().length / this.pageSize) - 1)),
+  );
+  readonly pageRows = computed(() => {
+    const start = this.currentPage() * this.pageSize;
+    return this.visible().slice(start, start + this.pageSize);
+  });
+
+  // Search may contain email addresses. Keep it out of URLs and request logs.
+  saveFilters(page = 0) {
+    this.pageIndex.set(page);
+    const filters = {
+      search: this.search(),
+      role: this.roleFilter(),
+      status: this.statusFilter(),
+      engineerOnly: this.engineerOnly(),
+      page,
+    };
+    this.location.replaceState(this.location.path(true), "", {
+      ...(this.location.getState() as object),
+      userFilters: filters,
+    });
+  }
+
   readonly dirty = computed(() => Object.keys(this.drafts()).length > 0);
   readonly savingRoleFor = signal<number | null>(null);
   readonly blocked = computed(
@@ -212,7 +247,8 @@ export class UsersPageComponent {
     const draft = { ...this.drafts()[user.id], ...patch };
     delete draft.error;
     if (draft.role === "admin") delete draft.instances;
-    if (draft.role === user.role || user.id === this.lastActiveAdminId()) delete draft.role;
+    if (draft.role === user.role.trim().toLowerCase() || user.id === this.lastActiveAdminId())
+      delete draft.role;
     if (draft.engineer === this.isEngineer(user.id)) delete draft.engineer;
     if (
       draft.instances &&
@@ -296,7 +332,10 @@ export class UsersPageComponent {
     };
     try {
       // Reduce privileges before adding assignments. Apply elevations last.
-      if (pending.role && this.roles.indexOf(pending.role) < this.roles.indexOf(user.role))
+      if (
+        pending.role &&
+        this.roles.indexOf(pending.role) < this.roles.indexOf(user.role.trim().toLowerCase())
+      )
         await saveRole(pending.role);
       if (pending.instances && !this.production()) {
         const instances = pending.instances;
@@ -335,12 +374,37 @@ export class UsersPageComponent {
   readonly manualLink = signal("");
   readonly lifecycleActionRunning = signal(false);
   readonly passwordResetUserId = signal<number | null>(null);
+  private readonly oidcEnabled = toSignal(this.store.select(selectUsersOidcEnabled), {
+    initialValue: false,
+  });
   readonly emailLifecycleAvailable = signal(false);
+  readonly registrationOnly = computed(
+    () => !this.oidcEnabled() && !this.emailLifecycleAvailable(),
+  );
   readonly emailLifecycleStatus = signal<"loading" | "disabled" | "enabled" | "unavailable">(
     "loading",
   );
 
   constructor() {
+    const filters = (
+      this.location.getState() as {
+        userFilters?: {
+          search: string;
+          role: string;
+          status: string;
+          page: number;
+          engineerOnly: boolean;
+        };
+      } | null
+    )?.userFilters;
+    if (filters) {
+      this.engineerOnly.set(this.engineering() && filters.engineerOnly === true);
+      this.search.set(typeof filters.search === "string" ? filters.search : "");
+      if (this.roles.includes(filters.role)) this.roleFilter.set(filters.role);
+      if (["active", "inactive", "invitation_pending", "approval_pending"].includes(filters.status))
+        this.statusFilter.set(filters.status);
+      if (Number.isSafeInteger(filters.page) && filters.page >= 0) this.pageIndex.set(filters.page);
+    }
     const actions$ = inject(Actions);
     actions$
       .pipe(ofType(deleteUserFailed, deleteUserSucceeded), takeUntilDestroyed())
@@ -352,13 +416,26 @@ export class UsersPageComponent {
         }
       });
 
+    actions$
+      .pipe(ofType(updateUserRoleSucceeded, deleteUserSucceeded), takeUntilDestroyed())
+      .subscribe(() => {
+        if (!this.production()) return;
+        this.accessPanel()?.load();
+        this.loadGrants();
+      });
+
     // Sync pendingRoleByUserId when data loads or a role update settles
     actions$.pipe(ofType(usersDataLoaded), takeUntilDestroyed()).subscribe(({ users }) => {
-      this.pendingRoleByUserId = Object.fromEntries(users.map((u) => [u.id, u.role]));
+      this.pendingRoleByUserId = Object.fromEntries(
+        users.map((u) => [u.id, u.role.trim().toLowerCase()]),
+      );
     });
 
     actions$.pipe(ofType(createUserSucceeded), takeUntilDestroyed()).subscribe(({ user }) => {
-      this.pendingRoleByUserId = { ...this.pendingRoleByUserId, [user.id]: user.role };
+      this.pendingRoleByUserId = {
+        ...this.pendingRoleByUserId,
+        [user.id]: user.role.trim().toLowerCase(),
+      };
     });
 
     actions$
@@ -378,7 +455,7 @@ export class UsersPageComponent {
     this.store.dispatch(usersPageOpened());
     void this.loadEmailLifecycleAvailability();
     if (this.engineering()) void this.loadEngineeringGroup();
-    if (this.production()) void this.loadGrants();
+    this.loadGrants();
   }
 
   get lifecycleActionDisabledReason(): string {
@@ -415,16 +492,18 @@ export class UsersPageComponent {
     if (!role || this.blocked() || this.lastActiveAdminId() === user.id) {
       return;
     }
-    if (role === user.role && user.isActive) {
+    if (role === user.role.trim().toLowerCase() && user.isActive) {
       return;
     }
     this.savingRoleFor.set(user.id);
 
-    this.store.dispatch(updateUserRoleRequested({ userId: user.id, role, prevRole: user.role }));
+    this.store.dispatch(
+      updateUserRoleRequested({ userId: user.id, role, prevRole: user.role.trim().toLowerCase() }),
+    );
   }
 
   approveUser(user: UserRow): void {
-    const role = this.pendingRoleByUserId[user.id] || user.role || "viewer";
+    const role = this.pendingRoleByUserId[user.id] || user.role.trim().toLowerCase() || "viewer";
     this.updateRole(user, role);
   }
 

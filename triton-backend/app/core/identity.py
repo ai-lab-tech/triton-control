@@ -108,7 +108,7 @@ def resolve_user(session: Session, claims: Dict[str, Any], auto_create_oidc: boo
         assigned_instances=[],
         is_active=bootstrap_admin,
     )
-    return users.save(session, created)
+    return users.create_oidc_user(session, created)
 
 
 def claims_from_user(user: UserEntity, source_claims: Dict[str, Any]) -> Dict[str, Any]:

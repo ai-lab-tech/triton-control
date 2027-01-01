@@ -21,10 +21,12 @@ def list_groups(session: DatabaseSession, claims: Claims) -> list[AccessGroupDTO
     return access_groups.list_groups(session, claims)
 
 
-@router.get("/instance-options")
+@router.get("/instance-options", response_model_exclude_none=True)
 @translate_app_errors
-def list_instance_options(session: DatabaseSession, claims: Claims) -> list[AccessGroupInstanceOption]:
-    return access_groups.list_instance_options(session, claims)
+def list_instance_options(
+    session: DatabaseSession, claims: Claims, include_serving: bool = False,
+) -> list[AccessGroupInstanceOption]:
+    return access_groups.list_instance_options(session, claims, include_serving)
 
 
 @router.post("", status_code=201)

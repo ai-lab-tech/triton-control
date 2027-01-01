@@ -442,6 +442,8 @@ describe("S3ProfilesPageComponent", () => {
       const tabs = root.querySelectorAll<HTMLButtonElement>('[role="tab"]');
       expect(tabs.length).toBe(withGlobal ? 2 : 0);
       expect(root.textContent).toContain("Add S3 profile");
+      expect(root.querySelector<HTMLButtonElement>(".add-profile")?.disabled).toBeTrue();
+      expect(root.textContent).toContain("Create a use case group in User Management");
       if (withGlobal) {
         tabs[1].click();
         fixture.detectChanges();
