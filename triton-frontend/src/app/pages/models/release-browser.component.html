@@ -1,0 +1,113 @@
+@let current = source();
+<div class="source-fields">
+  @if (sources().length > 1) {
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <mat-label>Repository or S3 bucket</mat-label>
+      <mat-select
+        [value]="current?.key"
+        [disabled]="busy()"
+        (selectionChange)="selectSource($event.value)"
+      >
+        <mat-select-trigger translate="no"
+          >{{ current?.type }} · {{ current?.location }}</mat-select-trigger
+        >
+        @for (option of sources(); track option.key) {
+          <mat-option [value]="option.key">
+            <span class="option" translate="no"
+              >{{ option.type }} · {{ option.location }}
+              @if (option.server) {
+                · {{ option.server }}
+              }
+            </span>
+          </mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
+  } @else if (current) {
+    <div class="source">
+      <span>{{ current.type }}</span>
+      <strong translate="no">{{ current.location }}</strong>
+    </div>
+  }
+  @if (current) {
+    @if (current.profiles.length > 1) {
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Access profile</mat-label>
+        <mat-select
+          [value]="profile()?.name"
+          [disabled]="busy()"
+          (selectionChange)="profileName.set($event.value); sourceChanged.emit()"
+        >
+          <mat-select-trigger translate="no">{{ profile()?.name }}</mat-select-trigger>
+          @for (item of current.profiles; track item.name) {
+            <mat-option [value]="item.name"
+              ><span class="option" translate="no">{{ item.name }}</span></mat-option
+            >
+          }
+        </mat-select>
+      </mat-form-field>
+    } @else {
+      <div class="source">
+        <span>Access profile</span><strong translate="no">{{ current.profiles[0].name }}</strong>
+      </div>
+    }
+  }
+</div>
+@if (current?.server; as server) {
+  <p class="endpoint" translate="no">{{ server }}</p>
+}
+@if (profile(); as selected) {
+  @if (releases.isLoading()) {
+    <p role="status">Loading release links…</p>
+  } @else if (error()) {
+    <p role="alert">{{ error() }}</p>
+    <button type="button" mat-stroked-button (click)="releases.reload()">Try again</button>
+  } @else {
+    <h3>
+      <span role="status">Release links ({{ rows().length }})</span>
+    </h3>
+    @if (rows().length) {
+      <ul aria-label="Release links">
+        @for (row of rows(); track row.link) {
+          <li>
+            <div>
+              <strong translate="no">{{ row.name }}</strong>
+              @if (row.folder) {
+                <small translate="no">{{ row.folder }}</small>
+              }
+              <details>
+                <summary>
+                  View link
+                  @if (row.id) {
+                    <span translate="no">· {{ row.shortId }}</span>
+                  }
+                </summary>
+                <app-copy-value [value]="row.link" [label]="'release link for ' + row.name" />
+              </details>
+            </div>
+            <button
+              type="button"
+              mat-stroked-button
+              [disabled]="busy()"
+              [attr.aria-label]="'Check access for ' + row.folder + row.name + ' ' + (row.id || '')"
+              (click)="checkRelease.emit({ profile: selected.name, link: row.link })"
+            >
+              Check access
+            </button>
+          </li>
+        }
+      </ul>
+    } @else {
+      <p>No releases found with this profile.</p>
+      <button type="button" mat-stroked-button (click)="releases.reload()">Refresh releases</button>
+    }
+  }
+} @else {
+  <p role="status">
+    {{
+      current
+        ? "Choose an access profile to see its release links."
+        : "Choose a repository or S3 bucket to find releases."
+    }}
+  </p>
+}

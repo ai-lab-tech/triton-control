@@ -15,10 +15,7 @@
   <mat-card class="panel import-panel"
     ><fieldset [disabled]="busy()">
       <h2 #importHeading tabindex="-1">Import model</h2>
-      <p>
-        Paste a release link to check access. Import adds it to the catalog. Serving starts
-        separately.
-      </p>
+      <p>Check access before importing a release into the catalog. Serving starts separately.</p>
       @if (!targets.length) {
         <p role="status">
           @if (catalog.role === "admin") {
@@ -30,31 +27,66 @@
       }
       <mat-form-field subscriptSizing="dynamic" appearance="outline">
         <mat-label>Use case group</mat-label>
-        <mat-select [(ngModel)]="target" (ngModelChange)="switchTarget()">
+        <mat-select [(ngModel)]="target" [disabled]="busy()" (ngModelChange)="switchTarget()">
           @for (t of targets; track t) {
             <mat-option [value]="t">{{ groupName(t) }}</mat-option>
           }
         </mat-select>
       </mat-form-field>
-      <mat-form-field subscriptSizing="dynamic" appearance="outline"
-        ><mat-label>Release link</mat-label>
-        <input
-          matInput
-          type="url"
-          autocomplete="off"
-          [ngModel]="link"
-          (ngModelChange)="changeLink($event)"
-          (keydown.enter)="test()"
-          placeholder="s3://…/release.json or https://…/blob/…"
+      @let available = sources;
+      @let canBrowse = available.length > 0 && !editor && !check;
+      @let browsing = canBrowse && browseMode;
+      @if (canBrowse) {
+        <div class="import-method" role="group" aria-label="Release source">
+          <button
+            type="button"
+            [attr.aria-pressed]="!browseMode"
+            (click)="browseMode = false; error = ''"
+          >
+            <span class="material-icons" aria-hidden="true">link</span>Paste link
+          </button>
+          <button
+            type="button"
+            [attr.aria-pressed]="browseMode"
+            (click)="browseMode = true; error = ''"
+          >
+            <span class="material-icons" aria-hidden="true">folder_open</span>Browse releases
+          </button>
+        </div>
+      }
+      @if (browsing) {
+        <app-release-browser
+          [profiles]="available"
+          [busy]="busy()"
+          (sourceChanged)="error = ''"
+          (checkRelease)="test($event)"
         />
-      </mat-form-field>
-      <details>
-        <summary>Release link examples</summary>
-        <code>https://git.example.com/org/releases/blob/&lt;commit&gt;/release-iris.r-123.json</code
-        ><br />
-        <code>s3://bucket/prefix/release-iris.r-123.json</code>
-      </details>
-      @if (!sources.length && !editor && !check) {
+      } @else {
+        <mat-form-field subscriptSizing="dynamic" appearance="outline"
+          ><mat-label>Release link</mat-label>
+          <input
+            matInput
+            type="url"
+            name="releaseLink"
+            spellcheck="false"
+            autocomplete="off"
+            [ngModel]="link"
+            (ngModelChange)="changeLink($event)"
+            (keydown.enter)="test()"
+            placeholder="s3://…/release.json or https://…/blob/…"
+          />
+        </mat-form-field>
+        @if (!check && !editor) {
+          <details>
+            <summary>Release link examples</summary>
+            <code
+              >https://git.example.com/org/releases/blob/&lt;commit&gt;/release-iris.r-123.json</code
+            ><br />
+            <code>s3://bucket/prefix/release-iris.r-123.json</code>
+          </details>
+        }
+      }
+      @if (!available.length && !editor && !check) {
         <p>
           @if (catalog.role === "admin" || targets.length) {
             To browse saved releases, add a Git or S3 metadata profile for this use case group.
@@ -72,37 +104,13 @@
           }
         </p>
       }
-      @if (sources.length && !editor && !check) {
-        <details>
-          <summary>Browse saved profiles</summary>
-          @for (source of sources; track source.name) {
-            <button
-              mat-stroked-button
-              (click)="browse(source.name)"
-              [disabled]="busy()"
-              [class.selected-source]="metadata === source.name"
-            >
-              {{ source.name }} · {{ source.bucket || source.endpoint }} {{ source.prefix || "" }}
-              @if (browsing() === source.name) {
-                <span role="status">Loading…</span>
-              } @else if (metadata === source.name) {
-                <span>✓</span>
-              }
-            </button>
-          }
-          @for (url of links; track url) {
-            <div>
-              <button mat-stroked-button (click)="changeLink(url); test()">
-                {{ linkLabel(url) }}
-              </button>
-            </div>
-          }
-        </details>
-      }
-      @if (link) {
+      @if (link && !browsing) {
         <ol class="checks">
           <li>
             Metadata source · {{ check ? "Verified" : editor ? "Access required" : "Pending" }}
+            @if (check) {
+              · <span translate="no">{{ metadata }}</span>
+            }
           </li>
           <li [class.problem]="check?.errors?.storage">
             Model files · {{ check ? check.errors.storage || "Verified" : "Pending" }}
@@ -164,7 +172,7 @@
         <button mat-stroked-button (click)="cancelImport()">Cancel import</button>
         @if (check && !check.errors.storage && !check.errors.registry && !editor) {
           <button mat-flat-button (click)="submit()">Import release</button>
-        } @else if (!editor) {
+        } @else if (!editor && !browsing) {
           <button mat-flat-button [disabled]="!target.trim() || !link.trim()" (click)="test()">
             Check access
           </button>
