@@ -10,7 +10,7 @@
 <div class="preparation-detail-page">
   <div class="page-top-bar">
     <nav class="page-breadcrumbs" aria-label="Breadcrumb">
-      <a routerLink="/preparation">Engineering queue</a>
+      <a routerLink="/preparation" [queryParams]="queueFilters">Engineering queue</a>
       <span class="breadcrumb-separator">/</span>
       <span aria-current="page">{{ entry()?.task?.title || "Preparation task" }}</span>
     </nav>
@@ -180,10 +180,22 @@
                   >Open release</a
                 >
               }
-              <button mat-stroked-button type="button" [cdkCopyToClipboard]="release.release_link">
-                Copy release link
+              <button
+                mat-stroked-button
+                type="button"
+                [cdkCopyToClipboard]="release.release_link"
+                (cdkCopyToClipboardCopied)="onReleaseCopied($event)"
+              >
+                <span aria-live="polite">{{
+                  copyStatus() === "copied" ? "Copied" : "Copy release link"
+                }}</span>
               </button>
-              @if (!release.release_link.startsWith("https://")) {
+              @if (copyStatus() === "failed") {
+                <div class="copy-fallback" role="alert">
+                  Couldn’t copy the release link. Select and copy it manually.
+                  <code translate="no">{{ release.release_link }}</code>
+                </div>
+              } @else if (!release.release_link.startsWith("https://")) {
                 <details>
                   <summary class="app-disclosure">View link</summary>
                   <code>{{ release.release_link }}</code>
@@ -246,11 +258,14 @@
               <button
                 mat-stroked-button
                 type="button"
-                [attr.aria-disabled]="validating()"
+                [disabled]="validating()"
                 (click)="checkValidation()"
               >
                 Refresh validation
               </button>
+              @if (!validationStale() && (progress.running || submittedRun())) {
+                <small class="muted-note" role="status">Updating automatically…</small>
+              }
             </div>
           }
           @if (validationError()) {
@@ -327,20 +342,23 @@
                   <label class="validation-picker">
                     Choose a model and test
                     <select
-                      [ngModel]="selectedValidation"
-                      (ngModelChange)="selectValidation($event)"
+                      #validationPicker
+                      (change)="changeValidation(validationPicker)"
                       [disabled]="busy() || validating()"
                     >
                       @for (choice of state.choices; track choice.identity) {
-                        <option [value]="choice.identity">
+                        <option
+                          [value]="choice.identity"
+                          [selected]="choice.identity === selectedValidation"
+                        >
+                          {{ choice.label }} · Option {{ $index + 1 }} ·
                           @for (model of choice.manifest.startup.models; track model.name) {
                             {{ model.name }}{{ $last ? "" : " + " }}
                           }
-                          · {{ choice.label }} ·
+                          ·
                           @for (model of choice.manifest.startup.models; track model.name) {
                             v{{ model.versions.join(", v") }}{{ $last ? "" : " + " }}
                           }
-                          · Option {{ $index + 1 }}
                         </option>
                       }
                     </select>
@@ -592,6 +610,7 @@
                     Information needed
                     <textarea
                       name="reason"
+                      autocomplete="off"
                       [(ngModel)]="reason"
                       maxlength="2000"
                       rows="3"

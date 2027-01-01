@@ -31,13 +31,15 @@
               <p>{{ text }}</p>
             }
           </div>
-          <button mat-stroked-button type="button" (click)="openRun(run)">
-            {{
-              result === "Failed" || result === "Error" || result === "Unsupported"
-                ? "View diagnostics"
-                : "View run details"
-            }}
-          </button>
+          @if (hasInspectableDetails(run)) {
+            <button mat-stroked-button type="button" (click)="openRun(run)">
+              {{
+                result === "Failed" || result === "Error" || result === "Unsupported"
+                  ? "View diagnostics"
+                  : "View run details"
+              }}
+            </button>
+          }
         </div>
       } @else {
         <p class="history-note">No runs for the selected test. Earlier runs are listed below.</p>
@@ -57,6 +59,7 @@
                 <th scope="col">
                   Previous <small>{{ compare.previous.created_at | date: "short" }}</small>
                 </th>
+                <th scope="col">Change</th>
               </tr>
             </thead>
             <tbody>
@@ -71,12 +74,24 @@
                     >
                   </th>
                   <td>
+                    <span class="compact-label" aria-hidden="true"
+                      >Latest
+                      <small>{{ compare.latest.created_at | date: "short" }}</small>
+                    </span>
                     {{ row.latest.value | validationMetric: criterion.unit }}
                     <small>{{ row.latest.passed ? "Passed" : "Failed" }}</small>
                   </td>
                   <td>
+                    <span class="compact-label" aria-hidden="true"
+                      >Previous
+                      <small>{{ compare.previous.created_at | date: "short" }}</small>
+                    </span>
                     {{ row.previous.value | validationMetric: criterion.unit }}
                     <small>{{ row.previous.passed ? "Passed" : "Failed" }}</small>
+                  </td>
+                  <td>
+                    <span class="compact-label" aria-hidden="true">Change</span
+                    >{{ row.delta || "—" }}
                   </td>
                 </tr>
               }

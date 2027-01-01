@@ -12,6 +12,7 @@ import {
   computed,
   DestroyRef,
   ElementRef,
+  HostListener,
   NgZone,
   ViewChild,
   inject,
@@ -70,6 +71,12 @@ import { TaskWorkspaceOptionsComponent } from "../handoffs/task-workspace-option
 export class PreparationDetailComponent {
   readonly trainingMetricLabel = trainingMetricLabel;
   private readonly route = inject(ActivatedRoute);
+  readonly queueFilters = Object.fromEntries(
+    ["view", "q", "source", "breaking"].map((key) => [
+      key,
+      this.route.snapshot?.queryParamMap?.get(key),
+    ]),
+  );
   readonly verifiedInputs = verifiedInputs;
   readonly hasUnversionedInputs = hasUnversionedInputs;
   readonly audit = signal<HandoffReceipt | null>(null);
@@ -93,6 +100,7 @@ export class PreparationDetailComponent {
   }
   testDialog?: HTMLDialogElement;
   editTests() {
+    if (!this.canLeave()) return;
     this.testsOpen.set(true);
     if (this.testDialog && !this.testDialog.open) this.testDialog.showModal();
   }
@@ -127,7 +135,32 @@ export class PreparationDetailComponent {
 
   publishOpen = false;
   @ViewChild(PublishDestinationsComponent) publishPicker?: PublishDestinationsComponent;
+  @ViewChild(AnswerReviewComponent) answerReview?: AnswerReviewComponent;
   @ViewChild("publishDialog") private publishDialog?: ElementRef<HTMLDialogElement>;
+  readonly copyStatus = signal<"copied" | "failed" | null>(null);
+  private copyResetTimer?: ReturnType<typeof setTimeout>;
+
+  onReleaseCopied(copied: boolean) {
+    clearTimeout(this.copyResetTimer);
+    this.copyStatus.set(copied ? "copied" : "failed");
+    if (copied) this.copyResetTimer = setTimeout(() => this.copyStatus.set(null), 2000);
+  }
+
+  hasUnsavedReview(): boolean {
+    return !!this.pendingReview() && !!this.answerReview?.hasDrafts();
+  }
+
+  @HostListener("window:beforeunload", ["$event"])
+  preventDraftLoss(event: BeforeUnloadEvent) {
+    if (this.savingReview() || this.hasUnsavedReview()) event.preventDefault();
+  }
+
+  canLeave(): boolean {
+    return (
+      !this.savingReview() &&
+      (!this.hasUnsavedReview() || window.confirm("Discard unsaved answer review decisions?"))
+    );
+  }
 
   openPublishDestinationDialog() {
     this.publishOpen = true;
@@ -342,7 +375,15 @@ export class PreparationDetailComponent {
     }
     if (generation === this.generation) await this.checkValidation();
   }
-  selectValidation(value: string) {
+  changeValidation(picker: HTMLSelectElement) {
+    if (picker.value === this.selectedValidation) return;
+    if (!this.canLeave()) {
+      picker.value = this.selectedValidation;
+      return;
+    }
+    this.selectValidation(picker.value);
+  }
+  private selectValidation(value: string) {
     this.selection.set(value);
     this.submissionKey = "";
   }
@@ -403,6 +444,7 @@ export class PreparationDetailComponent {
       window.removeEventListener("focus", refresh);
       ++this.generation;
       clearTimeout(this.validationTimer);
+      clearTimeout(this.copyResetTimer);
     });
     inject(ActivatedRoute)
       .paramMap.pipe(takeUntilDestroyed())
@@ -433,6 +475,8 @@ export class PreparationDetailComponent {
 
   async load() {
     clearTimeout(this.validationTimer);
+    clearTimeout(this.copyResetTimer);
+    this.copyStatus.set(null);
     const generation = ++this.generation;
     const id = this.id;
     this.validation.set(null);
@@ -519,7 +563,8 @@ export class PreparationDetailComponent {
       !allowed ||
       this.busy() ||
       (action === "request-information" &&
-        (testsOnly ? entry.test_data_requested || !gaps.length : !this.validInformation()))
+        (testsOnly ? entry.test_data_requested || !gaps.length : !this.validInformation())) ||
+      !this.canLeave()
     )
       return;
     const generation = this.generation;

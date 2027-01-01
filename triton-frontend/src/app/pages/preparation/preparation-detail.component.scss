@@ -146,6 +146,10 @@ section > h2 {
 }
 
 .validation-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
   margin-block: var(--page-gap) 0.5rem;
   font-size: 1rem;
 }
@@ -378,8 +382,8 @@ dt,
 }
 
 .blocked-hint {
-  border-inline-start: 3px solid var(--amber-500);
-  border-radius: 0 8px 8px 0;
+  border: 1px solid #e8cf99;
+  border-radius: 0.5rem;
   background: #fffbeb;
   padding: 0.75rem;
   font-size: 0.95rem;
@@ -395,8 +399,8 @@ dt,
 
 .blockers {
   margin: 0;
-  border-inline-start: 3px solid var(--amber-500);
-  border-radius: 0 8px 8px 0;
+  border: 1px solid #e8cf99;
+  border-radius: 0.5rem;
   background: #fffbeb;
   padding: 12px 12px 12px 32px;
 
@@ -424,8 +428,8 @@ summary {
   gap: 0.3rem;
   margin: 0;
   padding: 0.8rem 1rem;
-  border-inline-start: 4px solid #b42318;
-  border-radius: 0.4rem;
+  border: 1px solid #f5c2bc;
+  border-radius: 0.5rem;
   background: #fff1ef;
   color: #78251e;
   overflow-wrap: anywhere;
@@ -440,6 +444,7 @@ summary {
   padding: clamp(1rem, 3vw, 1.5rem);
   box-shadow: 0 16px 48px #10182833;
   color: inherit;
+  overscroll-behavior: contain;
 }
 
 .destination-dialog::backdrop {
@@ -515,6 +520,14 @@ summary {
   margin-top: 0.5rem;
   overflow-wrap: anywhere;
 }
+.copy-fallback {
+  flex-basis: 100%;
+  min-width: 0;
+  code {
+    display: block;
+    user-select: all;
+  }
+}
 
 .source-meta a[target="_blank"],
 .previous-version {
@@ -536,6 +549,7 @@ a.primary-action {
   max-height: 100dvh;
   border: 0;
   padding: 1.2rem;
+  overscroll-behavior: contain;
 }
 .test-drawer::backdrop {
   background: #15253866;

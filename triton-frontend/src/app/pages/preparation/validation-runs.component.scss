@@ -92,6 +92,14 @@ small,
   }
 }
 
+.run-comparison {
+  container-type: inline-size;
+}
+
+.compact-label {
+  display: none;
+}
+
 table {
   border-collapse: collapse;
   table-layout: fixed;
@@ -111,6 +119,45 @@ table small {
   display: block;
   font-weight: 400;
   font-size: 0.75rem;
+}
+
+@container (max-width: 32rem) {
+  table,
+  tbody {
+    display: block;
+  }
+  thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.65rem;
+    padding-block: 0.85rem;
+    border-bottom: 1px solid var(--mist-200);
+  }
+  th,
+  td {
+    border: 0;
+    padding: 0;
+  }
+  th,
+  td:last-child {
+    grid-column: 1 / -1;
+  }
+  .compact-label {
+    display: block;
+    font-weight: 600;
+    margin-bottom: 0.25rem;
+  }
+  td:last-child .compact-label {
+    display: inline;
+    margin-inline-end: 0.5rem;
+  }
 }
 
 .validation-metrics {

@@ -122,6 +122,23 @@ export class AnswerReviewComponent {
   );
   readonly reviewed = computed(() => this.accepted() + this.rejected());
   readonly complete = computed(() => this.reviewed() === this.drafts().length);
+  readonly hasDrafts = computed(() =>
+    this.drafts().some((item) => item.passed !== null || !!item.comment.trim()),
+  );
+  readonly nextPendingIndex = computed(() => {
+    const items = this.drafts();
+    const total = items.length;
+    if (!total) return -1;
+    const currentIndex = this.index();
+    for (let offset = 1; offset <= total; offset++) {
+      const candidate = (currentIndex + offset) % total;
+      const item = items[candidate];
+      if (item.passed === null || (!item.passed && !item.comment.trim())) {
+        return candidate;
+      }
+    }
+    return -1;
+  });
 
   update(change: Partial<Draft>) {
     this.drafts.update((items) =>

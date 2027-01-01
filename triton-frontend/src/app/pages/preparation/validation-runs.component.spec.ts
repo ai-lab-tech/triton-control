@@ -76,8 +76,46 @@ describe("Validation run evidence", () => {
     expect(host.querySelector(".latest-run")?.textContent).toContain("91%");
     expect(host.querySelector(".latest-run")?.textContent).toContain("95%");
     expect(host.querySelector(".run-comparison")?.textContent).toContain("89%");
+    expect(host.querySelector(".run-comparison")?.textContent).toContain("+2 percentage points");
     expect(host.querySelector(".run-comparison")?.textContent).toContain("30 ms");
+    expect(host.querySelector(".run-comparison")?.textContent).toContain("No change");
     expect(host.querySelectorAll(".run-comparison tbody tr").length).toBe(2);
+  });
+
+  it("reports a one-point decline and a latency increase in their own units", () => {
+    // Arrange
+    const latest = attempt("latest", "2026-01-03T10:00:00Z");
+    const prior = attempt("prior", "2026-01-01T10:00:00Z");
+    prior.result.report!.metrics![0].value = "0.92";
+    prior.result.report!.metrics![1].value = "27.5";
+
+    // Act
+    const fixture = setup([latest, prior]);
+    const changes = (fixture.nativeElement as HTMLElement).querySelectorAll(
+      ".run-comparison td:last-child",
+    );
+
+    // Assert
+    expect(changes[0].textContent).toContain("−1 percentage point");
+    expect(changes[1].textContent).toContain("+2.5 ms");
+  });
+
+  it("hides the empty details trigger while a validation run is still queued or running", () => {
+    // Arrange
+    const running: ValidationAttempt = {
+      ...attempt("running-1", "2026-01-04T10:00:00Z"),
+      state: "running",
+      message: "",
+      result: { manifestDigest: "inputs" },
+    };
+
+    // Act
+    const fixture = setup([running]);
+    const host = fixture.nativeElement as HTMLElement;
+
+    // Assert
+    expect(host.querySelector(".latest-run")?.textContent).toContain("Running");
+    expect(host.querySelector(".latest-run button")).toBeNull();
   });
 
   it("excludes comparisons and selected-result claims when a test has different inputs", () => {

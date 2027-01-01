@@ -1,5 +1,14 @@
-import { DatePipe, JsonPipe, TitleCasePipe } from "@angular/common";
-import { Component, computed, ElementRef, input, viewChild, viewChildren } from "@angular/core";
+import { DatePipe, formatNumber, JsonPipe, TitleCasePipe } from "@angular/common";
+import {
+  Component,
+  computed,
+  ElementRef,
+  inject,
+  input,
+  LOCALE_ID,
+  viewChild,
+  viewChildren,
+} from "@angular/core";
 import { MatButtonModule } from "@angular/material/button";
 import type { ValidationAttempt } from "./preparation-api.service";
 import { ReviewTextPipe } from "./answer-review.component";
@@ -30,6 +39,7 @@ export class ValidationRunsComponent {
   readonly selectedIdentity = input("");
   readonly passingAttempt = input<string | null>(null);
   readonly criterionOperator = criterionOperator;
+  private readonly locale = inject(LOCALE_ID);
   private readonly runDetails = viewChildren<ElementRef<HTMLDetailsElement>>("attempt");
 
   readonly ordered = computed(() =>
@@ -58,10 +68,36 @@ export class ValidationRunsComponent {
           criterion.operator === metric.criterion.operator &&
           criterion.threshold === metric.criterion.threshold,
       );
-      return match ? [{ latest: metric, previous: match }] : [];
+      return match
+        ? [
+            {
+              latest: metric,
+              previous: match,
+              delta: this.formatDelta(metric.value, match.value, metric.criterion.unit),
+            },
+          ]
+        : [];
     });
     return metrics.length ? { latest, previous, metrics } : null;
   });
+
+  hasInspectableDetails(run: ValidationAttempt): boolean {
+    return !["pending", "running"].includes(run.state) || !!run.result.report;
+  }
+
+  private formatDelta(latestValue: string, previousValue: string, unit: string): string {
+    if (unit === "decision") return "";
+    const latestNum = Number(latestValue);
+    const previousNum = Number(previousValue);
+    if (!Number.isFinite(latestNum) || !Number.isFinite(previousNum)) return "";
+    const diff = Number((latestNum - previousNum).toPrecision(12));
+    if (diff === 0) return "No change";
+    const sign = diff > 0 ? "+" : "−";
+    const magnitude = Math.abs(diff) * (unit === "ratio" ? 100 : 1);
+    const label =
+      unit === "ratio" ? (magnitude === 1 ? "percentage point" : "percentage points") : unit;
+    return `${sign}${formatNumber(magnitude, this.locale, "1.0-12")} ${label}`;
+  }
 
   status(run: ValidationAttempt): string {
     if (run.state === "pending") return "Queued";

@@ -2,6 +2,7 @@ import type { InstanceModelProfilePageComponent } from "./pages/instances/profil
 import type { InstanceS3BrowserPageComponent } from "./pages/instances/s3/instance-s3-browser-page.component";
 import { connectionGuard } from "./pages/connections/connections";
 import type { ImportProfileListComponent } from "./pages/models/import-profile-list.component";
+import type { PreparationDetailComponent } from "./pages/preparation/preparation-detail.component";
 import { inject } from "@angular/core";
 import { InstallationService } from "./shared/installation/installation.service";
 import { installationGuard } from "./shared/installation/installation.guard";
@@ -63,6 +64,7 @@ export const APP_ROUTES: Routes = [
       {
         path: "preparation/tasks/:taskId",
         data: { capability: "development_jobs" },
+        canDeactivate: [(page: PreparationDetailComponent) => page.canLeave()],
         loadComponent: () =>
           import("./pages/preparation/preparation-detail.component").then(
             (m) => m.PreparationDetailComponent,

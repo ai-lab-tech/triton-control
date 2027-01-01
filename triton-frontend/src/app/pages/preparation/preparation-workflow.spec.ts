@@ -265,7 +265,7 @@ describe("Engineering preparation workflow", () => {
     expect(rows[0].textContent).not.toContain("old-id");
     expect(rows[0].textContent).toContain("Test data needed");
     expect(rows[0].querySelector(".row-action a").getAttribute("href")).toBe(
-      "/preparation/tasks/task-2?evaluation=1",
+      "/preparation/tasks/task-2?view=submitted&evaluation=1",
     );
   });
 
@@ -464,7 +464,7 @@ describe("Engineering preparation workflow", () => {
       expect(text).toContain(expected);
     }
   });
-  it("loads one page at a time and clears a vanished source on refresh", async () => {
+  it("loads one page at a time and keeps a vanished source scoped until explicitly cleared", async () => {
     const fixture = TestBed.createComponent(EngineeringQueueComponent);
     const page = fixture.componentInstance;
     http
@@ -491,6 +491,12 @@ describe("Engineering preparation workflow", () => {
     http.expectOne((req) => req.params.get("offset") === "0").flush([entry]);
     await refresh;
     fixture.detectChanges();
+    expect(page.source()).toBe("Instance");
+    expect(page.visible()).toEqual([]);
+    expect(fixture.nativeElement.querySelector('select[aria-label="Source"]').value).toBe(
+      "Instance",
+    );
+    page.clearFilters();
     expect(page.source()).toBe("");
     expect(page.visible().length).toBe(1);
   });
@@ -1633,6 +1639,257 @@ describe("Engineering preparation workflow", () => {
     expect(fixture.nativeElement.textContent).toContain("Review examples are unavailable");
     expect(fixture.nativeElement.querySelector(".answer-review")).toBeNull();
     http.expectNone(window.location.origin + validationUrl + "/run/review");
+  });
+
+  it("restores queue view and filters from URL query parameters and clears them back to the URL", async () => {
+    // Arrange
+    const route = TestBed.inject(ActivatedRoute) as unknown as {
+      snapshot: { queryParamMap: ReturnType<typeof convertToParamMap> };
+    };
+    route.snapshot.queryParamMap = convertToParamMap({
+      view: "waiting",
+      q: "Iris",
+      breaking: "1",
+    });
+    const navigate = spyOn(TestBed.inject(Router), "navigate").and.resolveTo(true);
+    const breakingEntry: Overview = {
+      ...entry,
+      source: { ...entry.source, breaking_api_change: true },
+      test_data_needed: true,
+    };
+
+    // Act
+    const fixture = TestBed.createComponent(EngineeringQueueComponent);
+    http
+      .expectOne("/api/preparation-tasks/queue?limit=50&offset=0&view=all")
+      .flush([breakingEntry]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const searchBox = host.querySelector<HTMLInputElement>('input[name="taskSearch"]')!;
+    const activeTab = host.querySelector<HTMLButtonElement>('.view-tab[aria-pressed="true"]')!;
+    const initialView = fixture.componentInstance.view();
+    const initialValue = searchBox.value;
+    fixture.componentInstance.clearFilters();
+    fixture.detectChanges();
+
+    // Assert
+    expect(initialView).toBe("waiting");
+    expect(activeTab.textContent).toContain("Waiting on data (1)");
+    expect(initialValue).toBe("Iris");
+    expect(searchBox.value).toBe("");
+    expect(navigate).toHaveBeenCalledWith(
+      [],
+      jasmine.objectContaining({
+        queryParams: { view: "waiting", q: null, source: null, breaking: null },
+        replaceUrl: true,
+      }),
+    );
+    route.snapshot.queryParamMap = convertToParamMap({});
+    fixture.destroy();
+  });
+
+  it("preserves queue filters on task links and the return breadcrumb without reopening the test editor", async () => {
+    // Arrange
+    const snapshot = TestBed.inject(ActivatedRoute).snapshot;
+    const filters = { view: "all", q: "Iris", source: "Instance", breaking: "1" };
+    const query = new URLSearchParams(filters).toString();
+    Object.assign(snapshot, { queryParamMap: convertToParamMap(filters) });
+    const queue = TestBed.createComponent(EngineeringQueueComponent);
+    http
+      .expectOne((req) => req.params.get("view") === "all")
+      .flush([
+        {
+          ...entry,
+          source: { ...entry.source, instance_id: 1, breaking_api_change: true },
+          actions: { ...entry.actions, claim: false },
+        },
+      ]);
+    await queue.whenStable();
+    queue.detectChanges();
+
+    // Act
+    const links = (queue.nativeElement as HTMLElement).querySelectorAll<HTMLAnchorElement>(
+      "tbody a[href*='/preparation/tasks/']",
+    );
+    Object.assign(snapshot, { queryParamMap: convertToParamMap({ ...filters, evaluation: "1" }) });
+    const task = TestBed.createComponent(PreparationDetailComponent);
+    await finishDetailLoad(entry);
+    task.detectChanges();
+
+    // Assert
+    expect(links.length).toBe(2);
+    for (const link of links) expect(link.search).toBe("?" + query);
+    expect(task.nativeElement.querySelector(".page-breadcrumbs a").getAttribute("href")).toBe(
+      "/preparation?" + query,
+    );
+    queue.destroy();
+    task.destroy();
+  });
+
+  it("keeps a linked source selected until matching tasks arrive on a later page", async () => {
+    // Arrange
+    Object.assign(TestBed.inject(ActivatedRoute).snapshot, {
+      queryParamMap: convertToParamMap({ view: "all", source: "Instance" }),
+    });
+    const fixture = TestBed.createComponent(EngineeringQueueComponent);
+    http
+      .expectOne((req) => req.params.get("offset") === "0")
+      .flush(
+        Array.from({ length: 50 }, (_, i) => ({
+          ...entry,
+          task: { ...entry.task, id: String(i) },
+        })),
+      );
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const firstPage = fixture.componentInstance.visible();
+    const source = host.querySelector<HTMLSelectElement>('select[aria-label="Source"]')!.value;
+
+    // Act
+    host.querySelector<HTMLButtonElement>(".queue-footer button")!.click();
+    http
+      .expectOne((req) => req.params.get("offset") === "50")
+      .flush([{ ...entry, source: { ...entry.source, instance_id: 7 } }]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(firstPage).toEqual([]);
+    expect(source).toBe("Instance");
+    expect(fixture.componentInstance.visible().map((row) => row.task.id)).toEqual(["task-1"]);
+  });
+
+  it("keeps decisions, rejection reasons and the selected test when a switch is cancelled", async () => {
+    // Arrange
+    const fixture = await loadReview(true);
+    const page = fixture.componentInstance;
+    const host = fixture.nativeElement as HTMLElement;
+    const confirm = spyOn(window, "confirm").and.returnValue(false);
+    const refresh = page.checkValidation();
+    http.expectOne(validationUrl).flush({
+      choices: [reviewChoice, { ...validationChoice, identity: "other" }],
+      attempts: [reviewRun],
+      missing: [],
+    });
+    await refresh;
+    fixture.detectChanges();
+    verdict(host, true);
+    selectCase(host, 1);
+    fixture.detectChanges();
+    verdict(host, false, "Missing step");
+    fixture.detectChanges();
+    const picker = host.querySelector<HTMLSelectElement>(".validation-picker select")!;
+
+    // Act
+    picker.selectedIndex = 1;
+    picker.dispatchEvent(new Event("change"));
+    fixture.detectChanges();
+
+    // Assert
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(picker.selectedIndex).toBe(0);
+    expect(page.selectedValidation).toBe(reviewChoice.identity);
+    expect(host.querySelector(".answer-review header")?.textContent).toContain("2 of 3 reviewed");
+    expect(host.querySelector<HTMLTextAreaElement>(".comment textarea")?.value).toBe(
+      "Missing step",
+    );
+    expect(picker.options[0].text.trim().startsWith("Engineer review")).toBeTrue();
+
+    // Act
+    confirm.and.returnValue(true);
+    picker.selectedIndex = 1;
+    picker.dispatchEvent(new Event("change"));
+    fixture.detectChanges();
+
+    // Assert
+    expect(page.selectedValidation).toBe("other");
+    expect(host.querySelector(".answer-review")).toBeNull();
+    fixture.destroy();
+  });
+
+  it("jumps over reviewed cases, restores focus and guards unsaved decisions on navigation", async () => {
+    // Arrange
+    const fixture = await loadReview(true);
+    const host = fixture.nativeElement as HTMLElement;
+    const page = fixture.componentInstance;
+    const confirm = spyOn(window, "confirm").and.returnValue(false);
+
+    const jump = () =>
+      Array.from(host.querySelectorAll<HTMLButtonElement>(".case-nav button")).find((button) =>
+        button.textContent?.includes("Next unreviewed"),
+      );
+    const initialJump = jump();
+    selectCase(host, 1);
+    fixture.detectChanges();
+    verdict(host, true, "Clear explanation");
+    selectCase(host, 0);
+    fixture.detectChanges();
+    const jumpButton = jump()!;
+    const beforeClickLabel = jumpButton.textContent?.trim();
+
+    // Act
+    jumpButton.click();
+    fixture.detectChanges();
+    const afterClickLabel = jump()?.textContent?.trim();
+    verdict(host, true);
+    fixture.detectChanges();
+    jump()!.focus();
+    jump()!.click();
+    fixture.detectChanges();
+    const blockedLeave = page.canLeave();
+    confirm.and.returnValue(true);
+    const confirmedLeave = page.canLeave();
+
+    // Assert
+    expect(initialJump).toBeUndefined();
+    expect(beforeClickLabel).toBe("Next unreviewed (Case 3)");
+    expect(afterClickLabel).toBe("Next unreviewed (Case 1)");
+    expect(jump()).toBeUndefined();
+    expect(host.querySelector<HTMLSelectElement>(".case-nav select")?.selectedIndex).toBe(0);
+    expect(document.activeElement).toBe(host.querySelector(".case-nav select"));
+    expect(blockedLeave).toBeFalse();
+    expect(confirmedLeave).toBeTrue();
+    expect(confirm).toHaveBeenCalledTimes(2);
+    fixture.destroy();
+  });
+
+  it("offers a selectable link on clipboard failure and clears the alert after retrying", async () => {
+    // Arrange
+    const fixture = TestBed.createComponent(PreparationDetailComponent);
+    await finishDetailLoad({
+      ...entry,
+      published_release: {
+        release_link: "s3://releases/release-iris.json",
+        destination: "Production",
+        validation: "run-1",
+      },
+      release_current: true,
+    });
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+
+    // Act
+    fixture.componentInstance.onReleaseCopied(false);
+    fixture.detectChanges();
+
+    // Assert
+    expect(host.querySelector(".release-link [role=alert] code")?.textContent).toBe(
+      "s3://releases/release-iris.json",
+    );
+
+    // Act
+    fixture.componentInstance.onReleaseCopied(true);
+    fixture.detectChanges();
+
+    // Assert
+    expect(host.querySelector(".release-link [role=alert]")).toBeNull();
+    const copyButton = Array.from(
+      host.querySelectorAll<HTMLButtonElement>(".release-link button"),
+    ).find((button) => button.textContent?.trim() === "Copied");
+    expect(copyButton).toBeDefined();
+    fixture.destroy();
   });
 
   it("shows why an assigned handoff cannot open its workspace with outstanding task inputs", async () => {

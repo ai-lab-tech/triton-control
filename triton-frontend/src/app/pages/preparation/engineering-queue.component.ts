@@ -1,7 +1,7 @@
 import { Component, computed, DestroyRef, inject, signal } from "@angular/core";
 import { MatMenuModule } from "@angular/material/menu";
 import { DatePipe } from "@angular/common";
-import { RouterLink } from "@angular/router";
+import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { MatButtonModule } from "@angular/material/button";
 import { firstValueFrom } from "rxjs";
 import { PreparationApiService, QueueEntry, missingTestInputs } from "./preparation-api.service";
@@ -82,7 +82,10 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
               <input
                 #taskSearch
                 type="search"
+                name="taskSearch"
+                autocomplete="off"
                 maxlength="200"
+                [value]="searchInput()"
                 aria-label="Search model, version, title, source or owner"
                 placeholder="Search tasks…"
                 (input)="filter($any($event.target).value)"
@@ -90,19 +93,18 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
             </div>
             <select
               aria-label="Source"
-              [value]="source()"
-              (change)="source.set($any($event.target).value)"
+              (change)="source.set($any($event.target).value); syncQueryParams()"
             >
-              <option value="">All sources</option>
+              <option value="" [selected]="!source()">All sources</option>
               @for (kind of kinds(); track kind) {
-                <option>{{ kind }}</option>
+                <option [selected]="source() === kind">{{ kind }}</option>
               }
             </select>
             <label
               ><input
                 type="checkbox"
                 [checked]="breaking()"
-                (change)="breaking.set($any($event.target).checked)"
+                (change)="breaking.set($any($event.target).checked); syncQueryParams()"
               />
               Breaking API</label
             >
@@ -116,6 +118,7 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
               <a
                 class="task-link"
                 [routerLink]="['/preparation/tasks', entry.task.id]"
+                [queryParams]="queueFilters()"
                 [attr.aria-label]="'Open task: ' + entry.task.title"
               >
                 Open task
@@ -164,6 +167,7 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
                       <a
                         class="task-title-link"
                         [routerLink]="['/preparation/tasks', entry.task.id]"
+                        [queryParams]="queueFilters()"
                         >{{ entry.source.models.join(", ") || entry.task.title }}
                         @if (entry.source.model_version) {
                           · v{{ entry.source.model_version }}
@@ -251,7 +255,7 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
                           mat-flat-button
                           color="primary"
                           [routerLink]="['/preparation/tasks', entry.task.id]"
-                          [queryParams]="{ evaluation: 1 }"
+                          [queryParams]="{ ...queueFilters(), evaluation: 1 }"
                           [attr.aria-label]="'Add test data for ' + entry.task.title"
                           >Add test data</a
                         >
@@ -269,6 +273,7 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
                         <a
                           class="task-link"
                           [routerLink]="['/preparation/tasks', entry.task.id]"
+                          [queryParams]="queueFilters()"
                           [attr.aria-label]="'Open task: ' + entry.task.title"
                         >
                           Open task
@@ -288,7 +293,7 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
                           [matMenuTriggerFor]="menu"
                           [attr.aria-label]="'More actions for ' + entry.task.title"
                         >
-                          <span class="material-icons">more_horiz</span>
+                          <span class="material-icons" aria-hidden="true">more_horiz</span>
                         </button>
                         <mat-menu #menu="matMenu"
                           ><button
@@ -313,15 +318,12 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
             <p>
               {{
                 search() || source() || breaking()
-                  ? "No tasks match your search."
+                  ? "No loaded tasks match these filters."
                   : emptyMessages[view()]
               }}
             </p>
             @if (search() || source() || breaking()) {
-              <button
-                mat-stroked-button
-                (click)="clearFilters(); taskSearch.value = ''; taskSearch.focus()"
-              >
+              <button mat-stroked-button type="button" (click)="clearFilters(); taskSearch.focus()">
                 Clear filters
               </button>
             } @else if (view() === "all" && canSubmit()) {
@@ -347,6 +349,8 @@ import { mapApiErrorMessage } from "../../shared/api-error-message";
 export class EngineeringQueueComponent {
   private readonly api = inject(PreparationApiService);
   private readonly auth = inject(AuthStore);
+  private readonly route = inject(ActivatedRoute, { optional: true });
+  private readonly router = inject(Router, { optional: true });
   readonly canSubmit = this.auth.canWriteInstances;
   readonly isAdmin = this.auth.isAdmin;
   readonly deleting = signal<QueueEntry | null>(null);
@@ -375,18 +379,53 @@ export class EngineeringQueueComponent {
   readonly copied = signal("");
   readonly hasMore = signal(false);
   private offset = 0;
+  readonly searchInput = signal("");
   readonly search = signal("");
   readonly source = signal("");
   readonly breaking = signal(false);
+  private readonly explicitView = signal(false);
+  readonly queueFilters = computed(() => ({
+    view: this.explicitView() ? this.view() : null,
+    q: this.searchInput().trim() || null,
+    source: this.source() || null,
+    breaking: this.breaking() ? "1" : null,
+  }));
   private timer?: ReturnType<typeof setTimeout>;
   private readonly destroyRef = inject(DestroyRef);
   constructor() {
     this.destroyRef.onDestroy(() => clearTimeout(this.timer));
+    const params = this.route?.snapshot?.queryParamMap;
+    const requestedView = params?.get("view");
+    if (requestedView && this.views.some((option) => option.value === requestedView)) {
+      this.view.set(requestedView as (typeof this.views)[number]["value"]);
+      this.explicitView.set(true);
+    }
+    const q = params?.get("q")?.trim() ?? "";
+    if (q) {
+      this.searchInput.set(q);
+      this.search.set(q.toLowerCase());
+    }
+    const src = params?.get("source")?.trim() ?? "";
+    if (src) this.source.set(src);
+    if (params?.get("breaking") === "1" || params?.get("breaking") === "true") {
+      this.breaking.set(true);
+    }
     void this.load(true);
   }
   selectView(v: (typeof this.views)[number]["value"]) {
     this.claimed.set(null);
+    this.explicitView.set(true);
     this.view.set(v);
+    this.syncQueryParams();
+  }
+  syncQueryParams() {
+    if (!this.router || !this.route?.snapshot) return;
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: this.queueFilters(),
+      queryParamsHandling: "merge",
+      replaceUrl: true,
+    });
   }
   method(rule?: string) {
     const match = /^Automatic · accuracy >= (0(?:\.\d+)?|1(?:\.0+)?)$/.exec(rule || "");
@@ -403,16 +442,27 @@ export class EngineeringQueueComponent {
             ? "S3 file"
             : this.inputLabel(e.source.kind);
   }
-  readonly kinds = computed(() => Array.from(new Set(this.entries().map((e) => this.kind(e)))));
+  readonly kinds = computed(() => {
+    const kinds = new Set(this.entries().map((e) => this.kind(e)));
+    // A linked source can be absent until the next page loads.
+    if (this.source()) kinds.add(this.source());
+    return [...kinds];
+  });
   clearFilters() {
     clearTimeout(this.timer);
+    this.searchInput.set("");
     this.search.set("");
     this.source.set("");
     this.breaking.set(false);
+    this.syncQueryParams();
   }
   filter(q: string) {
+    this.searchInput.set(q);
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.search.set(q.trim().toLowerCase()), 220);
+    this.timer = setTimeout(() => {
+      this.search.set(q.trim().toLowerCase());
+      this.syncQueryParams();
+    }, 220);
   }
   readonly groups = computed(() => {
     const rows = this.entries().filter(
@@ -512,7 +562,13 @@ export class EngineeringQueueComponent {
       this.offset = offset + rows.length;
       this.hasMore.set(rows.length === 50);
       const entries = reset ? rows : [...this.entries(), ...rows];
-      if (!this.entries().length && reset && entries.length && this.view() === "all") {
+      if (
+        !this.entries().length &&
+        reset &&
+        entries.length &&
+        this.view() === "all" &&
+        !this.explicitView()
+      ) {
         this.view.set(
           entries.every((e) => e.current_release_link)
             ? "published"
@@ -526,15 +582,11 @@ export class EngineeringQueueComponent {
         );
       }
       this.entries.set(Array.from(new Map(entries.map((e) => [e.task.id, e])).values()));
-      this.syncSource();
     } catch (error) {
       this.loadError.set(mapApiErrorMessage(error, "Could not load engineering tasks."));
     } finally {
       this.busy.set(false);
     }
-  }
-  private syncSource() {
-    if (this.source() && !this.kinds().includes(this.source())) this.source.set("");
   }
   async deleteFromQueue() {
     const entry = this.deleting();
@@ -549,7 +601,6 @@ export class EngineeringQueueComponent {
       );
       this.entries.update((rows) => rows.filter((row) => row.task.id !== entry.task.id));
       this.offset = Math.max(0, this.offset - 1);
-      this.syncSource();
       if (this.claimed()?.task.id === entry.task.id) this.claimed.set(null);
     } catch (error) {
       this.error.set(

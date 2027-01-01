@@ -11,7 +11,7 @@
     <p class="behavior"><strong>Expected behavior</strong> {{ behavior }}</p>
   }
   <div class="case-nav">
-    <select aria-label="Review case" (change)="index.set($any($event.target).selectedIndex)">
+    <select #casePicker aria-label="Review case" (change)="index.set(casePicker.selectedIndex)">
       @for (item of drafts(); track $index) {
         <option [selected]="index() === $index">
           Case {{ $index + 1 }} of {{ total }}{{ review().canReview ? " · " + status(item) : "" }}
@@ -31,6 +31,21 @@
         >
           Next
         </button>
+        @if (
+          review().canReview &&
+          !complete() &&
+          nextPendingIndex() >= 0 &&
+          nextPendingIndex() !== index() &&
+          nextPendingIndex() !== index() + 1
+        ) {
+          <button
+            mat-stroked-button
+            type="button"
+            (click)="index.set(nextPendingIndex()); casePicker.focus()"
+          >
+            Next unreviewed (Case {{ nextPendingIndex() + 1 }})
+          </button>
+        }
       </div>
     }
   </div>
